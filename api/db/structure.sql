@@ -819,8 +819,8 @@ CREATE TABLE public.brand_categories (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT brand_categories_non_negative_sort_order CHECK ((sort_order >= 0)),
-    CONSTRAINT brand_categories_regulated_slugs_locked CHECK ((regulated_category = ((slug)::text = ANY (ARRAY[('beer'::character varying)::text, ('wine'::character varying)::text, ('liquor'::character varying)::text, ('tobacco'::character varying)::text])))),
-    CONSTRAINT brand_categories_valid_slug CHECK (((slug)::text = ANY (ARRAY[('beer'::character varying)::text, ('wine'::character varying)::text, ('liquor'::character varying)::text, ('non-alcoholic'::character varying)::text, ('sweets-snacks'::character varying)::text, ('tobacco'::character varying)::text, ('specialty-other'::character varying)::text])))
+    CONSTRAINT brand_categories_regulated_slugs_locked CHECK ((regulated_category = ((slug)::text = ANY ((ARRAY['beer'::character varying, 'wine'::character varying, 'liquor'::character varying, 'tobacco'::character varying])::text[])))),
+    CONSTRAINT brand_categories_valid_slug CHECK (((slug)::text = ANY ((ARRAY['beer'::character varying, 'wine'::character varying, 'liquor'::character varying, 'non-alcoholic'::character varying, 'sweets-snacks'::character varying, 'tobacco'::character varying, 'specialty-other'::character varying])::text[])))
 );
 
 
@@ -967,7 +967,7 @@ CASE
     ELSE ((suspended_at IS NULL) AND (suspended_reason IS NULL) AND (suspended_by_staff_user_id IS NULL))
 END),
     CONSTRAINT consumer_accounts_valid_age_verification_method CHECK (((age_verification_method)::text = 'self_attested_dob'::text)),
-    CONSTRAINT consumer_accounts_valid_status CHECK (((status)::text = ANY (ARRAY[('pending_verification'::character varying)::text, ('active'::character varying)::text, ('suspended'::character varying)::text, ('closed'::character varying)::text])))
+    CONSTRAINT consumer_accounts_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_verification'::character varying, 'active'::character varying, 'suspended'::character varying, 'closed'::character varying])::text[])))
 );
 
 
@@ -1011,8 +1011,8 @@ CREATE TABLE public.consumer_otp_challenges (
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT consumer_otp_challenges_attempts_range CHECK (((attempts >= 0) AND (attempts <= 5))),
     CONSTRAINT consumer_otp_challenges_failed_delivery_is_unusable CHECK (((delivery_failed_at IS NULL) OR ((consumed_at IS NOT NULL) AND (verified_at IS NULL)))),
-    CONSTRAINT consumer_otp_challenges_valid_delivery_mode CHECK (((delivery_mode)::text = ANY (ARRAY[('sandbox'::character varying)::text, ('sms'::character varying)::text]))),
-    CONSTRAINT consumer_otp_challenges_valid_purpose CHECK (((purpose)::text = ANY (ARRAY[('signup'::character varying)::text, ('sign_in'::character varying)::text]))),
+    CONSTRAINT consumer_otp_challenges_valid_delivery_mode CHECK (((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying])::text[]))),
+    CONSTRAINT consumer_otp_challenges_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['signup'::character varying, 'sign_in'::character varying])::text[]))),
     CONSTRAINT consumer_otp_challenges_verified_is_consumed CHECK (((verified_at IS NULL) OR (consumed_at IS NOT NULL)))
 );
 
@@ -1219,8 +1219,8 @@ CREATE TABLE public.curated_events (
     price_from_cents integer,
     CONSTRAINT curated_events_ends_after_starts CHECK (((ends_at IS NULL) OR (ends_at >= starts_at))),
     CONSTRAINT curated_events_price_from_cents_non_negative CHECK (((price_from_cents IS NULL) OR (price_from_cents >= 0))),
-    CONSTRAINT curated_events_valid_site_scope CHECK (((site_scope)::text = ANY (ARRAY[('ambros'::character varying)::text, ('current'::character varying)::text, ('both'::character varying)::text]))),
-    CONSTRAINT curated_events_valid_source_kind CHECK (((source_kind)::text = ANY (ARRAY[('curated'::character varying)::text, ('hafapass'::character varying)::text, ('hafagolf'::character varying)::text])))
+    CONSTRAINT curated_events_valid_site_scope CHECK (((site_scope)::text = ANY ((ARRAY['ambros'::character varying, 'current'::character varying, 'both'::character varying])::text[]))),
+    CONSTRAINT curated_events_valid_source_kind CHECK (((source_kind)::text = ANY ((ARRAY['curated'::character varying, 'hafapass'::character varying, 'hafagolf'::character varying])::text[])))
 );
 
 
@@ -1294,7 +1294,7 @@ CREATE TABLE public.external_event_snapshots (
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT external_event_snapshots_promoted_has_decision CHECK ((((status)::text <> 'promoted'::text) OR (curated_event_id IS NOT NULL) OR (decided_at IS NOT NULL))),
     CONSTRAINT external_event_snapshots_valid_source CHECK (((source)::text = 'hafapass'::text)),
-    CONSTRAINT external_event_snapshots_valid_status CHECK (((status)::text = ANY (ARRAY[('candidate'::character varying)::text, ('ignored'::character varying)::text, ('promoted'::character varying)::text])))
+    CONSTRAINT external_event_snapshots_valid_status CHECK (((status)::text = ANY ((ARRAY['candidate'::character varying, 'ignored'::character varying, 'promoted'::character varying])::text[])))
 );
 
 
@@ -1375,7 +1375,7 @@ CREATE TABLE public.history_milestones (
     CONSTRAINT history_milestones_big_number_caption_length CHECK (((big_number_caption IS NULL) OR (char_length((big_number_caption)::text) <= 120))),
     CONSTRAINT history_milestones_big_number_length CHECK (((big_number IS NULL) OR (char_length((big_number)::text) <= 16))),
     CONSTRAINT history_milestones_facts_array CHECK (((jsonb_typeof(facts) = 'array'::text) AND (jsonb_array_length(facts) <= 3))),
-    CONSTRAINT history_milestones_map_stop_known CHECK (((map_stop IS NULL) OR ((map_stop)::text = ANY (ARRAY[('east_hagatna'::character varying)::text, ('asan'::character varying)::text, ('tamuning'::character varying)::text, ('anigua'::character varying)::text, ('harmon'::character varying)::text, ('guam_island_wide'::character varying)::text, ('micronesia'::character varying)::text, ('saipan'::character varying)::text, ('palau'::character varying)::text, ('american_samoa'::character varying)::text, ('harmon_american_samoa'::character varying)::text, ('all_islands'::character varying)::text]))))
+    CONSTRAINT history_milestones_map_stop_known CHECK (((map_stop IS NULL) OR ((map_stop)::text = ANY ((ARRAY['east_hagatna'::character varying, 'asan'::character varying, 'tamuning'::character varying, 'anigua'::character varying, 'harmon'::character varying, 'guam_island_wide'::character varying, 'micronesia'::character varying, 'saipan'::character varying, 'palau'::character varying, 'american_samoa'::character varying, 'harmon_american_samoa'::character varying, 'all_islands'::character varying])::text[]))))
 );
 
 
@@ -1425,10 +1425,10 @@ CREATE TABLE public.inquiries (
     updated_at timestamp(6) without time zone NOT NULL,
     closing_outcome character varying,
     CONSTRAINT inquiries_bulk_event_requires_21_plus CHECK ((((kind)::text <> 'bulk_event'::text) OR (attested_21_plus = true))),
-    CONSTRAINT inquiries_closing_outcome CHECK (((closing_outcome IS NULL) OR ((closing_outcome)::text = ANY (ARRAY[('done'::character varying)::text, ('approved'::character varying)::text, ('declined'::character varying)::text, ('referred'::character varying)::text])))),
-    CONSTRAINT inquiries_valid_assigned_team CHECK (((assigned_team)::text = ANY (ARRAY[('sales_accounts'::character varying)::text, ('events_orders'::character varying)::text, ('marketing_community'::character varying)::text, ('brand_partnerships'::character varying)::text, ('island_desk'::character varying)::text]))),
-    CONSTRAINT inquiries_valid_kind CHECK (((kind)::text = ANY (ARRAY[('new_account'::character varying)::text, ('bulk_event'::character varying)::text, ('sponsorship'::character varying)::text, ('brand_partner'::character varying)::text, ('general'::character varying)::text]))),
-    CONSTRAINT inquiries_valid_status CHECK (((status)::text = ANY (ARRAY[('new'::character varying)::text, ('assigned'::character varying)::text, ('closed'::character varying)::text, ('spam'::character varying)::text])))
+    CONSTRAINT inquiries_closing_outcome CHECK (((closing_outcome IS NULL) OR ((closing_outcome)::text = ANY ((ARRAY['done'::character varying, 'approved'::character varying, 'declined'::character varying, 'referred'::character varying])::text[])))),
+    CONSTRAINT inquiries_valid_assigned_team CHECK (((assigned_team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[]))),
+    CONSTRAINT inquiries_valid_kind CHECK (((kind)::text = ANY ((ARRAY['new_account'::character varying, 'bulk_event'::character varying, 'sponsorship'::character varying, 'brand_partner'::character varying, 'general'::character varying])::text[]))),
+    CONSTRAINT inquiries_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'assigned'::character varying, 'closed'::character varying, 'spam'::character varying])::text[])))
 );
 
 
@@ -1462,7 +1462,7 @@ CREATE TABLE public.inquiry_notes (
     body text NOT NULL,
     source character varying DEFAULT 'staff'::character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT inquiry_notes_source_check CHECK (((source)::text = ANY (ARRAY[('staff'::character varying)::text, ('imported'::character varying)::text, ('legacy_tab'::character varying)::text])))
+    CONSTRAINT inquiry_notes_source_check CHECK (((source)::text = ANY ((ARRAY['staff'::character varying, 'imported'::character varying, 'legacy_tab'::character varying])::text[])))
 );
 
 
@@ -1501,7 +1501,7 @@ CREATE TABLE public.job_application_documents (
     verified_magic_bytes_at timestamp(6) without time zone NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT job_application_documents_allowed_content_type CHECK (((content_type)::text = ANY (ARRAY[('application/pdf'::character varying)::text, ('application/vnd.openxmlformats-officedocument.wordprocessingml.document'::character varying)::text, ('image/jpeg'::character varying)::text, ('image/png'::character varying)::text, ('image/heic'::character varying)::text, ('image/heif'::character varying)::text]))),
+    CONSTRAINT job_application_documents_allowed_content_type CHECK (((content_type)::text = ANY ((ARRAY['application/pdf'::character varying, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
     CONSTRAINT job_application_documents_byte_size_range CHECK (((byte_size >= 1) AND (byte_size <= 10485760))),
     CONSTRAINT job_application_documents_resumes_prefix CHECK (((storage_key)::text ~~ 'resumes/%'::text))
 );
@@ -1553,7 +1553,7 @@ CREATE TABLE public.job_applications (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT job_applications_consent_required CHECK ((consent_attested = true)),
-    CONSTRAINT job_applications_valid_status CHECK (((status)::text = ANY (ARRAY[('new'::character varying)::text, ('reviewing'::character varying)::text, ('interview'::character varying)::text, ('closed'::character varying)::text])))
+    CONSTRAINT job_applications_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'reviewing'::character varying, 'interview'::character varying, 'closed'::character varying])::text[])))
 );
 
 
@@ -1603,8 +1603,8 @@ CREATE TABLE public.job_postings (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT job_postings_non_negative_sort_order CHECK ((sort_order >= 0)),
-    CONSTRAINT job_postings_valid_employment_type CHECK (((employment_type)::text = ANY (ARRAY[('full_time'::character varying)::text, ('part_time'::character varying)::text, ('seasonal'::character varying)::text, ('temporary'::character varying)::text]))),
-    CONSTRAINT job_postings_valid_status CHECK (((status)::text = ANY (ARRAY[('draft'::character varying)::text, ('open'::character varying)::text, ('closed'::character varying)::text])))
+    CONSTRAINT job_postings_valid_employment_type CHECK (((employment_type)::text = ANY ((ARRAY['full_time'::character varying, 'part_time'::character varying, 'seasonal'::character varying, 'temporary'::character varying])::text[]))),
+    CONSTRAINT job_postings_valid_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'open'::character varying, 'closed'::character varying])::text[])))
 );
 
 
@@ -1698,10 +1698,10 @@ CREATE TABLE public.media_assets (
     archived_at timestamp(6) without time zone,
     CONSTRAINT media_assets_focal_point_format CHECK (((focal_point IS NULL) OR ((focal_point)::text ~ '^(100|[1-9]?[0-9])% (100|[1-9]?[0-9])%$'::text))),
     CONSTRAINT media_assets_no_alcohol_in_open_corporate CHECK ((NOT ((depicts_alcohol_or_tobacco = true) AND ((usage_scope)::text = 'open_corporate'::text)))),
-    CONSTRAINT media_assets_valid_kind CHECK (((kind)::text = ANY (ARRAY[('image'::character varying)::text, ('document'::character varying)::text]))),
-    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY (ARRAY[('placeholder'::character varying)::text, ('needs_rights'::character varying)::text, ('licensed'::character varying)::text, ('ambros_official'::character varying)::text]))),
-    CONSTRAINT media_assets_valid_status CHECK (((status)::text = ANY (ARRAY[('processing'::character varying)::text, ('ready'::character varying)::text, ('refused'::character varying)::text, ('archived'::character varying)::text]))),
-    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY (ARRAY[('open_corporate'::character varying)::text, ('gated_alcohol'::character varying)::text, ('archival_corporate'::character varying)::text, ('current_guam'::character varying)::text])))
+    CONSTRAINT media_assets_valid_kind CHECK (((kind)::text = ANY ((ARRAY['image'::character varying, 'document'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_license_status CHECK (((license_status)::text = ANY ((ARRAY['placeholder'::character varying, 'needs_rights'::character varying, 'licensed'::character varying, 'ambros_official'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_status CHECK (((status)::text = ANY ((ARRAY['processing'::character varying, 'ready'::character varying, 'refused'::character varying, 'archived'::character varying])::text[]))),
+    CONSTRAINT media_assets_valid_usage_scope CHECK (((usage_scope)::text = ANY ((ARRAY['open_corporate'::character varying, 'gated_alcohol'::character varying, 'archival_corporate'::character varying, 'current_guam'::character varying])::text[])))
 );
 
 
@@ -1722,58 +1722,6 @@ CREATE SEQUENCE public.media_assets_id_seq
 --
 
 ALTER SEQUENCE public.media_assets_id_seq OWNED BY public.media_assets.id;
-
-
---
--- Name: media_uploads; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.media_uploads (
-    id bigint NOT NULL,
-    public_id uuid DEFAULT gen_random_uuid() NOT NULL,
-    staff_user_id bigint NOT NULL,
-    media_asset_id bigint,
-    purpose character varying DEFAULT 'create'::character varying NOT NULL,
-    slot character varying,
-    branch_id bigint,
-    brand_id bigint,
-    incoming_object_key character varying NOT NULL,
-    original_filename character varying NOT NULL,
-    declared_content_type character varying NOT NULL,
-    declared_byte_size bigint NOT NULL,
-    status character varying DEFAULT 'pending'::character varying NOT NULL,
-    refusal_reason character varying,
-    pending_attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
-    expires_at timestamp(6) without time zone NOT NULL,
-    consumed_at timestamp(6) without time zone,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    brand_category_id bigint,
-    CONSTRAINT media_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY (ARRAY[('image/jpeg'::character varying)::text, ('image/png'::character varying)::text, ('image/webp'::character varying)::text, ('image/heic'::character varying)::text, ('image/heif'::character varying)::text]))),
-    CONSTRAINT media_uploads_byte_size_range CHECK (((declared_byte_size >= 1) AND (declared_byte_size <= 26214400))),
-    CONSTRAINT media_uploads_incoming_prefix CHECK (((incoming_object_key)::text ~~ 'incoming/%'::text)),
-    CONSTRAINT media_uploads_valid_purpose CHECK (((purpose)::text = ANY (ARRAY[('create'::character varying)::text, ('replace'::character varying)::text]))),
-    CONSTRAINT media_uploads_valid_status CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('processing'::character varying)::text, ('ready'::character varying)::text, ('refused'::character varying)::text, ('expired'::character varying)::text])))
-);
-
-
---
--- Name: media_uploads_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.media_uploads_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: media_uploads_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.media_uploads_id_seq OWNED BY public.media_uploads.id;
 
 
 --
@@ -1799,8 +1747,93 @@ CREATE TABLE public.notification_deliveries (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     target_staff_user_id bigint,
-    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY (ARRAY[('new_inquiry'::character varying)::text, ('new_application'::character varying)::text, ('inquiry_assigned'::character varying)::text]))),
-    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY (ARRAY[('queued'::character varying)::text, ('delivered'::character varying)::text, ('failed'::character varying)::text, ('skipped'::character varying)::text])))
+    CONSTRAINT notification_deliveries_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying, 'inquiry_assigned'::character varying])::text[]))),
+    CONSTRAINT notification_deliveries_status_check CHECK (((status)::text = ANY ((ARRAY['queued'::character varying, 'delivered'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[])))
+);
+
+
+--
+-- Name: notification_recipients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification_recipients (
+    id bigint NOT NULL,
+    alert_kind character varying NOT NULL,
+    team character varying,
+    branch_id bigint,
+    email character varying NOT NULL,
+    created_by_staff_user_id bigint,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT notification_recipients_alert_kind_check CHECK (((alert_kind)::text = ANY ((ARRAY['new_inquiry'::character varying, 'new_application'::character varying])::text[]))),
+    CONSTRAINT notification_recipients_team_check CHECK (((team IS NULL) OR (((alert_kind)::text = 'new_inquiry'::text) AND ((team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[])))))
+);
+
+
+--
+-- Name: outbound_clicks; Type: TABLE; Schema: public; Owner: -
+--
+-- Name: media_uploads; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.media_uploads (
+    id bigint NOT NULL,
+    public_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    staff_user_id bigint NOT NULL,
+    media_asset_id bigint,
+    purpose character varying DEFAULT 'create'::character varying NOT NULL,
+    slot character varying,
+    branch_id bigint,
+    brand_id bigint,
+    incoming_object_key character varying NOT NULL,
+    original_filename character varying NOT NULL,
+    declared_content_type character varying NOT NULL,
+    declared_byte_size bigint NOT NULL,
+    status character varying DEFAULT 'pending'::character varying NOT NULL,
+    refusal_reason character varying,
+    pending_attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL,
+    consumed_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    brand_category_id bigint,
+    CONSTRAINT media_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY ((ARRAY['image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
+    CONSTRAINT media_uploads_byte_size_range CHECK (((declared_byte_size >= 1) AND (declared_byte_size <= 26214400))),
+    CONSTRAINT media_uploads_incoming_prefix CHECK (((incoming_object_key)::text ~~ 'incoming/%'::text)),
+    CONSTRAINT media_uploads_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['create'::character varying, 'replace'::character varying])::text[]))),
+    CONSTRAINT media_uploads_valid_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'processing'::character varying, 'ready'::character varying, 'refused'::character varying, 'expired'::character varying])::text[])))
+);
+
+
+--
+-- Name: media_uploads_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.media_uploads_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: media_uploads_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.media_uploads_id_seq OWNED BY public.media_uploads.id;
+
+
+--
+
+CREATE TABLE public.outbound_clicks (
+    id bigint NOT NULL,
+    target_type character varying NOT NULL,
+    target_id bigint NOT NULL,
+    destination_url character varying NOT NULL,
+    clicked_at timestamp(6) without time zone NOT NULL,
+    anonymized_bucket character varying NOT NULL,
+    CONSTRAINT outbound_clicks_valid_target_type CHECK (((target_type)::text = 'CuratedEvent'::text))
 );
 
 
@@ -1817,31 +1850,6 @@ CREATE SEQUENCE public.notification_deliveries_id_seq
 
 
 --
--- Name: notification_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.notification_deliveries_id_seq OWNED BY public.notification_deliveries.id;
-
-
---
--- Name: notification_recipients; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.notification_recipients (
-    id bigint NOT NULL,
-    alert_kind character varying NOT NULL,
-    team character varying,
-    branch_id bigint,
-    email character varying NOT NULL,
-    created_by_staff_user_id bigint,
-    created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT notification_recipients_alert_kind_check CHECK (((alert_kind)::text = ANY (ARRAY[('new_inquiry'::character varying)::text, ('new_application'::character varying)::text]))),
-    CONSTRAINT notification_recipients_team_check CHECK (((team IS NULL) OR (((alert_kind)::text = 'new_inquiry'::text) AND ((team)::text = ANY (ARRAY[('sales_accounts'::character varying)::text, ('events_orders'::character varying)::text, ('marketing_community'::character varying)::text, ('brand_partnerships'::character varying)::text, ('island_desk'::character varying)::text])))))
-);
-
-
---
 -- Name: notification_recipients_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -1854,28 +1862,6 @@ CREATE SEQUENCE public.notification_recipients_id_seq
 
 
 --
--- Name: notification_recipients_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.notification_recipients_id_seq OWNED BY public.notification_recipients.id;
-
-
---
--- Name: outbound_clicks; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.outbound_clicks (
-    id bigint NOT NULL,
-    target_type character varying NOT NULL,
-    target_id bigint NOT NULL,
-    destination_url character varying NOT NULL,
-    clicked_at timestamp(6) without time zone NOT NULL,
-    anonymized_bucket character varying NOT NULL,
-    CONSTRAINT outbound_clicks_valid_target_type CHECK (((target_type)::text = 'CuratedEvent'::text))
-);
-
-
---
 -- Name: outbound_clicks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -1885,6 +1871,20 @@ CREATE SEQUENCE public.outbound_clicks_id_seq
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
+
+
+--
+-- Name: notification_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.notification_deliveries_id_seq OWNED BY public.notification_deliveries.id;
+
+
+--
+-- Name: notification_recipients_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.notification_recipients_id_seq OWNED BY public.notification_recipients.id;
 
 
 --
@@ -1913,10 +1913,10 @@ CREATE TABLE public.pending_uploads (
     submitted_ip_hash character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT pending_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY (ARRAY[('application/pdf'::character varying)::text, ('application/vnd.openxmlformats-officedocument.wordprocessingml.document'::character varying)::text, ('image/jpeg'::character varying)::text, ('image/png'::character varying)::text, ('image/heic'::character varying)::text, ('image/heif'::character varying)::text]))),
+    CONSTRAINT pending_uploads_allowed_content_type CHECK (((declared_content_type)::text = ANY ((ARRAY['application/pdf'::character varying, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying, 'image/heic'::character varying, 'image/heif'::character varying])::text[]))),
     CONSTRAINT pending_uploads_byte_size_range CHECK (((declared_byte_size >= 1) AND (declared_byte_size <= 10485760))),
     CONSTRAINT pending_uploads_incoming_prefix CHECK (((incoming_object_key)::text ~~ 'incoming/%'::text)),
-    CONSTRAINT pending_uploads_valid_status CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('consumed'::character varying)::text, ('expired'::character varying)::text, ('rejected'::character varying)::text])))
+    CONSTRAINT pending_uploads_valid_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'consumed'::character varying, 'expired'::character varying, 'rejected'::character varying])::text[])))
 );
 
 
@@ -1956,7 +1956,7 @@ CREATE TABLE public.pickup_stores (
     pickup_weekdays integer[] DEFAULT '{1,2,3,4,5,6}'::integer[] NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     is_sample boolean DEFAULT false NOT NULL,
-    CONSTRAINT pickup_stores_valid_weekdays CHECK (((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
+    CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
 );
 
 
@@ -2111,7 +2111,7 @@ CREATE TABLE public.reward_categories (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     CONSTRAINT reward_categories_name_length CHECK (((char_length(btrim((name)::text)) >= 1) AND (char_length(btrim((name)::text)) <= 40))),
-    CONSTRAINT reward_categories_reserved_slugs CHECK (((slug)::text <> ALL (ARRAY[('new'::character varying)::text, ('all'::character varying)::text, ('drop'::character varying)::text]))),
+    CONSTRAINT reward_categories_reserved_slugs CHECK (((slug)::text <> ALL ((ARRAY['new'::character varying, 'all'::character varying, 'drop'::character varying])::text[]))),
     CONSTRAINT reward_categories_slug_format CHECK ((((slug)::text ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND (char_length((slug)::text) <= 40))),
     CONSTRAINT reward_categories_sort_order_non_negative CHECK ((sort_order >= 0)),
     CONSTRAINT reward_categories_system_slug CHECK ((system = ((slug)::text = 'raffle'::text)))
@@ -2214,7 +2214,7 @@ CREATE TABLE public.reward_items (
     CONSTRAINT reward_items_sizes_array CHECK ((jsonb_typeof(sizes_json) = 'array'::text)),
     CONSTRAINT reward_items_stock_qty_non_negative CHECK ((stock_qty >= 0)),
     CONSTRAINT reward_items_title_length CHECK (((char_length((title)::text) >= 1) AND (char_length((title)::text) <= 120))),
-    CONSTRAINT reward_items_valid_kind CHECK (((kind)::text = ANY (ARRAY[('merch'::character varying)::text, ('raffle'::character varying)::text])))
+    CONSTRAINT reward_items_valid_kind CHECK (((kind)::text = ANY ((ARRAY['merch'::character varying, 'raffle'::character varying])::text[])))
 );
 
 
@@ -2260,10 +2260,10 @@ CREATE TABLE public.reward_ledger_entries (
     CONSTRAINT reward_ledger_entries_redemption_shape CHECK ((((entry_kind)::text <> 'redemption'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points < 0) AND (reward_qr_code_id IS NULL)))),
     CONSTRAINT reward_ledger_entries_staff_adjustment_shape CHECK (
 CASE
-    WHEN ((entry_kind)::text = 'staff_adjustment'::text) THEN ((adjusted_by_staff_user_id IS NOT NULL) AND (adjustment_reason IS NOT NULL) AND ((adjustment_reason)::text = ANY (ARRAY[('lost_or_damaged_card'::character varying)::text, ('scan_failed'::character varying)::text, ('goodwill'::character varying)::text, ('correction'::character varying)::text, ('other'::character varying)::text])) AND (adjustment_note IS NOT NULL) AND ((char_length(btrim(adjustment_note)) >= 1) AND (char_length(btrim(adjustment_note)) <= 500)) AND ((delta_points >= '-100000'::integer) AND (delta_points <= 100000)) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))
+    WHEN ((entry_kind)::text = 'staff_adjustment'::text) THEN ((adjusted_by_staff_user_id IS NOT NULL) AND (adjustment_reason IS NOT NULL) AND ((adjustment_reason)::text = ANY ((ARRAY['lost_or_damaged_card'::character varying, 'scan_failed'::character varying, 'goodwill'::character varying, 'correction'::character varying, 'other'::character varying])::text[])) AND (adjustment_note IS NOT NULL) AND ((char_length(btrim(adjustment_note)) >= 1) AND (char_length(btrim(adjustment_note)) <= 500)) AND ((delta_points >= '-100000'::integer) AND (delta_points <= 100000)) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))
     ELSE ((adjusted_by_staff_user_id IS NULL) AND (adjustment_reason IS NULL) AND (adjustment_note IS NULL))
 END),
-    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY (ARRAY[('qr_claim'::character varying)::text, ('redemption'::character varying)::text, ('redemption_refund'::character varying)::text, ('staff_adjustment'::character varying)::text])))
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying])::text[])))
 );
 
 
@@ -2298,16 +2298,30 @@ CREATE TABLE public.reward_qr_batches (
     points_value integer NOT NULL,
     codes_count integer NOT NULL,
     expires_at timestamp(6) without time zone NOT NULL,
-    pdf_generated_at timestamp(6) without time zone NOT NULL,
+    pdf_generated_at timestamp(6) without time zone,
     voided_at timestamp(6) without time zone,
     created_by_staff_user_id bigint,
     voided_by_staff_user_id bigint,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT reward_qr_batches_codes_count_range CHECK (((codes_count >= 1) AND (codes_count <= 500))),
+    note text,
+    print_format character varying DEFAULT 'pdf'::character varying NOT NULL,
+    print_status character varying DEFAULT 'downloaded'::character varying NOT NULL,
+    print_storage_key character varying,
+    print_file_expires_at timestamp(6) without time zone,
+    print_downloaded_at timestamp(6) without time zone,
+    print_downloaded_by_staff_user_id bigint,
+    print_deleted_at timestamp(6) without time zone,
+    CONSTRAINT reward_qr_batches_codes_count_range CHECK (((codes_count >= 1) AND (codes_count <= 5000))),
     CONSTRAINT reward_qr_batches_expires_after_creation CHECK ((expires_at > created_at)),
     CONSTRAINT reward_qr_batches_label_length CHECK (((char_length((label)::text) >= 1) AND (char_length((label)::text) <= 120))),
-    CONSTRAINT reward_qr_batches_points_value_range CHECK (((points_value >= 1) AND (points_value <= 1000)))
+    CONSTRAINT reward_qr_batches_note_length CHECK ((char_length(note) <= 500)),
+    CONSTRAINT reward_qr_batches_pdf_codes_count CHECK ((((print_format)::text <> 'pdf'::text) OR (codes_count <= 1000))),
+    CONSTRAINT reward_qr_batches_points_value_range CHECK (((points_value >= 1) AND (points_value <= 1000))),
+    CONSTRAINT reward_qr_batches_print_format CHECK (((print_format)::text = ANY ((ARRAY['pdf'::character varying, 'csv'::character varying])::text[]))),
+    CONSTRAINT reward_qr_batches_print_status CHECK (((print_status)::text = ANY ((ARRAY['queued'::character varying, 'ready'::character varying, 'downloaded'::character varying, 'deleted'::character varying, 'failed'::character varying])::text[]))),
+    CONSTRAINT reward_qr_batches_ready_file_shape CHECK ((((print_status)::text <> 'ready'::text) OR ((print_storage_key IS NOT NULL) AND (print_file_expires_at IS NOT NULL) AND (pdf_generated_at IS NOT NULL)))),
+    CONSTRAINT reward_qr_batches_unbuilt_file_shape CHECK ((((print_status)::text <> ALL ((ARRAY['queued'::character varying, 'failed'::character varying])::text[])) OR (print_storage_key IS NULL)))
 );
 
 
@@ -2414,10 +2428,10 @@ CREATE TABLE public.reward_redemptions (
     CONSTRAINT reward_redemptions_raffle_entry_shape CHECK ((((kind)::text <> 'raffle_entry'::text) OR (((status)::text = 'entered'::text) AND (pickup_store_id IS NULL) AND (pickup_date IS NULL) AND (pickup_window IS NULL) AND (pickup_window_ends_at IS NULL) AND (expires_at IS NULL) AND (selected_size IS NULL)))),
     CONSTRAINT reward_redemptions_request_key_format CHECK (((request_key IS NULL) OR ((request_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
     CONSTRAINT reward_redemptions_staff_action_key_format CHECK (((staff_action_key IS NULL) OR ((staff_action_key)::text ~ '^[A-Za-z0-9_-]{8,64}$'::text))),
-    CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY (ARRAY[('consumer'::character varying)::text, ('staff'::character varying)::text])))),
-    CONSTRAINT reward_redemptions_valid_kind CHECK (((kind)::text = ANY (ARRAY[('pickup'::character varying)::text, ('raffle_entry'::character varying)::text]))),
-    CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY (ARRAY[('pending_pickup'::character varying)::text, ('fulfilled'::character varying)::text, ('cancelled'::character varying)::text, ('expired'::character varying)::text, ('entered'::character varying)::text, ('no_show'::character varying)::text]))),
-    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY (ARRAY[('am'::character varying)::text, ('mid'::character varying)::text, ('pm'::character varying)::text]))))
+    CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY ((ARRAY['consumer'::character varying, 'staff'::character varying])::text[])))),
+    CONSTRAINT reward_redemptions_valid_kind CHECK (((kind)::text = ANY ((ARRAY['pickup'::character varying, 'raffle_entry'::character varying])::text[]))),
+    CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying, 'cancelled'::character varying, 'expired'::character varying, 'entered'::character varying, 'no_show'::character varying])::text[]))),
+    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[]))))
 );
 
 
@@ -2464,7 +2478,7 @@ CREATE TABLE public.service_markets (
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT service_markets_valid_region_group CHECK (((region_group)::text = ANY (ARRAY[('fsm'::character varying)::text, ('marshall_islands'::character varying)::text])))
+    CONSTRAINT service_markets_valid_region_group CHECK (((region_group)::text = ANY ((ARRAY['fsm'::character varying, 'marshall_islands'::character varying])::text[])))
 );
 
 
@@ -3038,7 +3052,7 @@ CREATE TABLE public.staff_role_permissions (
     level character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT staff_role_permissions_valid_level CHECK (((level)::text = ANY (ARRAY[('view'::character varying)::text, ('manage'::character varying)::text])))
+    CONSTRAINT staff_role_permissions_valid_level CHECK (((level)::text = ANY ((ARRAY['view'::character varying, 'manage'::character varying])::text[])))
 );
 
 
@@ -3347,13 +3361,6 @@ ALTER TABLE ONLY public.media_assets ALTER COLUMN id SET DEFAULT nextval('public
 
 
 --
--- Name: media_uploads id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.media_uploads ALTER COLUMN id SET DEFAULT nextval('public.media_uploads_id_seq'::regclass);
-
-
---
 -- Name: notification_deliveries id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -3369,6 +3376,13 @@ ALTER TABLE ONLY public.notification_recipients ALTER COLUMN id SET DEFAULT next
 
 --
 -- Name: outbound_clicks id; Type: DEFAULT; Schema: public; Owner: -
+--
+-- Name: media_uploads id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_uploads ALTER COLUMN id SET DEFAULT nextval('public.media_uploads_id_seq'::regclass);
+
+
 --
 
 ALTER TABLE ONLY public.outbound_clicks ALTER COLUMN id SET DEFAULT nextval('public.outbound_clicks_id_seq'::regclass);
@@ -3807,14 +3821,6 @@ ALTER TABLE ONLY public.media_assets
 
 
 --
--- Name: media_uploads media_uploads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.media_uploads
-    ADD CONSTRAINT media_uploads_pkey PRIMARY KEY (id);
-
-
---
 -- Name: notification_deliveries notification_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3832,6 +3838,14 @@ ALTER TABLE ONLY public.notification_recipients
 
 --
 -- Name: outbound_clicks outbound_clicks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+-- Name: media_uploads media_uploads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_uploads
+    ADD CONSTRAINT media_uploads_pkey PRIMARY KEY (id);
+
+
 --
 
 ALTER TABLE ONLY public.outbound_clicks
@@ -4755,6 +4769,8 @@ CREATE UNIQUE INDEX index_media_assets_on_object_key ON public.media_assets USIN
 
 
 --
+-- Name: index_media_assets_on_usage_scope; Type: INDEX; Schema: public; Owner: -
+--
 -- Name: index_media_assets_on_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4769,45 +4785,8 @@ CREATE INDEX index_media_assets_on_uploaded_by_staff_user_id ON public.media_ass
 
 
 --
--- Name: index_media_assets_on_usage_scope; Type: INDEX; Schema: public; Owner: -
---
 
 CREATE INDEX index_media_assets_on_usage_scope ON public.media_assets USING btree (usage_scope);
-
-
---
--- Name: index_media_uploads_on_incoming_object_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_media_uploads_on_incoming_object_key ON public.media_uploads USING btree (incoming_object_key);
-
-
---
--- Name: index_media_uploads_on_media_asset_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_media_uploads_on_media_asset_id ON public.media_uploads USING btree (media_asset_id);
-
-
---
--- Name: index_media_uploads_on_public_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX index_media_uploads_on_public_id ON public.media_uploads USING btree (public_id);
-
-
---
--- Name: index_media_uploads_on_staff_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_media_uploads_on_staff_user_id ON public.media_uploads USING btree (staff_user_id);
-
-
---
--- Name: index_media_uploads_on_status_and_expires_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX index_media_uploads_on_status_and_expires_at ON public.media_uploads USING btree (status, expires_at);
 
 
 --
@@ -4861,6 +4840,41 @@ CREATE UNIQUE INDEX index_notification_recipients_unique_route ON public.notific
 
 --
 -- Name: index_pending_uploads_on_consumed_by_job_application_id; Type: INDEX; Schema: public; Owner: -
+--
+-- Name: index_media_uploads_on_incoming_object_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_media_uploads_on_incoming_object_key ON public.media_uploads USING btree (incoming_object_key);
+
+
+--
+-- Name: index_media_uploads_on_media_asset_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_uploads_on_media_asset_id ON public.media_uploads USING btree (media_asset_id);
+
+
+--
+-- Name: index_media_uploads_on_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_media_uploads_on_public_id ON public.media_uploads USING btree (public_id);
+
+
+--
+-- Name: index_media_uploads_on_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_uploads_on_staff_user_id ON public.media_uploads USING btree (staff_user_id);
+
+
+--
+-- Name: index_media_uploads_on_status_and_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_media_uploads_on_status_and_expires_at ON public.media_uploads USING btree (status, expires_at);
+
+
 --
 
 CREATE INDEX index_pending_uploads_on_consumed_by_job_application_id ON public.pending_uploads USING btree (consumed_by_job_application_id);
@@ -5105,6 +5119,13 @@ CREATE INDEX index_reward_qr_batches_on_created_by_staff_user_id ON public.rewar
 
 
 --
+-- Name: index_reward_qr_batches_on_print_downloaded_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_on_print_downloaded_by_staff_user_id ON public.reward_qr_batches USING btree (print_downloaded_by_staff_user_id);
+
+
+--
 -- Name: index_reward_qr_batches_on_public_reference; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5116,6 +5137,20 @@ CREATE UNIQUE INDEX index_reward_qr_batches_on_public_reference ON public.reward
 --
 
 CREATE INDEX index_reward_qr_batches_on_voided_by_staff_user_id ON public.reward_qr_batches USING btree (voided_by_staff_user_id);
+
+
+--
+-- Name: index_reward_qr_batches_with_print_file; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_batches_with_print_file ON public.reward_qr_batches USING btree (print_status) WHERE (print_storage_key IS NOT NULL);
+
+
+--
+-- Name: index_reward_qr_codes_claimed_by_batch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_qr_codes_claimed_by_batch ON public.reward_qr_codes USING btree (reward_qr_batch_id, claimed_at) WHERE (claimed_at IS NOT NULL);
 
 
 --
@@ -5833,6 +5868,38 @@ CREATE TRIGGER staff_roles_identity_immutable BEFORE UPDATE ON public.staff_role
 
 
 --
+-- Name: reward_qr_batches fk_rails_09975ce5de; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_qr_batches
+    ADD CONSTRAINT fk_rails_09975ce5de FOREIGN KEY (print_downloaded_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: notification_deliveries fk_rails_4093b7c8fb; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_deliveries
+    ADD CONSTRAINT fk_rails_4093b7c8fb FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE SET NULL;
+
+
+--
+-- Name: notification_recipients fk_rails_3b054066a6; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_recipients
+    ADD CONSTRAINT fk_rails_3b054066a6 FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: notification_recipients fk_rails_bd78aed71a; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_recipients
+    ADD CONSTRAINT fk_rails_bd78aed71a FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
+
+
+--
 -- Name: site_settings fk_rails_00c0e9ef66; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5857,6 +5924,8 @@ ALTER TABLE ONLY public.consumer_otp_challenges
 
 
 --
+-- Name: reward_qr_codes fk_rails_11d34c8315; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
 -- Name: media_assets fk_rails_10ef3fdaac; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5864,8 +5933,6 @@ ALTER TABLE ONLY public.media_assets
     ADD CONSTRAINT fk_rails_10ef3fdaac FOREIGN KEY (uploaded_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
---
--- Name: reward_qr_codes fk_rails_11d34c8315; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.reward_qr_codes
@@ -5953,14 +6020,6 @@ ALTER TABLE ONLY public.solid_queue_failed_executions
 
 
 --
--- Name: notification_recipients fk_rails_3b054066a6; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_recipients
-    ADD CONSTRAINT fk_rails_3b054066a6 FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
-
-
---
 -- Name: staff_role_assignments fk_rails_3ecf320538; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5974,14 +6033,6 @@ ALTER TABLE ONLY public.staff_role_assignments
 
 ALTER TABLE ONLY public.staff_role_assignments
     ADD CONSTRAINT fk_rails_405f7ef357 FOREIGN KEY (pickup_store_id) REFERENCES public.pickup_stores(id) ON DELETE RESTRICT;
-
-
---
--- Name: notification_deliveries fk_rails_4093b7c8fb; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_deliveries
-    ADD CONSTRAINT fk_rails_4093b7c8fb FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE SET NULL;
 
 
 --
@@ -6321,14 +6372,6 @@ ALTER TABLE ONLY public.solid_queue_batch_executions
 
 
 --
--- Name: notification_recipients fk_rails_bd78aed71a; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_recipients
-    ADD CONSTRAINT fk_rails_bd78aed71a FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
-
-
---
 -- Name: job_postings fk_rails_bd8b246262; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6393,6 +6436,8 @@ ALTER TABLE ONLY public.reward_ledger_entries
 
 
 --
+-- Name: site_settings fk_rails_d532767f17; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
 -- Name: media_uploads fk_rails_cea7848416; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6400,8 +6445,6 @@ ALTER TABLE ONLY public.media_uploads
     ADD CONSTRAINT fk_rails_cea7848416 FOREIGN KEY (media_asset_id) REFERENCES public.media_assets(id) ON DELETE CASCADE;
 
 
---
--- Name: site_settings fk_rails_d532767f17; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.site_settings
@@ -6465,6 +6508,8 @@ ALTER TABLE ONLY public.curated_events
 
 
 --
+-- Name: reward_qr_batches fk_rails_e8cf9bd8e2; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
 -- Name: media_uploads fk_rails_e831dde586; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6472,8 +6517,6 @@ ALTER TABLE ONLY public.media_uploads
     ADD CONSTRAINT fk_rails_e831dde586 FOREIGN KEY (staff_user_id) REFERENCES public.staff_users(id) ON DELETE CASCADE;
 
 
---
--- Name: reward_qr_batches fk_rails_e8cf9bd8e2; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.reward_qr_batches
@@ -6584,6 +6627,9 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261211270000'),
+('20261211250200'),
+('20261211250100'),
+('20261211250000'),
 ('20261211210100'),
 ('20261211210000'),
 ('20261211200200'),

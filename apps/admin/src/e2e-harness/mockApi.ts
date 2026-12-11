@@ -76,7 +76,7 @@ const CATALOG: PermissionCatalog = {
         BOTH,
         false,
       ],
-      ["current.qr_batches", "current", "Rewards QR batches", "global", BOTH, false],
+      ["current.qr_batches", "current", "Rewards QR batches", "global", BOTH, true],
       [
         "current.redemptions",
         "current",

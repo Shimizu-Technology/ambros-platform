@@ -61,7 +61,7 @@ class StaffRoleDefaults
         "ambros.community" => "view", "ambros.events" => "view", "ambros.homepage" => "view",
         "ambros.announcements" => "view", "ambros.contact_desks" => "view", "ambros.branches" => "view",
         "media.assets" => "view", "current.events" => "view", "current.promotions" => "view",
-        "current.rewards_catalog" => "view", "current.qr_batches" => "view", "current.redemptions" => "view",
+        "current.rewards_catalog" => "view", "current.redemptions" => "view",
         "careers.jobs" => "view", "careers.templates" => "view"
       }
     }
@@ -73,6 +73,13 @@ class StaffRoleDefaults
   #   role; the Owner holds everything already. No other built-in role may clear photos.
   ADDED_SINCE_SEED = {
     "current-guam-marketing" => { "media.rights" => "manage" }
+  }.freeze
+
+  # Permissions taken off a built-in since it was seeded, with the migration that removes them.
+  #   current.qr_batches: RemoveQrBatchesFromReadOnlyRole (slice Q6). It became sensitive, and
+  #   Read-only holds only non-sensitive permissions.
+  REMOVED_SINCE_SEED = {
+    "read-only" => %w[current.qr_batches]
   }.freeze
 
   BY_SLUG = ROLES.index_by { |role| role[:slug] }.freeze
