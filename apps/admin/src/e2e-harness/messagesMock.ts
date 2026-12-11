@@ -133,7 +133,35 @@ export function createMessagesMock(): Pick<
       is_owner: true,
       cap_days: 3,
     }),
-    getCampaign: async (id) => ({ campaign: { ...find(id) } }),
+    getCampaign: async (id) => {
+      const campaign = find(id);
+      const { sent, skipped, failed, waiting } = campaign.counts;
+      return {
+        campaign: { ...campaign },
+        report: {
+          sent,
+          delivered: Math.max(sent - 2, 0),
+          opened: Math.round(sent * 0.4),
+          clicked: Math.round(sent * 0.1),
+          unsubscribed: sent ? 1 : 0,
+          bounced: sent ? 2 : 0,
+          complained: 0,
+          failed,
+          waiting,
+          skipped,
+          skipped_by_reason: skipped
+            ? [
+                {
+                  reason: "frequency_cap",
+                  words: "Got another email from us too recently",
+                  count: skipped - 1,
+                },
+                { reason: "suppressed", words: "Unsubscribed or blocked", count: 1 },
+              ]
+            : [],
+        },
+      };
+    },
     campaignOptions: async () => ({
       islands: [
         { id: 1, name: "Guam Headquarters" },

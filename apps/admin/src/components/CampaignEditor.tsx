@@ -6,6 +6,7 @@ import type {
   AdminCampaign,
   AdminCampaignOptions,
   AdminCampaignPreview,
+  AdminCampaignReport,
   AdminCampaignsResponse,
   CampaignSegment,
 } from "../types/admin";
@@ -81,6 +82,7 @@ export function CampaignEditor({
   const [preview, setPreview] = useState<AdminCampaignPreview | null>(null);
   const [scheduleAt, setScheduleAt] = useState("");
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [report, setReport] = useState<AdminCampaignReport | null>(null);
 
   const editable =
     perms.can_manage &&
@@ -89,20 +91,30 @@ export function CampaignEditor({
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   useUnsavedChangesWarning(dirty && editable);
 
-  // A sending campaign's numbers move: look again every 10 seconds while it sends.
+  // The report, once it has gone out: loaded on open, and every 10 seconds while it sends.
+  const reportable = campaign !== null && ["sending", "sent", "stopped"].includes(campaign.status);
+  const campaignId = campaign?.id;
+  const sending = campaign?.status === "sending";
   useEffect(() => {
-    if (!campaign || campaign.status !== "sending") return;
-    const timer = window.setInterval(() => {
+    if (!reportable || campaignId === undefined) return;
+    let live = true;
+    const load = () =>
       api
-        .getCampaign(campaign.id)
-        .then(({ campaign: fresh }) => {
+        .getCampaign(campaignId)
+        .then(({ campaign: fresh, report: latest }) => {
+          if (!live) return;
           setCampaign(fresh);
+          setReport(latest);
           onChanged(fresh);
         })
         .catch(() => undefined);
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [api, campaign, onChanged]);
+    void load();
+    const timer = sending ? window.setInterval(() => void load(), 10_000) : undefined;
+    return () => {
+      live = false;
+      if (timer) window.clearInterval(timer);
+    };
+  }, [api, campaignId, reportable, sending, onChanged]);
 
   const done = (fresh: AdminCampaign, message: string) => {
     setCampaign(fresh);
@@ -416,20 +428,44 @@ export function CampaignEditor({
       )}
 
       {campaign && campaign.counts.total > 0 && (
-        <Section title="What happened" data-testid="campaign-counts">
+        <Section
+          title="What happened"
+          description="Opens and clicks are a rough count: some email apps hide them, others open every email."
+          data-testid="campaign-counts"
+        >
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              ["Sent", campaign.counts.sent],
-              ["Still to send", campaign.counts.waiting],
-              ["Skipped", campaign.counts.skipped],
-              ["Didn't send", campaign.counts.failed],
-            ].map(([label, value]) => (
+            {(
+              [
+                ["Sent", report?.sent ?? campaign.counts.sent],
+                ["Delivered", report?.delivered],
+                ["Opened", report?.opened],
+                ["Clicked a link", report?.clicked],
+                ["Unsubscribed", report?.unsubscribed],
+                ["Bounced", report?.bounced],
+                ["Marked as spam", report?.complained],
+                ["Didn't send", report?.failed ?? campaign.counts.failed],
+                ["Still to send", report?.waiting ?? campaign.counts.waiting],
+                ["Skipped", report?.skipped ?? campaign.counts.skipped],
+              ] as Array<[string, number | undefined]>
+            ).map(([label, value]) => (
               <div key={label} className="rounded-lg border border-hairline px-3 py-2">
                 <dt className="text-sm text-neutral-600">{label}</dt>
-                <dd className="text-xl font-bold text-neutral-950">{value}</dd>
+                <dd className="text-xl font-bold text-neutral-950">{value ?? "–"}</dd>
               </div>
             ))}
           </dl>
+          {report && report.skipped_by_reason.length > 0 && (
+            <div className="space-y-1" data-testid="campaign-skipped">
+              <h3 className="text-[15px] font-semibold text-neutral-950">Why some were skipped</h3>
+              <ul className="space-y-0.5 text-[15px] text-neutral-700">
+                {report.skipped_by_reason.map((row) => (
+                  <li key={row.reason}>
+                    {row.count}: {row.words}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Section>
       )}
 

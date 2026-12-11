@@ -50,6 +50,11 @@ services:
       # Unset or out of range: 3.
       - key: EMAIL_CAMPAIGN_CAP_DAYS
         value: "3"
+      # Slice N4: the signing secret ("whsec_...") of the Resend webhook pointed at
+      # https://<api>/api/v1/webhooks/resend (events: delivered, bounced, complained, opened,
+      # clicked). Unset: the webhook refuses every message (503) and campaign reports show sends only.
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY_BASE

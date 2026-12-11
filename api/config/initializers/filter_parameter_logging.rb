@@ -59,5 +59,19 @@ Rails.application.config.filter_parameters += [
   # Member lists (slice N4): the CSV's text (emails, phone numbers) and an uploaded file, matched
   # exactly so other keys stay readable.
   /\Acsv\z/,
-  /\Afile\z/
+  /\Afile\z/,
+  # Resend's webhook body (slice N4): addresses, sender, subject, headers, tags, and the open,
+  # click, bounce and failure details (which can echo an address, an IP or a user agent).
+  "data.to",
+  "data.cc",
+  "data.bcc",
+  "data.reply_to",
+  "data.from",
+  "data.subject",
+  "data.headers",
+  "data.tags",
+  "data.open",
+  "data.click",
+  "data.bounce",
+  "data.failed"
 ]

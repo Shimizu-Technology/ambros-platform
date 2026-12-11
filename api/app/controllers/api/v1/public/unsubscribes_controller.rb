@@ -29,6 +29,9 @@ module Api
           return render_invalid if target.nil?
 
           MarketingUnsubscribe.unsubscribe!(target)
+          # Slice N4: counts the unsubscribe on the campaign whose email carried this link.
+          EmailCampaignRecipient.where(link_token_digest: EmailCampaignRecipient.token_digest(params[:token]), unsubscribed_at: nil)
+                                .update_all(unsubscribed_at: Time.current, updated_at: Time.current)
           render_page(:ok, "You’re unsubscribed", "You won’t get #{CHANNEL_WORDS.fetch(target.channel)} any more. You can turn them back on in Current Guam Rewards.")
         end
 

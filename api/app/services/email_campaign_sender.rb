@@ -266,6 +266,28 @@ module EmailCampaignSender
     { total: by_status.values.sum, by_status: by_status, skipped_by_reason: skipped }
   end
 
+  # The campaign report (slice N4, PR B): how many were sent, then what Resend's webhook reported
+  # for them, and who was skipped and why. Counts only, never a member.
+  def report(campaign)
+    rows = campaign.recipients
+    by_status = rows.group(:status).count
+    tracked = rows.pick(
+      Arel.sql("COUNT(delivered_at)"), Arel.sql("COUNT(opened_at)"), Arel.sql("COUNT(clicked_at)"),
+      Arel.sql("COUNT(unsubscribed_at)"), Arel.sql("COUNT(bounced_at)"), Arel.sql("COUNT(complained_at)")
+    ) || [ 0, 0, 0, 0, 0, 0 ]
+    {
+      sent: by_status.fetch("sent", 0),
+      delivered: tracked[0], opened: tracked[1], clicked: tracked[2], unsubscribed: tracked[3],
+      bounced: tracked[4], complained: tracked[5],
+      failed: by_status.fetch("failed", 0),
+      waiting: by_status.fetch("queued", 0) + by_status.fetch("sending", 0),
+      skipped: by_status.fetch("skipped", 0),
+      skipped_by_reason: rows.where(status: "skipped").group(:skip_reason).count.map do |reason, count|
+        { reason: reason, words: EmailCampaignRecipient::SKIP_WORDS.fetch(reason, reason), count: count }
+      end.sort_by { |row| -row[:count] }
+    }
+  end
+
   def audit_sent!(campaign)
     counts = counts(campaign)
     AuditLog.record!(actor: nil, actor_role: "system", action: "email_campaign.sent", target_type: "EmailCampaign",
