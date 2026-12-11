@@ -1,7 +1,8 @@
 require "rails_helper"
 
 # Slice N3 follow-up: the admin promotion and shop lists say how many members are waiting on
-# "Notify me", and how many were told (and emailed) once the notice went out.
+# "Notify me", and how many were told (and emailed) once the notice went out. Members, not rows, and
+# only emails the email service accepted.
 RSpec.describe "Admin Notify me counts", type: :request do
   let(:owner) { staff_with_roles!("owner") }
   let(:promotion) { create_promotion!(brands: [ promo_brand("spec-counts-lager") ], starts_at: 1.hour.from_now) }
@@ -16,9 +17,18 @@ RSpec.describe "Admin Notify me counts", type: :request do
       notify_interest!(create_active_member!(demo_phone(@phone)), target)
     end
     rows.first(told).each_with_index do |row, n|
-      row.update_columns(notified_at: Time.current, channels: n < emailed ? %w[in_app email] : %w[in_app])
+      told!(row, email: n < emailed ? "delivered" : nil)
     end
     rows.last(cancelled).each { |row| row.update_columns(cancelled_at: Time.current, cancel_reason: "member") }
+  end
+
+  # email: the delivery's status, or nil for in-app only.
+  def told!(row, email: nil)
+    row.update_columns(notified_at: Time.current, channels: email ? %w[in_app email] : %w[in_app])
+    return unless email
+
+    NotificationDelivery.create!(alert_kind: "notify_me", subject_type: "NotifyInterest", subject_id: row.id,
+                                 reference: row.public_reference).update_columns(status: email)
   end
 
   it "counts who's waiting and who was told on each promotion, in one list" do
@@ -30,6 +40,19 @@ RSpec.describe "Admin Notify me counts", type: :request do
     rows = response.parsed_body["promotions"].index_by { |row| row["id"] }
     expect(rows[promotion.id]["notify_me"]).to eq("waiting" => 2, "told" => 3, "emailed" => 1)
     expect(rows[quiet.id]["notify_me"]).to eq("waiting" => 0, "told" => 0, "emailed" => 0)
+  end
+
+  it "counts an email only once the email service took it, and a member told twice once" do
+    member = create_active_member!(demo_phone(240))
+    first = notify_interest!(member, item)
+    told!(first, email: "delivered")
+    # Sold out again, asked again, told again.
+    told!(notify_interest!(member, item), email: "delivered")
+    %w[failed queued skipped].each_with_index do |status, n|
+      told!(notify_interest!(create_active_member!(demo_phone(241 + n)), item), email: status)
+    end
+
+    expect(NotifyInterest.counts_for("reward_item", [ item.id ])[item.id]).to eq(waiting: 0, told: 4, emailed: 1)
   end
 
   it "hands back a frozen zero row for a target nobody asked about" do

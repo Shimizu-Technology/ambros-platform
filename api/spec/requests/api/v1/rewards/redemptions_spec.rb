@@ -495,7 +495,7 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
     it "sends one receipt with the 21+ responsibility line when the member gives an email, and stores no email" do
       sent = []
       RewardReceiptService.custom_sender = ->(envelope) { sent << envelope; { status: "delivered" } }
-      stub_env("PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live")
+      stub_env("PLATFORM_MODE" => "production", "EMAIL_DELIVERY_MODE" => "live", "MEMBER_EMAIL_FROM" => nil)
 
       redeem(pickup_params(hat, store, receipt_email: "member@example.test"))
       expect(response).to have_http_status(:created)
