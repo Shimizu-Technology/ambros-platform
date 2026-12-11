@@ -114,7 +114,9 @@ const row: AdminRewardRedemption = {
 function pickupsApi() {
   return {
     listRewardRedemptions: vi.fn(async (filters: { cursor?: string | null } = {}) => ({
-      reward_redemptions: filters.cursor ? [{ ...row, id: 10, confirmation_code: "CG-DEF234" }] : [row],
+      reward_redemptions: filters.cursor
+        ? [{ ...row, id: 10, confirmation_code: "CG-DEF234" }]
+        : [row],
       next_cursor: filters.cursor ? null : "page-2",
       status_counts: { pending_pickup: 2, fulfilled: 7, no_show: 1, cancelled: 0, expired: 0 },
       filter_items: [{ id: 1, title: "Synthetic Hat", kind: "merch" }],
@@ -267,7 +269,9 @@ describe("To send to stores (slice R5)", () => {
     expect(lines[1]!.textContent).toContain("Sent Dec 12");
 
     fireEvent.click(
-      within(lines[0]!).getByRole("button", { name: "Mark Synthetic Hat sent to Synthetic Store A" }),
+      within(lines[0]!).getByRole("button", {
+        name: "Mark Synthetic Hat sent to Synthetic Store A",
+      }),
     );
     await waitFor(() => expect(api.markPickListSent).toHaveBeenCalledWith(5, [11, 12], true));
     expect(await screen.findByText("Marked 2 pickups as sent to Synthetic Store A.")).toBeTruthy();
@@ -288,9 +292,11 @@ describe("To send to stores (slice R5)", () => {
   it("asks for the chosen range, prints, and shows no Sent buttons to read-only desk staff", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
     const api = {
-      getPickList: vi.fn().mockResolvedValue(
-        pickList({ can_mark_sent: false, store_choices: [{ id: 5, name: "Synthetic Store A" }] }),
-      ),
+      getPickList: vi
+        .fn()
+        .mockResolvedValue(
+          pickList({ can_mark_sent: false, store_choices: [{ id: 5, name: "Synthetic Store A" }] }),
+        ),
       markPickListSent: vi.fn(),
     } as unknown as AdminApiClient;
     render(<RewardPickListPanel api={api} />);
@@ -298,7 +304,9 @@ describe("To send to stores (slice R5)", () => {
     expect(within(store).queryByRole("button", { name: /Mark|Undo/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2099-01-07" } });
     await waitFor(() =>
-      expect(api.getPickList).toHaveBeenLastCalledWith(expect.objectContaining({ to: "2099-01-07" })),
+      expect(api.getPickList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ to: "2099-01-07" }),
+      ),
     );
     fireEvent.click(screen.getByRole("button", { name: "Print" }));
     expect(print).toHaveBeenCalledTimes(1);
@@ -312,7 +320,9 @@ describe("To send to stores (slice R5)", () => {
     } as unknown as AdminApiClient;
     render(<RewardPickListPanel api={api} />);
     expect(await screen.findByText(/Nothing to send for Sat, Dec 12/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Print" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Print" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });
 
@@ -353,7 +363,10 @@ describe("Pickup desk photo and sent badge (slice R5)", () => {
         store_fixed: true,
         store_id: 5,
         today: "2026-12-11",
-        pending: [deskPickup(), deskPickup({ id: 10, confirmation_code: "CG-DEF234", dispatched_at: null })],
+        pending: [
+          deskPickup(),
+          deskPickup({ id: 10, confirmation_code: "CG-DEF234", dispatched_at: null }),
+        ],
         done_today: [],
       }),
       lookupPickups: vi.fn().mockResolvedValue({ pickups: [deskPickup()] }),

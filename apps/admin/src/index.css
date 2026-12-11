@@ -163,8 +163,8 @@ summary:focus-visible {
   body:has(.pick-list-print) * {
     visibility: hidden;
   }
-  .pick-list-print,
-  .pick-list-print * {
+  body:has(.pick-list-print) .pick-list-print,
+  body:has(.pick-list-print) .pick-list-print * {
     visibility: visible;
   }
   .pick-list-print {

@@ -1,8 +1,4 @@
-import type {
-  AdminRewardItem,
-  AdminRewardRedemptionStatus,
-  AdminStaffPhoto,
-} from "../types/admin";
+import type { AdminRewardItem, AdminRewardRedemptionStatus, AdminStaffPhoto } from "../types/admin";
 import { currentMediaUrl } from "./siteLinks";
 
 // Slice R5 ("who got what"): the plain words and Guam times the Pickups list, the pick list, the
@@ -62,9 +58,11 @@ export function guamShortDate(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", { timeZone: GUAM, month: "short", day: "numeric" }).format(
-    date,
-  );
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: GUAM,
+    month: "short",
+    day: "numeric",
+  }).format(date);
 }
 
 /** The pickup desk's badge: whether the warehouse has sent the item to this store yet. */

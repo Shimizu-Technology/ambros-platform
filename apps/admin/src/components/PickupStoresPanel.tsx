@@ -21,7 +21,7 @@ import {
  * from the name on the server, so nobody types it. A store with pickups or staff can only be
  * hidden, never deleted; the server refuses the delete in plain words either way.
  */
-export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const EMPTY_STORE: AdminPickupStoreInput = {
   name: "",
@@ -310,8 +310,8 @@ export function PickupStoresPanel({
     <div className="space-y-4" data-testid="pickup-stores-panel">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-[15px] text-neutral-700">
-          Members pick one of these stores, then a pickup day and time. A store that has had
-          pickups can be hidden but not deleted, so its history stays.
+          Members pick one of these stores, then a pickup day and time. A store that has had pickups
+          can be hidden but not deleted, so its history stays.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button icon={<RefreshCw className="h-4 w-4" />} onClick={() => void load()}>
@@ -393,7 +393,11 @@ export function PickupStoresPanel({
                         </Button>
                         <Button
                           icon={
-                            store.active ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />
+                            store.active ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )
                           }
                           loading={busyId === store.id}
                           disabled={busyId !== null}

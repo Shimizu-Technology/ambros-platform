@@ -505,7 +505,8 @@ describe("RewardsShopView", () => {
         status: 422,
         error: "validation_failed",
         code: "pickup_store_in_use",
-        message: "This store has pickups or counter staff, so it can't be deleted. Hide it instead.",
+        message:
+          "This store has pickups or counter staff, so it can't be deleted. Hide it instead.",
       }),
     );
     fireEvent.click(await within(stores).findByRole("button", { name: "Delete Synthetic Store" }));

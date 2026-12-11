@@ -106,11 +106,7 @@ export function RewardsShopView({
           }
         />
       ) : tab === "stores" && canViewCatalog ? (
-        <PickupStoresPanel
-          api={api}
-          canManage={canManageCatalog}
-          onDirtyChange={setStoresDirty}
-        />
+        <PickupStoresPanel api={api} canManage={canManageCatalog} onDirtyChange={setStoresDirty} />
       ) : tab === "pickups" && canViewRedemptions ? (
         <RewardPickupsPanel
           key={pickupsKey}

@@ -4,7 +4,16 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDatePlus } from "../lib/guamDate";
 import { WAREHOUSE, guamDay, guamShortDate, photoSrc } from "../lib/rewardPickups";
 import type { AdminPickListLine, AdminPickListResponse, AdminPickListStore } from "../types/admin";
-import { Badge, Button, EmptyState, Field, InlineStatus, ListThumb, Select, TextInput } from "../ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Field,
+  InlineStatus,
+  ListThumb,
+  Select,
+  TextInput,
+} from "../ui";
 
 /**
  * "To send to stores" (slice R5): the warehouse's pick list. Waiting pickups for a day (or a few
@@ -239,7 +248,10 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
         {notice ? <InlineStatus tone="success">{notice}</InlineStatus> : null}
         {rowError ? <InlineStatus tone="error">{rowError}</InlineStatus> : null}
         {error ? (
-          <InlineStatus tone="error" action={<Button onClick={() => void load()}>Try again</Button>}>
+          <InlineStatus
+            tone="error"
+            action={<Button onClick={() => void load()}>Try again</Button>}
+          >
             {error}
           </InlineStatus>
         ) : null}
@@ -275,7 +287,10 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
                     <h3 className="text-lg font-semibold text-neutral-950">
                       {store.store.name}
                       {store.store.village ? (
-                        <span className="font-normal text-neutral-600"> · {store.store.village}</span>
+                        <span className="font-normal text-neutral-600">
+                          {" "}
+                          · {store.store.village}
+                        </span>
                       ) : null}
                     </h3>
                     <p className="text-sm text-neutral-700" data-testid="pick-list-store-summary">
@@ -290,9 +305,7 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
                       loading={busyKey === `store-${store.store.id}`}
                       loadingLabel="Saving…"
                       disabled={busyKey !== null}
-                      onClick={() =>
-                        void mark(store, allWaiting, true, `store-${store.store.id}`)
-                      }
+                      onClick={() => void mark(store, allWaiting, true, `store-${store.store.id}`)}
                     >
                       Mark all sent to {store.store.name}
                     </Button>

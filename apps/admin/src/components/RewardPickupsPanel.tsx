@@ -43,7 +43,7 @@ export interface PickupFilters {
   member: string;
 }
 
-export const EMPTY_FILTERS: PickupFilters = {
+const EMPTY_FILTERS: PickupFilters = {
   status: "pending_pickup",
   itemId: null,
   storeId: null,
@@ -53,7 +53,7 @@ export const EMPTY_FILTERS: PickupFilters = {
   member: "",
 };
 
-export function toApiFilters(filters: PickupFilters): AdminRewardRedemptionFilters {
+function toApiFilters(filters: PickupFilters): AdminRewardRedemptionFilters {
   return {
     status: filters.status || undefined,
     item_id: filters.itemId,
@@ -80,7 +80,9 @@ function timeline(r: AdminRewardRedemption): string[] {
     );
   if (r.expired_at) out.push(`Expired ${guamTime(r.expired_at)}`);
   if (r.status === "pending_pickup")
-    out.push(r.dispatched_at ? `Sent to store ${guamTime(r.dispatched_at)}` : "Not sent to the store yet");
+    out.push(
+      r.dispatched_at ? `Sent to store ${guamTime(r.dispatched_at)}` : "Not sent to the store yet",
+    );
   return out;
 }
 
@@ -284,22 +286,18 @@ export function RewardPickupsPanel({
           const selected = filters.status === chip.value;
           const count = chip.value ? (counts[chip.value as keyof typeof counts] ?? 0) : total;
           return (
-            <button
+            <Button
               key={chip.value || "all"}
-              type="button"
+              variant={selected ? "primary" : "secondary"}
               aria-pressed={selected}
+              className="snap-start"
               onClick={() => change({ status: chip.value })}
-              className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-lg border px-4 text-[15px] font-semibold ${
-                selected
-                  ? "border-ink bg-ink text-white"
-                  : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
-              }`}
             >
               {chip.label}{" "}
-              <span className="text-sm font-medium tabular-nums opacity-75">
+              <span className="text-sm font-medium tabular-nums opacity-80">
                 {data ? count : "…"}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
