@@ -112,7 +112,13 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
           required: true,
         },
         { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
-        { key: "job_shift", label: "Which shift?", field_type: "select", options: ["Day", "Night"], required: false },
+        {
+          key: "job_shift",
+          label: "Which shift?",
+          field_type: "select",
+          options: ["Day", "Night"],
+          required: false,
+        },
       ],
     };
     const current: PublicJobDetail = {
@@ -128,7 +134,13 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
         },
         { key: "job_notes", label: "Anything else?", field_type: "text", required: false },
         // "Night" was renamed: the old choice must not stay picked behind an empty dropdown.
-        { key: "job_shift", label: "Which shift?", field_type: "select", options: ["Day", "Evening"], required: false },
+        {
+          key: "job_shift",
+          label: "Which shift?",
+          field_type: "select",
+          options: ["Day", "Evening"],
+          required: false,
+        },
       ],
     };
     const posted: Array<Record<string, unknown>> = [];
@@ -188,7 +200,9 @@ describe("JobApplyPage when HR changed the questions (form_version)", () => {
     );
     expect(posted[0]).toMatchObject({ answers: expect.objectContaining({ job_shift: "Night" }) });
     expect((screen.getByLabelText(/Which shift/i) as HTMLSelectElement).value).toBe("");
-    expect((screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      (screen.getByRole("button", { name: /Submit Application/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
     vi.unstubAllGlobals();
   });
 });

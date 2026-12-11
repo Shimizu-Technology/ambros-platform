@@ -473,7 +473,10 @@ export function JobApplyPage({
         if (oldTypes.get(field.key) !== field.field_type || !(field.key in current)) continue;
         const value = current[field.key]!;
         // A choice that was removed or renamed is dropped, so the dropdown asks again.
-        if (field.field_type === "select" && !(typeof value === "string" && (field.options ?? []).includes(value))) {
+        if (
+          field.field_type === "select" &&
+          !(typeof value === "string" && (field.options ?? []).includes(value))
+        ) {
           continue;
         }
         kept[field.key] = value;
