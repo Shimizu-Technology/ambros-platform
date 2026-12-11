@@ -69,6 +69,14 @@ for (const width of [390, 1280]) {
     const noShow = card.getByRole("button", { name: "No-show" });
     const collect = card.getByRole("button", { name: "Mark collected" });
     const today = page.getByRole("heading", { name: /^Today at / });
+    // The whole card on screen first (the photo and badges make it taller on a phone), so the
+    // click below can't scroll the page and every "before" is measured where it will stay. The
+    // photo box has a fixed size and the badge line is always there, so nothing loads in late.
+    await noShow.scrollIntoViewIfNeeded();
+    await expect(card.getByTestId("pickup-photo")).toHaveCSS(
+      "height",
+      width < 640 ? "64px" : "96px",
+    );
     const cardBefore = (await card.boundingBox())!;
     const noShowBefore = (await noShow.boundingBox())!;
     const collectBefore = (await collect.boundingBox())!;

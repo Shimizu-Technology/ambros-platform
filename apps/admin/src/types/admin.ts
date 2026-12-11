@@ -1608,7 +1608,21 @@ export interface AdminRewardItem {
   prize_content_attested: boolean;
   /** Whether Current Guam's shop shows it now (shown, and not a sample in production). */
   publicly_visible?: boolean;
+  /** Slice R5: what members did with it (the list sends it; a single save may too). */
+  activity?: AdminRewardItemActivity;
   updated_at: string;
+}
+
+/**
+ * What members did with an item. `redeemed`: pickups waiting or collected (not cancelled, expired
+ * or no-show); `waiting`: still to be collected; `entries`/`entrants`: a prize drawing's entries.
+ */
+export interface AdminRewardItemActivity {
+  redeemed: number;
+  waiting: number;
+  picked_up: number;
+  entries: number;
+  entrants: number;
 }
 
 export interface AdminRewardItemInput {
@@ -1687,11 +1701,17 @@ export interface AdminPickupStore {
   pickup_weekdays: number[];
   sort_order: number;
   active: boolean;
+  /** Slice R5: pickups waiting there now, and the active counter staff assigned to it. */
+  waiting_pickups?: number;
+  staff_count?: number;
+  /** Has pickups or staff, so it can only be hidden, never deleted. */
+  in_use?: boolean;
 }
 
+/** The server makes a new store's web address (slug) from its name; staff never type it. */
 export type AdminPickupStoreInput = Pick<
   AdminPickupStore,
-  "slug" | "name" | "village" | "address" | "hours_text" | "pickup_weekdays" | "active"
+  "name" | "village" | "address" | "hours_text" | "pickup_weekdays" | "active"
 >;
 
 export interface AdminPickupStoresResponse {
@@ -1706,7 +1726,7 @@ export interface AdminRewardRedemption {
   kind: "pickup" | "raffle_entry";
   status: "pending_pickup" | "fulfilled" | "cancelled" | "expired" | "entered" | "no_show";
   member_reference: string;
-  item: { id: number; slug: string; title: string };
+  item: { id: number; slug: string; title: string; image?: AdminStaffPhoto };
   selected_size: string | null;
   entries: number;
   points_spent: number;
@@ -1719,12 +1739,76 @@ export interface AdminRewardRedemption {
   expired_at: string | null;
   collected_at?: string | null;
   no_show_at?: string | null;
+  /** Internal: when the warehouse marked it sent to the store. Members never see this. */
+  dispatched_at?: string | null;
   created_at: string;
+}
+
+/** An item photo on the staff screens: `url` (a chosen photo) or an older `path` on Current's site. */
+export interface AdminStaffPhoto {
+  url: string | null;
+  path: string | null;
+  alt: string;
+}
+
+export type AdminRewardRedemptionStatus = AdminRewardRedemption["status"];
+
+/** The Pickups list's filters (slice R5). Dates are Guam days, YYYY-MM-DD, by booked date. */
+export interface AdminRewardRedemptionFilters {
+  status?: string;
+  q?: string;
+  item_id?: number | null;
+  store_id?: number | null;
+  from?: string;
+  to?: string;
+  /** An exact member code, CGR-XXXXXXXXXX. */
+  member?: string;
+  cursor?: string | null;
 }
 
 export interface AdminRewardRedemptionsResponse {
   reward_redemptions: AdminRewardRedemption[];
   can_manage: boolean;
+  /** The next page's cursor; null on the last page. */
+  next_cursor?: string | null;
+  /** Rows per status under the other filters, for the status chips. */
+  status_counts?: Partial<Record<AdminRewardRedemptionStatus, number>>;
+  /** First page only: the item and store filter choices. */
+  filter_items?: { id: number; title: string; kind: "merch" | "raffle" }[];
+  filter_stores?: { id: number; name: string }[];
+  platform_mode?: string;
+}
+
+/** One item and size on the warehouse pick list, for one store. */
+export interface AdminPickListLine {
+  item: { id: number; title: string; image: AdminStaffPhoto };
+  size: string | null;
+  count: number;
+  sent_count: number;
+  waiting_count: number;
+  pickup_dates: string[];
+  /** The pickups not sent yet, and the ones already sent. */
+  waiting_ids: number[];
+  sent_ids: number[];
+  last_sent_at: string | null;
+}
+
+export interface AdminPickListStore {
+  store: { id: number; name: string; village: string | null };
+  total: number;
+  sent: number;
+  lines: AdminPickListLine[];
+}
+
+/** GET /admin/reward_pick_list: "To send to stores". */
+export interface AdminPickListResponse {
+  from: string;
+  to: string;
+  today: string;
+  stores: AdminPickListStore[];
+  store_choices: { id: number; name: string }[];
+  can_mark_sent: boolean;
+  platform_mode?: string;
 }
 
 /** One pickup at the Rewards pickup desk (p2.07): only what the counter needs. */
@@ -1735,6 +1819,10 @@ export interface PickupDeskPickup {
   /** Masked, for example "CGR-•••••3XQ". Never a phone number or email. */
   member_reference: string;
   item_title: string;
+  /** Slice R5: the item's photo, to match it on the shelf. */
+  item_image?: AdminStaffPhoto;
+  /** When the warehouse sent it to this store (null: not sent yet). */
+  dispatched_at?: string | null;
   selected_size: string | null;
   pickup_store: { id: number; name: string } | null;
   pickup_date: string | null;
@@ -1767,6 +1855,7 @@ export interface PickupDeskResponse {
   today: string;
   pending?: PickupDeskPickup[];
   done_today?: PickupDeskPickup[];
+  platform_mode?: string;
 }
 
 export type PickupDeskLookup = { storeId: number | null } & (

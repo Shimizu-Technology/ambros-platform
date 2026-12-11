@@ -23,6 +23,7 @@ import {
   type ItemFormErrors,
 } from "../lib/rewardItemForm";
 import { currentMediaUrl, recordPages } from "../lib/siteLinks";
+import { activityWords } from "../lib/rewardPickups";
 import type { AdminRewardItem, AdminRewardItemsResponse } from "../types/admin";
 import {
   Badge,
@@ -303,6 +304,8 @@ interface RewardItemsPanelProps {
   canManage: boolean;
   /** Tells the screen whether the editor holds unsaved changes (it asks before switching tabs). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Opens the Pickups list filtered to this item (slice R5); left out without access to it. */
+  onShowPickups?: (itemId: number, status: string) => void;
 }
 
 /** What to do once staff confirm they're leaving unsaved changes. */
@@ -314,7 +317,12 @@ type Leave =
  * Overview's low-stock highlight, a quick relative restock, and the item editor with its live
  * member preview. Unsaved edits are never dropped without asking.
  */
-export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsPanelProps) {
+export function RewardItemsPanel({
+  api,
+  canManage,
+  onDirtyChange,
+  onShowPickups,
+}: RewardItemsPanelProps) {
   const [data, setData] = useState<AdminRewardItemsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -750,6 +758,14 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                         </span>
                         {item.sizes.length ? ` · ${item.sizes.join("/")}` : ""}
                       </p>
+                      {activityWords(item) ? (
+                        <p
+                          className="text-sm font-medium text-neutral-800 tabular-nums"
+                          data-testid="reward-item-activity"
+                        >
+                          {activityWords(item)}
+                        </p>
+                      ) : null}
                       <div className="flex flex-wrap gap-1.5">
                         {out ? <Badge tone="danger">Out of stock</Badge> : null}
                         {low && !out ? <Badge tone="warning">Running low</Badge> : null}
@@ -776,6 +792,17 @@ export function RewardItemsPanel({ api, canManage, onDirtyChange }: RewardItemsP
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-[68px]">
+                    {onShowPickups && (item.activity?.redeemed || item.activity?.entries) ? (
+                      <Button
+                        variant="quiet"
+                        onClick={() =>
+                          onShowPickups(item.id, item.kind === "raffle" ? "entered" : "")
+                        }
+                        aria-label={`See who got ${item.title}`}
+                      >
+                        See who got it
+                      </Button>
+                    ) : null}
                     {manage ? (
                       <>
                         <Button

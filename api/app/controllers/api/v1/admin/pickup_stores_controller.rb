@@ -3,7 +3,11 @@ module Api
     module Admin
       # Current Guam Rewards pickup stores (p2.06, spec §3 pickup_stores), managed with the catalog
       # under `current.rewards_catalog` (view for reads, manage for writes; everyone else 403).
-      # A store with redemptions or staff assignments can't be deleted (422): turn it off instead.
+      # A store with redemptions or staff assignments can't be deleted (422): hide it instead.
+      #
+      # Slice R5: each store carries its waiting pickups and the counter staff assigned to it, from
+      # two grouped queries for the whole list. Staff never type a slug: a new store gets one made
+      # from its name (PickupStore.slug_from_name).
       class PickupStoresController < BaseController
         # A pickup_weekdays value that isn't a flat list of scalars (e.g. [[1]]) would otherwise be
         # dropped by strong params and leave the old schedule in place with a 200.
@@ -13,8 +17,10 @@ module Api
         before_action :set_store, only: %i[update destroy]
 
         def index
+          stores = PickupStore.ordered.to_a
+          usage = self.class.usage_counts(stores.map(&:id))
           render json: {
-            pickup_stores: PickupStore.ordered.map { |store| serialize(store) },
+            pickup_stores: stores.map { |store| serialize(store, usage: usage) },
             pickup_windows: RewardShopPayload.pickup_windows,
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
@@ -33,7 +39,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render_validation_error(nil, message: "A store with that slug already exists.", details: { slug: [ "has already been taken" ] })
+          render_duplicate_slug
         end
 
         def update
@@ -51,7 +57,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render_validation_error(nil, message: "A store with that slug already exists.", details: { slug: [ "has already been taken" ] })
+          render_duplicate_slug
         end
 
         # In-use check and delete under the store row lock (PickupStoreRemoval).
@@ -63,7 +69,8 @@ module Api
           when :not_found
             render json: { error: "not_found", code: "pickup_store_not_found", message: "Store not found." }, status: :not_found
           else
-            render_validation_error(nil, message: "This store has pickups or staff assigned. Turn it off instead of deleting it.",
+            render_validation_error(nil, message: "This store has pickups or counter staff, so it can't be deleted. " \
+                                                  "Hide it instead: members stop seeing it, and its history stays.",
                                          details: { base: [ "is in use" ] }, code: "pickup_store_in_use")
           end
         end
@@ -97,10 +104,51 @@ module Api
           attrs
         end
 
-        def serialize(store)
+        # { store_id => { waiting:, pickups:, staff:, in_use: } }, from two grouped queries for any
+        # number of stores. waiting: pickups waiting there now; pickups: every pickup ever booked
+        # there; staff: active staff assigned to the store; in_use: any pickup or any assignment
+        # (active or not), which keeps the store from being deleted.
+        def self.usage_counts(store_ids)
+          return {} if store_ids.empty?
+
+          pickups = RewardRedemption.where(pickup_store_id: store_ids).group(:pickup_store_id).pluck(
+            :pickup_store_id, Arel.sql("COUNT(*) FILTER (WHERE status = 'pending_pickup')"), Arel.sql("COUNT(*)")
+          ).to_h { |id, waiting, total| [ id, [ waiting, total ] ] }
+          staff = StaffRoleAssignment.joins(:staff_user).where(pickup_store_id: store_ids).group(:pickup_store_id).pluck(
+            :pickup_store_id, Arel.sql("COUNT(*)"),
+            Arel.sql("COUNT(DISTINCT staff_role_assignments.staff_user_id) FILTER (WHERE staff_users.deactivated_at IS NULL)")
+          ).to_h { |id, assigned, active| [ id, [ assigned, active ] ] }
+          store_ids.index_with do |id|
+            waiting, total = pickups.fetch(id, [ 0, 0 ])
+            assigned, active = staff.fetch(id, [ 0, 0 ])
+            { waiting: waiting, pickups: total, staff: active, in_use: total.positive? || assigned.positive? }
+          end
+        end
+
+        def serialize(store, usage: nil)
+          usage ||= self.class.usage_counts([ store.id ])
+          counts = usage.fetch(store.id)
           RewardShopPayload.store(store).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
                                                active: store.active, is_sample: store.is_sample,
-                                               updated_at: store.updated_at.iso8601)
+                                               waiting_pickups: counts[:waiting], staff_count: counts[:staff],
+                                               in_use: counts[:in_use], updated_at: store.updated_at.iso8601)
+        end
+
+        # A web address another store already has (two saves racing past the uniqueness check). A
+        # slug staff typed (older clients) keeps the error on the slug; otherwise it is about the
+        # name the address was made from, since the screen never shows the slug.
+        def render_duplicate_slug
+          if store_source[:slug].present?
+            render_validation_error(nil, message: "Another store already uses that web address. Pick a different one.",
+                                         details: { slug: [ "is already used by another store" ] })
+          else
+            render_validation_error(nil, message: "Another store was saved with this name at the same moment. Save again.",
+                                         details: { name: [ "was just used by another store" ] })
+          end
+        end
+
+        def store_source
+          params[:pickup_store].is_a?(ActionController::Parameters) ? params[:pickup_store] : params
         end
 
         def audit!(action, store, metadata)

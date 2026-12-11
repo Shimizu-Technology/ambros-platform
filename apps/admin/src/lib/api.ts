@@ -73,7 +73,9 @@ import type {
   AdminRewardItemRestockResponse,
   AdminRewardItemsResponse,
   AdminRewardRedemption,
+  AdminRewardRedemptionFilters,
   AdminRewardRedemptionsResponse,
+  AdminPickListResponse,
   PickupDeskActionResponse,
   PickupDeskLookup,
   PickupDeskPickup,
@@ -131,6 +133,20 @@ export interface AdminDownloadedDocumentBlob {
 }
 
 export type TokenProvider = () => Promise<string | null>;
+
+/** The Pickups list's filters as a query string (empty filters left out). */
+export function redemptionQuery(filters: AdminRewardRedemptionFilters): string {
+  const params = new URLSearchParams();
+  if (filters.status) params.set("status", filters.status);
+  if (filters.q) params.set("q", filters.q);
+  if (filters.item_id) params.set("item_id", String(filters.item_id));
+  if (filters.store_id) params.set("store_id", String(filters.store_id));
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (filters.member) params.set("member", filters.member);
+  if (filters.cursor) params.set("cursor", filters.cursor);
+  return params.toString();
+}
 
 /** The code a storage upload fails with when the person stopped it (not a real error). */
 export const UPLOAD_ABORTED_CODE = "upload_aborted";
@@ -482,11 +498,26 @@ export interface AdminApiClient {
     payload: Partial<AdminPickupStoreInput>,
   ) => Promise<{ pickup_store: AdminPickupStore }>;
   deletePickupStore: (id: number) => Promise<{ deleted: boolean; id: number }>;
-  listRewardRedemptions: (filters?: {
-    status?: string;
-    q?: string;
-  }) => Promise<AdminRewardRedemptionsResponse>;
+  listRewardRedemptions: (
+    filters?: AdminRewardRedemptionFilters,
+  ) => Promise<AdminRewardRedemptionsResponse>;
+  /** The same filtered list as a CSV file (masked member codes only); every download is logged. */
+  exportRewardRedemptions: (
+    filters?: AdminRewardRedemptionFilters,
+  ) => Promise<AdminDownloadedDocumentBlob>;
   cancelRewardRedemption: (id: number) => Promise<{ reward_redemption: AdminRewardRedemption }>;
+  /** The warehouse's "To send to stores" list for a Guam day or range (slice R5). */
+  getPickList: (range: {
+    from: string;
+    to?: string;
+    storeId?: number | null;
+  }) => Promise<AdminPickListResponse>;
+  /** Marks pickups at one store as sent from the warehouse (or takes the mark off). */
+  markPickListSent: (
+    storeId: number,
+    redemptionIds: number[],
+    sent: boolean,
+  ) => Promise<{ changed: number; sent: boolean }>;
   /** The Rewards pickup desk (p2.07): stores, and that store's pending and done-today pickups. */
   getPickupDesk: (storeId?: number | null) => Promise<PickupDeskResponse>;
   /** By pickup code or member reference (`code`), or by phone number (`phone`, never echoed). */
@@ -1190,14 +1221,29 @@ export function createAdminApiClient(
         method: "DELETE",
       }),
     listRewardRedemptions: (filters = {}) => {
-      const params = new URLSearchParams();
-      if (filters.status) params.set("status", filters.status);
-      if (filters.q) params.set("q", filters.q);
-      const query = params.toString();
+      const query = redemptionQuery(filters);
       return request<AdminRewardRedemptionsResponse>(
         `/api/v1/admin/reward_redemptions${query ? `?${query}` : ""}`,
       );
     },
+    exportRewardRedemptions: (filters = {}) => {
+      const query = redemptionQuery({ ...filters, cursor: null });
+      return requestBlob(
+        `/api/v1/admin/reward_redemptions/export.csv${query ? `?${query}` : ""}`,
+        "rewards-pickups.csv",
+      );
+    },
+    getPickList: ({ from, to, storeId }) => {
+      const params = new URLSearchParams({ from });
+      if (to) params.set("to", to);
+      if (storeId) params.set("store_id", String(storeId));
+      return request<AdminPickListResponse>(`/api/v1/admin/reward_pick_list?${params.toString()}`);
+    },
+    markPickListSent: (storeId, redemptionIds, sent) =>
+      request<{ changed: number; sent: boolean }>("/api/v1/admin/reward_pick_list/sent", {
+        method: "POST",
+        body: JSON.stringify({ store_id: storeId, redemption_ids: redemptionIds, sent }),
+      }),
     cancelRewardRedemption: (id) =>
       request<{ reward_redemption: AdminRewardRedemption }>(
         `/api/v1/admin/reward_redemptions/${id}/cancel`,

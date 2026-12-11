@@ -9,6 +9,8 @@ export interface ListThumbProps {
   fit?: "cover" | "contain";
   /** Read aloud in place of the placeholder; null when a visible badge on the row already says it. */
   emptyLabel?: string | null;
+  /** "eager" where the page is printed (a lazy picture below the fold can print blank). */
+  loading?: "lazy" | "eager";
   "data-testid"?: string;
 }
 
@@ -21,6 +23,7 @@ export function ListThumb({
   src,
   fit = "cover",
   emptyLabel = "No photo yet",
+  loading = "lazy",
   ...rest
 }: ListThumbProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -38,7 +41,7 @@ export function ListThumb({
         <img
           src={shown}
           alt=""
-          loading="lazy"
+          loading={loading}
           onError={() => setFailedSrc(shown)}
           className={cx("h-full w-full", fit === "contain" ? "object-contain" : "object-cover")}
         />

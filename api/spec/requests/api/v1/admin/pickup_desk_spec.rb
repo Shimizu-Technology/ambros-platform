@@ -45,7 +45,7 @@ RSpec.describe "Admin pickup desk", type: :request do
   end
 
   DESK_KEYS = %w[
-    id confirmation_code status member_reference item_title selected_size pickup_store pickup_date
+    id confirmation_code status member_reference item_title item_image dispatched_at selected_size pickup_store pickup_date
     pickup_window_label pickup_window_ends_at window_over expires_at collected_at collected_by
     no_show_at no_show_by cancelled_at expired_at
   ].freeze
