@@ -94,7 +94,8 @@ export function EventDetailPage({
     return (
       <section
         data-testid="event-detail-loading"
-        className="ambros-wrap page-top pb-16 space-y-4"
+        // A screen tall so the footer starts below the fold and doesn't jump when the page loads.
+        className="ambros-wrap page-top pb-16 space-y-4 min-h-[100svh]"
         role="status"
         aria-live="polite"
       >

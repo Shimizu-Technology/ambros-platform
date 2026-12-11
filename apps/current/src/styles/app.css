@@ -1582,8 +1582,9 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .viewas[aria-checked="true"] .sw::after {
   transform: translateX(14px);
 }
+/* Muted by color, not opacity: faded ink fell under 4.5:1 on white. */
 .viewas .k2 {
-  opacity: 0.65;
+  color: var(--muted);
 }
 
 /* Sheet (bottom sheet on phones; side sheet on desktop) */

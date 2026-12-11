@@ -1,0 +1,49 @@
+{
+  "about": "Mobile performance runs that don't reach 95 yet (p3.02). Each may not drop below its floor (the score measured locally and in CI when it was added, minus 2 for runner noise); every other run, and every category besides mobile performance, must reach 95. Remove an entry once its run reaches 95 (the runner says so). Each 'why' names what holds it back.",
+  "gaps": {
+    "ambros / cold mobile": {
+      "performance": 89,
+      "why": "LCP is the hero heading React draws over the prerendered one, so it waits on the 210 KB app bundle and the Fraunces upright and italic fonts."
+    },
+    "ambros /brands cold mobile": {
+      "performance": 89,
+      "why": "The directory is drawn by the app after the brands API answers: bundle, then API, then fonts."
+    },
+    "ambros /about cold mobile": {
+      "performance": 89,
+      "why": "Same as the homepage: app-drawn heading, both Fraunces cuts on the critical path."
+    },
+    "ambros /careers cold mobile": {
+      "performance": 91,
+      "why": "App-drawn after the jobs API answers; the markdown renderer for job text ships in the main bundle."
+    },
+    "ambros /events/synthetic-community-cleanup cold mobile": {
+      "performance": 92,
+      "why": "App-drawn after the event API answers."
+    },
+    "current / cold mobile": {
+      "performance": 90,
+      "why": "LCP is the Drop hero photo: 175 KB bundle, then the promotions API, then the photo. Needs the hero discovered earlier (DropScreen, motion pass) or the feed in the HTML."
+    },
+    "current / member mobile": {
+      "performance": 90,
+      "why": "As cold, plus the session restore before the Drop settles."
+    },
+    "current /rewards cold mobile": {
+      "performance": 90,
+      "why": "App-drawn ladder heading after the bundle and both font families (latin-ext for names like Fōkai)."
+    },
+    "current /rewards member mobile": {
+      "performance": 90,
+      "why": "As cold, plus the session restore."
+    },
+    "current /promos/synthetic-promo-1 cold mobile": {
+      "performance": 90,
+      "why": "Promo landing drawn after the bundle and the promotion API; markdown rules renderer is in the main bundle (PromoSheet, motion pass)."
+    },
+    "current /promos/synthetic-promo-1 member mobile": {
+      "performance": 90,
+      "why": "As cold, plus the session restore."
+    }
+  }
+}

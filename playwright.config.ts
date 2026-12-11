@@ -10,6 +10,8 @@ export default defineConfig({
   // admin specs under playwright.admin.config.ts against the admin harness.
   testIgnore: /(current|admin)-.*\.spec\.ts$/,
   fullyParallel: false,
+  // A stray test.only would silently skip the rest of the suite in CI (p3.02).
+  forbidOnly: Boolean(process.env.CI),
   workers: 1,
   retries: 0,
   timeout: 30_000,

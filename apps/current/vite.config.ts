@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
+import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
@@ -71,6 +72,32 @@ function previewHeadersFromBuild(): Plugin {
         next();
       });
     },
+  };
+}
+
+/**
+ * Opens the connections to the media and API hosts while the app bundle downloads: the Drop's
+ * hero photo and the feeds come from there, and on a phone each new host costs a round trip.
+ */
+function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
+  const media = originOf(env.VITE_MEDIA_BASE_URL) ?? originOf(PREVIEW_MEDIA_BASE_URL);
+  const api = originOf(env.VITE_API_BASE_URL);
+  return {
+    name: "current-origin-hints",
+    transformIndexHtml: () => [
+      ...(media
+        ? [{ tag: "link", attrs: { rel: "preconnect", href: media }, injectTo: "head" as const }]
+        : []),
+      ...(api
+        ? [
+            {
+              tag: "link",
+              attrs: { rel: "preconnect", href: api, crossorigin: "" },
+              injectTo: "head" as const,
+            },
+          ]
+        : []),
+    ],
   };
 }
 
@@ -144,6 +171,14 @@ export default defineConfig(({ mode }) => {
       // After the indexability plugin, whose closeBundle writes dist/_headers first.
       createCspPlugin(csp),
       previewHeadersFromBuild(),
+      // The latin cuts every screen paints with; the latin-ext files stay on demand.
+      createFontPreloadPlugin({
+        patterns: [
+          /^oswald-latin-wght-normal-.*\.woff2$/,
+          /^schibsted-grotesk-latin-wght-normal-.*\.woff2$/,
+        ],
+      }),
+      originHintsPlugin(env),
       {
         // Absolute URLs for the default "21+ · Enjoy responsibly" OG card.
         name: "current-site-url",

@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
+import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 import {
   renderAppShellMain,
   renderPrerenderHero,
@@ -120,6 +121,10 @@ export default defineConfig(({ mode }) => {
       react(),
       prerenderHeroPlugin(env, platformMode),
       tailwindcss(),
+      // Every page sets headings in Fraunces and labels in Oswald; the italic cut stays lazy.
+      createFontPreloadPlugin({
+        patterns: [/^fraunces-latin-opsz-normal-.*\.woff2$/, /^oswald-latin-500-normal-.*\.woff2$/],
+      }),
       createIndexabilityPlugin({ appName: "apps/ambros" }),
       // Spec v8 §4.0: no age gate on Ambros, so no gated route shells and no gate scripts.
       // The CSP still blocks inline script: script-src lists only exact build hashes.

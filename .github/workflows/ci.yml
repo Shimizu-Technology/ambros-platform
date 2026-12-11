@@ -65,9 +65,21 @@ jobs:
         working-directory: api
         run: bundle exec rails db:prepare
 
+      # Every spec runs, RBAC, compliance, fail-closed and concurrency included (no tag filters),
+      # and a skipped or pending example fails the job (p3.02).
       - name: Run RSpec
         working-directory: api
-        run: bundle exec rspec
+        run: mkdir -p tmp && bundle exec rspec --format progress --format json --out tmp/rspec.json
+
+      - name: Fail on skipped or pending specs
+        working-directory: api
+        run: |
+          ruby -rjson -e '
+            report = JSON.parse(File.read("tmp/rspec.json", encoding: "UTF-8"))
+            pending = report["examples"].select { |e| e["status"] == "pending" }
+            pending.each { |e| puts "#{e["file_path"]}:#{e["line_number"]} #{e["full_description"]}: #{e["pending_message"]}" }
+            abort "#{pending.size} skipped or pending example(s)" if pending.any?
+            puts "#{report["summary"]["example_count"]} examples, none skipped"'
 
       - name: Run RuboCop
         working-directory: api
@@ -227,6 +239,47 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  lighthouse:
+    name: Lighthouse ≥ 95 (Ambros & Current Guam, mobile & desktop)
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    # Pinned: Playwright's --with-deps can't install its font packages on the ubuntu-26.04 image (Dec 2026).
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.9.0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Lighthouse drives Playwright's Chromium (puppeteer-core), so no second browser download.
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Typecheck the Lighthouse runner
+        run: pnpm exec tsc -p e2e/lighthouse/tsconfig.json
+
+      - name: Build both preview apps against the synthetic API and run Lighthouse
+        run: pnpm test:lighthouse
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-results
+          path: lighthouse-results/
+          retention-days: 14
+
   secret-scan:
     name: Secret Scan (Gitleaks)
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
@@ -263,6 +316,9 @@ jobs:
 
       - name: Run structural public hygiene checks (all PRs including forks)
         run: node scripts/check-public-hygiene.mjs
+
+      - name: No unjustified skipped, focused or parked tests (RSpec, Playwright, Vitest)
+        run: node scripts/check-test-skips.mjs
 
       - name: Run maintainer-only denylist hygiene check
         if: >-

@@ -1235,9 +1235,14 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect((await screen.findByTestId("member-notice")).textContent).toContain(
       "Current Guam added 5 points (goodwill).",
     );
-    expect(
-      JSON.parse(window.localStorage.getItem("cg_member_seen_v3")!)["CGR-SYNTHETIC2"],
-    ).toMatchObject({ id: 11 });
+    // MemberNotice records the notice in an effect after the commit that put it on screen. The
+    // notice arrives from a promise, outside act(), so that effect can run a task after findBy
+    // sees the DOM (more often under StrictMode's double render): wait for the write.
+    await waitFor(() =>
+      expect(
+        JSON.parse(window.localStorage.getItem("cg_member_seen_v3") ?? "{}")["CGR-SYNTHETIC2"],
+      ).toMatchObject({ id: 11 }),
+    );
   });
 
   it("never shows one member's history to the next member on the same phone (slice M5)", async () => {

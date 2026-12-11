@@ -370,8 +370,7 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
     end
 
     it "lists exactly the intended differences: marketing gains ambros.homepage and needs two-step sign-in " \
-       "(QR batches, slice Q6), island managers their own uploads",
-       skip: (ParityStaff::MIGRATED ? false : "the golden file is recorded before the migration") do
+       "(QR batches, slice Q6), island managers their own uploads" do
       widened = ParityStaff::INTENDED_DIFFERENCES.flat_map do |persona, rows|
         rows.map { |key, entry| [ persona, key, golden.dig(persona, key, "status"), entry["status"] ] }
       end

@@ -118,7 +118,7 @@ RSpec.describe "Admin media rights and approval", type: :request do
       expect(body["supplier_approved_at"]).to be_present
       expect(crate.reload.supplier_approved_by_staff_user_id).to eq(marketing.id)
 
-      entry = AuditLog.where(action: "media_asset.supplier_approved", target_id: crate.id).sole
+      entry = AuditLog.where(action: "media_asset.supplier_approved", target_type: "MediaAsset", target_id: crate.id.to_s).sole
       expect(entry.metadata_json).to eq("with_note" => true)
       expect(AuditLogPresenter.present([ entry ]).first[:summary]).to include("recorded the supplier's approval of the photo")
 
@@ -147,7 +147,7 @@ RSpec.describe "Admin media rights and approval", type: :request do
         end
         expect(approved.reload.supplier_approved_at).to be_present
         expect(approved.license_status).to eq("licensed")
-        expect(AuditLog.where(target_id: approved.id.to_s)).to be_empty
+        expect(AuditLog.where(target_type: "MediaAsset", target_id: approved.id.to_s)).to be_empty
       end
 
       it "audits taking it back, said outright" do
@@ -155,8 +155,8 @@ RSpec.describe "Admin media rights and approval", type: :request do
                                                              headers: staff_headers(marketing)
         expect(response).to have_http_status(:ok)
         expect(approved.reload.supplier_approved_at).to be_nil
-        expect(AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_id: approved.id.to_s).count).to eq(1)
-        updated = AuditLog.where(action: "media_asset.updated", target_id: approved.id.to_s).sole
+        expect(AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_type: "MediaAsset", target_id: approved.id.to_s).count).to eq(1)
+        updated = AuditLog.where(action: "media_asset.updated", target_type: "MediaAsset", target_id: approved.id.to_s).sole
         expect(updated.metadata_json["updated_fields"])
           .to include("supplier_approved_at", "supplier_approved_by_staff_user_id", "supplier_approval_note")
       end
@@ -166,9 +166,9 @@ RSpec.describe "Admin media rights and approval", type: :request do
                                                              headers: staff_headers(marketing)
         expect(response).to have_http_status(:ok)
         expect(approved.reload.supplier_approved_at).to be_nil
-        withdrawn = AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_id: approved.id.to_s).sole
+        withdrawn = AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_type: "MediaAsset", target_id: approved.id.to_s).sole
         expect(AuditLogPresenter.present([ withdrawn ]).first[:summary]).to include("took back the supplier's approval of the photo")
-        updated = AuditLog.where(action: "media_asset.updated", target_id: approved.id.to_s).sole
+        updated = AuditLog.where(action: "media_asset.updated", target_type: "MediaAsset", target_id: approved.id.to_s).sole
         expect(updated.metadata_json["updated_fields"]).to include("license_status", "supplier_approved_at")
       end
     end

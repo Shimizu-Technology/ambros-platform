@@ -18,3 +18,4 @@ api/config/credentials/*.key
 api/tmp/
 api/log/
 packages/age-gate/src/styles.generated.ts
+lighthouse-results/
