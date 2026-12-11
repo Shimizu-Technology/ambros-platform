@@ -34,7 +34,7 @@ async function sheetSettled(page: Page) {
 /** Fills Join only once the sheet is still, so no keystroke lands mid-animation. */
 async function fillJoin(page: Page, dob: [string, string, string]) {
   await sheetSettled(page);
-  await page.getByLabel("Mobile number").fill("6710000000");
+  await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
   await page.getByLabel("Month, 2 digits").fill(dob[0]);
   await page.getByLabel("Day, 2 digits").fill(dob[1]);
   await page.getByLabel("Year, 4 digits").fill(dob[2]);
@@ -441,7 +441,7 @@ test.describe("Turnstile across Join, Sign in and the code step", () => {
 
     await page.getByRole("button", { name: "Already a member? Sign in" }).click();
     await expect.poll(renders).toBe(2);
-    await page.getByLabel("Mobile number").fill("6710000000");
+    await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
     const send = page.getByTestId("join-signin").getByRole("button", { name: "Text me a code" });
     await expect(send).toBeEnabled();
     await send.click();
@@ -450,7 +450,7 @@ test.describe("Turnstile across Join, Sign in and the code step", () => {
     await page.getByRole("button", { name: "Send a new code" }).click();
     await expect(page.getByTestId("join-signin")).toBeVisible();
     await expect.poll(renders).toBe(3);
-    await page.getByLabel("Mobile number").fill("6710000000");
+    await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
     await expect(send).toBeEnabled();
     await send.click();
     await expect(page.getByTestId("join-otp")).toBeVisible();

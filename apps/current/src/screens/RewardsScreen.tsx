@@ -74,6 +74,13 @@ function PointsHeader() {
             Member code <b className="num">{memberCode}</b>
           </p>
         ) : null}
+        {memberCode ? (
+          <p className="member-code">
+            <Link className="linkbtn" to="/rewards/preferences" data-testid="rewards-preferences">
+              Texts, email and account
+            </Link>
+          </p>
+        ) : null}
       </div>
       <Link className="btn btn-primary btn-sm" to="/scan">
         <IconScan /> Scan

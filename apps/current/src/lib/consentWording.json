@@ -1,0 +1,23 @@
+{
+  "sms_signup": {
+    "version": "sms-signup-2026-12-11",
+    "channel": "sms",
+    "lead": "Text me Current Guam drops and promos.",
+    "body": "By checking this box, I agree to receive recurring automated marketing text messages from Current Guam (Ambros Inc.) at the mobile number above. Up to 4 messages a month. Consent isn’t required to join or to buy anything. Msg & data rates may apply. Reply STOP to cancel, HELP for help.",
+    "tail": "See Terms and Privacy."
+  },
+  "sms_app": {
+    "version": "sms-app-2026-12-11",
+    "channel": "sms",
+    "lead": "Text me Current Guam drops and promos.",
+    "body": "By tapping “Yes, text me,” I agree to receive recurring automated marketing text messages from Current Guam (Ambros Inc.) at {phone}. Up to 4 messages a month. Consent isn’t required to join or to buy anything. Msg & data rates may apply. Reply STOP to cancel, HELP for help.",
+    "tail": "See Terms and Privacy."
+  },
+  "email": {
+    "version": "email-2026-12-11",
+    "channel": "email",
+    "lead": "Email me Current Guam drops and promos.",
+    "body": "I agree to receive marketing emails from Current Guam (Ambros Inc.) at the email address above. Consent isn’t required to join or to buy anything. Unsubscribe any time with the link in every email.",
+    "tail": "See Terms and Privacy."
+  }
+}

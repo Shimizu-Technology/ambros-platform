@@ -14,7 +14,8 @@ module Api
         def signup_params
           source = params[:signup].is_a?(ActionController::Parameters) ? params[:signup] : params
           source.permit(:birth_date, :phone, :email, :exclusion_attested, :guam_residency_attested,
-                        :sms_marketing_opt_in, :turnstile_token)
+                        :sms_marketing_opt_in, :sms_consent_text_version, :email_marketing_opt_in,
+                        :email_consent_text_version, :turnstile_token)
         end
       end
     end

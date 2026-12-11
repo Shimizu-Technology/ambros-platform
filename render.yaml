@@ -61,6 +61,10 @@ services:
       # it, so rotating it invalidates every printed card.
       - key: REWARD_QR_HMAC_KEY
         sync: false
+      # Required at boot (32+ random characters). The marketing consent record (phone and email
+      # HMACs) and every sent unsubscribe link are keyed by it: never rotate it.
+      - key: MARKETING_CONSENT_KEY
+        sync: false
       - key: AWS_REGION
         sync: false
       - key: AWS_ACCESS_KEY_ID

@@ -45,6 +45,24 @@ RSpec.describe PreviewPiiPurgeJob, "Rewards consumer rows" do
     expect(consumer_row_counts).to eq(accounts: 0, challenges: 0, sessions: 0, refresh_tokens: 0, phone_guards: 0)
   end
 
+  it "purges the purged accounts' consent rows in preview, keeps recent members', and a full wipe takes all" do
+    PlatformRuntimeMarker.delete_all
+    PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")
+    [ old_account, recent_account ].each do |account|
+      ConsentEvent.create!(channel: "sms", action: "opt_out", source: "preferences", consumer_account_id: account.id,
+                           contact_hmac: ConsentEvent.contact_hmac("sms", account.phone_e164), occurred_at: Time.current)
+    end
+
+    result = described_class.perform_now(cutoff: 14.days.ago, env: { "PLATFORM_MODE" => "preview" })
+    expect(result).to include(purged_consent_events_count: 1)
+    expect(ConsentEvent.where(consumer_account_id: old_account.id)).to be_empty
+    expect(ConsentEvent.where(consumer_account_id: recent_account.id).count).to eq(1)
+    expect(AuditLog.where(action: "preview.pii_purged").last.metadata_json).to include("purged_consent_events_count" => 1)
+
+    described_class.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" })
+    expect(ConsentEvent.count).to eq(0)
+  end
+
   it "refuses and deletes nothing when PLATFORM_MODE=production" do
     PlatformRuntimeMarker.delete_all
     PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "preview")

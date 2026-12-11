@@ -31,7 +31,8 @@ class AuditLogPresenter
     [ "purged_applications_count", "application", "applications" ],
     [ "purged_inquiries_count", "inquiry", "inquiries" ],
     [ "purged_consumer_accounts_count", "Rewards member", "Rewards members" ],
-    [ "purged_reward_ledger_entries_count", "points record", "points records" ]
+    [ "purged_reward_ledger_entries_count", "points record", "points records" ],
+    [ "purged_consent_events_count", "texts and email choice", "texts and email choices" ]
   ].freeze
 
   # Every action the API records (see `grep -rn "AuditLog.record!" app`), each with its sentence.

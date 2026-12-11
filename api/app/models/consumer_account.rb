@@ -30,6 +30,7 @@ class ConsumerAccount < ApplicationRecord
   validates :phone_e164, format: { with: ConsumerPhone::E164_FORMAT }, allow_nil: true
   validates :email, length: { maximum: 254 }, format: { with: EMAIL_FORMAT }, allow_nil: true
   validates :sms_consent_at, presence: true, if: :sms_marketing_opt_in?
+  validates :email_consent_at, presence: true, if: :email_marketing_opt_in?
   validate :active_requires_age_verification
 
   scope :open_accounts, -> { where.not(status: "closed") }
@@ -75,7 +76,8 @@ class ConsumerAccount < ApplicationRecord
     update!(status: "active", phone_verified_at: phone_verified_at || at)
   end
 
-  # Strips every PII column. Called only by ConsumerAccountClosure, inside ConsumerAuthLock.
+  # Strips every PII column. Called only by ConsumerAccountClosure, inside ConsumerAuthLock, after it
+  # has opted the phone and email out (consent_events keep that, keyed by HMAC).
   def anonymize!(at: Time.current)
     update!(
       status: "closed",
@@ -83,6 +85,11 @@ class ConsumerAccount < ApplicationRecord
       email: nil,
       sms_marketing_opt_in: false,
       sms_consent_at: nil,
+      sms_consent_version: nil,
+      email_marketing_opt_in: false,
+      email_consent_at: nil,
+      email_consent_version: nil,
+      email_verified_at: nil,
       closed_at: at,
       anonymized_at: at,
       suspended_at: nil,

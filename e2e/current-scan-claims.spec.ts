@@ -301,7 +301,7 @@ test.describe("signed-out visitor", () => {
     await page.getByTestId("scan-held").getByRole("button", { name: "Join or sign in" }).click();
 
     await sheetSettled(page);
-    await page.getByLabel("Mobile number").fill("6710000000");
+    await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
     await page.getByLabel("Month, 2 digits").fill("01");
     await page.getByLabel("Day, 2 digits").fill("15");
     await page.getByLabel("Year, 4 digits").fill("1990");

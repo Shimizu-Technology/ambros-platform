@@ -1,8 +1,9 @@
 # Account closure: the member's own (DELETE /api/v1/rewards/me) or, since slice M2, staff closing
 # it for them (POST /api/v1/admin/members/:id/close, current.member_accounts). One transaction
 # under ConsumerAuthLock: cancel every waiting pickup (points back, item back in stock), revoke
-# every session, delete every challenge, anonymize the row and write the PII-free audit entry. A
-# second closure that was waiting on the lock sees the closed row and does nothing.
+# every session, delete every challenge, opt the phone and email out of marketing (slice N2),
+# anonymize the row and write the PII-free audit entry. A second closure that was waiting on the
+# lock sees the closed row and does nothing.
 #
 # The pickups go through RewardRedemptionRefund.cancel! (source "consumer" for the member's own
 # closure, "staff" with the staff member when staff close it), the one refund path, so each writes
@@ -25,6 +26,8 @@ class ConsumerAccountClosure
       locked.consumer_sessions.where(revoked_at: nil)
             .update_all(revoked_at: at, revoked_reason: "account_closed", updated_at: at)
       locked.consumer_otp_challenges.delete_all
+      # Slice N2: the phone and email stay suppressed after the row forgets them.
+      ConsentRecorder.record_closure!(account: locked, source: staff_user ? "staff" : "preferences", at: at)
       locked.anonymize!(at: at)
       AuditLog.record!(
         actor: staff_user,

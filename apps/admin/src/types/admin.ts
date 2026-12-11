@@ -2268,6 +2268,43 @@ export interface AdminMember {
   waiting_pickups: number;
   /** Set while the account is paused. */
   suspension: { suspended_at: string; reason: string; by: string | null } | null;
+  /** Slice N2: marketing texts and emails, read-only. Never the phone number or email itself. */
+  consent?: AdminMemberConsent;
+}
+
+/** One channel's marketing status, as the senders see it (MarketingEligibility). */
+export interface AdminMemberConsentChannel {
+  /** The member's own switch. */
+  opted_in: boolean;
+  /** Whether a send would go out now (on, active, 21+, not unsubscribed). */
+  sendable: boolean;
+  /** In words: "On", "Off", "Off: this contact unsubscribed", "No email on file"... */
+  status_label: string;
+  /** When they turned it on, or null. */
+  since: string | null;
+}
+
+export interface AdminMemberConsentEvent {
+  id: number;
+  channel: "sms" | "email";
+  action: "opt_in" | "opt_out";
+  source: string;
+  /** "When they joined", "In the app", "Unsubscribe link", "By staff"... */
+  source_label: string;
+  /** Names the exact words they agreed to; null for an opt-out. */
+  consent_text_version: string | null;
+  /** True for a row from another account (open or closed) with the same phone or email. */
+  other_account: boolean;
+  occurred_at: string;
+}
+
+export interface AdminMemberConsent {
+  sms: AdminMemberConsentChannel;
+  email: AdminMemberConsentChannel;
+  email_on_file: boolean;
+  email_verified: boolean;
+  /** Newest first, at most 50. */
+  history: AdminMemberConsentEvent[];
 }
 
 /** Slice M2: why staff changed a member's points (the server's fixed list). */

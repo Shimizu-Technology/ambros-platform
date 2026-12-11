@@ -336,6 +336,55 @@ describe("token refresh and the balance", () => {
   });
 });
 
+describe("preferences and closure (slice N2)", () => {
+  const consumer = {
+    public_reference: "cg_4",
+    status: "active",
+    phone_masked: "•••-•••-0142",
+    age_verified: true,
+    sms_marketing_opt_in: true,
+    email: "member@example.test",
+    email_verified: false,
+    email_marketing_opt_in: false,
+  };
+
+  it("PATCHes only the fields given, with the wording version, and reads the saved member", async () => {
+    tokenStore.access = "acc-p";
+    const fetchImpl = reply(200, { consumer, age_verified: true, points_balance: 12 });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    const saved = await api.updatePreferences({ smsOptIn: true, smsConsentVersion: "sms-app-v" });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/api/v1/rewards/me`);
+    expect(init.method).toBe("PATCH");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer acc-p");
+    expect(JSON.parse(String(init.body))).toEqual({
+      sms_marketing_opt_in: true,
+      sms_consent_text_version: "sms-app-v",
+    });
+    expect(saved).toMatchObject({
+      email: "member@example.test",
+      email_verified: false,
+      sms_marketing_opt_in: true,
+    });
+
+    await api.updatePreferences({ email: null });
+    const [, removal] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(removal.body))).toEqual({ email: "" });
+  });
+
+  it("closes the account with DELETE /me and drops the tokens", async () => {
+    tokenStore.set("acc-c", "cgr_c");
+    const fetchImpl = reply(200, { status: "closed", public_reference: "cg_4" });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await api.closeAccount();
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/api/v1/rewards/me`);
+    expect(init.method).toBe("DELETE");
+    expect(tokenStore.access).toBeNull();
+    expect(tokenStore.readRefresh()).toBeNull();
+  });
+});
+
 describe("errorCodeFor", () => {
   it("keeps a known API code, including the throttle's rate_limited", () => {
     expect(errorCodeFor(422, "under_21")).toBe("under_21");

@@ -65,7 +65,8 @@ class Rack::Attack
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
   # throttles are layered below. The admin API has its own budget (above).
   throttle("req/ip", limit: proc { BASELINE_THROTTLE_LIMIT }, period: 5.minutes) do |req|
-    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req) || admin_path?(req)
+    req.ip unless UNTHROTTLED_PATHS.include?(path_of(req)) || public_read?(req) || admin_path?(req) ||
+                  unsubscribe_genuine?(req)
   end
 
   throttle("admin/ip", limit: proc { ADMIN_THROTTLE_LIMIT }, period: 5.minutes) do |req|
@@ -74,7 +75,7 @@ class Rack::Attack
 
   # Public read-only content (brands, branches, events, settings): a wider per-IP budget.
   throttle("public_reads/ip", limit: proc { PUBLIC_READ_THROTTLE_LIMIT }, period: 5.minutes) do |req|
-    req.ip if public_read?(req)
+    req.ip if public_read?(req) && !unsubscribe_genuine?(req)
   end
 
   # Counted partner event links (Current Guam This Week). They are public GETs, so they also count
@@ -83,6 +84,33 @@ class Rack::Attack
   OUTBOUND_CLICK_THROTTLE_LIMIT = positive_int_env("OUTBOUND_CLICK_RATE_LIMIT_MAX", 60)
   throttle("public_outbound/ip", limit: proc { OUTBOUND_CLICK_THROTTLE_LIMIT }, period: 5.minutes) do |req|
     req.ip if path_of(req).match?(%r{\A/api/v1/public/outbound/})
+  end
+
+  # Unsubscribe links (slice N2). A genuine token (MarketingUnsubscribe.genuine?, a decrypt with no
+  # database read) skips the baseline and public-read budgets and has only a very high ceiling, so
+  # Gmail's or Yahoo's shared egress IPs posting one-click unsubscribes never get a 429. A bad token
+  # is counted tightly per connection, so guessing tokens is slow.
+  # A trailing slash is matched too, so "/unsubscribe/<token>/" can't dodge the bad-token count.
+  UNSUBSCRIBE_PATH = %r{\A/api/v1/public/unsubscribe/([^/]+)/?\z}
+  UNSUBSCRIBE_INVALID_LIMIT = positive_int_env("UNSUBSCRIBE_INVALID_RATE_LIMIT_MAX", 20)
+  UNSUBSCRIBE_GENUINE_LIMIT = positive_int_env("UNSUBSCRIBE_GENUINE_RATE_LIMIT_MAX", 5000)
+
+  # nil off the unsubscribe path; otherwise true or false, worked out once per request.
+  def self.unsubscribe_genuine?(req)
+    match = UNSUBSCRIBE_PATH.match(path_of(req))
+    return nil unless match
+
+    req.env.fetch("ambros.unsubscribe_genuine") do
+      req.env["ambros.unsubscribe_genuine"] = MarketingUnsubscribe.genuine?(Rack::Utils.unescape_path(match[1]))
+    end
+  end
+
+  throttle("public_unsubscribe/invalid/ip", limit: proc { UNSUBSCRIBE_INVALID_LIMIT }, period: 10.minutes) do |req|
+    req.ip if unsubscribe_genuine?(req) == false
+  end
+
+  throttle("public_unsubscribe/genuine/ip", limit: proc { UNSUBSCRIBE_GENUINE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if unsubscribe_genuine?(req) == true
   end
 
   # Public 5-door inquiry submission throttle

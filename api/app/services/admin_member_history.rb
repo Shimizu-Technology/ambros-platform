@@ -83,8 +83,37 @@ class AdminMemberHistory
       points_returned: sums.fetch("redemption_refund", 0),
       points_adjusted: sums.fetch("staff_adjustment", 0),
       waiting_pickups: @account.reward_redemptions.where(kind: "pickup", status: "pending_pickup").count,
-      suspension: suspension
+      suspension: suspension,
+      consent: consent
     }
+  end
+
+  CONSENT_HISTORY_LIMIT = 50
+  CONSENT_REFUSAL_WORDS = {
+    not_active: "Not sent while the account is paused",
+    no_contact: "No email on file",
+    not_opted_in: "Off",
+    suppressed: "Off: this contact unsubscribed",
+    not_age_verified: "Not sent: 21+ not confirmed",
+    email_unverified: "On, waiting for the email to be confirmed"
+  }.freeze
+
+  # Slice N2: each channel's status as the senders see it (MarketingEligibility), and the newest
+  # consent events for this account or its current phone and email. Read-only, with no phone,
+  # email or consent wording: the version names the words.
+  def consent
+    channels = ConsentEvent::CHANNELS.to_h do |channel|
+      result = MarketingEligibility.check(@account, channel)
+      cols = ConsentRecorder::COLUMNS.fetch(channel)
+      [ channel, {
+        opted_in: @account[cols[:flag]] == true,
+        sendable: result.allowed?,
+        status_label: result.allowed? ? "On" : CONSENT_REFUSAL_WORDS.fetch(result.reason),
+        since: @account[cols[:at]]&.iso8601
+      } ]
+    end
+    channels.merge(email_on_file: @account.email.present?, email_verified: @account.email_verified_at.present?,
+                   history: consent_history)
   end
 
   # Points history, newest first: [rows, next_cursor]. The cursor is the last row's id (the rows
@@ -117,6 +146,27 @@ class AdminMemberHistory
       reason: @account.suspended_reason,
       by: RewardShopPayload.staff_name(@account.suspended_by_staff_user)
     }
+  end
+
+  def consent_history
+    scope = ConsentEvent.where(consumer_account_id: @account.id)
+    ConsentEvent::CHANNELS.each do |channel|
+      hmac = ConsentEvent.contact_hmac(channel, ConsentRecorder.account_contact(@account, channel))
+      scope = scope.or(ConsentEvent.where(channel: channel, contact_hmac: hmac)) if hmac
+    end
+    scope.newest_first.limit(CONSENT_HISTORY_LIMIT).map do |event|
+      {
+        id: event.id,
+        channel: event.channel,
+        action: event.action,
+        source: event.source,
+        source_label: ConsentEvent::SOURCE_WORDS.fetch(event.source, event.source),
+        consent_text_version: event.consent_text_version,
+        # A row from another account (open or closed) with the same phone or email.
+        other_account: event.consumer_account_id != @account.id,
+        occurred_at: event.occurred_at.iso8601
+      }
+    end
   end
 
   # Staff see the last two digits only ("•••-•••-••23"): enough to check with a caller, too little
