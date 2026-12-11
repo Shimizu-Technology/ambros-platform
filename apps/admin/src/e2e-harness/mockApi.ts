@@ -3,6 +3,7 @@ import { guamDayKey } from "../lib/activityLog";
 import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
 import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaMock";
 import { createRewardItemsMock } from "./rewardItemsMock";
+import { createInquiriesMock, type InquiryRequest } from "./inquiriesMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
 import { screenReaders } from "./screenFixtures";
 import type {
@@ -255,6 +256,8 @@ export interface HarnessHooks {
   lastStoredImageSize?: { width: number; height: number };
   /** The alpha of the last stored photo's top-left pixel (0 is see-through). */
   lastStoredCornerAlpha?: number | null;
+  /** Every inquiry change, note and print (e2e/admin-inquiries.spec.ts). */
+  inquiryRequests: InquiryRequest[];
 }
 
 declare global {
@@ -627,6 +630,7 @@ export function createHarnessApi(): AdminApiClient {
     },
     pickupRequests: [],
     mediaRequests: [],
+    inquiryRequests: [],
   };
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
@@ -725,6 +729,7 @@ export function createHarnessApi(): AdminApiClient {
 
   const api: Partial<AdminApiClient> = {
     ...screenReaders(),
+    ...createInquiriesMock(hooks.inquiryRequests),
     getMe: async () => me,
     // Pickup-only staff see only their store's pickups due today.
     ...(pickupOnly

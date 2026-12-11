@@ -561,7 +561,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(response.parsed_body.dig("inquiry", "is_individual_team_request")).to be(true)
 
       patch "/api/v1/admin/inquiries/#{saipan_inquiry.id}",
-            params: { status: "assigned", assigned_to_staff_user_id: saipan_manager.id, internal_notes: "Followed up by phone." },
+            params: { status: "assigned", assigned_to_staff_user_id: saipan_manager.id },
             as: :json,
             headers: saipan_headers
       expect(response).to have_http_status(:ok)
@@ -584,7 +584,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(response).to have_http_status(:ok)
       page1 = response.parsed_body
       expect(page1["inquiries"].size).to eq(2)
-      expect(page1["meta"]).to eq(
+      expect(page1["meta"]).to include(
         "page" => 1,
         "per_page" => 2,
         "total_count" => 5,
@@ -616,8 +616,8 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       patch "/api/v1/admin/inquiries/#{guam_inquiry.id}",
             params: {
               status: "closed",
-              assigned_to_staff_user_id: marketing_user.id,
-              internal_notes: "Sent wholesale onboarding packet."
+              closing_outcome: "done",
+              assigned_to_staff_user_id: marketing_user.id
             },
             as: :json,
             headers: sa_headers
@@ -631,21 +631,21 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(latest_log.target_id).to eq(guam_inquiry.id.to_s)
       expect(latest_log.metadata_json["status_from"]).to eq("new")
       expect(latest_log.metadata_json["status_to"]).to eq("closed")
-      expect(latest_log.metadata_json["updated_fields"]).to match_array(%w[assigned_to_staff_user_id internal_notes status])
+      expect(latest_log.metadata_json["closing_outcome"]).to eq("done")
+      expect(latest_log.metadata_json["updated_fields"]).to match_array(%w[assigned_to_staff_user_id closing_outcome status])
 
-      # Ensure ZERO PII or internal notes text leaked into audit_logs
+      # Ensure ZERO PII leaked into audit_logs
       log_json = latest_log.metadata_json.to_json
       expect(log_json).not_to include("guam-buyer@example.test")
       expect(log_json).not_to include("Guam Store Buyer")
       expect(log_json).not_to include("000-0301")
-      expect(log_json).not_to include("Sent wholesale onboarding packet")
 
       # No-op PATCH writes ZERO additional audit_logs
       patch "/api/v1/admin/inquiries/#{guam_inquiry.id}",
             params: {
               status: "closed",
-              assigned_to_staff_user_id: marketing_user.id,
-              internal_notes: "Sent wholesale onboarding packet."
+              closing_outcome: "done",
+              assigned_to_staff_user_id: marketing_user.id
             },
             as: :json,
             headers: sa_headers

@@ -19,6 +19,10 @@ class AuditLogPresenter
     "assigned" => "Assigned", "draft" => "draft", "open" => "open"
   }.freeze
 
+  INQUIRY_OUTCOME_WORDS = {
+    "done" => "Done", "approved" => "Approved", "declined" => "Declined", "referred" => "Referred"
+  }.freeze
+
   SITE_SCOPE_WORDS = {
     "ambros" => "Ambros site", "current" => "Current Guam", "both" => "Ambros site and Current Guam"
   }.freeze
@@ -203,6 +207,8 @@ class AuditLogPresenter
 
     # Inquiries
     "inquiry.updated" => ->(e) { e.inquiry_updated },
+    "inquiry.note_added" => ->(e) { "added a note to #{e.inquiry_ref}" },
+    "inquiry.handoff_printed" => ->(e) { "printed the handoff summary for #{e.inquiry_ref}" },
 
     # System
     "preview.pii_purged" => ->(e) { e.preview_purge },
@@ -706,27 +712,38 @@ class AuditLogPresenter
 
     # ---- Inquiries ---------------------------------------------------------------------------
 
+    def inquiry_ref
+      meta["public_reference"].presence ? "inquiry #{meta["public_reference"]}" : "an inquiry"
+    end
+
     def inquiry_updated
-      ref = meta["public_reference"].presence ? "inquiry #{meta["public_reference"]}" : "an inquiry"
+      ref = inquiry_ref
       fields = Array(meta["updated_fields"])
       clauses = []
+      unassigned = fields.include?("assigned_to_staff_user_id") && meta["assigned_to_staff_user_id"].nil?
       if fields.include?("assigned_to_staff_user_id")
         assignee = record("StaffUser", meta["assigned_to_staff_user_id"])
-        clauses << if meta["assigned_to_staff_user_id"].nil?
-          "unassigned #{ref}"
+        clauses << if unassigned
+          "took #{ref} back from the person who had it"
         else
           "assigned #{ref} to #{assignee ? staff_name(assignee) : "a former staff member"}"
         end
       end
+      outcome = INQUIRY_OUTCOME_WORDS[meta["closing_outcome"]]
       if meta["status_to"].present?
         status = case meta["status_to"]
-        when "closed" then "closed #{ref}"
+        when "closed" then "closed #{ref}#{outcome ? " (#{outcome})" : ""}"
+        when "spam" then "marked #{ref} as not a real inquiry (spam)"
         when "new" then "reopened #{ref}"
         else "marked #{ref} as #{STATUS_WORDS.fetch(meta["status_to"], meta["status_to"].to_s)}"
         end
-        clauses << status unless meta["status_to"] == "assigned" && clauses.any?
+        # Assigning moves New to Assigned, and unassigning moves it back: one clause says it.
+        clauses << status unless (meta["status_to"] == "assigned" && clauses.any?) ||
+                                 (meta["status_to"] == "new" && meta["status_from"] == "assigned" && unassigned)
+      elsif fields.include?("closing_outcome") && outcome
+        clauses << "changed how #{ref} ended to #{outcome}"
       end
-      rest = field_labels(fields - %w[status assigned_to_staff_user_id])
+      rest = field_labels(fields - %w[status assigned_to_staff_user_id closing_outcome])
       clauses << "updated #{ref} (#{fields_text(rest)})" if rest.any?
       clauses.any? ? clauses.join(" and ") : "updated #{ref}"
     end

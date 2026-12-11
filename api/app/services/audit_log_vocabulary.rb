@@ -79,6 +79,7 @@ module AuditLogVocabulary
     "legal_hold_reason" => "legal hold reason", "reviewed_by_staff_user_id" => "reviewer",
     # Inquiries
     "assigned_team" => "team", "assigned_to_staff_user_id" => "assigned person",
+    "closing_outcome" => "how it ended",
     # Homepage
     "hero_eyebrow" => "small line above the headline", "hero_headline" => "headline",
     "hero_subheadline" => "line under the headline", "hero_then_label" => "\"then\" label",

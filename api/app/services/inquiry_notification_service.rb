@@ -81,6 +81,29 @@ class InquiryNotificationService
       }
     end
 
+    # The "an inquiry was given to you" email (slice I1). Same privacy rule as above: no customer
+    # name, contact details or message, only the reference, topic, team, island and the link.
+    def assigned_content(inquiry, env: ENV)
+      branch = inquiry.branch
+      {
+        subject: "An inquiry was given to you: #{inquiry.kind_label}, #{branch.name} (#{inquiry.public_reference})",
+        lines: [
+          "A website inquiry was given to you in Ambros Staff Admin.",
+          "",
+          "What it's about: #{inquiry.kind_label}",
+          "Team: #{inquiry.assigned_team_label}",
+          "Island: #{branch.name}",
+          "Reference: #{inquiry.public_reference}",
+          "",
+          "Open this inquiry:",
+          inquiry_url(inquiry, env: env),
+          "",
+          "To keep the customer's details private, their name, email, phone and message aren't in this email. " \
+          "Open the link and sign in to see them."
+        ]
+      }
+    end
+
     private
 
     def validate_safe_recipient!(address)

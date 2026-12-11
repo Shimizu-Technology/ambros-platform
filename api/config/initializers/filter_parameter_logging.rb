@@ -29,6 +29,10 @@ Rails.application.config.filter_parameters += [
   :answers,
   :answers_json,
   :internal_notes,
+  # Inquiry notes (POST /admin/inquiries/:id/notes sends note[body]) and the inquiry search box,
+  # which holds names, emails and phone numbers. `q` is matched exactly so other keys stay readable.
+  "note.body",
+  /\Aq\z/,
   :legal_hold_reason,
   :phone,
   :address,

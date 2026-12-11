@@ -10,7 +10,6 @@ import type {
   AdminPromotion,
   AdminRewardItem,
   AdminHistoryMilestone,
-  AdminInquiry,
   AdminJobApplication,
   AdminJobPosting,
   AdminMediaAsset,
@@ -212,33 +211,6 @@ const ANNOUNCEMENTS: AdminAnnouncement[] = [
     updated_at: T,
   },
 ];
-
-const INQUIRY: AdminInquiry = {
-  id: 1,
-  public_reference: "INQ-20261209-SYNTH1",
-  kind: "new_account",
-  kind_label: "Open a Business Account",
-  assigned_team: "sales_accounts",
-  assigned_team_label: "Sales & New Accounts",
-  branch_id: 1,
-  branch_slug: "guam",
-  branch_name: "Guam Branch",
-  contact_name: "Synthetic Contact With A Long Name",
-  contact_email: "synthetic.contact.with.a.very.long.address@example.test",
-  contact_phone: "+1 (671) 000-0201",
-  organization_name: "Synthetic Trading Company Of The Western Pacific",
-  message: "Synthetic message for layout checks.",
-  details_json: {},
-  attested_21_plus: false,
-  is_individual_team_request: false,
-  status: "new",
-  assigned_to_staff_user_id: null,
-  assigned_to_staff_user_name: null,
-  internal_notes: null,
-  is_sample: false,
-  created_at: T,
-  updated_at: T,
-};
 
 const BRAND: AdminBrand = {
   publicly_visible: true,
@@ -615,17 +587,6 @@ export function screenReaders(): Partial<AdminApiClient> {
       branches: BRANCH_REFS,
       can_manage_global: true,
     }),
-    listInquiries: async (filters) => {
-      const rows = filters?.status && filters.status !== "new" ? [] : [INQUIRY];
-      return {
-        inquiries: rows,
-        branches: BRANCH_REFS,
-        assignable_staff: [{ id: 1, full_name: "Synthetic Owner" }],
-        can_view_all_branches: true,
-        meta: { page: 1, per_page: 25, total_count: rows.length, total_pages: 1 },
-        counts: { total: 1, new: 1, assigned: 0, closed: 0, individual_team_requests: 0 },
-      };
-    },
     listBrands: async () => ({
       brands: [BRAND, BRAND_WITH_LOGO],
       brand_categories: brandCategories,

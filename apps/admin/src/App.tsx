@@ -27,6 +27,7 @@ import { ThisWeekView } from "./components/ThisWeekView";
 import { UploadQueueProvider } from "./components/UploadQueueProvider";
 import { AdminApiError, createAdminApiClient, type AdminApiClient } from "./lib/api";
 import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
+import { URL_REPLACED_EVENT } from "./lib/inquiryWords";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
 import { canOpen } from "./lib/sections";
@@ -104,6 +105,12 @@ function syncSectionToUrl(section: AdminSectionId, clearSectionParams: boolean) 
     // The Activity log keeps its filters in the URL; they don't follow you to another section.
     if (clearSectionParams && section !== "audit_logs") {
       ACTIVITY_URL_KEYS.forEach((key) => url.searchParams.delete(key));
+    }
+    // So do the Inquiries filters and search (inq_*), which can hold a customer's name.
+    if (clearSectionParams && section !== "inquiries") {
+      [...url.searchParams.keys()]
+        .filter((key) => key.startsWith("inq_"))
+        .forEach((key) => url.searchParams.delete(key));
     }
     // A section the person picks is a new history entry, so Back returns to the screen (and the
     // filters) they left. Re-picking the screen they're on adds nothing.
@@ -317,6 +324,19 @@ export function AdminShell({
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // A screen that rewrites its own address in place (the Inquiries filters and search) tells the
+  // shell, so "Keep editing" after a Back puts back that address, not the one first shown. Only
+  // while the shell isn't asking: then the address is the Back target, not the screen's.
+  useEffect(() => {
+    const onReplaced = () => {
+      if (!askingRef.current && parseSectionFromUrl() === activeRef.current) {
+        shownUrl.current = window.location.href;
+      }
+    };
+    window.addEventListener(URL_REPLACED_EVENT, onReplaced);
+    return () => window.removeEventListener(URL_REPLACED_EVENT, onReplaced);
   }, []);
 
   // Signed out, or the session needs attention: there's no screen to stay on or leave.
