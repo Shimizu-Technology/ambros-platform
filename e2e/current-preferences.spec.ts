@@ -35,6 +35,7 @@ async function signedIn(page: Page) {
   };
   const patches: Record<string, unknown>[] = [];
   let closed = 0;
+  let resent = 0;
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
   await stubCatalog(page);
@@ -64,13 +65,18 @@ async function signedIn(page: Page) {
     }
     return json(route, 200, { consumer, age_verified: true, points_balance: 120 });
   });
+  // Slice N3: "Send the link again".
+  await page.route("**/api/v1/rewards/me/email_confirmation", (route) => {
+    resent += 1;
+    return json(route, 202, { status: "sent" });
+  });
   await page.route("**/api/v1/rewards/redemptions", (route) =>
     json(route, 200, { redemptions: [], points_balance: 120 }),
   );
   await page.route("**/api/v1/rewards/history*", (route) =>
     json(route, 200, { history: [], history_next: null, points_balance: 120 }),
   );
-  return { patches, closed: () => closed };
+  return { patches, closed: () => closed, resent: () => resent };
 }
 
 async function noSideScroll(page: Page) {
@@ -112,7 +118,18 @@ for (const width of [390, 1280]) {
     // Email: save it (unverified), then turn emails on.
     await page.getByLabel("Email address").fill("member@example.test");
     await page.getByRole("button", { name: "Save email" }).click();
-    await expect(page.getByTestId("prefs-email-unverified")).toBeVisible();
+    const confirm = page.getByTestId("prefs-email-unverified");
+    await expect(confirm).toContainText(
+      "Confirm your email: we sent a link to member@example.test",
+    );
+    const resend = confirm.getByTestId("prefs-email-resend");
+    expect((await resend.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await resend.click();
+    await expect(confirm.getByTestId("prefs-saved")).toHaveText(
+      "We sent a new link. It works for 48 hours.",
+    );
+    expect(api.resent()).toBe(1);
+    await noSideScroll(page);
     const emails = page.getByTestId("prefs-email");
     await emails.getByRole("switch", { name: "Marketing emails" }).click();
     await emails.getByRole("button", { name: "Yes, email me" }).click();

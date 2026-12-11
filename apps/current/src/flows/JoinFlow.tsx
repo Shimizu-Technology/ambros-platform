@@ -22,7 +22,8 @@ export type JoinPending =
   /** `sessionEnded`: the member's session ended mid-claim, so start on Sign in. */
   | { type: "scan"; code: string; sessionEnded?: boolean }
   | { type: "item"; itemId: string }
-  | { type: "notify"; dropId: string; whenLong: string }
+  /** Notify me (slice N3): `key` as AppState.requestNotify takes it; the words before and after. */
+  | { type: "notify"; key: string; lead: string; done: string }
   | null;
 
 type Step = "form" | "signin" | "otp" | "under" | "done";
@@ -78,7 +79,7 @@ function useTurnstile(key: "form" | "signin" | null) {
 }
 
 export function JoinFlow({ pending }: { pending: JoinPending }) {
-  const { rewardsApi, setLiveMember, setNotified, clients, claimHeldCode } = useAppState();
+  const { rewardsApi, setLiveMember, requestNotify, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -106,7 +107,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       : pending?.type === "item"
         ? "Join to redeem. Your item will be waiting when you’re done."
         : pending?.type === "notify"
-          ? `Join and we’ll save your interest in the drop. It goes live ${pending.whenLong}.`
+          ? pending.lead
           : "Scan codes from your 12-packs and trade points for merch and drops.";
 
   const formReady =
@@ -228,9 +229,8 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
       // carry on as usual.
       if (peekPendingScanCode()) void claimHeldCode();
       if (pending?.type === "notify") {
-        const dropId = pending.dropId;
-        setNotified(dropId, true);
-        clients.promotions.requestDropNotify(dropId, true).catch(() => setNotified(dropId, false));
+        // A refusal undoes the saved state; the button then says Notify me again.
+        requestNotify(pending.key, true).catch(() => undefined);
       }
       setStep("done");
     } catch (err) {
@@ -270,7 +270,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
   if (step === "done") {
     const msg =
       pending?.type === "notify"
-        ? `We saved your interest in the drop. It goes live ${pending.whenLong}.`
+        ? pending.done
         : "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning.";
     return (
       <div data-testid="join-done">

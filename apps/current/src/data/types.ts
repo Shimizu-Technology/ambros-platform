@@ -64,6 +64,8 @@ export type ItemCategory = string;
 
 export interface RewardItem {
   id: string;
+  /** The live catalog's database id, for Notify me (slice N3). Demo items have none. */
+  numericId?: number;
   name: string;
   /** Lowercase short name for copy: "15 to the trucker hat". */
   shortName: string;

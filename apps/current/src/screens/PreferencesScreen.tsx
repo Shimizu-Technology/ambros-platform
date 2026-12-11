@@ -124,6 +124,31 @@ function LivePreferences({
     );
   }
 
+  // Slice N3: "Send the link again" for an unconfirmed address (the server limits how often).
+  async function resendLink() {
+    if (busy) return;
+    setBusy("confirm");
+    setNote(null);
+    try {
+      const status = await app.rewardsApi.resendEmailConfirmation();
+      if (status === "already_confirmed") app.updateLiveAccount(await app.rewardsApi.me());
+      setNote({
+        key: "confirm",
+        text:
+          status === "sent"
+            ? "We sent a new link. It works for 48 hours."
+            : "Your email is confirmed.",
+        error: false,
+      });
+    } catch (err) {
+      if (err instanceof RewardsApiError && err.status === 401) app.endSession();
+      const text = err instanceof RewardsApiError ? ERROR_COPY[err.code] : ERROR_COPY.unknown;
+      setNote({ key: "confirm", text, error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   // The address form and the emails switch each show their own answer.
   const keyFor = (channel: Channel) => (channel === "email" ? "email-optin" : "sms");
 
@@ -226,10 +251,23 @@ function LivePreferences({
             {busy === "email" ? "Saving…" : "Save email"}
           </button>
         </form>
-        {account.email && !account.email_verified ? (
-          <p className="fine" data-testid="prefs-email-unverified">
-            Not verified yet. We’ll ask you to confirm it before long.
-          </p>
+        {account.email && !account.email_verified && !emailDirty ? (
+          <div className="prefs-confirm" data-testid="prefs-email-unverified">
+            <p className="fine">
+              <b>Confirm your email:</b> we sent a link to {account.email}. Emails from us start
+              once you tap it.
+            </p>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void resendLink()}
+              disabled={busy !== null}
+              data-testid="prefs-email-resend"
+            >
+              {busy === "confirm" ? "Sending…" : "Send the link again"}
+            </button>
+            {noteFor("confirm")}
+          </div>
         ) : null}
         {noteFor("email")}
         {emailDirty && emailOn && email.trim() ? (

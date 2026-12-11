@@ -195,6 +195,8 @@ describe("fetchPromotionLookup (slice W4)", () => {
       status: "scheduled",
       title: row.title,
       startsAt: new Date(row.starts_at).toISOString(),
+      // Slice N3: the id, so the sheet can offer Notify me.
+      id: `promo-${row.id}`,
     });
     const gone = vi.fn(async () => new Response("{}", { status: 404 })) as typeof fetch;
     await expect(fetchPromotionLookup(BASE, "nope", gone, MEDIA)).resolves.toEqual({

@@ -2900,6 +2900,14 @@ body[data-view="drop"] .mnotice {
   flex: 1 1 220px;
   min-width: 0;
 }
+/* Slice N3: "Confirm your email" with its resend button. A long address wraps. */
+.prefs-confirm {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.prefs-confirm .btn {
+  margin-top: 4px;
+}
 .prefs-sw {
   display: inline-flex;
   align-items: center;

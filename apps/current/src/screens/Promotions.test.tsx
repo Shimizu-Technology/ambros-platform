@@ -6,7 +6,7 @@ import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import type { PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
-import type { RewardsApi } from "../lib/rewardsApi";
+import { RewardsApiError, type ConsumerSummary, type RewardsApi } from "../lib/rewardsApi";
 
 afterEach(() => {
   cleanup();
@@ -52,7 +52,6 @@ function clients(
       source: "live",
       getPromotions:
         getPromotions ?? (async () => ({ ...(await base.promotions.getPromotions()), promotions })),
-      requestDropNotify: base.promotions.requestDropNotify,
     },
   };
 }
@@ -273,4 +272,109 @@ describe("promotion review fixes", () => {
       expect((await screen.findAllByTestId(/^event-row-/)).length).toBeGreaterThan(0);
     });
   }
+});
+
+describe("Notify me on a promotion that hasn't started (slice N3)", () => {
+  const MEMBER: ConsumerSummary = {
+    public_reference: "CGR-SYNTHETIC7",
+    status: "active",
+    phone_masked: "•••-•••-0142",
+    age_verified: true,
+    sms_marketing_opt_in: false,
+    points_balance: 40,
+  };
+
+  function upcoming(): Promotion {
+    const now = Date.now();
+    return {
+      ...livePromo(),
+      id: "promo-42",
+      slug: "synthetic-upcoming",
+      title: "Synthetic Upcoming",
+      startsAt: new Date(now + DAY).toISOString(),
+      endsAt: new Date(now + 9 * DAY).toISOString(),
+    };
+  }
+
+  function memberApi(overrides: Partial<RewardsApi> = {}): RewardsApi {
+    return {
+      available: true,
+      restore: vi.fn(async () => null),
+      me: vi.fn(async () => MEMBER),
+      refresh: vi.fn(async () => "renewed" as const),
+      signOut: vi.fn(async () => undefined),
+      notifyInterests: vi.fn(async () => []),
+      setNotifyInterest: vi.fn(async () => undefined),
+      ...overrides,
+    } as unknown as RewardsApi;
+  }
+
+  function renderMember(api: RewardsApi) {
+    return render(
+      <MemoryRouter initialEntries={["/promos/synthetic-upcoming"]}>
+        <App
+          clients={clients([upcoming()])}
+          rewardsApi={api}
+          initialSession={{ status: "member", kind: "live", account: MEMBER }}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it("saves it on the server, shows it saved, and takes it back", async () => {
+    const api = memberApi();
+    renderMember(api);
+    const button = await screen.findByTestId("promo-notify");
+    expect(button.textContent).toContain("Notify me when it starts");
+
+    fireEvent.click(button);
+    expect(api.setNotifyInterest).toHaveBeenCalledWith({ type: "promotion", id: 42 }, true);
+    await waitFor(() =>
+      expect(screen.getByTestId("promo-notify").textContent).toContain(
+        "We’ll tell you when it starts",
+      ),
+    );
+
+    fireEvent.click(screen.getByTestId("promo-notify"));
+    expect(api.setNotifyInterest).toHaveBeenLastCalledWith({ type: "promotion", id: 42 }, false);
+    await waitFor(() =>
+      expect(screen.getByTestId("promo-notify").textContent).toContain("Notify me when it starts"),
+    );
+  });
+
+  it("shows what the server already has as saved", async () => {
+    renderMember(
+      memberApi({
+        notifyInterests: vi.fn(async () => [{ type: "promotion" as const, id: 42 }]),
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("true"),
+    );
+  });
+
+  it("undoes the saved state and says why when the server refuses", async () => {
+    const api = memberApi({
+      setNotifyInterest: vi.fn(async () => {
+        throw new RewardsApiError("already_started", 422);
+      }),
+    });
+    renderMember(api);
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    expect((await screen.findByTestId("promo-notify-error")).textContent).toBe(
+      "This has already started.",
+    );
+    expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("sends a visitor to Join first", async () => {
+    render(
+      <MemoryRouter initialEntries={["/promos/synthetic-upcoming"]}>
+        <App clients={clients([upcoming()])} rewardsApi={rewardsApi} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    const form = await screen.findByTestId("join-form");
+    expect(form.textContent).toContain("we’ll tell you when Synthetic Upcoming starts");
+  });
 });

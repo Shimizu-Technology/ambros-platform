@@ -34,6 +34,9 @@ function fakeApi(overrides: Partial<RewardsApi> = {}): RewardsApi {
     me: vi.fn(),
     refresh: vi.fn(async () => "ended" as const),
     signOut: vi.fn(async () => undefined),
+    notifyInterests: vi.fn(async () => []),
+    setNotifyInterest: vi.fn(async () => undefined),
+    resendEmailConfirmation: vi.fn(async () => "sent" as const),
     ...overrides,
   } as RewardsApi;
 }

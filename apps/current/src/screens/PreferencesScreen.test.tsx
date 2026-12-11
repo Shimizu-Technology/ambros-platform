@@ -41,6 +41,9 @@ function fakeApi(overrides: Partial<RewardsApi> = {}): RewardsApi {
     me: vi.fn(async () => current),
     refresh: vi.fn(async () => "renewed" as const),
     signOut: vi.fn(async () => undefined),
+    notifyInterests: vi.fn(async () => []),
+    setNotifyInterest: vi.fn(async () => undefined),
+    resendEmailConfirmation: vi.fn(async () => "sent" as const),
     redemptions: vi.fn(async () => ({ redemptions: [], points_balance: 40 })),
     history: vi.fn(async () => ({ history: [], history_next: null, points_balance: 40 })),
     redeem: vi.fn(),
@@ -140,6 +143,30 @@ describe("Preferences (slice N2)", () => {
         emailConsentVersion: EMAIL_WORDING.version,
       }),
     );
+  });
+
+  it("asks the member to confirm an unconfirmed email, and sends the link again (slice N3)", async () => {
+    const saved = { ...MEMBER, email: "member@example.test", email_verified: false };
+    const api = fakeApi({
+      me: vi.fn(async () => saved),
+      resendEmailConfirmation: vi
+        .fn<RewardsApi["resendEmailConfirmation"]>()
+        .mockResolvedValueOnce("sent")
+        .mockRejectedValueOnce(new RewardsApiError("confirmation_rate_limited", 429)),
+    });
+    renderPrefs(api, { status: "member", kind: "live", account: saved });
+    const box = await screen.findByTestId("prefs-email-unverified");
+    expect(box.textContent).toContain("Confirm your email: we sent a link to member@example.test");
+
+    fireEvent.click(within(box).getByTestId("prefs-email-resend"));
+    expect((await within(box).findByTestId("prefs-saved")).textContent).toBe(
+      "We sent a new link. It works for 48 hours.",
+    );
+    fireEvent.click(within(box).getByTestId("prefs-email-resend"));
+    expect((await within(box).findByTestId("prefs-error")).textContent).toBe(
+      "We just sent a link. Check your email, or try again in a few minutes.",
+    );
+    expect(api.resendEmailConfirmation).toHaveBeenCalledTimes(2);
   });
 
   it("locks the emails switch while the address has unsaved changes, and names the saved address", async () => {
