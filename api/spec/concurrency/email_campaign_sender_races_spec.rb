@@ -11,7 +11,8 @@ RSpec.describe "Email campaign sending concurrency" do
     @campaigns = []
     @staff = staff_with_roles!("owner")
     @hq = Branch.find_by(slug: MemberEmail::HQ_SLUG)
-    skip "needs the seeded guam-hq island" if @hq.nil?
+    # A missing seed is a broken test database: fail, don't skip (p3.02).
+    raise "needs the seeded guam-hq island: run RAILS_ENV=test bin/rails db:seed" if @hq.nil?
     @hq_address = @hq.address
     @hq.update_columns(address: "Sample address\nTamuning, Guam 96913")
     stub_env("EMAIL_DELIVERY_MODE" => nil, "RESEND_API_KEY" => "re_spec_key", "PLATFORM_MODE" => nil)

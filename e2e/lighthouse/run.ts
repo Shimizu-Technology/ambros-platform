@@ -1,19 +1,29 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 import puppeteer, { type Browser } from "puppeteer-core";
-import { MIN_SCORE, NOISE, REMOVE_AT, gapProblems, selfCheck, type Gaps } from "./gaps.ts";
+import {
+  MIN_SCORE,
+  NOISE,
+  REMOVE_AT,
+  gapProblems,
+  parseSamples,
+  selfCheck,
+  type Gaps,
+} from "./gaps.ts";
 import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 
 // p3.02 Lighthouse gate: both public apps, preview builds, hermetic (synthetic API and media on
 // 127.0.0.1), mobile and desktop. Every category must score at least 95, except the mobile
 // performance runs listed in known-gaps.json, which only ratchet up (rules in gaps.ts).
 //
-// Every run is sampled SAMPLES times and the median of each category decides, pass or fail
-// alike, so one lucky or unlucky sample can't decide a gate. Scores are Lighthouse's rounded
+// Every run is sampled SAMPLES times and the median sample (by performance) decides, pass or
+// fail alike, so one lucky or unlucky sample can't decide a gate. Each sample keeps its own
+// report (*-sampleN); the median sample's is also copied to the run's plain report name. Scores are Lighthouse's rounded
 // 0-100 numbers, as its report shows them (94.5 counts as 95).
 //
 // Neither app has an age gate any more (Ambros spec v8 §4.0, Current Guam spec v9 §4.0b), so there
@@ -26,7 +36,7 @@ import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 //
 // Env: LH_SKIP_BUILD=1 reuses existing dist/ folders; LH_ONLY=current|ambros runs one app and
 // LH_ROUTE=/brands one route (a filtered run doesn't flag unmeasured gap entries); LH_SAMPLES
-// sets the samples per run (default 3); LH_OUT sets the results folder (default lighthouse-results/).
+// sets the samples per run (a positive odd number, default 5); LH_OUT sets the results folder (default lighthouse-results/).
 
 const ROOT = process.cwd();
 const MOCK_PORT = Number(process.env.LH_MOCK_PORT || 6402);
@@ -34,7 +44,7 @@ const PORTS = {
   ambros: Number(process.env.LH_AMBROS_PORT || 6410),
   current: Number(process.env.LH_CURRENT_PORT || 6411),
 };
-const SAMPLES = Number(process.env.LH_SAMPLES || 3);
+const SAMPLES = parseSamples(process.env.LH_SAMPLES);
 const CATEGORIES = ["performance", "accessibility", "best-practices", "seo"] as const;
 const OUT_DIR = path.resolve(ROOT, process.env.LH_OUT || "lighthouse-results");
 const REFRESH_KEY = "cg_rewards_refresh_v1";
@@ -67,6 +77,12 @@ const TARGETS: Target[] = [
     (!process.env.LH_ONLY || t.app === process.env.LH_ONLY) &&
     (!process.env.LH_ROUTE || t.route === process.env.LH_ROUTE),
 );
+
+if (TARGETS.length === 0) {
+  throw new Error(
+    `LH_ONLY=${process.env.LH_ONLY ?? ""} LH_ROUTE=${process.env.LH_ROUTE ?? ""} select no Lighthouse run.`,
+  );
+}
 
 const children: ChildProcess[] = [];
 
@@ -129,11 +145,19 @@ interface Result extends Target {
   failing: string[];
   /** Lighthouse's CPU speed score for this machine; simulated phone timings scale with it. */
   benchmarkIndex: number;
-  /** Each sample's performance score (the median of these is `scores.performance`). */
+  /** Each sample's performance score; the median sample is the one reported. */
   samples?: number[];
+  /** Report file name (without extension) of this sample. */
+  report: string;
 }
 
-async function audit(browser: Browser, target: Target, formFactor: FormFactor, mockHits: string[]) {
+async function audit(
+  browser: Browser,
+  target: Target,
+  formFactor: FormFactor,
+  mockHits: string[],
+  sample: number,
+) {
   const page = await browser.newPage();
   if (target.state === "member") {
     await page.evaluateOnNewDocument(
@@ -150,6 +174,9 @@ async function audit(browser: Browser, target: Target, formFactor: FormFactor, m
       logLevel: "error",
       onlyCategories: [...CATEGORIES],
       skipAudits: ["is-crawlable"],
+      // The full-page screenshot resizes the viewport to the page height after load; nothing
+      // here needs it, and a sample sometimes recorded that resize as a whole-page shift.
+      disableFullPageScreenshot: true,
     },
     formFactor === "desktop" ? desktopConfig : undefined,
     page,
@@ -185,13 +212,17 @@ async function audit(browser: Browser, target: Target, formFactor: FormFactor, m
         a.scoreDisplayMode !== "manual",
     )
     .map((a) => `${a.id}${a.displayValue ? ` (${a.displayValue})` : ""}`);
-  const name = `${target.app}${target.route.replace(/\//g, "_") || "_"}-${target.state}-${formFactor}`;
+  // Every sample keeps its own report; main() copies the median sample's to the plain name.
+  const name = `${reportName(target, formFactor)}-sample${sample + 1}`;
   const [html, json] = runner.report as string[];
   fs.writeFileSync(path.join(OUT_DIR, `${name}.html`), html!);
   fs.writeFileSync(path.join(OUT_DIR, `${name}.json`), json!);
   const benchmarkIndex = Math.round(lhr.environment.benchmarkIndex);
-  return { ...target, formFactor, scores, failing, benchmarkIndex } satisfies Result;
+  return { ...target, formFactor, scores, failing, benchmarkIndex, report: name } satisfies Result;
 }
+
+const reportName = (target: Target, formFactor: FormFactor) =>
+  `${target.app}${target.route.replace(/\//g, "_") || "_"}-${target.state}-${formFactor}`;
 
 const runKey = (r: Target & { formFactor: FormFactor }) =>
   `${r.app} ${r.route} ${r.state} ${r.formFactor}`;
@@ -209,6 +240,66 @@ function required(r: Target & { formFactor: FormFactor }): Scores {
 
 const misses = (r: Result) => CATEGORIES.filter((c) => r.scores[c] < required(r)[c]);
 
+/**
+ * A throwaway key and certificate for https://127.0.0.1 (the synthetic API), made with openssl,
+ * and the SPKI hash Chromium is told to trust. Lives in the results folder, never in the repo.
+ */
+function makeLocalCert() {
+  const dir = path.join(OUT_DIR, "tls");
+  fs.mkdirSync(dir, { recursive: true });
+  const keyFile = path.join(dir, "key.pem");
+  const certFile = path.join(dir, "cert.pem");
+  const made = spawnSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-nodes",
+      "-keyout",
+      keyFile,
+      "-out",
+      certFile,
+      "-days",
+      "1",
+      "-subj",
+      "/CN=127.0.0.1",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+    ],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+  if (made.status !== 0) throw new Error("openssl could not make the local certificate");
+  const cert = fs.readFileSync(certFile, "utf8");
+  const spkiDer = new crypto.X509Certificate(cert).publicKey.export({
+    type: "spki",
+    format: "der",
+  });
+  const spki = crypto.createHash("sha256").update(spkiDer).digest("base64");
+  return { key: fs.readFileSync(keyFile, "utf8"), cert, spki };
+}
+
+/**
+ * A fresh Chromium for each sample, so cache, emulation and input state never carry from one
+ * audit to the next. About 1 sample in 20 still lays out at the headless window's height and
+ * resizes to the emulated screen mid-load, which Chrome scores as a whole-page layout shift
+ * (CLS about 1.0; found in the trace, not reproducible in a real page load). SAMPLES and the
+ * median sample absorb it: a run needs 3 such samples out of 5 to change its verdict.
+ */
+function launchBrowser(spki: string) {
+  return puppeteer.launch({
+    executablePath: chromium.executablePath(),
+    // Lighthouse sets the screen itself; no puppeteer default viewport on top.
+    defaultViewport: null,
+    // Trust this run's certificate for the synthetic API only (pinned by its key), not every
+    // certificate. Chromium honours the list because puppeteer gives it its own profile.
+    args: ["--no-sandbox", `--ignore-certificate-errors-spki-list=${spki}`],
+  });
+}
+
 const median = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
@@ -216,40 +307,42 @@ async function main() {
   const selfErrors = selfCheck();
   if (selfErrors.length) throw new Error(selfErrors.join("\n"));
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const mock = await startMockApi(MOCK_PORT);
+  const tls = makeLocalCert();
+  const mock = await startMockApi(MOCK_PORT, tls);
   const apps = [...new Set(TARGETS.map((t) => t.app))];
   try {
     if (!process.env.LH_SKIP_BUILD) for (const app of apps) build(app, mock.origin);
     for (const app of apps) await preview(app);
-    const browser = await puppeteer.launch({
-      executablePath: chromium.executablePath(),
-      args: ["--no-sandbox"],
-    });
     const results: Result[] = [];
-    try {
-      for (const target of TARGETS) {
-        for (const formFactor of ["mobile", "desktop"] as const) {
-          const runs: Result[] = [];
-          for (let i = 0; i < SAMPLES; i += 1) {
-            runs.push(await audit(browser, target, formFactor, mock.hits));
+    for (const target of TARGETS) {
+      for (const formFactor of ["mobile", "desktop"] as const) {
+        const runs: Result[] = [];
+        for (let i = 0; i < SAMPLES; i += 1) {
+          const browser = await launchBrowser(tls.spki);
+          try {
+            runs.push(await audit(browser, target, formFactor, mock.hits, i));
+          } finally {
+            await browser.close();
           }
-          const scores = Object.fromEntries(
-            CATEGORIES.map((c) => [c, median(runs.map((r) => r.scores[c]))]),
-          ) as Scores;
-          const result: Result = {
-            ...runs[0]!,
-            scores,
-            samples: runs.map((r) => r.scores.performance),
-          };
-          results.push(result);
-          const s = result.scores;
-          console.log(
-            `${result.app.padEnd(7)} ${target.route.padEnd(40)} ${target.state.padEnd(6)} ${formFactor.padEnd(7)} perf ${s.performance} (${result.samples!.join("/")}) a11y ${s.accessibility} bp ${s["best-practices"]} seo ${s.seo}`,
+        }
+        // The median sample by performance decides pass and fail, and its scores, failing
+        // audits and report are what the summary shows (copied to the plain report name).
+        const picked = [...runs].sort((a, b) => a.scores.performance - b.scores.performance)[
+          Math.floor(runs.length / 2)
+        ]!;
+        const result: Result = { ...picked, samples: runs.map((r) => r.scores.performance) };
+        for (const ext of ["html", "json"]) {
+          fs.copyFileSync(
+            path.join(OUT_DIR, `${picked.report}.${ext}`),
+            path.join(OUT_DIR, `${reportName(target, formFactor)}.${ext}`),
           );
         }
+        results.push(result);
+        const s = result.scores;
+        console.log(
+          `${result.app.padEnd(7)} ${target.route.padEnd(40)} ${target.state.padEnd(6)} ${formFactor.padEnd(7)} perf ${s.performance} (${result.samples!.join("/")}) a11y ${s.accessibility} bp ${s["best-practices"]} seo ${s.seo}`,
+        );
       }
-    } finally {
-      await browser.close();
     }
 
     const rows = results.map(

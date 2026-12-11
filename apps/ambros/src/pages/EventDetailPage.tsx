@@ -108,7 +108,7 @@ export function EventDetailPage({
 
   if (notFound) {
     return (
-      <section className="ambros-wrap page-top pb-16">
+      <section className="ambros-wrap page-top pb-16 min-h-[100svh]">
         <div className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Event not found.
@@ -127,7 +127,7 @@ export function EventDetailPage({
 
   if (error || !detail) {
     return (
-      <section className="ambros-wrap page-top pb-16">
+      <section className="ambros-wrap page-top pb-16 min-h-[100svh]">
         <div role="alert" className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to load event

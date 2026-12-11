@@ -124,7 +124,10 @@ export function BrandDetailPage({
 
   if (notFound) {
     return (
-      <section className="ambros-wrap page-top pb-16" data-testid="brand-detail-not-found">
+      <section
+        className="ambros-wrap page-top pb-16 min-h-[100svh]"
+        data-testid="brand-detail-not-found"
+      >
         <div className="max-w-xl space-y-4">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Brand not found.
@@ -144,7 +147,10 @@ export function BrandDetailPage({
 
   if (error || !detail) {
     return (
-      <section className="ambros-wrap page-top pb-16" data-testid="brand-detail-error">
+      <section
+        className="ambros-wrap page-top pb-16 min-h-[100svh]"
+        data-testid="brand-detail-error"
+      >
         <div role="alert" className="max-w-xl space-y-4">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to load brand

@@ -1,37 +1,49 @@
 {
-  "about": "Mobile performance runs that don't reach 95 yet (p3.02). Rules (e2e/lighthouse/gaps.ts, checked by the runner and, on pull requests, against the base branch): a floor sits within 3 of the run's median of 3 (the spread three full runs showed); a run whose median reaches 96 loses its entry (one point of hysteresis: routes at the line measure 94 and 95 on back-to-back runs); floors only go up and entries only go away. Every other run and category must reach 95. Each 'why' gives the measured LCP (three full median-of-3 runs on 2026-12-12, FCP 0.9 s on all); floors sit one under the lowest median seen and what holds it back.",
+  "about": "Mobile performance runs that don't reach 95 yet (p3.02). Measured with the synthetic API over HTTPS so the real hero and merch photos load (round 3; earlier HTTP runs left the Ambros hero out and read 3-6 points high). Rules (e2e/lighthouse/gaps.ts, checked by the runner and, on pull requests, against the PR's base commit): a floor sits within 3 of the run's median sample (5 samples); a run whose median reaches 96 loses its entry; floors only go up and entries only go away. Every other run and category must reach 95. Each 'why' gives the measured median, sample range and LCP (2026-12-12, FCP 0.9 s on all) and what holds it back.",
   "gaps": {
     "ambros / cold mobile": {
-      "performance": 88,
-      "why": "Medians 90/91/89 in three full runs, LCP 3.6 s: the hero heading React draws over the prerendered one (the prerender paints at 0.6 s but React's copy counts as a new, larger paint), so LCP waits for the 210 KB bundle. Needs the whole page prerendered and hydrated."
+      "performance": 84,
+      "why": "Median 86 (5 samples 85-86), LCP 4.2 s: the 120 KB hero photo. The prerendered hero is replaced by React's copy, so the photo's paint waits on the 210 KB bundle. Needs the whole page prerendered and hydrated."
     },
     "ambros /brands cold mobile": {
-      "performance": 89,
-      "why": "Medians 90/91/90 in three full runs, LCP 3.6 s: drawn by the app after the bundle and the brands API; no prerendered shell for inner routes in preview."
+      "performance": 83,
+      "why": "Median 85 (85-85), LCP 4.4 s: drawn by the app after the bundle and the brands API; no prerendered shell for inner routes."
     },
     "ambros /about cold mobile": {
-      "performance": 90,
-      "why": "Medians 91/91/91 in three full runs, LCP 3.6 s: the story paragraph, drawn by the app after the bundle, with both Fraunces cuts on the critical path."
+      "performance": 83,
+      "why": "Median 85 (85-86), LCP 4.4 s: the story paragraph, drawn by the app after the bundle, with both Fraunces cuts on the critical path."
     },
     "ambros /careers cold mobile": {
-      "performance": 92,
-      "why": "Medians 93/93/93 in three full runs, LCP 3.2 s: the page intro, drawn after the bundle (which carries the markdown renderer for job text)."
+      "performance": 88,
+      "why": "Median 90 (89-90), LCP 3.7 s: the page intro, drawn after the bundle (which carries the markdown renderer for job text)."
     },
     "ambros /events/synthetic-community-cleanup cold mobile": {
-      "performance": 93,
-      "why": "Medians 94/94/94 in three full runs, LCP 3.1 s: the event heading, drawn after the bundle and the event API."
+      "performance": 88,
+      "why": "Median 90 (89-90), LCP 3.6 s: the event heading, drawn after the bundle and the event API."
+    },
+    "current / cold mobile": {
+      "performance": 86,
+      "why": "Median 88 (88-89), LCP 3.8 s: the Drop hero photo, found only after the 137 KB bundle runs and the promotions API answers. Needs the hero discoverable from the HTML (DropScreen, motion pass)."
     },
     "current / member mobile": {
-      "performance": 93,
-      "why": "Medians 94/95/94 in three full runs, LCP 2.9 s: the Drop hero photo, found only after the bundle runs and the promotions API answers; the member run also restores the session first. Needs the hero discovered from the HTML (DropScreen, motion pass)."
+      "performance": 85,
+      "why": "Median 87 (87-88), LCP 4.1 s: as cold, plus the session restore first."
+    },
+    "current /rewards cold mobile": {
+      "performance": 89,
+      "why": "Median 90 (all 90), LCP 3.7 s: the ladder heading, drawn after the bundle and the catalog API, with the merch photos (about 20 KB each) loading alongside."
+    },
+    "current /rewards member mobile": {
+      "performance": 90,
+      "why": "Median 91 (90-92), LCP 3.5 s: as cold, plus the session restore; the earlier 94 (one CI sample) was measured without photos loading."
     },
     "current /promos/synthetic-promo-1 cold mobile": {
-      "performance": 92,
-      "why": "Medians 94/93/93 in three full runs, LCP 3.2 s: the Drop hero photo behind the promo sheet, plus the rules renderer chunk (39 KB) the open sheet needs."
+      "performance": 85,
+      "why": "Median 87 (87-88), LCP 4.1 s: the Drop hero photo behind the promo sheet, plus the rules renderer chunk (39 KB) the open sheet needs."
     },
     "current /promos/synthetic-promo-1 member mobile": {
-      "performance": 92,
-      "why": "Medians 93/95/92 in three full runs, LCP 3.2 s: as the cold promo run, plus the session restore."
+      "performance": 85,
+      "why": "Median 88 (86-89), LCP 3.9 s: as the cold promo run, plus the session restore."
     }
   }
 }

@@ -1,11 +1,14 @@
-import http from "node:http";
+import https from "node:https";
 import { catalogBody } from "../fixtures/current-catalog.ts";
 import { relativeFeed } from "../fixtures/current-events.ts";
 import { promotionRow } from "../fixtures/current-promotions.ts";
 
 // The synthetic public API both preview builds talk to during the Lighthouse run (p3.02).
 // Lighthouse can't use Playwright's page.route stubs, so this serves the same shapes the e2e
-// specs stub, over real HTTP on 127.0.0.1, with media as small labelled SVGs. Every path it
+// specs stub, over HTTPS on 127.0.0.1 (both apps drop media that isn't https, so plain HTTP would
+// measure Ambros without its hero photo), with media as labelled SVGs: photos carry about
+// 120 KB of shapes, merch about 20 KB, like the compressed variants production serves, so the
+// largest image costs what a real one would. Every path it
 // doesn't know is logged and answered 404, so a route that starts calling a new endpoint shows
 // up in the run log instead of quietly scoring an error state.
 
@@ -196,9 +199,23 @@ const CONSUMER = {
   email_marketing_opt_in: false,
 };
 
-/** A small labelled SVG so a screenshot shows where each image sits. */
-function svg(label: string, width: number, height: number) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#EBE3D6"/><text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 6)}" fill="#1C1916" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
+/**
+ * A labelled SVG so a screenshot shows where each image sits, padded with `bytes` of
+ * deterministic shapes so it weighs what a real photo variant would.
+ */
+function svg(label: string, width: number, height: number, bytes = 0) {
+  const shapes: string[] = [];
+  let seed = width * 7919 + height;
+  const next = (max: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % max;
+  };
+  for (let size = 0; size < bytes;) {
+    const shape = `<rect x="${next(width)}" y="${next(height)}" width="${next(60) + 4}" height="${next(60) + 4}" fill="#${next(0xffffff).toString(16).padStart(6, "0")}" opacity=".${next(9) + 1}"/>`;
+    shapes.push(shape);
+    size += shape.length;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#EBE3D6"/>${shapes.join("")}<text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 6)}" fill="#1C1916" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
 }
 
 function route(origin: string, method: string, url: URL): [number, unknown] | null {
@@ -275,11 +292,12 @@ export interface MockApi {
   close(): Promise<void>;
 }
 
-export function startMockApi(port: number): Promise<MockApi> {
-  const origin = `http://127.0.0.1:${port}`;
+/** `tls` is the PEM key and certificate for 127.0.0.1 (run.ts makes a throwaway pair per run). */
+export function startMockApi(port: number, tls: { key: string; cert: string }): Promise<MockApi> {
+  const origin = `https://127.0.0.1:${port}`;
   const hits: string[] = [];
   const unknown: string[] = [];
-  const server = http.createServer((req, res) => {
+  const server = https.createServer(tls, (req, res) => {
     const url = new URL(req.url ?? "/", origin);
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept");
@@ -290,16 +308,18 @@ export function startMockApi(port: number): Promise<MockApi> {
     }
     if (url.pathname.startsWith("/media/")) {
       hits.push(url.pathname);
-      const [w, h, label] = /current-logo/.test(url.pathname)
-        ? [350, 149, "Logo"]
+      const [w, h, label, bytes] = /current-logo/.test(url.pathname)
+        ? [350, 149, "Logo", 0]
         : /hero|harmon|photo/.test(url.pathname)
-          ? [1200, 800, "Synthetic photo"]
-          : [320, 160, "Logo"];
+          ? [1200, 800, "Synthetic photo", 120_000]
+          : /merch\//.test(url.pathname)
+            ? [600, 600, "Synthetic merch", 20_000]
+            : [320, 160, "Logo", 0];
       res.writeHead(200, {
         "Content-Type": "image/svg+xml",
         "Cache-Control": "public, max-age=31536000, immutable",
       });
-      res.end(svg(label, w, h));
+      res.end(svg(label, w, h, bytes));
       return;
     }
     const answer = route(origin, req.method ?? "GET", url);

@@ -213,7 +213,7 @@ describe("Scan with live claims", () => {
   }
 
   const headerPoints = () =>
-    within(screen.getByTestId("site-header")).getByRole("link", { name: /points, open Rewards/ });
+    within(screen.getByTestId("site-header")).getByRole("link", { name: /pts, open Rewards/ });
 
   it("a restored member's balance comes from /me, then from the claim", async () => {
     const clients = liveClients(async () => ({

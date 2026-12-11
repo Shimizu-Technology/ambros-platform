@@ -133,6 +133,11 @@ function selfCheck() {
     ["e2e/a.spec.ts", "  test.skip();"],
     ["e2e/a.spec.ts", '  test.skip(browserName === "chromium", "x");'],
     ["e2e/a.spec.ts", '  x(); /* note */ test.skip("x", async () => {});'],
+    ["e2e/a.spec.ts", 'test.skip.each([1, 2])("x %i", async () => {});'],
+    ["e2e/a.spec.ts", '  test.skip(browserName === "webkit" || browserName === "chromium", "x");'],
+    ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV && browserName === "webkit", "x");'],
+    ["e2e/a.spec.mjs", 'test.only("x", async () => {});'],
+    ["packages/x/scripts/a.test.mjs", 'it.skip("x", () => {});'],
   ];
   const good = [
     ["api/spec/a_spec.rb", "  pending = PendingUpload.first"],
@@ -164,7 +169,7 @@ function main() {
   const errors = selfCheck();
   const files = [
     ...walk(path.join(ROOT, "api/spec"), (n) => n.endsWith(".rb")),
-    ...walk(path.join(ROOT, "e2e"), (n) => n.endsWith(".ts")),
+    ...walk(path.join(ROOT, "e2e"), (n) => /\.[cm]?[jt]sx?$/.test(n)),
     // Vitest's default include: *.test.* and *.spec.*.
     ...walk(path.join(ROOT, "apps"), (n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n)),
     ...walk(path.join(ROOT, "packages"), (n) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(n)),

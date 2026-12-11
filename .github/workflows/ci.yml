@@ -260,9 +260,9 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
     # Pinned: Playwright's --with-deps can't install its font packages on the ubuntu-26.04 image (Dec 2026).
     runs-on: ubuntu-24.04
-    # A hung preview server or browser stops here, not at the 6-hour default. Sized from the
-    # CI runs of this job (see the p3.02 PR) with about 3x headroom.
-    timeout-minutes: 25
+    # A hung preview server or browser stops here, not at the 6-hour default. 22 runs x 5 samples
+    # took about 10 minutes locally (round 1's single-sample CI run took 3.5); about 3x headroom.
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -343,8 +343,9 @@ jobs:
       - name: Lighthouse known gaps only ratchet up
         if: github.event_name == 'pull_request'
         run: |
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          node --experimental-strip-types --no-warnings e2e/lighthouse/check-gaps-vs-base.ts "origin/${{ github.base_ref }}"
+          # The base commit this PR was opened against, not the moving tip of the base branch.
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          node --experimental-strip-types --no-warnings e2e/lighthouse/check-gaps-vs-base.ts "${{ github.event.pull_request.base.sha }}"
 
       - name: Run maintainer-only denylist hygiene check
         if: >-

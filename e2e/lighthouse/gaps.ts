@@ -7,9 +7,9 @@
 
 export const MIN_SCORE = 95;
 /**
- * How far a floor may sit under the measured median. Three full runs on one machine moved a
- * route's median by up to 3 points (the promo member run: 93, 95, 92), so a tighter window
- * would leave no floor that every run can meet.
+ * How far a floor may sit under the measured median. Full runs moved a route's median by up to
+ * 3 points (the Current promo member run: 93, 95, 92 before the HTTPS mock), so a tighter
+ * window would leave no floor that every run can meet.
  */
 export const NOISE = 3;
 /**
@@ -79,6 +79,19 @@ export function baseProblems(base: Gaps | null, head: Gaps): string[] {
   return problems;
 }
 
+/**
+ * LH_SAMPLES as a sample count: a positive odd whole number, so one sample is the true median
+ * (the runner reports that sample's scores and report). Unset means 5.
+ */
+export function parseSamples(value: string | undefined): number {
+  if (value === undefined || value.trim() === "") return 5;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n % 2 === 0) {
+    throw new Error(`LH_SAMPLES must be a positive odd whole number (got "${value}").`);
+  }
+  return n;
+}
+
 /** Fixture tests for the rules above; both entry points run them first. */
 export function selfCheck(): string[] {
   const errors: string[] = [];
@@ -133,5 +146,26 @@ export function selfCheck(): string[] {
   expectProblems("base: lowered", baseProblems({ [k]: gap(90) }, { [k]: gap(89) }), 1);
   expectProblems("base: added", baseProblems({ [k]: gap(90) }, { [k]: gap(90), y: gap(91) }), 1);
   expectProblems("base: no base file", baseProblems(null, { y: gap(91) }), 0);
+  const samples = (value: string | undefined) => {
+    try {
+      return parseSamples(value);
+    } catch {
+      return "error";
+    }
+  };
+  for (const [value, expected] of [
+    [undefined, 5],
+    ["", 5],
+    ["1", 1],
+    ["5", 5],
+    ["2", "error"],
+    ["0", "error"],
+    ["-3", "error"],
+    ["3.5", "error"],
+    ["three", "error"],
+  ] as const) {
+    if (samples(value) !== expected)
+      errors.push(`self-check LH_SAMPLES=${value}: ${samples(value)}`);
+  }
   return errors;
 }

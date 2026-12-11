@@ -11,7 +11,7 @@ RSpec.describe NotifyMeSender, type: :request do
     # The emails sign off with the HQ address from the seeded guam-hq island. A missing seed is a
     # broken test database, so it fails here instead of quietly skipping (p3.02).
     hq = Branch.find_by(slug: MemberEmail::HQ_SLUG)
-    raise "needs the seeded guam-hq island: run RAILS_ENV=test bin/rails db:prepare" unless hq
+    raise "needs the seeded guam-hq island: run RAILS_ENV=test bin/rails db:seed" unless hq
 
     hq.update_columns(address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913")
   end
