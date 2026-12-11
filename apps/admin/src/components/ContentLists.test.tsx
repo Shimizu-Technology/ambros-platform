@@ -538,6 +538,93 @@ describe("Events and community programs lists", () => {
       ).toBe(true);
       expect(window.location.search).not.toContain("event_list=hidden");
     });
+
+    function checkbox(form: HTMLElement, name: RegExp) {
+      return (within(form).getByRole("checkbox", { name }) as HTMLInputElement).checked;
+    }
+
+    // The question holds what was asked (edit event 5), not a copy of event 5: a change that
+    // lands while it is open is what the editor shows after Leave.
+    it("Edit asked for while a 21+ change is out opens the event as saved", async () => {
+      let finish: (value: { curated_event: AdminCuratedEvent }) => void = () => {};
+      const updateCuratedEvent = vi.fn(
+        () => new Promise<{ curated_event: AdminCuratedEvent }>((resolve) => (finish = resolve)),
+      );
+      await openDirtyEditor({ updateCuratedEvent });
+      const other = screen.getByTestId("event-row-5");
+      fireEvent.click(within(other).getByRole("button", { name: "Mark adults 21+" }));
+      fireEvent.click(within(other).getByRole("button", { name: /Edit Synthetic event 5/ }));
+      await screen.findByRole("alertdialog");
+      await act(async () => finish({ curated_event: { ...second, age_gate_21: true } }));
+      await answer("Leave without saving");
+
+      const form = screen.getByTestId("event-edit-form-5");
+      expect(checkbox(form, /Adults 21 and over only/)).toBe(true);
+      expect(screen.getByRole("tab", { name: /Upcoming/ }).getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      expect(within(screen.getByTestId("event-row-5")).getByText("21+")).toBeTruthy();
+    });
+
+    it("Edit asked for while a Hide is out opens the event on its new tab", async () => {
+      let finish: (value: { curated_event: AdminCuratedEvent }) => void = () => {};
+      const updateCuratedEvent = vi.fn(
+        () => new Promise<{ curated_event: AdminCuratedEvent }>((resolve) => (finish = resolve)),
+      );
+      await openDirtyEditor({ updateCuratedEvent });
+      const other = screen.getByTestId("event-row-5");
+      fireEvent.click(within(other).getByRole("button", { name: "Hide" }));
+      fireEvent.click(within(other).getByRole("button", { name: /Edit Synthetic event 5/ }));
+      await screen.findByRole("alertdialog");
+      await act(async () => finish({ curated_event: { ...second, active: false } }));
+      await answer("Leave without saving");
+
+      const form = screen.getByTestId("event-edit-form-5");
+      expect(checkbox(form, /Visible on public site/)).toBe(false);
+      expect(screen.getByRole("tab", { name: /Hidden/ }).getAttribute("aria-selected")).toBe(
+        "true",
+      );
+      expect(window.location.search).toContain("event_list=hidden");
+    });
+
+    it("a delete that finishes after another event was opened leaves that editor open", async () => {
+      let finish: (value: { deleted: true; id: number }) => void = () => {};
+      const deleteCuratedEvent = vi.fn(
+        () => new Promise<{ deleted: true; id: number }>((resolve) => (finish = resolve)),
+      );
+      window.history.replaceState(null, "", "/?section=events&tab=events");
+      render(
+        <CommunityEventsView
+          api={
+            {
+              ...api(),
+              listCuratedEvents: vi.fn().mockResolvedValue({
+                curated_events: [upcoming, second],
+                branches: BRANCHES,
+              }),
+              deleteCuratedEvent,
+              getPhotoPicker: fakeGetPhotoPicker([]),
+            } as unknown as AdminApiClient
+          }
+        />,
+      );
+      const row = await screen.findByTestId("event-row-1");
+      fireEvent.click(within(row).getByRole("button", { name: /Edit Synthetic event 1/ }));
+      fireEvent.click(within(row).getByRole("button", { name: /Delete Synthetic event 1/ }));
+      fireEvent.click(within(row).getByRole("button", { name: "Confirm delete" }));
+      // Before the DELETE answers, staff open event 5.
+      fireEvent.click(
+        within(screen.getByTestId("event-row-5")).getByRole("button", {
+          name: /Edit Synthetic event 5/,
+        }),
+      );
+      const form = screen.getByTestId("event-edit-form-5");
+      await act(async () => finish({ deleted: true, id: 1 }));
+
+      expect(screen.queryByTestId("event-row-1")).toBeNull();
+      expect(screen.getByTestId("event-edit-form-5")).toBe(form);
+      expect(titleIn(form)).toBe("Synthetic event 5");
+    });
   });
 });
 

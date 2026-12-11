@@ -159,6 +159,13 @@ function readTabFromUrl(): ActiveTab {
   return tab === "events" ? "events" : "initiatives";
 }
 
+/** What staff asked for while the event editor held unsaved changes. */
+type LeaveIntent =
+  | { kind: "event_tab"; tab: EventListTab }
+  | { kind: "tab"; tab: ActiveTab }
+  | { kind: "create_event" }
+  | { kind: "edit_event"; eventId: number };
+
 /** A tab this person can't see opens the other half instead. */
 function clampTab(tab: ActiveTab, canSeeInitiatives: boolean, canSeeEvents: boolean): ActiveTab {
   if (tab === "initiatives" && !canSeeInitiatives) return "events";
@@ -206,8 +213,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   // The saved values the open editor started from: unsaved changes are the difference.
   const [eventBaseline, setEventBaseline] = useState<EventFormState | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<number | null>(null);
-  // What staff asked to do while the event editor held unsaved changes: run once they confirm.
-  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  // What staff asked to do while the event editor held unsaved changes, done once they confirm.
+  // An intent, not a closure: it is worked out against the list as it is when they confirm.
+  const [pendingLeave, setPendingLeave] = useState<LeaveIntent | null>(null);
 
   const eventDirty =
     editingEventId !== null &&
@@ -215,32 +223,60 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     JSON.stringify(eventForm) !== JSON.stringify(eventBaseline);
   useUnsavedChangesWarning(eventDirty);
 
-  // Live values for handlers that finish later (a PATCH reply, a Back): never a stale render's.
-  const editingEventIdRef = useRef(editingEventId);
-  editingEventIdRef.current = editingEventId;
+  // Live values for handlers that finish later (a PATCH or DELETE reply, a Back): never a stale
+  // render's. The editing id is only ever set through setEditingEvent, which keeps both in step.
+  const editingEventIdRef = useRef<number | null>(null);
   const eventDirtyRef = useRef(eventDirty);
-  eventDirtyRef.current = eventDirty;
+  useEffect(() => {
+    eventDirtyRef.current = eventDirty;
+  }, [eventDirty]);
+
+  /** Opens (an id) or closes (null) the event editor; closing drops its saved starting values. */
+  function setEditingEvent(id: number | null) {
+    editingEventIdRef.current = id;
+    setEditingEventId(id);
+    if (id === null) setEventBaseline(null);
+  }
 
   /**
    * The one way to close or replace the open event editor (another event tab, the Initiatives
-   * tab, New Event, Edit on another row). With unsaved changes it asks first; Leave closes the
-   * editor and then does what was asked, Keep editing does nothing.
+   * tab, New Event, Edit on a row). With unsaved changes it asks first; Leave closes the editor
+   * and then does what was asked, Keep editing does nothing.
    */
-  function requestLeaveEditor(action: () => void) {
+  function requestLeaveEditor(intent: LeaveIntent) {
     if (eventDirty) {
-      setPendingLeave(() => action);
+      setPendingLeave(intent);
       return;
     }
-    action();
+    runLeaveIntent(intent);
   }
 
   function confirmLeaveEditor() {
-    const action = pendingLeave;
+    const intent = pendingLeave;
     setPendingLeave(null);
-    setEditingEventId(null);
-    setEventBaseline(null);
-    editingEventIdRef.current = null;
-    action?.();
+    setEditingEvent(null);
+    if (intent) runLeaveIntent(intent);
+  }
+
+  function runLeaveIntent(intent: LeaveIntent) {
+    switch (intent.kind) {
+      case "event_tab":
+        switchEventTab(intent.tab);
+        return;
+      case "tab":
+        showTab(intent.tab);
+        return;
+      case "create_event":
+        openCreateEvent();
+        return;
+      case "edit_event": {
+        // The event as the list holds it now (a Hide or 21+ change may have landed meanwhile).
+        const fresh = events.find((event) => event.id === intent.eventId);
+        if (!fresh) return;
+        showEventTab(eventTab(fresh, now));
+        openEditEvent(fresh);
+      }
+    }
   }
 
   // Upcoming, Past and Hidden (slice W1). Until someone picks a tab, the first one with events
@@ -273,13 +309,12 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     showEventTab(next);
     setConfirmDeleteEventId(null);
     // Picking another tab closes an open editor, so no row shows outside its own tab.
-    setEditingEventId(null);
-    setEventBaseline(null);
+    setEditingEvent(null);
   }
 
   function selectEventTab(next: EventListTab) {
     if (next === shownEventTab) return;
-    requestLeaveEditor(() => switchEventTab(next));
+    requestLeaveEditor({ kind: "event_tab", tab: next });
   }
 
   // After a list_changed answer: reload only the initiatives, without the loading state, so the
@@ -336,11 +371,17 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onPopState = () => {
+      // A Back/Forward answers any question this screen was asking: never two dialogs at once.
+      setPendingLeave(null);
       // Back/Forward to another screen: the shell handles leaving (and asks if needed).
       if (new URLSearchParams(window.location.search).get("section") !== "events") return;
       const next = clampTab(readTabFromUrl(), canSeeInitiatives, canSeeEvents);
-      // Unsaved changes in the event editor: a tab in the address that would hide it doesn't.
-      if (next !== "events" && eventDirtyRef.current) return;
+      // Unsaved changes in the event editor: a tab in the address that would hide it doesn't,
+      // and the address goes back to the tab on view.
+      if (next !== "events" && eventDirtyRef.current) {
+        writeTabToUrl("events");
+        return;
+      }
       setActiveTab(next);
     };
     window.addEventListener("popstate", onPopState);
@@ -349,7 +390,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   function selectTab(next: ActiveTab) {
     if (next === activeTab) return;
-    requestLeaveEditor(() => showTab(next));
+    requestLeaveEditor({ kind: "tab", tab: next });
   }
 
   function showTab(next: ActiveTab) {
@@ -357,7 +398,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     writeTabToUrl(next);
     if (next === "initiatives") {
       setCreatingEvent(false);
-      setEditingEventId(null);
+      setEditingEvent(null);
       setConfirmDeleteEventId(null);
     } else {
       setCreatingInitiative(false);
@@ -482,13 +523,12 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   function closeEventForm() {
     setCreatingEvent(false);
-    setEditingEventId(null);
+    setEditingEvent(null);
     setEventForm(emptyEventForm);
-    setEventBaseline(null);
   }
 
   function openCreateEvent() {
-    setEditingEventId(null);
+    setEditingEvent(null);
     setConfirmDeleteEventId(null);
     setEventForm(emptyEventForm);
     setCreatingEvent(true);
@@ -520,7 +560,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
     };
     setEventForm(opened);
     setEventBaseline(opened);
-    setEditingEventId(item.id);
+    setEditingEvent(item.id);
     setStatusMessage(null);
   }
 
@@ -617,7 +657,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       await api.deleteCuratedEvent(item.id);
       setEvents((prev) => prev.filter((row) => row.id !== item.id));
       setConfirmDeleteEventId(null);
-      if (editingEventId === item.id) {
+      if (editingEventIdRef.current === item.id) {
         closeEventForm();
       }
       setStatusMessage({ kind: "success", text: `"${item.title}" deleted.` });
@@ -1270,7 +1310,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               {access.scopes.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => requestLeaveEditor(openCreateEvent)}
+                  onClick={() => requestLeaveEditor({ kind: "create_event" })}
                   className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-transform duration-150 active:scale-[0.97]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -1380,7 +1420,9 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
                             {item.active ? "Hide" : "Activate"}
                           </Button>
                           <Button
-                            onClick={() => requestLeaveEditor(() => openEditEvent(item))}
+                            onClick={() =>
+                              requestLeaveEditor({ kind: "edit_event", eventId: item.id })
+                            }
                             aria-label={`Edit ${item.title}`}
                             icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                           >
