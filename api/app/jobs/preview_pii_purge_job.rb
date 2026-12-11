@@ -22,6 +22,7 @@ class PreviewPiiPurgeJob < ApplicationJob
     purged_consumer_accounts_count = 0
     purged_consumer_otp_challenges_count = 0
     purged_reward_ledger_entries_count = 0
+    purged_reward_redemptions_count = 0
     purged_consent_events_count = 0
     reset_reward_qr_codes_count = 0
     storage_keys_to_delete = []
@@ -92,7 +93,7 @@ class PreviewPiiPurgeJob < ApplicationJob
       # for the locked (and about to be reset) codes, and, on a full wipe, entries that reference
       # no code. A card from a batch created after the code snapshot, claimed by a member who
       # joined after the account snapshot, keeps both its claim and its ledger row.
-      RewardLedgerEntry.allow_purge_in_current_transaction!
+      RewardLedgerEntry.allow_purge_in_current_transaction!(env: env)
       code_scope = purge_all_flag ? RewardQrCode.all : RewardQrCode.where(claimed_by_consumer_id: claimed_account_ids)
       locked_code_ids = code_scope.order(:id).lock("FOR UPDATE").pluck(:id)
       ActiveSupport::Notifications.instrument(CODES_LOCKED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
@@ -100,7 +101,7 @@ class PreviewPiiPurgeJob < ApplicationJob
       # Rewards shop redemptions of the purged accounts (p2.06). Locked after the accounts (the
       # order a redemption or cancel takes), a still-pending pickup gives its item back to stock,
       # and the refund link is cleared so the ledger rows can go before the redemptions do (the two
-      # tables reference each other). p2.08 extends this into the full cascade.
+      # tables reference each other).
       redemption_scope = RewardRedemption.where(consumer_account_id: claimed_account_ids)
       redemption_scope.order(:id).lock("FOR UPDATE").pluck(:id)
       # Slice D1: their drawing wins. A prize pickup (free: no ledger rows, no stock) and the win
@@ -108,7 +109,9 @@ class PreviewPiiPurgeJob < ApplicationJob
       # kept member's redraw, or from one of these wins to another, however long the chain) is
       # cleared, then the wins go. The drawing stays drawn (reward_items.drawing_drawn_at).
       winner_ids = RewardDrawingWinner.where(consumer_account_id: claimed_account_ids).pluck(:id)
-      RewardRedemption.where(reward_drawing_winner_id: winner_ids).delete_all
+      purged_reward_redemptions_count += RewardRedemption.where(reward_drawing_winner_id: winner_ids).delete_all
+      # p2.08: their "You won" emails (ids only, but no use without the win).
+      NotificationDelivery.where(alert_kind: "drawing_winner", subject_id: winner_ids).delete_all
       RewardDrawingWinner.where(replaces_winner_id: winner_ids).update_all(replaces_winner_id: nil)
       RewardDrawingWinner.where(id: winner_ids).delete_all
       redemption_scope.pending_pickup.group(:reward_item_id).count.sort.each do |item_id, pending|
@@ -127,11 +130,11 @@ class PreviewPiiPurgeJob < ApplicationJob
         RewardQrCode.where(id: locked_code_ids).where.not(claimed_at: nil)
                     .update_all(claimed_by_consumer_id: nil, claimed_at: nil, updated_at: Time.current)
 
-      redemption_scope.delete_all
+      purged_reward_redemptions_count += redemption_scope.delete_all
       # Slice N2: the purged accounts' consent rows (a full wipe takes every row, orphans included).
       # Append-only like the ledger, so inside its own purge window, which the trigger honours only
       # on a preview, development or test database.
-      ConsentEvent.allow_purge_in_current_transaction!
+      ConsentEvent.allow_purge_in_current_transaction!(env: env)
       consent_scope = purge_all_flag ? ConsentEvent.all : ConsentEvent.where(consumer_account_id: claimed_account_ids)
       purged_consent_events_count = consent_scope.delete_all
       # Slice N3: the accounts' Notify me rows (their foreign key would block the delete) and the
@@ -159,6 +162,7 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      purged_reward_redemptions_count: purged_reward_redemptions_count,
       purged_consent_events_count: purged_consent_events_count,
       reset_reward_qr_codes_count: reset_reward_qr_codes_count,
       purge_all: purge_all_flag,
@@ -183,6 +187,7 @@ class PreviewPiiPurgeJob < ApplicationJob
       purged_consumer_accounts_count: purged_consumer_accounts_count,
       purged_consumer_otp_challenges_count: purged_consumer_otp_challenges_count,
       purged_reward_ledger_entries_count: purged_reward_ledger_entries_count,
+      purged_reward_redemptions_count: purged_reward_redemptions_count,
       purged_consent_events_count: purged_consent_events_count,
       reset_reward_qr_codes_count: reset_reward_qr_codes_count,
       purge_all: purge_all_flag

@@ -50,11 +50,26 @@ RSpec.describe ConsentEvent do
         set_marker(environment)
         expect do
           savepoint do
-            described_class.allow_purge_in_current_transaction!
+            # Set by hand: the model's own refusal (below) would stop this before the trigger.
+            connection.execute("SET LOCAL #{described_class::PURGE_SETTING} = 'on'")
             connection.execute("DELETE FROM consent_events")
           end
         end.to raise_error(ActiveRecord::StatementInvalid, /platform_environment=#{environment || 'unset'}/)
       end
+    end
+
+    it "refuses to open the purge window when PLATFORM_MODE or the database marker says production (p2.08)" do
+      event = opt_out!
+      [ [ "test", { "PLATFORM_MODE" => "production" } ], [ "production", { "PLATFORM_MODE" => "preview" } ] ].each do |marker, env|
+        set_marker(marker)
+        expect do
+          savepoint do
+            described_class.allow_purge_in_current_transaction!(env: env)
+            described_class.delete_all
+          end
+        end.to raise_error(PlatformMode::ProductionRefusalError)
+      end
+      expect(described_class.exists?(event.id)).to be(true)
     end
 
     it "lets spec cleanup delete inside the window on a test database" do

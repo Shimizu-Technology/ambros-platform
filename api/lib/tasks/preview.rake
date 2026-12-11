@@ -1,6 +1,8 @@
 namespace :preview do
   desc "Purge preview PII older than 14 days (or all preview PII with PURGE_ALL=true). Hard-refuses production."
   task purge_pii: :environment do
+    # The job refuses too; this stops the task before it reads anything (p2.08).
+    PlatformMode.refuse_production!("preview:purge_pii")
     purge_all = ActiveModel::Type::Boolean.new.cast(ENV["PURGE_ALL"]) == true
     days = ENV["DAYS"].to_s.strip.presence
     cutoff = days ? Integer(days).days.ago : PreviewPiiPurgeJob::DEFAULT_RETENTION_WINDOW.ago
@@ -13,6 +15,8 @@ namespace :preview do
          "consumer_accounts=#{result[:purged_consumer_accounts_count]} " \
          "consumer_otp_challenges=#{result[:purged_consumer_otp_challenges_count]} " \
          "reward_ledger_entries=#{result[:purged_reward_ledger_entries_count]} " \
+         "reward_redemptions=#{result[:purged_reward_redemptions_count]} " \
+         "consent_events=#{result[:purged_consent_events_count]} " \
          "reward_qr_codes_reset=#{result[:reset_reward_qr_codes_count]} " \
          "purge_all=#{result[:purge_all]}"
   end

@@ -32,6 +32,7 @@ class AuditLogPresenter
     [ "purged_inquiries_count", "inquiry", "inquiries" ],
     [ "purged_consumer_accounts_count", "Rewards member", "Rewards members" ],
     [ "purged_reward_ledger_entries_count", "points record", "points records" ],
+    [ "purged_reward_redemptions_count", "shop order", "shop orders" ],
     [ "purged_consent_events_count", "texts and email choice", "texts and email choices" ]
   ].freeze
 

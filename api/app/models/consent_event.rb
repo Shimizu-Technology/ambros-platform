@@ -72,11 +72,14 @@ class ConsentEvent < ApplicationRecord
     latest_for_contact(channel, contact_hmac)&.action == "opt_out"
   end
 
-  # Opens the database's purge window for the rest of the CURRENT transaction (SET LOCAL). The
-  # trigger still refuses unless platform_runtime_markers says preview, development or test. Only
-  # spec cleanup calls this.
-  def self.allow_purge_in_current_transaction!
+  # Opens the database's purge window for the rest of the CURRENT transaction (SET LOCAL). It raises
+  # first when PLATFORM_MODE or the database marker says production (p2.08), and the trigger still
+  # refuses unless platform_runtime_markers says preview, development or test. Only
+  # PreviewPiiPurgeJob (and spec cleanup) calls this.
+  def self.allow_purge_in_current_transaction!(env: ENV)
     raise ArgumentError, "needs an open transaction" unless connection.transaction_open?
+
+    PlatformMode.refuse_production!("a consent_events purge", env: env)
 
     connection.execute("SET LOCAL #{PURGE_SETTING} = 'on'")
   end

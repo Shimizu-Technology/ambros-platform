@@ -311,4 +311,68 @@ RSpec.describe PlatformMode do
       expect(combined).to match(/Missing required REWARD_QR_HMAC_KEY/)
     end
   end
+
+  # p2.08: the preview-wipe stop fails closed. Both signals must be exactly preview, development or
+  # test; everything else refuses.
+  describe ".refuse_production!" do
+    # Preview and production markers can't be deleted once written, so each one lives only inside a
+    # rolled-back savepoint.
+    def with_marker(environment)
+      ActiveRecord::Base.transaction(requires_new: true) do
+        PlatformRuntimeMarker.delete_all
+        PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: environment) if environment
+        yield
+        raise ActiveRecord::Rollback
+      end
+    end
+
+    def refuse(env)
+      described_class.refuse_production!("a spec wipe", env: env)
+    end
+
+    it "allows only when the mode and the marker are both preview, development or test" do
+      %w[preview development test].each do |marker|
+        with_marker(marker) do
+          %w[preview development test].each { |mode| expect(refuse("PLATFORM_MODE" => mode)).to be_nil }
+        end
+      end
+    end
+
+    it "refuses production on either side" do
+      with_marker("preview") do
+        expect { refuse("PLATFORM_MODE" => "production") }.to raise_error(described_class::ProductionRefusalError, /PLATFORM_MODE="production"/)
+      end
+      with_marker("production") do
+        expect { refuse("PLATFORM_MODE" => "preview") }.to raise_error(described_class::ProductionRefusalError, /platform_runtime_markers="production"/)
+      end
+    end
+
+    it "refuses an uppercase, mistyped or unknown PLATFORM_MODE instead of letting it through" do
+      with_marker("preview") do
+        %w[PRODUCTION Production prod producton Preview staging].each do |mode|
+          expect { refuse("PLATFORM_MODE" => mode) }
+            .to raise_error(described_class::ProductionRefusalError, /PLATFORM_MODE=#{Regexp.escape(mode.inspect)}/), "expected #{mode.inspect} to be refused"
+        end
+      end
+    end
+
+    it "treats an unset PLATFORM_MODE as the Rails environment: refused in production, allowed in test" do
+      with_marker("test") do
+        [ {}, { "PLATFORM_MODE" => nil }, { "PLATFORM_MODE" => "  " } ].each do |env|
+          expect(refuse(env)).to be_nil # Rails.env is test here
+          allow(Rails).to receive(:env).and_return(ActiveSupport::EnvironmentInquirer.new("production"))
+          expect { refuse(env) }.to raise_error(described_class::ProductionRefusalError, /PLATFORM_MODE="production"/)
+          allow(Rails).to receive(:env).and_call_original
+        end
+      end
+    end
+
+    it "refuses when the database has no marker" do
+      with_marker(nil) do
+        %w[preview test].each do |mode|
+          expect { refuse("PLATFORM_MODE" => mode) }.to raise_error(described_class::ProductionRefusalError, /platform_runtime_markers=nil/)
+        end
+      end
+    end
+  end
 end

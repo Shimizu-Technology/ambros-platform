@@ -171,6 +171,61 @@ RSpec.describe "Rewards signup 21+ check (Pacific/Guam)", type: :request do
     end
   end
 
+  # p2.08 (Join age check 4): the date of birth is checked and dropped. A member who passes, signs
+  # in and opts in leaves the date in no row of any table, in any spelling.
+  describe "no birth date in the database" do
+    before { travel_to guam.local(2026, 12, 10, 9, 0) }
+
+    it "stores the date of birth nowhere after a passing signup and sign-in" do
+      log = capture_rails_log do
+        sign_up_and_verify!(phone: allowlisted_phone, birth_date: "1987-04-23", email: "dob-scan@example.test",
+                            sms_marketing_opt_in: true)
+      end
+      expect(ConsumerAccount.count).to eq(1)
+      expect(ConsentEvent.count).to eq(1)
+
+      connection = ActiveRecord::Base.connection
+      tables_containing = lambda do |text|
+        connection.tables.select do |table|
+          connection.select_value(
+            "SELECT count(*) FROM #{connection.quote_table_name(table)} AS t WHERE t::text LIKE #{connection.quote("%#{text}%")}"
+          ).to_i.positive?
+        end
+      end
+      # The scan does see plain values: today's date is in the new rows' timestamps.
+      expect(tables_containing.call("2026-12-1")).to include("consumer_accounts", "consent_events")
+      spellings = [ "1987-04-23", "04/23/1987", "4/23/1987", "19870423", "23/04/1987" ]
+      expect(spellings.flat_map { |spelling| tables_containing.call(spelling).map { |table| "#{table} (#{spelling})" } }).to be_empty
+      spellings.each { |spelling| expect(log).not_to include(spelling) }
+
+      # The raw scan can't read Active Record-encrypted columns (they hold ciphertext), so every
+      # encrypted attribute of every row is also read back decrypted. The member's own email proves
+      # the decryption ran; neither the date in any spelling nor its year may appear.
+      Rails.application.eager_load!
+      encrypted_models = ApplicationRecord.descendants.select { |model| model.encrypted_attributes.present? && model.table_exists? }
+      decrypted = encrypted_models.flat_map do |model|
+        model.find_each.flat_map do |row|
+          model.encrypted_attributes.map { |attribute| [ "#{model.name}##{attribute}", row.public_send(attribute).to_s ] }
+        end
+      end
+      expect(decrypted).to include([ "ConsumerAccount#email", "dob-scan@example.test" ])
+      leaks = decrypted.select { |_where, value| (spellings + [ "1987" ]).any? { |spelling| value.include?(spelling) } }
+      expect(leaks).to be_empty
+    end
+
+    it "has no column anywhere that could hold a date of birth, birth year or age" do
+      columns = ActiveRecord::Base.connection.select_rows(<<~SQL).map { |table, column| "#{table}.#{column}" }
+        SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'
+      SQL
+      # age_verified_at and age_verification_method (when and how, never the age) stay allowed.
+      dob_like = /birth|(\A|_)dob(_|\z)|bday|(\A|_)age(_years|_in_years)?\z|years_old/i
+      expect(columns.size).to be > 100
+      expect(columns.grep(dob_like)).to be_empty
+      expect("consumer_accounts.date_of_birth birth_year dob_month bday age age_years".split).to all(match(dob_like))
+      expect(%w[age_verified_at age_verification_method age_gate_copy_version message usage_scope]).to all(satisfy { |c| !c.match?(dob_like) })
+    end
+  end
+
   describe "no birth date or phone in logs" do
     before { travel_to guam.local(2026, 12, 10, 9, 0) }
 
