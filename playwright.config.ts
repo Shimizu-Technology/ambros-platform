@@ -27,6 +27,10 @@ export default defineConfig({
         browserName: "chromium",
       },
     },
+    // Opt-in WebKit run, as in the admin config: E2E_WEBKIT=1.
+    ...(process.env.E2E_WEBKIT
+      ? [{ name: "webkit", use: { browserName: "webkit" as const } }]
+      : []),
   ],
   ...(externalBaseUrl
     ? {}

@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { AMBROS_PALETTE } from "@ambros/ui-tokens";
-import type { PublicHistoryMilestone } from "../lib/historyMilestones";
+import { MAP_STOP_TARGETS, type PublicHistoryMilestone } from "../lib/historyMilestones";
 import { ChipRow } from "./ChipRow";
 
 export type GuamVillageStopKey = "east_hagatna" | "asan" | "tamuning" | "anigua" | "harmon";
@@ -106,115 +106,22 @@ function buildSeaArcPath(
   return `M${from.x},${from.y} Q${ctrlX.toFixed(1)},${ctrlY.toFixed(1)} ${to.x},${to.y}`;
 }
 
+const NOT_ON_THE_MAP: MilestoneMapTarget = {
+  guamStops: [],
+  oceaniaPills: [],
+  guamProgressIndex: -1,
+};
+
 export function resolveMilestoneMapTarget(
   milestone: PublicHistoryMilestone | null,
 ): MilestoneMapTarget {
   if (!milestone) {
     return { guamStops: ["east_hagatna"], oceaniaPills: [], guamProgressIndex: 0 };
   }
-
-  const key =
-    `${milestone.era_slug} ${milestone.year_label} ${milestone.stop_location}`.toLowerCase();
-
-  if (key.includes("1949") || key.includes("east hag") || key.includes("east agana")) {
-    return { guamStops: ["east_hagatna"], oceaniaPills: [], guamProgressIndex: 0 };
-  }
-  if (key.includes("1950") || key.includes("asan")) {
-    return { guamStops: ["asan"], oceaniaPills: [], guamProgressIndex: 1 };
-  }
-  if (
-    key.includes("1962") ||
-    key.includes("1965") ||
-    key.includes("ypao") ||
-    key.includes("tamuning") ||
-    key.includes("1973")
-  ) {
-    return { guamStops: ["tamuning"], oceaniaPills: [], guamProgressIndex: 2 };
-  }
-  if (
-    key.includes("1974") ||
-    key.includes("saipan") ||
-    key.includes("marpac") ||
-    key.includes("cnmi") ||
-    key.includes("tinian") ||
-    key.includes("rota")
-  ) {
-    return { guamStops: [], oceaniaPills: ["saipan"], guamProgressIndex: 2 };
-  }
-  if (
-    key.includes("1977") ||
-    key.includes("1982") ||
-    key.includes("1983") ||
-    key.includes("yap") ||
-    key.includes("pohnpei") ||
-    key.includes("chuuk") ||
-    key.includes("kosrae") ||
-    key.includes("majuro") ||
-    key.includes("ebeye") ||
-    key.includes("marshall") ||
-    key.includes("fsm") ||
-    key.includes("rmi") ||
-    key.includes("micronesia")
-  ) {
-    return { guamStops: ["tamuning"], oceaniaPills: ["micronesia"], guamProgressIndex: 2 };
-  }
-  if (
-    key.includes("1984") ||
-    key.includes("1986") ||
-    key.includes("1998") ||
-    key.includes("anigua")
-  ) {
-    return { guamStops: ["anigua"], oceaniaPills: [], guamProgressIndex: 3 };
-  }
-  if (
-    key.includes("1990") ||
-    key.includes("palau") ||
-    key.includes("koror") ||
-    key.includes("malakal") ||
-    key.includes("shimbros")
-  ) {
-    return { guamStops: [], oceaniaPills: ["palau"], guamProgressIndex: 3 };
-  }
-  if (key.includes("2007") || key.includes("irecycle")) {
-    return { guamStops: ["anigua"], oceaniaPills: [], guamProgressIndex: 3, islandWide: true };
-  }
-  if (
-    key.includes("2014") ||
-    key.includes("harmon") ||
-    key.includes("sopac") ||
-    key.includes("samoa") ||
-    key.includes("pago") ||
-    key.includes("tafuna")
-  ) {
-    const hasHarmon = key.includes("harmon") || key.includes("2014");
-    const hasSamoa =
-      key.includes("2014") ||
-      key.includes("sopac") ||
-      key.includes("samoa") ||
-      key.includes("pago") ||
-      key.includes("tafuna");
-    return {
-      guamStops: hasHarmon ? ["harmon"] : [],
-      oceaniaPills: hasSamoa ? ["american_samoa"] : [],
-      guamProgressIndex: 4,
-    };
-  }
-  if (
-    key.includes("2023") ||
-    key.includes("2024") ||
-    key.includes("mawar") ||
-    key.includes("75th") ||
-    key.includes("all four")
-  ) {
-    return {
-      guamStops: ["harmon"],
-      oceaniaPills: ["saipan", "micronesia", "palau", "american_samoa"],
-      guamProgressIndex: 4,
-      islandWide: true,
-    };
-  }
-
-  return { guamStops: [], oceaniaPills: [], guamProgressIndex: -1 };
+  const key = milestone.map_stop;
+  return key && Object.prototype.hasOwnProperty.call(MAP_STOP_TARGETS, key)
+    ? MAP_STOP_TARGETS[key]
+    : NOT_ON_THE_MAP;
 }
 
 function findMilestoneIndexForVillage(

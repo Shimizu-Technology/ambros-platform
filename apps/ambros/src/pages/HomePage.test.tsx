@@ -262,3 +262,130 @@ describe("HomePage leadership and captions (p1.14)", () => {
     expect(team.querySelector("img")?.getAttribute("alt")).toBe(media("team").alt_text);
   });
 });
+
+// Slice W2: what staff expect to manage on the homepage comes from data, never from the code.
+describe("HomePage from data (W2)", () => {
+  afterEach(() => cleanup());
+
+  function renderHome(settings: Partial<typeof DEFAULT_SITE_SETTINGS> = {}) {
+    return render(
+      <MemoryRouter>
+        <HomePage skipRemoteFetch siteSettings={{ ...DEFAULT_SITE_SETTINGS, ...settings }} />
+      </MemoryRouter>,
+    );
+  }
+
+  it("shows the Then and now heading, line and captions staff saved", () => {
+    renderHome({
+      then_now_heading: "Synthetic heading from the admin.",
+      then_now_lede: "Synthetic line under the heading.",
+      then_caption_title: "Then · Synthetic Road",
+      then_caption_text: "Synthetic then caption.",
+      now_caption_title: "Now · Synthetic Park",
+      now_caption_text: "Synthetic now caption.",
+    });
+    expect(screen.getByTestId("then-now-heading").textContent).toBe(
+      "Synthetic heading from the admin.",
+    );
+    expect(screen.getByText("Synthetic line under the heading.")).toBeTruthy();
+    const captions = screen.getByTestId("then-now-captions").textContent;
+    expect(captions).toContain("Then · Synthetic RoadSynthetic then caption.");
+    expect(captions).toContain("Now · Synthetic ParkSynthetic now caption.");
+    expect(document.body.textContent).not.toContain("Same family. New address.");
+  });
+
+  it("shows today's words by default, so nothing changes before staff edit them", () => {
+    renderHome();
+    expect(screen.getByTestId("then-now-heading").textContent).toBe("Same family. New address.");
+    expect(screen.getByTestId("company-saipan-marpac").textContent).toContain(
+      "Saipan, Tinian & Rota · since 1974",
+    );
+  });
+
+  it("builds the company cards from the saved cards, linking each to its island", () => {
+    renderHome({
+      company_cards: DEFAULT_SITE_SETTINGS.company_cards.map((card) =>
+        card.branch_slug === "palau-shimbros"
+          ? {
+              ...card,
+              name: "Synthetic Palau Co.",
+              detail: "Synthetic detail",
+              label: "Since 2000",
+            }
+          : card,
+      ),
+    });
+    const palau = screen.getByTestId("company-palau-shimbros");
+    expect(palau.querySelector("h3")?.textContent).toBe("Synthetic Palau Co.");
+    expect(palau.textContent).toContain("Synthetic detail");
+    expect(palau.textContent).toContain("Since 2000");
+    expect(within(palau).getByRole("link").getAttribute("href")).toBe("/oceania/palau-shimbros");
+  });
+
+  it("counts the brands live, keeps the seven divisions, and never shows a stale number", () => {
+    renderHome({ brand_count: 112 });
+    expect(screen.getByRole("heading", { name: "112 brands. Seven divisions." })).toBeTruthy();
+    cleanup();
+
+    renderHome({ brand_count: null });
+    expect(screen.getByRole("heading", { name: "Seven divisions." })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/97 brands/);
+  });
+
+  it("shows the headquarters address and phone from the Guam island, with a tel: link", () => {
+    renderHome({
+      headquarters: {
+        name: "Synthetic Guam HQ",
+        address: "Sample address, Harmon\nTamuning, Guam 96913",
+        phone: "(671) 000-0100",
+        map_url: null,
+      },
+    });
+    expect(screen.getByTestId("home-address").textContent).toBe(
+      "Sample address, Harmon\nTamuning, Guam 96913",
+    );
+    const call = screen.getByTestId("home-phone-link");
+    expect(call.textContent).toBe("(671) 000-0100");
+    expect(call.getAttribute("href")).toBe("tel:+16710000100");
+    cleanup();
+
+    renderHome({ headquarters: null });
+    expect(screen.queryByTestId("home-contact-list")).toBeNull();
+    expect(document.body.textContent).not.toContain("477-1826");
+  });
+
+  it("shows the founder portrait and family photo staff picked, never one guessed from history", () => {
+    renderHome({ founder_media: media("founder"), founder_family_media: media("family") });
+    expect(
+      screen
+        .getByAltText("Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc.")
+        .getAttribute("src"),
+    ).toBe(media("founder").url);
+    expect(screen.getByAltText(media("family").alt_text).getAttribute("src")).toBe(
+      media("family").url,
+    );
+    cleanup();
+
+    render(
+      <MemoryRouter>
+        <HomePage
+          skipRemoteFetch
+          siteSettings={DEFAULT_SITE_SETTINGS}
+          initialMilestones={[
+            {
+              id: 1,
+              era_slug: "1949-guam-founding",
+              year_label: "1949",
+              stop_location: "East Hagåtña, Guam",
+              title: "Synthetic",
+              body: "Synthetic.",
+              sort_order: 1,
+              media: media("ambrosio-guess"),
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("founder-plate")).toBeTruthy();
+  });
+});

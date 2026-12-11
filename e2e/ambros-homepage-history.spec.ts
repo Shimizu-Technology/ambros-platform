@@ -1,0 +1,162 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Slices W2/W3 on the public site, at 390px and 1280px (Chromium, and WebKit with E2E_WEBKIT=1).
+// The admin half (e2e/admin-homepage-history.spec.ts) saves a new Then and now heading and marks a
+// history stop as on the map; this half serves those same saved values from the public API and
+// checks the homepage and the History road show them. Hermetic: API and media are stubbed.
+
+const IS_LIVE_ENV = Boolean(process.env.E2E_BASE_URL?.trim());
+
+// The values the admin half saves.
+const SAVED_HEADING = "Two homes, one family.";
+const SAVED_MAP_STOP = "palau";
+
+function siteSettings() {
+  return {
+    age_gate_copy_version: 1,
+    hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+    hero_headline: "Generations serving Micronesia.",
+    hero_subheadline: "Synthetic support line for the W2/W3 check.",
+    hero_then_label: "Synthetic Road · 1960s",
+    hero_now_label: "Synthetic Park · Today",
+    hero_then_media: null,
+    hero_now_media: null,
+    hero_mosaic: { target: null, tiles: [] },
+    then_now_heading: SAVED_HEADING,
+    then_now_lede: "Synthetic line under the heading.",
+    then_caption_title: "Then · Synthetic Road",
+    then_caption_text: "Synthetic then caption.",
+    now_caption_title: "Now · Synthetic Park",
+    now_caption_text: "Synthetic now caption.",
+    company_cards: [
+      { branch_slug: "guam-hq", name: "Ambros Inc.", detail: "Synthetic HQ", label: "Guam" },
+      { branch_slug: "saipan-marpac", name: "MarPac", detail: "Synthetic", label: "Saipan" },
+      { branch_slug: "palau-shimbros", name: "Shimbros", detail: "Synthetic", label: "Palau" },
+      { branch_slug: "american-samoa-sopac", name: "SoPac", detail: "Synthetic", label: "Samoa" },
+    ],
+    headquarters: {
+      name: "Synthetic Guam HQ",
+      address: "Sample address, Harmon\nTamuning, Guam 96913",
+      phone: "(671) 000-0100",
+      map_url: null,
+    },
+    brand_count: 42,
+    responsible_drinking_notice: "21+ · Enjoy responsibly",
+    terms_markdown: "# Terms",
+    privacy_markdown: "# Privacy",
+    applicant_privacy_notice: "Synthetic applicant notice.",
+    footer_greeting: "Håfa adai.",
+  };
+}
+
+function stop(id: number, year: string, place: string, mapStop: string | null) {
+  return {
+    id,
+    era_slug: `synthetic-${id}`,
+    year_label: year,
+    stop_location: place,
+    title: `Synthetic stop ${year}`,
+    body: "Synthetic body.",
+    sort_order: id * 10,
+    media: null,
+    map_stop: mapStop,
+    big_number: null,
+    big_number_caption: null,
+  };
+}
+
+// A brand-new stop (2027, Dededo) that no old slug guess knew, marked on the map by staff.
+const MILESTONES = [
+  stop(1, "1949", "East Hagåtña, Guam", "east_hagatna"),
+  stop(2, "1974", "Saipan, CNMI", "saipan"),
+  stop(3, "2027", "Dededo, Guam", SAVED_MAP_STOP),
+];
+
+async function installRoutes(page: Page) {
+  await page.route("**/api/v1/public/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = path.endsWith("/site_settings")
+      ? { site_settings: siteSettings() }
+      : path.endsWith("/history_milestones")
+        ? { history_milestones: MILESTONES }
+        : path.endsWith("/jobs")
+          ? { jobs: [], departments: [], platform_mode: "preview" }
+          : path.endsWith("/branches")
+            ? { branches: [] }
+            : path.endsWith("/community_initiatives")
+              ? { community_initiatives: [] }
+              : path.endsWith("/events")
+                ? { events: [] }
+                : path.endsWith("/leadership_profiles")
+                  ? { leadership_profiles: [] }
+                  : { announcements: [] };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+}
+
+async function noSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+for (const width of [390, 1280]) {
+  test.describe(`Homepage and History from data at ${width}px`, () => {
+    test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
+
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await installRoutes(page);
+    });
+
+    test("the homepage shows the Then and now heading staff saved, the live brand count and the HQ contact", async ({
+      page,
+    }) => {
+      await page.goto("/");
+      const heading = page.getByTestId("then-now-heading");
+      await heading.scrollIntoViewIfNeeded();
+      await expect(heading).toHaveText(SAVED_HEADING);
+      await expect(page.getByText("Same family. New address.")).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "42 brands. Seven divisions." }),
+      ).toBeVisible();
+      await expect(page.getByTestId("home-phone-link")).toHaveAttribute("href", "tel:+16710000100");
+      await expect(page.getByTestId("footer-headquarters")).toContainText("Tamuning, Guam 96913");
+      await noSidewaysScroll(page);
+    });
+
+    test("a stop marked on the map lights up its island on the History road", async ({ page }) => {
+      await page.goto("/about");
+      const map = page.getByTestId("heritage-journey-map");
+      const pills = page.getByTestId("oceania-pills");
+      const newStop = page.getByRole("tab", { name: /2027/ });
+      await pills.scrollIntoViewIfNeeded();
+      await expect(map).toHaveAttribute("data-journey-kind", "guam");
+      // Only the islands a stop is marked on can be jumped to: Saipan and the new Palau stop.
+      await expect(pills.getByRole("button", { name: /Am\. Samoa/ })).toBeDisabled();
+
+      // The Palau quick-jump goes to the new stop, and the map shows Palau.
+      await pills.getByRole("button", { name: /Palau/ }).click();
+      await expect(newStop).toHaveAttribute("aria-selected", "true");
+      await expect(map).toHaveAttribute("data-journey-kind", "palau");
+      await expect(pills.getByRole("button", { name: /Palau/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+
+      // Driving there with the arrows lands on the same picture.
+      await page.getByRole("button", { name: "Previous milestone" }).click();
+      await expect(map).toHaveAttribute("data-journey-kind", "saipan");
+      await page.getByRole("button", { name: "Next milestone" }).click();
+      await expect(newStop).toHaveAttribute("aria-selected", "true");
+      await expect(map).toHaveAttribute("data-journey-kind", "palau");
+      await noSidewaysScroll(page);
+    });
+  });
+}

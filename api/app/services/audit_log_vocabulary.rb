@@ -89,6 +89,12 @@ module AuditLogVocabulary
     "brands_door_media_id" => "brands photo", "team_media_id" => "team photo",
     "team_media_caption" => "team photo caption", "footer_greeting" => "footer greeting",
     "current_guam_bridge_copy" => "Current Guam link text",
+    "then_now_heading" => "\"Then and now\" heading", "then_now_lede" => "\"Then and now\" line",
+    "then_caption_title" => "\"then\" caption heading", "then_caption_text" => "\"then\" caption",
+    "now_caption_title" => "\"now\" caption heading", "now_caption_text" => "\"now\" caption",
+    "company_cards" => "island company cards", "founder_media_id" => "founder portrait",
+    "founder_family_media_id" => "founder family photo",
+    "map_stop" => "place on the map", "big_number" => "big number", "big_number_caption" => "words under the big number",
     # Legal pages
     "terms_markdown" => "Terms of Use", "privacy_markdown" => "Privacy Policy",
     "applicant_privacy_notice" => "applicant privacy notice",

@@ -11,8 +11,13 @@ module Api
           hero_then_label hero_now_label hero_then_media_id hero_now_media_id
           hero_mosaic_target_media_id hero_mosaic_caption hero_mosaic_tiles
           brands_door_media_id team_media_id team_media_caption
-          footer_greeting current_guam_bridge_copy
+          footer_greeting
+          then_now_heading then_now_lede then_caption_title then_caption_text now_caption_title now_caption_text
+          company_cards founder_media_id founder_family_media_id
         ].freeze
+
+        # Fields that are lists of objects, permitted with their own keys.
+        NESTED_FIELDS = { "company_cards" => %i[branch_slug name detail label] }.freeze
 
         LEGAL_FIELDS = %w[
           terms_markdown privacy_markdown applicant_privacy_notice
@@ -123,7 +128,18 @@ module Api
         end
 
         def permitted_attributes
-          source_params.permit(*(own_fields - %w[hero_mosaic_tiles]))
+          scalar = own_fields - %w[hero_mosaic_tiles] - NESTED_FIELDS.keys
+          nested = NESTED_FIELDS.slice(*own_fields).transform_keys(&:to_sym)
+          permitted = source_params.permit(*scalar, **nested)
+          # A nested list sent as something other than a list of objects is kept as sent, so the
+          # model refuses it (422) instead of the field being silently dropped.
+          nested.each_key do |field|
+            raw = source_params[field]
+            next if raw.nil? || raw.is_a?(Array)
+
+            permitted[field] = raw.is_a?(ActionController::Parameters) ? raw.to_unsafe_h : raw
+          end
+          permitted
         end
 
         # Parses `hero_mosaic_tiles` when present (nil when absent, so the saved list is kept).

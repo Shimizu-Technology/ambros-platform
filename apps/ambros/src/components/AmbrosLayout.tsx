@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
+import { telHref } from "@ambros/contact-links";
 import {
   resolveCurrentGuamTarget,
   resolveStaffAdminUrl,
@@ -68,6 +69,8 @@ export function AmbrosLayout({
   const [menuTop, setMenuTop] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const currentGuam = resolveCurrentGuamTarget(currentGuamUrlOverride);
+  const headquarters = siteSettings.headquarters ?? null;
+  const hqTel = telHref(headquarters?.phone);
   const staffAdminUrl = resolveStaffAdminUrl();
   const oceaniaSlugMatch = location.pathname.match(/^\/oceania\/([^/]+)\/?$/i);
   const activeBranchSlug = oceaniaSlugMatch?.[1] ?? null;
@@ -274,20 +277,23 @@ export function AmbrosLayout({
                 </p>
               </div>
             </div>
-            <div>
+            {/* The address and phone come from the Guam island record (admin: Islands). */}
+            <div data-testid="footer-headquarters">
               <h2>Headquarters</h2>
-              <p>
-                Harmon Industrial Park
-                <br />
-                124 Chalan Achote Drive
-                <br />
-                Tamuning, Guam 96913
-              </p>
-              <p className="mt-2.5">
-                <a href="tel:+16714771826" className="foot-tel">
-                  (671) 477-1826
-                </a>
-              </p>
+              {headquarters?.address ? (
+                <p className="whitespace-pre-line">{headquarters.address}</p>
+              ) : null}
+              {headquarters?.phone ? (
+                <p className="mt-2.5">
+                  {hqTel ? (
+                    <a href={hqTel} className="foot-tel">
+                      {headquarters.phone}
+                    </a>
+                  ) : (
+                    headquarters.phone
+                  )}
+                </p>
+              ) : null}
             </div>
             <div>
               <h2>Island companies</h2>

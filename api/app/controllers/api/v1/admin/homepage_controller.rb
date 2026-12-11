@@ -2,7 +2,9 @@ module Api
   module V1
     module Admin
       # The Ambros homepage (`ambros.homepage`): hero copy and photos, the mosaic, the brands-door
-      # and team photos and captions, the footer greeting and the Current Guam bridge copy.
+      # and team photos and captions, the "Then and now" words, the four company cards, the founder
+      # story photos and the footer greeting. (The old Current Guam bridge copy was shown nowhere,
+      # so this screen no longer offers it; its column stays for the seed bundle.)
       class HomepageController < SiteSettingSectionsController
         private
 
@@ -41,7 +43,17 @@ module Api
               }
             end,
             footer_greeting: setting.footer_greeting,
-            current_guam_bridge_copy: setting.current_guam_bridge_copy
+            then_now_heading: setting.then_now_heading,
+            then_now_lede: setting.then_now_lede,
+            then_caption_title: setting.then_caption_title,
+            then_caption_text: setting.then_caption_text,
+            now_caption_title: setting.now_caption_title,
+            now_caption_text: setting.now_caption_text,
+            company_cards: setting.ordered_company_cards,
+            founder_media_id: setting.founder_media_id,
+            founder_media: media_ref(setting.founder_media),
+            founder_family_media_id: setting.founder_family_media_id,
+            founder_family_media: media_ref(setting.founder_family_media)
           }.merge(common_fields(setting))
         end
 

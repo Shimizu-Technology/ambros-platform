@@ -29,8 +29,21 @@ module Api
             # Short visible captions; the full alt text stays on each <img>.
             hero_mosaic_caption: setting.hero_mosaic_caption,
             team_media_caption: setting.team_media_caption,
+            # "Then and now" words, the four company cards and the founder story photos (slice W2).
+            then_now_heading: setting.then_now_heading,
+            then_now_lede: setting.then_now_lede,
+            then_caption_title: setting.then_caption_title,
+            then_caption_text: setting.then_caption_text,
+            now_caption_title: setting.now_caption_title,
+            now_caption_text: setting.now_caption_text,
+            company_cards: setting.ordered_company_cards,
+            founder_media: setting.public_founder_media(:founder_media),
+            founder_family_media: setting.public_founder_media(:founder_family_media),
+            # Live facts from other records: the HQ address and phone (the Guam island) and how
+            # many brands the directory lists.
+            headquarters: SiteSetting.public_headquarters,
+            brand_count: SiteSetting.public_brand_count,
             responsible_drinking_notice: setting.responsible_drinking_notice,
-            current_guam_bridge_copy: setting.current_guam_bridge_copy,
             terms_markdown: setting.terms_markdown,
             privacy_markdown: setting.privacy_markdown,
             applicant_privacy_notice: setting.applicant_privacy_notice,

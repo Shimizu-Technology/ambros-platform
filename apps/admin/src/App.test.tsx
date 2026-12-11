@@ -1424,10 +1424,10 @@ describe("apps/admin Clerk shell & RBAC views", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Homepage" }));
     await waitFor(() => {
-      expect(screen.getByLabelText("Hero Headline")).toBeTruthy();
+      expect(screen.getByLabelText("Headline")).toBeTruthy();
     });
     expect(screen.queryByLabelText("Current Guam Age Gate Copy Version")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Hero Headline"), {
+    fireEvent.change(screen.getByLabelText("Headline"), {
       target: { value: "500 cases in 1949. Updated Oceania." },
     });
     fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
@@ -1449,7 +1449,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     await waitFor(() => {
       expect(screen.getByRole("textbox", { name: "Terms of use text" })).toBeTruthy();
     });
-    expect(screen.queryByLabelText("Hero Headline")).toBeNull();
+    expect(screen.queryByLabelText("Headline")).toBeNull();
     fireEvent.change(screen.getByLabelText("Notice"), {
       target: { value: "21+ · Enjoy responsibly, always." },
     });
@@ -1837,19 +1837,21 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     // Create a milestone with Media Asset Picker + Clear media toggle
     fireEvent.click(screen.getByRole("button", { name: /Add Milestone/i }));
     const createForm = screen.getByTestId("create-milestone-form");
-    fireEvent.change(within(createForm).getByLabelText("Year Label"), {
+    fireEvent.change(within(createForm).getByLabelText("Year"), {
       target: { value: "2020" },
     });
-    fireEvent.change(within(createForm).getByLabelText("Era Slug"), {
-      target: { value: "synthetic-stop-03" },
+    // Staff never type an era slug (the API makes one); they choose where the stop is on the map.
+    expect(within(createForm).queryByLabelText(/slug/i)).toBeNull();
+    fireEvent.change(within(createForm).getByLabelText("Where it is on the map"), {
+      target: { value: "harmon" },
     });
-    fireEvent.change(within(createForm).getByLabelText("Stop Location"), {
+    fireEvent.change(within(createForm).getByLabelText("Place"), {
       target: { value: "Island Hub C" },
     });
     fireEvent.change(within(createForm).getByLabelText("Title"), {
       target: { value: "Synthetic Modern Stop" },
     });
-    fireEvent.change(within(createForm).getByLabelText("Story Body"), {
+    fireEvent.change(within(createForm).getByLabelText("Story"), {
       target: { value: "Synthetic structural milestone three." },
     });
 
@@ -1877,11 +1879,15 @@ describe("apps/admin Clerk shell & RBAC views", () => {
       expect(api.createHistoryMilestone).toHaveBeenCalledWith(
         expect.objectContaining({
           year_label: "2020",
-          era_slug: "synthetic-stop-03",
           title: "Synthetic Modern Stop",
           media_id: 77,
+          map_stop: "harmon",
+          big_number: null,
         }),
       );
+      expect(
+        (api.createHistoryMilestone as ReturnType<typeof vi.fn>).mock.calls[0]![0],
+      ).not.toHaveProperty("era_slug");
       expect(screen.getByText("Synthetic Modern Stop")).toBeTruthy();
     });
 

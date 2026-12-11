@@ -462,6 +462,9 @@ class CmsSeedBundleLoader
         assignable["photo_media"] = resolve_media(attrs["photo_media_object_key"], media_by_key)
       end
       assignable["facts"] = Array(attrs["facts"]) if attrs.key?("facts")
+      %w[map_stop big_number big_number_caption].each do |field|
+        assignable[field] = attrs[field] if attrs.key?(field)
+      end
       if full || attrs.key?("sort_order")
         assignable["sort_order"] = attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0)
       end
@@ -685,6 +688,13 @@ class CmsSeedBundleLoader
       footer_greeting
       hero_mosaic_caption
       team_media_caption
+      then_now_heading
+      then_now_lede
+      then_caption_title
+      then_caption_text
+      now_caption_title
+      now_caption_text
+      company_cards
     ].each do |field|
       assignable[field] = attrs[field] if attrs.key?(field)
     end
@@ -695,7 +705,7 @@ class CmsSeedBundleLoader
     if attrs.key?("hero_now_media_object_key")
       assignable["hero_now_media"] = resolve_media(attrs["hero_now_media_object_key"], media_by_key)
     end
-    SiteSetting::OPEN_PAGE_MEDIA_SLOTS.each_key do |slot|
+    [ *SiteSetting::OPEN_PAGE_MEDIA_SLOTS.keys, *SiteSetting::FOUNDER_MEDIA_SLOTS.keys ].each do |slot|
       key = "#{slot}_object_key"
       assignable[slot.to_s] = resolve_media(attrs[key], media_by_key) if attrs.key?(key)
     end

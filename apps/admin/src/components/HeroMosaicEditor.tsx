@@ -4,6 +4,7 @@ import type { AdminApiClient } from "../lib/api";
 import { Button, IconButton, ReorderableList } from "../ui";
 import type { AdminMosaicMediaRef, PhotoPickerOption } from "../types/admin";
 import { PhotoPicker, PhotoPickerDialog } from "./PhotoPicker";
+import { FocalPointArea } from "./FocalPointArea";
 
 export interface MosaicTileDraft {
   media_asset_id: number;
@@ -81,7 +82,7 @@ function labelFor(media: AdminMosaicMediaRef | PhotoPickerOption | null, fallbac
 }
 
 /** A saved photo for the field to show without the picker, with the server's verdict kept. */
-function savedFallback(saved: AdminMosaicMediaRef | null | undefined) {
+export function savedFallback(saved: AdminMosaicMediaRef | null | undefined) {
   if (!saved) return null;
   const reasons = mosaicBlockers(saved).map((reason) => `${reason}.`);
   return {
@@ -139,7 +140,7 @@ export function HeroMosaicEditor({
     >
       <div className="space-y-1">
         <h2 id="ss-mosaic-heading" className="text-lg font-bold tracking-tight text-neutral-950">
-          Homepage Mosaic &amp; Photos
+          Homepage photos and mosaic
         </h2>
         <p className="text-sm text-neutral-600">
           People and history photos fly together and become the hero photo. Only open corporate
@@ -208,7 +209,7 @@ export function HeroMosaicEditor({
       <div className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="m-0 text-sm font-bold text-neutral-950">
-            Mosaic Photos <span className="font-normal text-neutral-600">({tiles.length})</span>
+            Mosaic photos <span className="font-normal text-neutral-600">({tiles.length})</span>
           </h3>
           <p className="m-0 text-xs text-neutral-600">
             Phones show fewer tiles, so the first photos matter most.
@@ -243,24 +244,41 @@ export function HeroMosaicEditor({
             renderItem={(tile, index) => {
               const blockers = mosaicBlockers(tile.media);
               const label = labelFor(tile.media, tile.media_asset_id);
-              const focalInvalid = !isValidFocalPoint(tile.focal_point);
+              const image = tileImage(tile.media);
+              const setFocal = (value: string) =>
+                onTilesChange(
+                  tiles.map((t) =>
+                    t.media_asset_id === tile.media_asset_id ? { ...t, focal_point: value } : t,
+                  ),
+                );
+              const focal = isValidFocalPoint(tile.focal_point) ? tile.focal_point.trim() : "";
               return (
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="w-6 text-center text-xs font-semibold tabular-nums text-neutral-500">
                     {index + 1}
                   </span>
-                  {tileImage(tile.media) ? (
-                    <img
-                      src={tileImage(tile.media)!}
-                      alt=""
-                      className="h-12 w-16 shrink-0 rounded object-cover"
-                      loading="lazy"
+                  {/* Tap the photo on the part to keep in view when the mosaic crops it. */}
+                  {image ? (
+                    <FocalPointArea
+                      image={image}
+                      alt={`Focus point for ${label}`}
+                      value={focal || null}
+                      editable={canEdit}
+                      showReadOnlyDot
+                      onChange={setFocal}
+                      className="w-28 shrink-0"
+                      testId={`mosaic-focal-${tile.media_asset_id}`}
                     />
                   ) : (
-                    <span className="h-12 w-16 shrink-0 rounded bg-neutral-100" />
+                    <span className="h-16 w-28 shrink-0 rounded bg-neutral-100" />
                   )}
                   <div className="min-w-0 flex-1 basis-40">
                     <p className="m-0 truncate text-sm font-medium text-neutral-950">{label}</p>
+                    <p className="m-0 text-xs text-neutral-600">
+                      {focal
+                        ? "Tap the photo to move the dot to what should stay in view."
+                        : "Tap the photo on what should stay in view (now: the middle)."}
+                    </p>
                     {blockers.length > 0 ? (
                       <p className="m-0 inline-flex items-center gap-1 text-xs font-medium text-red-700">
                         <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -268,34 +286,11 @@ export function HeroMosaicEditor({
                       </p>
                     ) : null}
                   </div>
-                  <div className="w-28 shrink-0">
-                    <label className="sr-only" htmlFor={`ss-mosaic-focal-${tile.media_asset_id}`}>
-                      Focal point for {label}
-                    </label>
-                    <input
-                      id={`ss-mosaic-focal-${tile.media_asset_id}`}
-                      type="text"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="50% 40%"
-                      value={tile.focal_point}
-                      aria-invalid={focalInvalid}
-                      onChange={(e) =>
-                        onTilesChange(
-                          tiles.map((t) =>
-                            t.media_asset_id === tile.media_asset_id
-                              ? { ...t, focal_point: e.target.value }
-                              : t,
-                          ),
-                        )
-                      }
-                      className={`w-full min-h-11 rounded-lg border bg-white px-2.5 text-sm tabular-nums text-neutral-950 focus:outline-none ${
-                        focalInvalid
-                          ? "border-red-500"
-                          : "border-neutral-300 focus:border-neutral-950"
-                      }`}
-                    />
-                  </div>
+                  {canEdit && focal ? (
+                    <Button variant="secondary" onClick={() => setFocal("")}>
+                      Use the middle
+                    </Button>
+                  ) : null}
                   <IconButton
                     label={`Remove ${label} from the mosaic`}
                     variant="secondary"

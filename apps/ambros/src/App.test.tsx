@@ -1856,7 +1856,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(veteranCard.textContent).not.toContain("75+");
   });
 
-  it("GuamVillageRouteMap recognizes export islands (Yap / Yap, FSM) and leaves unknown locations neutral instead of fabricating Harmon", () => {
+  it("GuamVillageRouteMap draws the export routes for a stop marked Micronesia and leaves a stop with no map place neutral", () => {
     const yapPlain = {
       id: 1,
       era_slug: "1977-yap-expansion",
@@ -1866,11 +1866,13 @@ describe("apps/ambros flagship shell & routes", () => {
       body: "Micronesia consolidation begins.",
       sort_order: 10,
       media: null,
+      map_stop: "micronesia" as const,
     };
     const yapFsm = { ...yapPlain, id: 2, stop_location: "Yap, FSM" };
+    // Words the old guess would have mapped to Harmon: with no place chosen, nothing lights up.
     const unknownStop = {
       id: 3,
-      era_slug: "future-outpost",
+      era_slug: "2014-harmon-outpost",
       year_label: "2028",
       title: "Unmapped Milestone",
       stop_location: "Pacific Atoll",
@@ -1918,7 +1920,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(mapEl.getAttribute("data-guam-progress-index")).toBe("-1");
   });
 
-  it("About page uses a single milestones request so founder portrait hydrates and user stop selection never resets", async () => {
+  it("About page shows the founder portrait staff picked on the Homepage screen, with one milestones request and stop selection that never resets", async () => {
     let milestoneFetchCount = 0;
     const mockMilestones = [
       {
@@ -1932,7 +1934,7 @@ describe("apps/ambros flagship shell & routes", () => {
         media: {
           id: 99,
           object_key: "poc-v1/ambros-archive/ambrosio-t-shimizu.jpg",
-          url: "https://media.example.test/ambrosio.jpg",
+          url: "https://media.example.test/milestone-print.jpg",
           alt_text: "Portrait of Ambrosio T. Shimizu",
           usage_scope: "open_editorial",
         },
@@ -1953,7 +1955,22 @@ describe("apps/ambros flagship shell & routes", () => {
       "fetch",
       vi.fn().mockImplementation(async (url: string) => {
         if (url.includes("/site_settings")) {
-          return { ok: true, json: async () => ({ site_settings: DEFAULT_SITE_SETTINGS }) };
+          return {
+            ok: true,
+            json: async () => ({
+              site_settings: {
+                ...DEFAULT_SITE_SETTINGS,
+                founder_media: {
+                  id: 7,
+                  object_key: "poc-v1/ambros-archive/synthetic-founder.jpg",
+                  url: "https://media.example.test/ambrosio.jpg",
+                  alt_text: "Synthetic founder portrait",
+                  license_status: "licensed",
+                  usage_scope: "archival_corporate",
+                },
+              },
+            }),
+          };
         }
         if (url.includes("/announcements")) {
           return { ok: true, json: async () => ({ announcements: [] }) };
@@ -1976,7 +1993,7 @@ describe("apps/ambros flagship shell & routes", () => {
       expect(screen.getByRole("tab", { name: /1950/i })).toBeTruthy();
     });
 
-    // Exactly ONE request to /history_milestones served both FounderStorySection & HeritageRoadTimeline
+    // One request to /history_milestones (the road); the portrait comes from the site settings.
     expect(milestoneFetchCount).toBe(1);
     const founderImg = screen.getByAltText(
       "Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc.",

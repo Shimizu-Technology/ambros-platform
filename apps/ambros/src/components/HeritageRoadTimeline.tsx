@@ -284,38 +284,14 @@ export function AmbrosDeliveryTruckSvg({
   );
 }
 
-/** Big-number plates for stops without a photo (ported from the v4 mockup card plates). */
-function plateFor(milestone: PublicHistoryMilestone): {
-  kicker: string;
-  big: string;
-  small: string;
-} {
-  const key = `${milestone.era_slug} ${milestone.media?.object_key ?? ""}`.toLowerCase();
-  if (key.includes("1949")) {
-    return {
-      kicker: "August 30, 1949",
-      big: "500",
-      small: "cases in the first shipment, sold out in two days",
-    };
-  }
-  if (key.includes("1984-export") || key.includes("award-1984")) {
-    return { kicker: "1984 · Anigua", big: "1984", small: "Export Wholesaler of the Year" };
-  }
-  if (key.includes("1998-hall-of-fame") || key.includes("gcoc-cert")) {
-    return { kicker: "May 9, 1998", big: "1998", small: "Guam Business Hall of Fame" };
-  }
-  if (key.includes("mawar") || key.includes("2023")) {
-    return {
-      kicker: "2023 · Guam",
-      big: "100,000+",
-      small: "cans of drinking water delivered after Typhoon Mawar",
-    };
-  }
-  return {
-    kicker: milestone.stop_location,
-    big: milestone.year_label,
-    small: milestone.title,
-  };
+/**
+ * The stop card's big number: the one staff set (admin: History, "Big number"), with the words
+ * under it, or else the year, with the title (which the card then doesn't repeat).
+ */
+function plateFor(milestone: PublicHistoryMilestone): { big: string; small: string } {
+  const big = milestone.big_number?.trim();
+  if (big) return { big, small: milestone.big_number_caption?.trim() ?? "" };
+  return { big: milestone.year_label, small: milestone.title };
 }
 
 function CompanyCrestBadge({
@@ -960,7 +936,7 @@ export function HeritageRoadTimeline({
                   </div>
                   <p className="stop-big">
                     <strong className="plate-big">{activePlate.big}</strong>
-                    {activePlate.small !== activeMilestone.title ? (
+                    {activePlate.small && activePlate.small !== activeMilestone.title ? (
                       <span className="plate-small">{activePlate.small}</span>
                     ) : null}
                   </p>

@@ -35,6 +35,7 @@ module Api
                 year_label: milestone.year_label,
                 sort_order: milestone.sort_order,
                 active: milestone.active,
+                map_stop: milestone.map_stop,
                 media_id: milestone.media_id,
                 photo_media_id: milestone.photo_media_id
               },
@@ -65,6 +66,7 @@ module Api
                 era_slug: @milestone.era_slug,
                 sort_order: @milestone.sort_order,
                 active: @milestone.active,
+                map_stop: @milestone.map_stop,
                 media_id: @milestone.media_id,
                 photo_media_id: @milestone.photo_media_id
               },
@@ -165,6 +167,9 @@ module Api
             :media_id,
             :photo_media_id,
             :active,
+            :map_stop,
+            :big_number,
+            :big_number_caption,
             facts: []
           ).tap do |permitted|
             # An explicit empty list arrives as nil from JSON params; keep it an empty array.
@@ -185,6 +190,9 @@ module Api
             photo_media_id: milestone.photo_media_id,
             photo: serialize_admin_photo(milestone.photo_media),
             facts: milestone.facts,
+            map_stop: milestone.map_stop,
+            big_number: milestone.big_number,
+            big_number_caption: milestone.big_number_caption,
             sort_order: milestone.sort_order,
             active: milestone.active,
             created_at: milestone.created_at.iso8601,
@@ -218,7 +226,7 @@ module Api
           render json: {
             error: "validation_failed",
             code: "duplicate_record",
-            message: "A history milestone with that era_slug already exists."
+            message: "Another history stop was just saved with the same year and title. Please save again."
           }, status: :unprocessable_content
         end
       end
