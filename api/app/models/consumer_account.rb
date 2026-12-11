@@ -87,7 +87,8 @@ class ConsumerAccount < ApplicationRecord
       anonymized_at: at,
       suspended_at: nil,
       suspended_reason: nil,
-      suspended_by_staff_user_id: nil
+      suspended_by_staff_user_id: nil,
+      reopened_at: nil
     )
   end
 

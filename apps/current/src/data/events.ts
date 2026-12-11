@@ -7,9 +7,10 @@
  * Without an API base, preview and dev builds use the demo fixtures; a production build never
  * does (vite.config.ts refuses to build production without one).
  */
-import { getApiBaseUrl } from "../lib/config";
+import { getApiBaseUrl, getMediaBaseUrl } from "../lib/config";
 import { clockLabel, guamDaysBetween } from "../lib/time";
-import type { CurrentEvent, EventSource } from "./types";
+import { mediaOriginUrl } from "./promotions";
+import type { CurrentEvent, EventSource, MediaRef } from "./types";
 
 export interface EventsClient {
   readonly source: "live" | "demo";
@@ -31,6 +32,10 @@ export interface ApiCurrentEvent {
   giveaway: boolean;
   is_sample: boolean;
   outbound_path: string | null;
+  /** The photo staff chose (slice W4), already checked against the event's photo rule. */
+  media?: { url: string | null; alt_text: string } | null;
+  /** Lowest all-in HåfaPass ticket price, copied when staff promoted it. Null for our own events. */
+  price_from_cents?: number | null;
 }
 
 const LINKS: Record<EventSource, CurrentEvent["link"]> = {
@@ -59,8 +64,20 @@ function isApiEvent(value: unknown): value is ApiCurrentEvent {
   );
 }
 
+/** "Free", "From $15" or "From $15.50"; undefined when the feed has no price. */
+export function priceLabel(cents: unknown): string | undefined {
+  if (typeof cents !== "number" || !Number.isInteger(cents) || cents < 0) return undefined;
+  if (cents === 0) return "Free";
+  const dollars = cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+  return `From $${dollars}`;
+}
+
 /** Maps the API row to the screen's event shape. A partner link only exists with an outbound path. */
-export function eventFromApi(row: ApiCurrentEvent, baseUrl: string): CurrentEvent {
+export function eventFromApi(
+  row: ApiCurrentEvent,
+  baseUrl: string,
+  mediaBase: string = getMediaBaseUrl(),
+): CurrentEvent {
   const startsAt = Date.parse(row.starts_at);
   const endsAt = row.ends_at ? Date.parse(row.ends_at) : null;
   const outbound =
@@ -70,6 +87,12 @@ export function eventFromApi(row: ApiCurrentEvent, baseUrl: string): CurrentEven
       ? `${baseUrl}${row.outbound_path}`
       : null;
   const link = outbound ? { ...LINKS[row.source_kind], url: outbound } : LINKS.curated;
+  // Only a photo on the media origin shows (the CSP allows images from there alone).
+  const photoUrl = mediaOriginUrl(row.media?.url, mediaBase);
+  const photo: MediaRef | undefined = photoUrl
+    ? { path: "", url: photoUrl, alt: row.media?.alt_text ?? "", framed: true }
+    : undefined;
+  const price = priceLabel(row.price_from_cents);
   return {
     id: String(row.id),
     title: row.title,
@@ -81,6 +104,9 @@ export function eventFromApi(row: ApiCurrentEvent, baseUrl: string): CurrentEven
     source: row.source_kind,
     body: typeof row.summary === "string" ? row.summary : "",
     link,
+    ...(photo ? { photo } : {}),
+    ...(price ? { priceLabel: price } : {}),
+    ...(price === "Free" ? { isFree: true } : {}),
   };
 }
 

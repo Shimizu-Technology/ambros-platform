@@ -662,9 +662,11 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       past_inclusive_slugs = response.parsed_body["events"].map { |e| e["slug"] }
       expect(past_inclusive_slugs).to include("past-ended-event", "past-no-end-event")
 
-      # Ended events are not returned on default show
+      # Slice W4: an ended event's page still opens and says it ended, without a sign-up link.
       get "/api/v1/public/events/past-ended-event"
-      expect(response).to have_http_status(:not_found)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("event", "ended")).to be(true)
+      expect(response.parsed_body.dig("event", "partner_link_url")).to be_nil
 
       # In production mode, is_sample events are excluded from both list and detail
       allow(PlatformMode).to receive(:current).and_return("production")
@@ -705,9 +707,60 @@ RSpec.describe "Community Initiatives & Curated Events API", type: :request do
       get "/api/v1/public/events/open-fishing-derby"
       expect(response).to have_http_status(:ok)
       open_body = response.parsed_body
+      expect(open_body.dig("event", "ended")).to be(false)
+      expect(open_body.dig("event", "next_event")).to be_nil
       expect(open_body.dig("event", "age_gate_21")).to be(false)
       expect(open_body.dig("og", "age_restricted")).to be(false)
       expect(open_body.dig("og", "image_url")).to eq(open_licensed_media.public_url)
+    end
+
+    it "opens last year's event as ended and points to this year's with the same name" do
+      last_year = CuratedEvent.create!(
+        slug: "w4-derby-2025", title: "W4 Fishing Derby 2025", site_scope: "ambros",
+        starts_at: 300.days.ago.change(sec: 0), ends_at: 300.days.ago.change(sec: 0) + 6.hours,
+        summary: "Last year's derby.", partner_link_url: "https://media.shimizu-technology.com/events/derby-2025",
+        age_gate_21: false, active: true
+      )
+      CuratedEvent.create!(
+        slug: "w4-derby-2026", title: "W4 Fishing Derby 2026", site_scope: "ambros",
+        starts_at: 30.days.from_now.change(sec: 0), summary: "This year's derby.", age_gate_21: false, active: true
+      )
+
+      get "/api/v1/public/events/#{last_year.slug}"
+      expect(response).to have_http_status(:ok)
+      event = response.parsed_body["event"]
+      expect(event["ended"]).to be(true)
+      expect(event["partner_link_url"]).to be_nil
+      expect(event["next_event"]).to include("slug" => "w4-derby-2026", "title" => "W4 Fishing Derby 2026")
+
+      # A hidden past event stays not found.
+      last_year.update!(active: false)
+      get "/api/v1/public/events/#{last_year.slug}"
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "finds the next same-name event past 200 unrelated ones, and matches non-Latin names" do
+      now = Time.current
+      rows = Array.new(205) do |i|
+        { slug: "w4-filler-#{i}", title: "W4 Filler #{i}", site_scope: "ambros", timezone: "Pacific/Guam",
+          starts_at: now + 1.day + i.minutes, summary: "Filler.", source_kind: "curated", created_at: now, updated_at: now }
+      end
+      CuratedEvent.insert_all!(rows)
+      past = CuratedEvent.create!(slug: "w4-island-fest-2025", title: "W4 Island Fest 2025", site_scope: "ambros",
+                                  starts_at: 200.days.ago, summary: "Past.", age_gate_21: false, active: true)
+      CuratedEvent.create!(slug: "w4-island-fest-2026", title: "W4 Island Fest 2026", site_scope: "ambros",
+                           starts_at: now + 10.days, summary: "Next.", age_gate_21: false, active: true)
+      get "/api/v1/public/events/#{past.slug}"
+      expect(response.parsed_body.dig("event", "next_event", "slug")).to eq("w4-island-fest-2026")
+
+      shima = CuratedEvent.create!(slug: "w4-shima-2025", title: "島祭 2025", site_scope: "ambros",
+                                   starts_at: 100.days.ago, summary: "Past.", age_gate_21: false, active: true)
+      CuratedEvent.create!(slug: "w4-shima-2026", title: "島祭 2026", site_scope: "ambros",
+                           starts_at: now + 20.days, summary: "Next.", age_gate_21: false, active: true)
+      CuratedEvent.create!(slug: "w4-other-2026", title: "花祭 2026", site_scope: "ambros",
+                           starts_at: now + 5.days, summary: "Other.", age_gate_21: false, active: true)
+      get "/api/v1/public/events/#{shima.slug}"
+      expect(response.parsed_body.dig("event", "next_event", "slug")).to eq("w4-shima-2026")
     end
   end
 end

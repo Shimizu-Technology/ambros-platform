@@ -66,6 +66,58 @@ RSpec.describe "Current Guam This Week public API", type: :request do
       expect(snapshot_reads).to be_empty
     end
 
+    it "sends the event photo under its slot rule and the ticket price (slice W4)" do
+      photo = MediaAsset.create!(object_key: "events/cg-w4-open.jpg", public_url: "https://media.shimizu-technology.com/events/cg-w4-open.jpg",
+                                 alt_text: "Crowd at a synthetic beach concert", license_status: "ambros_official",
+                                 depicts_alcohol_or_tobacco: false, needs_supplier_clearance: false, usage_scope: "open_corporate")
+      internal.update!(media: photo, price_from_cents: 1500)
+
+      get "/api/v1/public/current_events"
+      row = response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" }
+      expect(row["media"]).to eq("url" => photo.public_url, "alt_text" => "Crowd at a synthetic beach concert")
+      expect(row["price_from_cents"]).to eq(1500)
+      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-golf" }).to include("media" => nil, "price_from_cents" => nil)
+
+      # A photo whose flags changed after it was attached stops showing.
+      photo.update_columns(shows_minors: true)
+      get "/api/v1/public/current_events"
+      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" }["media"]).to be_nil
+    end
+
+    def photo!(key, **attrs)
+      MediaAsset.create!({ object_key: "events/#{key}.jpg", public_url: "https://media.shimizu-technology.com/events/#{key}.jpg",
+                           alt_text: "Synthetic #{key}", license_status: "ambros_official", depicts_alcohol_or_tobacco: false,
+                           needs_supplier_clearance: false, usage_scope: "open_corporate" }.merge(attrs))
+    end
+
+    def feed_media(slug)
+      get "/api/v1/public/current_events"
+      response.parsed_body["events"].find { |e| e["slug"] == slug }["media"]
+    end
+
+    it "uses the 21+ photo rule only on 21+ events" do
+      alcohol = photo!("cg-w4-pour", usage_scope: "gated_alcohol", depicts_alcohol_or_tobacco: true, license_status: "licensed")
+      promoted.update!(media: alcohol)
+      expect(feed_media("cg-promoted-hafapass")).to include("url" => alcohol.public_url)
+
+      # The same photo on an all-ages event (written around the model) never shows.
+      internal.update_columns(media_id: alcohol.id)
+      expect(feed_media("cg-internal-night")).to be_nil
+    end
+
+    it "drops photos production can't serve: needs rights, placeholder, or supplier clearance pending" do
+      rows = {
+        "cg-internal-night" => photo!("cg-w4-rights", license_status: "needs_rights"),
+        "cg-promoted-hafapass" => photo!("cg-w4-placeholder", license_status: "placeholder"),
+        "cg-golf" => photo!("cg-w4-supplier", needs_supplier_clearance: true)
+      }
+      rows.each { |slug, asset| CuratedEvent.find_by!(slug: slug).update_columns(media_id: asset.id) }
+      rows.each_key { |slug| expect(feed_media(slug)).to be_present, "#{slug} shows in preview" }
+
+      stub_platform_mode("production")
+      rows.each_key { |slug| expect(feed_media(slug)).to be_nil, "#{slug} hidden in production" }
+    end
+
     it "refuses is_sample fallback rows in production mode" do
       sample = curated!("cg-sample-golf", source_kind: "hafagolf", is_sample: true,
                                           partner_link_url: "https://golf.shimizu-technology.com")

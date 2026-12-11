@@ -29,9 +29,21 @@ import {
   createRewardsApi,
   RewardsApiError,
   tokenStore,
+  type ApiHistoryRow,
   type ConsumerSummary,
   type RewardsApi,
 } from "../lib/rewardsApi";
+import {
+  commitNotice,
+  FIRST_LOOK_WINDOW_MS,
+  previewNotice,
+  recordVisit,
+  seenHistory,
+  type PendingNotice,
+} from "../lib/memberNotices";
+
+/** How many history pages the notice check reads at most, looking for unseen changes. */
+const NOTICE_PAGES = 4;
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 
 export interface PickupOrder {
@@ -44,6 +56,8 @@ export interface PickupOrder {
   /** Live pickups only: the server's status, and whether it can still be cancelled. */
   status?: MemberRedemption["status"];
   cancellable?: boolean;
+  /** Live pickups only: when the store stops holding it (ISO). */
+  expiresAt?: string | null;
 }
 
 export type Session =
@@ -155,6 +169,16 @@ interface AppStateValue {
   entries: Record<string, number>;
   /** Raffle entries just made, by confirmation code (so the server's copy never doubles them). */
   addEntries: (itemId: string, n: number, code: string) => void;
+  /**
+   * How many of each item this member has toward its per-member limit, as far as the app knows:
+   * waiting and collected pickups, and drawing entries (slice M6). The server's rule is the real one.
+   */
+  heldCounts: Record<string, number>;
+  /** One-time status notice for the signed-in member (slice M5), or null. */
+  notice: string | null;
+  /** The notice is on screen: record it as seen for this member on this device. */
+  noticeShown: () => void;
+  dismissNotice: () => void;
   dropOverride: DropPhase | null;
   setDropOverride: (phase: DropPhase | null) => void;
   itemById: (id: string) => RewardItem | undefined;
@@ -212,6 +236,7 @@ export function AppStateProvider({
   // The member's own pickups and entries from the server (live members), mapped to orders below
   // once the catalog is in.
   const [serverRedemptions, setServerRedemptions] = useState<MemberRedemption[] | null>(null);
+  const [notice, setNotice] = useState<PendingNotice | null>(null);
   const [dropOverride, setDropOverride] = useState<DropPhase | null>(initialDropOverride);
 
   // Each balance write bumps this, so a `/me` response that left before a claim can't roll the
@@ -346,6 +371,7 @@ export function AppStateProvider({
     setEntries([]);
     setServerRedemptions(null);
     setOrdersStatus("idle");
+    setNotice(null);
   }, []);
 
   /** The server ended the session: clear both tokens and go back to visitor. */
@@ -381,6 +407,57 @@ export function AppStateProvider({
       cancelled = true;
     };
   }, [liveAccountRef, clients, ordersAttempt]);
+
+  // Once per sign-in or app open: anything that changed without the member (a missed or expired
+  // pickup, a staff cancel or adjustment, staff unpausing the account) shows once as a notice. This
+  // only previews; the device records it as seen once MemberNotice has it on screen.
+  const reopenedAt =
+    session.status === "member" && session.kind === "live"
+      ? (session.account.reopened_at ?? null)
+      : null;
+  useEffect(() => {
+    if (!liveAccountRef) return;
+    let cancelled = false;
+    const generation = sessionGen.current;
+    const current = () => !cancelled && sessionGen.current === generation;
+    const show = (rows: ApiHistoryRow[], loaded: boolean) => {
+      if (!current()) return;
+      const pending = previewNotice(liveAccountRef, rows, reopenedAt);
+      if (pending) setNotice(pending);
+      // Nothing to show: the visit still counts, so later changes aren't a "first look".
+      else if (loaded) recordVisit(liveAccountRef, rows, reopenedAt);
+    };
+    const listHistory = clients.pickup.listHistory;
+    if (clients.pickup.source !== "live" || !listHistory) {
+      show([], false);
+      return;
+    }
+    // Reads older pages until it reaches what this device has seen (or the first-look window),
+    // so a notice behind a run of newer scans isn't missed.
+    const collect = async () => {
+      const seen = seenHistory(liveAccountRef);
+      let page = await listHistory();
+      const rows = [...page.rows];
+      for (let pages = 1; page.next && pages < NOTICE_PAGES && current(); pages += 1) {
+        const oldest = rows[rows.length - 1];
+        if (!oldest) break;
+        const reached = seen.known
+          ? seen.id !== null && oldest.id <= seen.id
+          : Date.now() - Date.parse(oldest.created_at) > FIRST_LOOK_WINDOW_MS;
+        if (reached) break;
+        page = await listHistory(page.next);
+        rows.push(...page.rows);
+      }
+      return rows;
+    };
+    collect().then(
+      (rows) => show(rows, true),
+      () => show([], false),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [liveAccountRef, reopenedAt, clients]);
 
   // Stock changes with every booking and cancel: re-read the catalog quietly (no loading state).
   const refreshCatalogNow = useCallback(() => {
@@ -614,6 +691,13 @@ export function AppStateProvider({
       orders: mergeOrders(orders, serverRedemptions, data.catalog.items),
       addOrder: (order) => setOrders((prev) => [order, ...prev]),
       entries: mergeEntries(entries, serverRedemptions),
+      heldCounts: heldCounts(orders, serverRedemptions, mergeEntries(entries, serverRedemptions)),
+      // Only the signed-in member's own notice ever shows.
+      notice: notice && notice.memberRef === liveAccountRef ? notice.text : null,
+      noticeShown: () => {
+        if (notice && notice.memberRef === liveAccountRef) commitNotice(notice);
+      },
+      dismissNotice: () => setNotice(null),
       addEntries: (itemId, n, code) =>
         setEntries((prev) =>
           prev.some((e) => e.code === code) ? prev : [...prev, { code, itemId, n }],
@@ -640,6 +724,8 @@ export function AppStateProvider({
     orders,
     entries,
     serverRedemptions,
+    notice,
+    liveAccountRef,
     ordersStatus,
     refreshCatalogNow,
     balanceStale,
@@ -697,9 +783,37 @@ function mergeOrders(
       windowLabel: r.windowLabel ?? "",
       status: r.status,
       cancellable: r.cancellable,
+      expiresAt: r.expiresAt,
     });
   }
-  return [...local.filter((o) => o.status !== "cancelled"), ...fromServer];
+  // A pickup booked in this session takes its hold date from the server's copy once it's in.
+  const held = new Map((server ?? []).map((r) => [r.code, r.expiresAt]));
+  return [
+    ...local
+      .filter((o) => o.status !== "cancelled")
+      .map((o) => (o.expiresAt || !held.get(o.code) ? o : { ...o, expiresAt: held.get(o.code) })),
+    ...fromServer,
+  ];
+}
+
+/** Per item: waiting and collected pickups, plus drawing entries (what counts toward a limit). */
+function heldCounts(
+  local: PickupOrder[],
+  server: MemberRedemption[] | null,
+  entriesByItem: Record<string, number>,
+): Record<string, number> {
+  const pickups = new Map<string, string>();
+  for (const r of server ?? []) {
+    if (r.kind === "pickup" && (r.status === "pending_pickup" || r.status === "fulfilled"))
+      pickups.set(r.code, r.itemId);
+  }
+  const known = new Set((server ?? []).map((r) => r.code));
+  for (const o of local) {
+    if (!known.has(o.code) && o.status !== "cancelled") pickups.set(o.code, o.item.id);
+  }
+  const out: Record<string, number> = { ...entriesByItem };
+  for (const itemId of pickups.values()) out[itemId] = (out[itemId] ?? 0) + 1;
+  return out;
 }
 
 /** Raffle entries per item, one count per confirmation code (the server's and this session's). */

@@ -2813,3 +2813,74 @@ button.promo > svg {
 .confirm-b .btn {
   flex: 1 1 140px;
 }
+
+/* Member history and one-time notices (slice M5) */
+.mnotice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: var(--max);
+  margin: 8px auto 0;
+  padding: 10px var(--g);
+  background: var(--teal-soft);
+  border-left: 4px solid var(--teal-ink);
+}
+.mnotice p {
+  flex: 1;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+/* The Drop tab's header is fixed over the hero: a notice there sits below it, not under it. */
+body[data-view="drop"] .mnotice {
+  margin-top: calc(var(--head) + env(safe-area-inset-top) + 8px);
+}
+.mnotice .btn {
+  min-height: 44px;
+  min-width: 56px;
+}
+.hist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ink);
+}
+.hist li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.hist-m {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hist-m b {
+  display: block;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.25;
+}
+.hist-m span {
+  display: block;
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.hist-p {
+  font: 600 16px/1 var(--fl);
+  white-space: nowrap;
+}
+.hist-p.up {
+  color: var(--teal-ink);
+}
+.hist-more {
+  margin-top: 12px;
+  min-height: 44px;
+}
+.order-hold {
+  color: var(--ink-2);
+}

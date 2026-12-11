@@ -12,6 +12,7 @@ import { getApiBaseUrl, getMediaBaseUrl } from "../lib/config";
 import {
   createRewardsApi,
   RewardsApiError,
+  type ApiHistoryRow,
   type ApiRedemption,
   type RewardsApi,
 } from "../lib/rewardsApi";
@@ -51,6 +52,8 @@ export interface RedeemResult {
   balance: number | null;
   /** null: unknown (a replay). */
   receiptQueued?: boolean | null;
+  /** A pickup's hold end (ISO), when the server sent it. */
+  expiresAt?: string | null;
 }
 
 /**
@@ -93,6 +96,14 @@ export interface MemberRedemption {
   day: string | null;
   windowLabel: string | null;
   cancellable: boolean;
+  /** When a pending pickup stops being held (ISO), or null. */
+  expiresAt?: string | null;
+}
+
+/** A page of the member's points history (slice M5). */
+export interface MemberHistoryPage {
+  rows: ApiHistoryRow[];
+  next: string | null;
 }
 
 export interface PickupClient {
@@ -104,6 +115,8 @@ export interface PickupClient {
   /** The signed-in member's redemptions (live). The demo client has none on the server. */
   listRedemptions(): Promise<{ redemptions: MemberRedemption[]; balance: number | null }>;
   cancelPickup(code: string): Promise<{ balance: number | null }>;
+  /** The signed-in member's points history (live only; the demo client has none). */
+  listHistory?(before?: string | null): Promise<MemberHistoryPage>;
 }
 
 /** `GET /api/v1/public/rewards_catalog`. */
@@ -293,6 +306,17 @@ export async function fetchLiveCatalog(
   }
 }
 
+function isHistoryRow(value: unknown): value is ApiHistoryRow {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.id === "number" &&
+    typeof v.points === "number" &&
+    typeof v.title === "string" &&
+    typeof v.created_at === "string"
+  );
+}
+
 export function redemptionFromApi(
   row: ApiRedemption,
   mediaBase: string = getMediaBaseUrl(),
@@ -314,6 +338,7 @@ export function redemptionFromApi(
     day: row.pickup_date,
     windowLabel: row.pickup_window_label,
     cancellable: row.cancellable === true,
+    expiresAt: typeof row.expires_at === "string" ? row.expires_at : null,
   };
 }
 
@@ -437,6 +462,7 @@ export function createShopClients(
           receiptQueued: res.receipt_queued,
           status: res.redemption.status,
           replayed: res.replayed === true,
+          expiresAt: res.redemption.expires_at,
         };
       },
       async enterRaffle(itemId, entries, options = {}) {
@@ -467,6 +493,13 @@ export function createShopClients(
         const res = await api.cancelRedemption(code);
         invalidate();
         return { balance: res.points_balance };
+      },
+      async listHistory(before) {
+        const res = await api.history(before);
+        return {
+          rows: Array.isArray(res.history) ? res.history.filter(isHistoryRow) : [],
+          next: typeof res.history_next === "string" ? res.history_next : null,
+        };
       },
     },
   };

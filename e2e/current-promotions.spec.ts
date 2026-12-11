@@ -33,7 +33,12 @@ const FEED: PromotionRow[] = [
   ),
 ];
 
-async function open(page: Page, path: string, rows: PromotionRow[] | null = FEED) {
+async function open(
+  page: Page,
+  path: string,
+  rows: PromotionRow[] | null = FEED,
+  stubs?: (page: Page) => Promise<void>,
+) {
   // navigator.share is captured, not shown: the test reads what the page asked to share.
   await page.addInitScript(() => {
     const shared: ShareData[] = [];
@@ -51,6 +56,7 @@ async function open(page: Page, path: string, rows: PromotionRow[] | null = FEED
   await stubCatalog(page);
   await stubEventsFeed(page, () => relativeFeed());
   if (rows) await stubPromotionsFeed(page, rows);
+  if (stubs) await stubs(page);
   await page.goto(path);
 }
 
@@ -141,11 +147,41 @@ test.describe("shared promo links", () => {
     );
   });
 
-  test("a link to a promo that isn't running lands on the Drop tab", async ({ page }) => {
-    await open(page, "/promos/synthetic-ended");
+  test("a link to a promo that's gone lands on the Drop tab", async ({ page }) => {
+    await open(page, "/promos/synthetic-gone");
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId("drop-hero")).toBeVisible();
     await expect(page.getByTestId("promo-sheet")).toHaveCount(0);
+  });
+
+  test("a link to an ended promo says when it ended (slice W4)", async ({ page }) => {
+    const ended = (p: Page) =>
+      p.route("**/api/v1/public/promotions/synthetic-ended", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            promotion: {
+              id: 99,
+              slug: "synthetic-ended",
+              title: "Synthetic Summer Flyaway",
+              kicker: "Current Guam",
+              starts_at: "2026-11-01T00:00:00Z",
+              ends_at: "2026-11-30T14:00:00Z",
+              timezone: "Pacific/Guam",
+              ended: true,
+            },
+          }),
+        }),
+      );
+    await open(page, "/promos/synthetic-ended", FEED, ended);
+    await sheetSettled(page);
+    const notice = page.getByTestId("promo-not-running");
+    await expect(notice).toContainText("Synthetic Summer Flyaway");
+    await expect(notice).toContainText("This promotion ended on Tue, Dec 1.");
+    await expect(page.getByTestId("promo-sheet")).toHaveCount(0);
+    await notice.getByRole("button", { name: "See what’s on now" }).click();
+    await expect(page.getByTestId("drop-hero")).toBeVisible();
   });
 
   test("a promotions outage leaves the Drop tab working, with no promo rows", async ({ page }) => {

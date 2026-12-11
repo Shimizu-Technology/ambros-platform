@@ -27,6 +27,7 @@ class CuratedEvent < ApplicationRecord
   validates :is_sample, inclusion: { in: [ true, false ] }
   validates :active, inclusion: { in: [ true, false ] }
   validates :giveaway, inclusion: { in: [ true, false ] }
+  validates :price_from_cents, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
 
   validate :validate_timezone
   validate :validate_ends_at_after_starts_at

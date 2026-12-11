@@ -125,6 +125,19 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     setStep("store");
   }, [storeGone]);
 
+  // At the limit by the app's own count (slice M6): re-read the member's pickups once when the
+  // item opens, so one staff cancelled meanwhile doesn't keep Redeem off.
+  const atLimitOnOpen =
+    typeof item?.perMemberLimit === "number" &&
+    item.perMemberLimit > 0 &&
+    (app.heldCounts[item.id] ?? 0) >= item.perMemberLimit;
+  const refreshedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!atLimitOnOpen || refreshedFor.current === itemId) return;
+    refreshedFor.current = itemId;
+    app.retryOrders();
+  }, [atLimitOnOpen, itemId, app]);
+
   if (!item) {
     return (
       <div className="p-in">
@@ -145,6 +158,13 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const cost = item.points * (raffle ? qty : 1);
   const shortBy = cost - app.points;
   const owned = app.orders.some((o) => o.item.id === item.id);
+  // How many more this member may get (slice M6), from the app's own pickups and entries; null
+  // when the item has no per-member limit.
+  const limit = item.perMemberLimit;
+  const limitLeft =
+    typeof limit === "number" && Number.isInteger(limit) && limit > 0
+      ? limit - (app.heldCounts[item.id] ?? 0)
+      : null;
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const pickup = app.pickupClient;
   const windows = pickup.windows();
@@ -258,6 +278,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
         status: "pending_pickup",
         cancellable: true,
+        expiresAt: res.expiresAt ?? null,
       });
       if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
       else app.addPoints(-item!.points);
@@ -390,6 +411,25 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">
             Browsing is open to everyone. {raffle ? "Entering" : "Redeeming"} needs an account.
           </p>
+        </>
+      );
+    } else if (limitLeft !== null && (limitLeft <= 0 || (raffle && qty > limitLeft))) {
+      // Slice M6: the app's own count says the limit is reached, so say it before the tap.
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="item-at-limit"
+          >
+            {limitLeft <= 0 ? "You’ve got the most this item allows" : `Enter · ${cost} pts`}
+          </button>
+          {limitLeft > 0 ? (
+            <p className="hint">
+              You can enter {limitLeft} more {limitLeft === 1 ? "time" : "times"}.
+            </p>
+          ) : null}
         </>
       );
     } else if (shortBy > 0) {

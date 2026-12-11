@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPromotionsClient,
   fetchLivePromotions,
+  fetchPromotionLookup,
   mediaOriginUrl,
   promotionFromApi,
   type ApiPromotion,
@@ -144,5 +145,60 @@ describe("live promotions client", () => {
     const client = createPromotionsClient(fixtures, "");
     expect(client.source).toBe("demo");
     expect((await client.getPromotions()).promotions.map((p) => p.id)).toEqual(["demo"]);
+  });
+});
+
+describe("fetchPromotionLookup (slice W4)", () => {
+  const BASE = "https://api.current-e2e.invalid";
+
+  it("reads an ended promotion's title and end date, without rules", async () => {
+    const fetchImpl = ok({
+      promotion: {
+        id: 41,
+        slug: "synthetic-flyaway",
+        title: "Synthetic Flyaway",
+        ends_at: "2026-12-01T14:00:00Z",
+        ended: true,
+      },
+    });
+    await expect(
+      fetchPromotionLookup(BASE, "Synthetic-Flyaway", fetchImpl, MEDIA),
+    ).resolves.toEqual({
+      status: "ended",
+      title: "Synthetic Flyaway",
+      endsAt: "2026-12-01T14:00:00Z",
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE}/api/v1/public/promotions/synthetic-flyaway`,
+      expect.anything(),
+    );
+  });
+
+  it("sorts a full promotion into running or scheduled, and a 404 into missing", async () => {
+    const row = apiPromotion();
+    const running = await fetchPromotionLookup(
+      BASE,
+      row.slug,
+      ok({ promotion: row }),
+      MEDIA,
+      Date.parse(row.starts_at) + 1000,
+    );
+    expect(running.status).toBe("running");
+    const scheduled = await fetchPromotionLookup(
+      BASE,
+      row.slug,
+      ok({ promotion: row }),
+      MEDIA,
+      Date.parse(row.starts_at) - 1000,
+    );
+    expect(scheduled).toEqual({
+      status: "scheduled",
+      title: row.title,
+      startsAt: new Date(row.starts_at).toISOString(),
+    });
+    const gone = vi.fn(async () => new Response("{}", { status: 404 })) as typeof fetch;
+    await expect(fetchPromotionLookup(BASE, "nope", gone, MEDIA)).resolves.toEqual({
+      status: "missing",
+    });
   });
 });

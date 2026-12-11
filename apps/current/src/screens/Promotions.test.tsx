@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
+import type { PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
 import type { RewardsApi } from "../lib/rewardsApi";
 
@@ -186,7 +187,7 @@ describe("promotion review fixes", () => {
     expect(document.head.querySelector('meta[property="og:url"]')).toBeNull();
   });
 
-  it("a shared link to a promo that has ended or hasn't started lands on the Drop tab", async () => {
+  it("a shared link to a promo that has ended or hasn't started says so on the Drop tab (slice W4)", async () => {
     const now = Date.now();
     const ended = {
       ...livePromo(),
@@ -202,12 +203,57 @@ describe("promotion review fixes", () => {
       startsAt: new Date(now + DAY).toISOString(),
       endsAt: new Date(now + 9 * DAY).toISOString(),
     };
-    for (const slug of ["synthetic-ended", "synthetic-later"]) {
+    for (const [slug, state, words] of [
+      ["synthetic-ended", "ended", "This promotion ended on"],
+      ["synthetic-later", "scheduled", "This promotion starts on"],
+    ] as const) {
       renderAt(`/promos/${slug}`, clients([ended, later]));
       expect(await screen.findByTestId("drop-hero")).toBeTruthy();
+      const notice = await screen.findByTestId("promo-not-running");
+      expect(notice.getAttribute("data-state")).toBe(state);
+      expect(notice.textContent).toContain(words);
       expect(screen.queryByTestId("promo-sheet")).toBeNull();
       cleanup();
     }
+  });
+
+  it("drops a promo lookup that answers after the member left the link (slice W4)", async () => {
+    const appClients = clients([]);
+    let answer: (value: PromotionLookup) => void = () => {};
+    const lookupPromotion = vi.fn(
+      () =>
+        new Promise<PromotionLookup>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    appClients.promotions = { ...appClients.promotions, lookupPromotion };
+    renderAt("/promos/synthetic-slow", appClients);
+    await waitFor(() => expect(lookupPromotion).toHaveBeenCalled());
+    fireEvent.click(screen.getAllByRole("link", { name: "Events" })[0]!);
+    answer({ status: "ended", title: "Synthetic Slow Promo", endsAt: "2026-11-30T14:00:00Z" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId("promo-not-running")).toBeNull();
+  });
+
+  it("asks the API about a link the feed doesn't list, and says when it ended", async () => {
+    const appClients = clients([]);
+    const lookupPromotion = vi.fn(async () => ({
+      status: "ended" as const,
+      title: "Synthetic Summer Flyaway",
+      endsAt: "2026-11-30T14:00:00Z",
+    }));
+    appClients.promotions = { ...appClients.promotions, lookupPromotion };
+    renderAt("/promos/synthetic-summer", appClients);
+    const notice = await screen.findByTestId("promo-not-running");
+    expect(lookupPromotion).toHaveBeenCalledWith("synthetic-summer");
+    expect(notice.textContent).toContain("Synthetic Summer Flyaway");
+    expect(notice.textContent).toContain("This promotion ended on Tue, Dec 1.");
+    // Not indexed while it says it ended; the tag goes when the sheet closes.
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "See what’s on now" }));
+    await waitFor(() => expect(document.head.querySelector('meta[name="robots"]')).toBeNull());
   });
 
   for (const [label, getPromotions] of [

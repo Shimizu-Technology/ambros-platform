@@ -48,6 +48,10 @@ export interface PublicEventDetail extends PublicEventItem {
   media: PublicMediaAsset | null;
   rules_pdf_url: string | null;
   partner_link_url: string | null;
+  /** The event is over (slice W4). Its page still opens, without a sign-up link. */
+  ended?: boolean;
+  /** For an ended event: the next upcoming one with the same name, years aside. */
+  next_event?: { slug: string; title: string; starts_at: string } | null;
 }
 
 export interface PublicEventOg {

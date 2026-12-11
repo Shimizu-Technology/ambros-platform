@@ -44,7 +44,8 @@ RSpec.describe "Admin HåfaPass curation queue and outbound clicks", type: :requ
     event = CuratedEvent.find(response.parsed_body.dig("curated_event", "id"))
     expect(event).to have_attributes(
       slug: "hafapass-oak-smoke-night-#{snapshot(501).id}", title: "Oak & Smoke Night", site_scope: "current", source_kind: "hafapass",
-      partner_link_url: go_link, age_gate_21: true, giveaway: true, is_sample: false, active: true, venue: "Synthetic Hall, Tumon"
+      partner_link_url: go_link, age_gate_21: true, giveaway: true, is_sample: false, active: true, venue: "Synthetic Hall, Tumon",
+      price_from_cents: 1500
     )
     expect(snapshot(501)).to have_attributes(status: "promoted", curated_event_id: event.id, decided_by_staff_user_id: marketer.id)
     log = AuditLog.order(:id).last
@@ -53,7 +54,22 @@ RSpec.describe "Admin HåfaPass curation queue and outbound clicks", type: :requ
     expect(log.metadata_json).to include("curated_event_id" => event.id, "link_kind" => "distribution_link")
 
     get "/api/v1/public/current_events"
-    expect(response.parsed_body["events"].map { |e| e["slug"] }).to include("hafapass-oak-smoke-night-#{snapshot(501).id}")
+    row = response.parsed_body["events"].find { |e| e["slug"] == "hafapass-oak-smoke-night-#{snapshot(501).id}" }
+    # Slice W4: the lowest ticket price travels with the promoted event.
+    expect(row).to include("price_from_cents" => 1500)
+  end
+
+  it "keeps zero and ordinary prices, and drops one too big for the column instead of failing the promote" do
+    { 501 => 0, 502 => 1500, 503 => 2_147_483_648 }.each do |external_id, cents|
+      snap = snapshot(external_id)
+      snap.update_columns(payload_json: snap.payload.merge("price_from_cents" => cents))
+    end
+    expected = { 501 => 0, 502 => 1500, 503 => nil }
+    expected.each do |external_id, cents|
+      promote(marketer, external_id)
+      expect(response).to have_http_status(:created), response.body
+      expect(CuratedEvent.find(response.parsed_body.dig("curated_event", "id")).price_from_cents).to eq(cents)
+    end
   end
 
   it "falls back to the HåfaPass event page with UTM tags and carries over the age marking" do

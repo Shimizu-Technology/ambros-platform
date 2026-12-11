@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createLiveEventsClient,
   eventFromApi,
+  priceLabel,
   timeRangeLabel,
   type ApiCurrentEvent,
 } from "./events";
@@ -28,6 +29,47 @@ function row(overrides: Partial<ApiCurrentEvent> = {}): ApiCurrentEvent {
     ...overrides,
   };
 }
+
+describe("event photo and price (slice W4)", () => {
+  const MEDIA = "https://media.example.invalid";
+
+  it("maps the photo on the media origin and the lowest ticket price", () => {
+    const event = eventFromApi(
+      row({
+        media: { url: `${MEDIA}/events/oak.jpg`, alt_text: "Bourbon flight on a bar" },
+        price_from_cents: 1500,
+      }),
+      BASE,
+      MEDIA,
+    );
+    expect(event.photo).toEqual({
+      path: "",
+      url: `${MEDIA}/events/oak.jpg`,
+      alt: "Bourbon flight on a bar",
+      framed: true,
+    });
+    expect(event.priceLabel).toBe("From $15");
+    expect(event.isFree).toBeUndefined();
+  });
+
+  it("drops a photo off the media origin and leaves out a missing price", () => {
+    const event = eventFromApi(
+      row({ media: { url: "https://evil.example.invalid/x.jpg", alt_text: "x" } }),
+      BASE,
+      MEDIA,
+    );
+    expect(event.photo).toBeUndefined();
+    expect(event.priceLabel).toBeUndefined();
+  });
+
+  it("words prices plainly", () => {
+    expect(priceLabel(0)).toBe("Free");
+    expect(priceLabel(1550)).toBe("From $15.50");
+    expect(priceLabel(null)).toBeUndefined();
+    expect(priceLabel(-5)).toBeUndefined();
+    expect(eventFromApi(row({ price_from_cents: 0 }), BASE, MEDIA).isFree).toBe(true);
+  });
+});
 
 describe("live events client", () => {
   it("reads the curated feed and sends partner links through the click counter", async () => {

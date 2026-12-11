@@ -6,6 +6,7 @@ import {
   formatEventSchedule,
   type PublicEventDetailResponse,
 } from "../lib/communityEvents";
+import { applyNoindex } from "../lib/noindex";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -83,6 +84,12 @@ export function EventDetailPage({
 
   usePageTitle(notFound ? "Event not found" : null);
 
+  // A not-found page isn't something to index; the page's own robots tag comes back after.
+  useEffect(() => {
+    if (!notFound) return undefined;
+    return applyNoindex(document);
+  }, [notFound]);
+
   if (loading) {
     return (
       <section
@@ -146,6 +153,7 @@ export function EventDetailPage({
   }
 
   const { event } = detail;
+  const next = event.ended ? event.next_event : null;
 
   return (
     <article data-testid="event-detail-content">
@@ -167,6 +175,31 @@ export function EventDetailPage({
           <h1 className="ambros-display m-0 mt-4 text-[clamp(2.3rem,5.8vw,4.6rem)] font-bold uppercase leading-[0.92] text-ink">
             {event.title}
           </h1>
+
+          {event.ended ? (
+            <div
+              role="status"
+              data-testid="event-ended"
+              className="mt-5 max-w-xl border-l-4 border-red bg-paper-2 px-4 py-3 text-[15px] text-ink"
+            >
+              <p className="m-0 font-semibold">This event has ended.</p>
+              <p className="m-0 mt-1 text-ink-2">
+                {next ? "It's on again soon. " : "See what's coming up next. "}
+                {next ? (
+                  <Link
+                    className="font-semibold text-red-ink underline"
+                    to={`/events/${next.slug}`}
+                  >
+                    {next.title}
+                  </Link>
+                ) : (
+                  <Link className="font-semibold text-red-ink underline" to="/events">
+                    Upcoming events
+                  </Link>
+                )}
+              </p>
+            </div>
+          ) : null}
 
           <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-ink-2">
             <span className="inline-flex items-center gap-2">

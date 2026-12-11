@@ -11,7 +11,8 @@ import {
   sharePromotion,
   type ShareOutcome,
 } from "../lib/promoShare";
-import { dropWhenLong } from "../lib/time";
+import { applyNoindex } from "../lib/noindex";
+import { dropWhenLong, weekdayMonthDay } from "../lib/time";
 
 const ELIGIBILITY = "Rewards are for Guam residents 21 and older.";
 
@@ -130,6 +131,46 @@ export function PromoSheet({ promo }: { promo: Promotion }) {
             data-testid="share-url"
           />
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A shared link to a promotion that isn't running (slice W4): it says so and when, instead of
+ * dropping the member on the Drop tab with no word.
+ */
+export function PromoNotRunningSheet({
+  title,
+  state,
+  at,
+}: {
+  title: string;
+  state: "ended" | "scheduled";
+  at: string;
+}) {
+  const { close, isOpen } = useSheet();
+  const when = weekdayMonthDay(Date.parse(at));
+  // An ended promotion's link shouldn't be indexed while it says so.
+  useEffect(() => {
+    if (typeof document === "undefined" || !isOpen || state !== "ended") return undefined;
+    return applyNoindex(document);
+  }, [isOpen, state]);
+  return (
+    <div data-testid="promo-not-running" data-state={state}>
+      <div className="p-in">
+        <p className="k">Current Guam</p>
+        <h2 className="p-title">{title}</h2>
+        <p className="p-text">
+          {state === "ended"
+            ? `This promotion ended on ${when}.`
+            : `This promotion starts on ${when}. Check back then.`}
+        </p>
+      </div>
+      <div className="pfoot">
+        <button type="button" className="btn btn-primary btn-block" onClick={close}>
+          See what’s on now
+        </button>
       </div>
     </div>
   );

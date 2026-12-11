@@ -18,7 +18,19 @@ export interface PromotionsClient {
   getPromotions(): Promise<PromotionsPayload>;
   /** Records Notify me interest for a member. The POC sends nothing. */
   requestDropNotify(dropId: string, wanted: boolean): Promise<{ status: "recorded" | "removed" }>;
+  /**
+   * What a shared `/promos/:slug` link points at when the feed doesn't list it running (slice W4):
+   * ended, not started yet, or gone. Without it, the screen reads the feed it already has.
+   */
+  lookupPromotion?(slug: string): Promise<PromotionLookup>;
 }
+
+/** A shared promo link's answer: still running, ended (with when), not started, or not found. */
+export type PromotionLookup =
+  | { status: "running"; promotion: Promotion }
+  | { status: "scheduled"; title: string; startsAt: string }
+  | { status: "ended"; title: string; endsAt: string }
+  | { status: "missing" };
 
 /** One row of `GET /api/v1/public/promotions`. */
 export interface ApiPromotion {
@@ -49,6 +61,56 @@ export interface ApiPromotion {
 }
 
 export const PROMOTIONS_DEADLINE_MS = 8000;
+
+/** Sorts a promotion into running, scheduled or ended at `now`. */
+export function promotionLookupFrom(
+  promotion: Promotion,
+  now: number = Date.now(),
+): PromotionLookup {
+  const starts = Date.parse(promotion.startsAt);
+  const ends = Date.parse(promotion.endsAt);
+  if (now >= ends) return { status: "ended", title: promotion.title, endsAt: promotion.endsAt };
+  if (now < starts)
+    return { status: "scheduled", title: promotion.title, startsAt: promotion.startsAt };
+  return { status: "running", promotion };
+}
+
+/**
+ * Reads `GET /api/v1/public/promotions/:slug`. An ended promotion comes back as
+ * `{ ended: true, title, ends_at }` with no rules; a hidden or unknown one is 404. Rejects on
+ * anything else, so the screen can fall back to the Drop tab.
+ */
+export async function fetchPromotionLookup(
+  baseUrl: string,
+  slug: string,
+  fetchImpl: typeof fetch = (...args) => fetch(...args),
+  mediaBase: string = getMediaBaseUrl(),
+  now: number = Date.now(),
+): Promise<PromotionLookup> {
+  const response = await fetchImpl(
+    `${baseUrl}/api/v1/public/promotions/${encodeURIComponent(slug.trim().toLowerCase())}`,
+    {
+      headers: { Accept: "application/json" },
+      credentials: "omit",
+      signal:
+        typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(PROMOTIONS_DEADLINE_MS)
+          : undefined,
+    },
+  );
+  if (response.status === 404) return { status: "missing" };
+  if (!response.ok) throw new Error(`promotion ${response.status}`);
+  const body = (await response.json()) as { promotion?: Record<string, unknown> };
+  const row = body?.promotion;
+  if (!row || typeof row.title !== "string" || typeof row.ends_at !== "string")
+    throw new Error("promotion payload");
+  if (row.ended === true) {
+    if (Number.isNaN(Date.parse(row.ends_at))) throw new Error("promotion payload");
+    return { status: "ended", title: row.title, endsAt: row.ends_at };
+  }
+  if (!isApiPromotion(row)) throw new Error("promotion payload");
+  return promotionLookupFrom(promotionFromApi(row, mediaBase), now);
+}
 
 function isApiPromotion(value: unknown): value is ApiPromotion {
   if (!value || typeof value !== "object") return false;
@@ -178,6 +240,10 @@ export function createPromotionsClient(
       source: "demo",
       getPromotions: () => Promise.resolve(structuredClone(fixtures)),
       requestDropNotify: notify,
+      lookupPromotion: async (slug) => {
+        const promo = fixtures.promotions.find((p) => p.slug === slug);
+        return promo ? promotionLookupFrom(structuredClone(promo)) : { status: "missing" };
+      },
     };
   }
   return {
@@ -192,5 +258,6 @@ export function createPromotionsClient(
       };
     },
     requestDropNotify: notify,
+    lookupPromotion: (slug) => fetchPromotionLookup(baseUrl, slug, fetchImpl),
   };
 }
