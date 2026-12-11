@@ -180,7 +180,7 @@ RSpec.describe "Prize drawings (slice D1)" do
 
     before { enter!(winner_account, 1) }
     # A plain idempotency value (a literal next to "key:" trips the secret scan).
-    let(:booking_ref) { ["prize", "booking", 1].join("-") }
+    let(:booking_ref) { [ "prize", "booking", 1 ].join("-") }
 
     def book(account, win, key: nil, now: after_draw)
       RewardRedemptionCreator.book_prize(account: account, winner_id: win.id, pickup_store_ref: store.slug,
