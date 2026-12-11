@@ -47,6 +47,25 @@ const SETTINGS: AdminSiteSettings = {
   ],
   responsible_drinking_notice: "21+ · Enjoy responsibly",
   current_guam_bridge_copy: "Bridge copy.",
+  then_now_heading: "Same family. New address.",
+  then_now_lede: "Synthetic line.",
+  then_caption_title: "Then · Synthetic Road",
+  then_caption_text: "Synthetic then caption.",
+  now_caption_title: "Now · Synthetic Park",
+  now_caption_text: "Synthetic now caption.",
+  company_cards: [
+    {
+      branch_slug: "guam-hq",
+      name: "Ambros Inc.",
+      detail: "Synthetic HQ",
+      label: "Guam · since 1949",
+    },
+    { branch_slug: "saipan-marpac", name: "MarPac", detail: "Synthetic", label: "Saipan" },
+    { branch_slug: "palau-shimbros", name: "Shimbros", detail: "Synthetic", label: "Palau" },
+    { branch_slug: "american-samoa-sopac", name: "SoPac", detail: "Synthetic", label: "Samoa" },
+  ],
+  founder_media_id: null,
+  founder_family_media_id: null,
   terms_markdown: "# Terms",
   privacy_markdown: "# Privacy",
   applicant_privacy_notice: "Applicant notice.",
@@ -87,7 +106,7 @@ describe("SiteSettingsView homepage mosaic", () => {
     render(<SiteSettingsView api={api} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Homepage Mosaic/ })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: /Homepage photos and mosaic/ })).toBeTruthy();
     });
     await waitFor(() =>
       expect(api.getPhotoPicker).toHaveBeenCalledWith(
@@ -127,9 +146,11 @@ describe("SiteSettingsView homepage mosaic", () => {
     const api = mockApi();
     render(<SiteSettingsView api={api} />);
     await waitFor(() => {
-      expect(screen.getByLabelText("Footer Greeting")).toBeTruthy();
+      expect(screen.getByLabelText("Greeting at the bottom of every page")).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText("Footer Greeting"), { target: { value: "Håfa adai!" } });
+    fireEvent.change(screen.getByLabelText("Greeting at the bottom of every page"), {
+      target: { value: "Håfa adai!" },
+    });
     await choosePhoto(
       within(screen.getByTestId("homepage-brands-door")).getByRole("button", {
         name: /Choose photo/,
@@ -180,20 +201,164 @@ describe("SiteSettingsView homepage mosaic", () => {
     );
   });
 
-  it("refuses to save a malformed focal point", async () => {
+  it("sets a mosaic tile's focus point on the photo itself (no typing), and back to the middle", async () => {
     const api = mockApi();
     render(<SiteSettingsView api={api} />);
-    await waitFor(() => {
-      expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("mosaic-tile-2")).toBeTruthy());
+    expect(screen.queryByRole("textbox", { name: /Focal point/ })).toBeNull();
+
+    // The keyboard moves the dot 5% at a time (a tap places it where the photo was touched).
+    const area = screen.getByTestId("mosaic-focal-2");
+    fireEvent.keyDown(area, { key: "ArrowRight" });
+    fireEvent.keyDown(area, { key: "ArrowDown" });
+    expect(area.getAttribute("aria-valuetext")).toBe("55% across, 35% down");
+    // A tile with no focus point yet starts in the middle, with no "Use the middle" button.
+    expect(
+      within(screen.getByTestId("mosaic-tile-3")).queryByRole("button", {
+        name: "Use the middle",
+      }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() =>
+      expect(api.updateHomepage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hero_mosaic_tiles: [
+            { media_asset_id: 2, focal_point: "55% 35%" },
+            { media_asset_id: 3, focal_point: null },
+          ],
+        }),
+      ),
+    );
+
+    fireEvent.click(
+      within(screen.getByTestId("mosaic-tile-2")).getByRole("button", { name: "Use the middle" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() => expect(api.updateHomepage).toHaveBeenCalledTimes(2));
+    expect(
+      (api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[1]![0].hero_mosaic_tiles[0],
+    ).toEqual({ media_asset_id: 2, focal_point: null });
+  });
+});
+
+// Slice W2: the "Then and now" words, the company cards and the founder photos are edited here.
+describe("SiteSettingsView homepage words (W2)", () => {
+  afterEach(() => cleanup());
+
+  it("no longer offers the Current Guam text that no page showed", async () => {
+    render(<SiteSettingsView api={mockApi()} />);
+    await screen.findByLabelText("Heading");
+    expect(screen.queryByText(/Bridge/i)).toBeNull();
+    expect(screen.queryByText(/Current Guam/i)).toBeNull();
+  });
+
+  it("saves the Then and now heading and captions in plain words", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    fireEvent.change(await screen.findByLabelText("Heading"), {
+      target: { value: "  Two homes, one family.  " },
     });
-    fireEvent.change(screen.getByLabelText("Focal point for Synthetic photo 2"), {
-      target: { value: "120% 40%" },
+    fireEvent.change(screen.getByLabelText("Newer photo: caption"), {
+      target: { value: "Synthetic new caption." },
     });
     fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/Mosaic focal points look like/)).toBeTruthy();
+    await waitFor(() =>
+      expect(api.updateHomepage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          then_now_heading: "Two homes, one family.",
+          now_caption_text: "Synthetic new caption.",
+          then_caption_title: "Then · Synthetic Road",
+        }),
+      ),
+    );
+    // The company cards didn't change, so the save leaves them out.
+    expect((api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[0]![0]).not.toHaveProperty(
+      "company_cards",
+    );
+  });
+
+  it("edits one island company card and sends all four in order", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    const palau = await screen.findByTestId("company-card-palau-shimbros");
+    expect(within(palau).getByText("Palau")).toBeTruthy();
+    fireEvent.change(within(palau).getByLabelText("Company name"), {
+      target: { value: "Shimbros International" },
     });
-    expect(api.updateHomepage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() => expect(api.updateHomepage).toHaveBeenCalled());
+    const cards = (api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[0]![0].company_cards;
+    expect(cards.map((card: { branch_slug: string }) => card.branch_slug)).toEqual([
+      "guam-hq",
+      "saipan-marpac",
+      "palau-shimbros",
+      "american-samoa-sopac",
+    ]);
+    expect(cards[2]).toEqual({
+      branch_slug: "palau-shimbros",
+      name: "Shimbros International",
+      detail: "Synthetic",
+      label: "Palau",
+    });
+  });
+
+  it("picks the founder portrait from the founder story photos and saves it", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    const founder = await screen.findByTestId("homepage-founder");
+    await choosePhoto(
+      within(founder).getByRole("button", { name: /Choose photo/ }),
+      "Synthetic photo 4",
+    );
+    expect(api.getPhotoPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slot: "founder" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() =>
+      expect(api.updateHomepage).toHaveBeenCalledWith(
+        expect.objectContaining({ founder_media_id: 4 }),
+      ),
+    );
+    expect((api.updateHomepage as ReturnType<typeof vi.fn>).mock.calls[0]![0]).not.toHaveProperty(
+      "founder_family_media_id",
+    );
+  });
+
+  it("shows a saved supplier photo in the founder slot without a false warning (open-corporate rule)", async () => {
+    const supplier = media(8, {
+      alt_text: "Synthetic supplier portrait",
+      needs_supplier_clearance: true,
+      mosaic_safe: false,
+      open_page_safe: false,
+    });
+    const api = mockApi();
+    (api.getHomepage as ReturnType<typeof vi.fn>).mockResolvedValue({
+      homepage: { ...SETTINGS, founder_media_id: 8, founder_media: supplier },
+    });
+    render(<SiteSettingsView api={api} canEdit={false} />);
+    const founder = await screen.findByTestId("homepage-founder");
+    expect(within(founder).getByText("Synthetic supplier portrait")).toBeTruthy();
+    expect(within(founder).queryByText(/supplier clearance|can't be used|hidden/i)).toBeNull();
+  });
+
+  it("asks before leaving with unsaved changes, and stops asking once they're saved", async () => {
+    const api = mockApi();
+    render(<SiteSettingsView api={api} />);
+    const heading = await screen.findByLabelText("Heading");
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    fireEvent.change(heading, { target: { value: "Synthetic unsaved heading" } });
+    expect(leave()).toBe(true);
+    (api.updateHomepage as ReturnType<typeof vi.fn>).mockResolvedValue({
+      homepage: { ...SETTINGS, then_now_heading: "Synthetic unsaved heading" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Homepage/i }));
+    await waitFor(() => expect(screen.getByText(/Homepage saved/)).toBeTruthy());
+    expect(leave()).toBe(false);
   });
 });
 
@@ -216,7 +381,7 @@ describe("SiteSettingsView read-only homepage", () => {
     await waitFor(() => {
       expect(screen.getByText("You can view this page but not change it.")).toBeTruthy();
     });
-    expect(screen.getByLabelText("Hero Headline").matches(":disabled")).toBe(true);
+    expect(screen.getByLabelText("Headline").matches(":disabled")).toBe(true);
     expect(screen.queryByRole("button", { name: /Save Homepage/i })).toBeNull();
   });
 

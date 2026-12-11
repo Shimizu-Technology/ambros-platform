@@ -2,7 +2,7 @@ require "rails_helper"
 
 # The attachment guard (slice M1): a classification edit, status change or replacement must never
 # leave a photo attached where it's no longer allowed. One example per foreign key into
-# media_assets (all 17), each with its own slot rule, plus the edits each slot still allows.
+# media_assets (all 19), each with its own slot rule, plus the edits each slot still allows.
 RSpec.describe MediaAsset, "attachment guard" do
   def clean_photo(key, **attrs)
     MediaAsset.create!({ object_key: "media/2026/spec-guard-#{key}-large.webp", alt_text: "Synthetic #{key}",
@@ -39,6 +39,14 @@ RSpec.describe MediaAsset, "attachment guard" do
     "site_settings.team_media_id" => [
       ->(photo) { SiteSetting.current.update!(team_media: photo) },
       { shows_minors: true }, "Homepage: team photo uses this photo, and it may show someone under 21"
+    ],
+    "site_settings.founder_media_id" => [
+      ->(photo) { SiteSetting.current.update!(founder_media: photo) },
+      { usage_scope: "current_guam" }, "Homepage: founder portrait uses this photo, and it's marked for Current Guam, not open pages"
+    ],
+    "site_settings.founder_family_media_id" => [
+      ->(photo) { SiteSetting.current.update!(founder_family_media: photo) },
+      { shows_minors: true }, "Homepage: founder family photo uses this photo, and it may show someone under 21"
     ],
     "hero_mosaic_tiles.media_asset_id" => [
       ->(photo) { HeroMosaicTile.create!(media_asset: photo, sort_order: 0) },
@@ -115,7 +123,7 @@ RSpec.describe MediaAsset, "attachment guard" do
     end
   end
 
-  it "covers all 17 foreign keys into media_assets" do
+  it "covers all 19 foreign keys into media_assets" do
     fk_columns = ActiveRecord::Base.connection.select_rows(<<~SQL.squish).map { |table, column| "#{table}.#{column}" }
       SELECT c.conrelid::regclass::text, a.attname FROM pg_constraint c
       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
@@ -123,7 +131,7 @@ RSpec.describe MediaAsset, "attachment guard" do
     SQL
     covered = MediaSlots::ATTACHMENTS.map { |a| "#{a.model.constantize.table_name}.#{a.column}" }
     expect(covered).to match_array(fk_columns)
-    expect(covered.size).to eq(17)
+    expect(covered.size).to eq(19)
   end
 
   # MediaSlots words the rules for people; the models keep their own checks. Both must agree on
@@ -152,6 +160,7 @@ RSpec.describe MediaAsset, "attachment guard" do
       "homepage" => [ ->(a) { SiteSetting.current.tap { |s| s.hero_then_media = a } }, :hero_then_media ],
       "homepage (team)" => [ ->(a) { SiteSetting.current.tap { |s| s.team_media = a } }, :team_media ],
       "homepage (mosaic)" => [ ->(a) { HeroMosaicTile.new(media_asset: a, sort_order: 0) }, :media_asset ],
+      "founder" => [ ->(a) { SiteSetting.current.tap { |s| s.founder_family_media = a } }, :founder_family_media ],
       "leadership" => [ ->(a) { LeadershipProfile.new(slug: "spec-agree", name: "Synthetic", title: "Title", photo_media: a) }, :photo_media ],
       "history" => [ ->(a) { HistoryMilestone.new(era_slug: "spec-agree", year_label: "1950", stop_location: "X", title: "X", body: "X", media: a) }, :media ],
       "history_photo" => [ lambda { |a|

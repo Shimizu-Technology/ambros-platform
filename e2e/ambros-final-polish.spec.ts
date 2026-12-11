@@ -164,7 +164,18 @@ async function installRoutes(page: Page, options: RouteOptions = {}) {
       return json({ announcements: options.announcements ?? [] });
     if (path.endsWith("/contact_desks")) return json({ contact_desks: DESKS });
     if (path.endsWith("/site_settings"))
-      return json({ site_settings: { hero_mosaic: { target: null, tiles: [] } } });
+      return json({
+        site_settings: {
+          hero_mosaic: { target: null, tiles: [] },
+          // The HQ phone comes from the Guam island record (slice W2).
+          headquarters: {
+            name: "Synthetic Guam HQ",
+            address: "Sample address\nTamuning, Guam",
+            phone: "(671) 000-0100",
+            map_url: null,
+          },
+        },
+      });
     if (path.endsWith("/history_milestones")) return json({ history_milestones: [] });
     if (path.endsWith("/leadership_profiles")) return json({ leadership_profiles: [] });
     if (path.endsWith("/branches")) return json({ branches: [] });

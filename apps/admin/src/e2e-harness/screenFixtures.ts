@@ -96,10 +96,61 @@ const HOMEPAGE: AdminSiteSettings = {
   team_media_id: 3,
   hero_mosaic_caption: "Synthetic headquarters caption · Synthetic Park, Guam",
   team_media_caption: "Synthetic family and managers caption",
+  then_now_heading: "Same family. New address.",
+  then_now_lede: "Synthetic line under the Then and now heading, long enough to wrap on a phone.",
+  then_caption_title: "Then · Synthetic Road, Tamuning",
+  then_caption_text: "Synthetic caption for the older photo.",
+  now_caption_title: "Now · Synthetic Industrial Park",
+  now_caption_text: "Synthetic caption for the newer photo.",
+  company_cards: [
+    {
+      branch_slug: "guam-hq",
+      name: "Ambros Inc.",
+      detail: "Headquarters, Synthetic Park",
+      label: "Guam · since 1949",
+    },
+    {
+      branch_slug: "saipan-marpac",
+      name: "MarPac",
+      detail: "Synthetic Pacific Distributors",
+      label: "Saipan, Tinian & Rota · since 1974",
+    },
+    {
+      branch_slug: "palau-shimbros",
+      name: "Shimbros",
+      detail: "Synthetic International",
+      label: "Koror, Palau · since 1990",
+    },
+    {
+      branch_slug: "american-samoa-sopac",
+      name: "SoPac",
+      detail: "Synthetic South Pacific Distributors",
+      label: "Pago Pago, American Samoa · since 2014",
+    },
+  ],
+  founder_media_id: null,
+  founder_family_media_id: null,
   updated_by_staff_user_id: 1,
   created_at: T,
   updated_at: T,
 };
+
+// Saved homepage and history stops and every save body (slices W2/W3), kept in sessionStorage
+// so a reload reads back what was saved and the e2e can read the exact payloads.
+export const HOMEPAGE_STORE_KEY = "harness.homepage";
+export const HOMEPAGE_PATCHES_KEY = "harness.homepagePatches";
+export const MILESTONES_STORE_KEY = "harness.milestones";
+export const MILESTONE_PATCHES_KEY = "harness.milestonePatches";
+
+function readStored<V>(key: string, fallback: V): V {
+  const raw = window.sessionStorage.getItem(key);
+  return raw ? (JSON.parse(raw) as V) : fallback;
+}
+
+function recordPatch(key: string, payload: unknown) {
+  const patches = readStored<unknown[]>(key, []);
+  window.sessionStorage.setItem(key, JSON.stringify([...patches, payload]));
+}
 
 function branch(id: number, name: string): AdminBranch {
   return {
@@ -270,6 +321,7 @@ const MILESTONES: AdminHistoryMilestone[] = [1, 2].map((id) => ({
   id,
   year_label: id === 1 ? "1949" : "1980",
   era_slug: `synthetic-stop-${id}`,
+  map_stop: id === 1 ? "east_hagatna" : null,
   stop_location: "Synthetic Island Hub",
   title: `Synthetic milestone ${id} with a fairly long title for wrapping`,
   body: "Synthetic body.",
@@ -577,7 +629,20 @@ export function screenReaders(): Partial<AdminApiClient> {
       ending_soon_days: 7,
       low_stock_at: 5,
     }),
-    getHomepage: async () => ({ homepage: HOMEPAGE }),
+    getHomepage: async () => ({ homepage: readStored(HOMEPAGE_STORE_KEY, HOMEPAGE) }),
+    updateHomepage: async (payload) => {
+      recordPatch(HOMEPAGE_PATCHES_KEY, payload);
+      // The mosaic list keeps its saved shape here (the harness checks the other fields).
+      const saved = readStored(HOMEPAGE_STORE_KEY, HOMEPAGE);
+      const next = {
+        ...saved,
+        ...payload,
+        hero_mosaic_tiles: saved.hero_mosaic_tiles,
+        updated_at: T,
+      };
+      window.sessionStorage.setItem(HOMEPAGE_STORE_KEY, JSON.stringify(next));
+      return { homepage: next };
+    },
     listBranches: async () => ({
       branches: [branch(1, "Ambros Inc. · Guam Headquarters"), branch(2, "MarPac Inc. · Saipan")],
       can_manage_all_branches: true,
@@ -595,7 +660,17 @@ export function screenReaders(): Partial<AdminApiClient> {
       guam_date: "2026-12-09",
     }),
     listBrandCategories: async () => ({ brand_categories: brandCategories }),
-    listHistoryMilestones: async () => ({ history_milestones: MILESTONES }),
+    listHistoryMilestones: async () => ({
+      history_milestones: readStored(MILESTONES_STORE_KEY, MILESTONES),
+    }),
+    updateHistoryMilestone: async (id, payload) => {
+      recordPatch(MILESTONE_PATCHES_KEY, { id, ...payload });
+      const all = readStored(MILESTONES_STORE_KEY, MILESTONES).map((m) =>
+        m.id === id ? { ...m, ...payload, updated_at: T } : m,
+      );
+      window.sessionStorage.setItem(MILESTONES_STORE_KEY, JSON.stringify(all));
+      return { history_milestone: all.find((m) => m.id === id)! };
+    },
     listContactDesks: async () => ({
       contact_desks: [DESK],
       branches: BRANCH_REFS.map((b) => ({ id: b.id, slug: b.slug, name: b.name, phone: null })),

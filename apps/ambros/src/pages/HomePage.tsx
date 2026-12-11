@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { PublicSiteSettings, PublicMediaAsset } from "../lib/siteSettings";
+import { telHref } from "@ambros/contact-links";
+import type { PublicSiteSettings } from "../lib/siteSettings";
 import type { PublicEventItem } from "../lib/communityEvents";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { fetchPublicBranches, type PublicBranch } from "../lib/oceania";
 import { fetchPublicJobs, type PublicJobSummary } from "../lib/careers";
-import { crestMapFromBranches } from "../lib/companies";
+import { COMPANY_BRANCH_SLUGS, COMPANY_KEYS, crestMapFromBranches } from "../lib/companies";
+import { brandsDoorHeading } from "../lib/brands";
 import type { PrerenderHeroPhoto } from "../lib/heroPrerender";
 import { AmbrosCrestMark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
@@ -33,37 +35,6 @@ interface HomePageProps {
   initialHeroPhoto?: PrerenderHeroPhoto | null;
 }
 
-const COMPANIES = [
-  {
-    slug: "guam-hq",
-    key: "ambros",
-    name: "Ambros Inc.",
-    detail: "Headquarters, Harmon Industrial Park",
-    label: "Guam · since 1949",
-  },
-  {
-    slug: "saipan-marpac",
-    key: "marpac",
-    name: "MarPac",
-    detail: "Marianas Pacific Distributors",
-    label: "Saipan, Tinian & Rota · since 1974",
-  },
-  {
-    slug: "palau-shimbros",
-    key: "shimbros",
-    name: "Shimbros",
-    detail: "Shimbros International",
-    label: "Koror, Palau · since 1990",
-  },
-  {
-    slug: "american-samoa-sopac",
-    key: "sopac",
-    name: "SoPac",
-    detail: "South Pacific Distributors",
-    label: "Pago Pago, American Samoa · since 2014",
-  },
-] as const;
-
 const START_HERE_DOORS = [
   {
     number: "01",
@@ -85,24 +56,9 @@ const START_HERE_DOORS = [
   },
 ] as const;
 
-function findFounderMedia(milestones: PublicHistoryMilestone[] | undefined) {
-  return (
-    milestones?.find(
-      (m) =>
-        m.era_slug.toLowerCase().includes("1949") ||
-        (m.media?.object_key ?? "").toLowerCase().includes("ambrosio"),
-    )?.media ?? null
-  );
-}
-
-function findFamilyMedia(milestones: PublicHistoryMilestone[] | undefined) {
-  return (
-    milestones?.find((m) =>
-      /1986|busch-shimizu|shimizu-family/.test(
-        `${m.era_slug} ${m.media?.object_key ?? ""}`.toLowerCase(),
-      ),
-    )?.media ?? null
-  );
+/** The company (for its crest) whose island page a card links to. */
+function companyKeyForSlug(slug: string) {
+  return COMPANY_KEYS.find((key) => COMPANY_BRANCH_SLUGS[key] === slug) ?? null;
 }
 
 export function HomePage({
@@ -117,21 +73,15 @@ export function HomePage({
   reducedMotionOverride,
   initialHeroPhoto = null,
 }: HomePageProps) {
-  const [founderMedia, setFounderMedia] = useState<PublicMediaAsset | null>(() =>
-    findFounderMedia(initialMilestones),
-  );
-  const [familyMedia, setFamilyMedia] = useState<PublicMediaAsset | null>(() =>
-    findFamilyMedia(initialMilestones),
-  );
   const [branches, setBranches] = useState<PublicBranch[]>(initialBranches ?? []);
   const [jobs, setJobs] = useState<PublicJobSummary[]>(initialJobs ?? []);
   usePageTitle(undefined);
 
-  // Founder portrait and the 1986 family print come from the road's single milestones fetch.
-  const handleMilestonesLoaded = useCallback((loaded: PublicHistoryMilestone[]) => {
-    setFounderMedia(findFounderMedia(loaded));
-    setFamilyMedia(findFamilyMedia(loaded));
-  }, []);
+  // The founder portrait and the family photo are picked by staff on the Homepage screen.
+  const founderMedia = siteSettings.founder_media ?? null;
+  const familyMedia = siteSettings.founder_family_media ?? null;
+  const headquarters = siteSettings.headquarters ?? null;
+  const hqTel = telHref(headquarters?.phone);
 
   useEffect(() => {
     if (skipRemoteFetch || initialBranches) return;
@@ -197,13 +147,10 @@ export function HomePage({
         <div className="wrap">
           <Reveal className="sec-head">
             <p className="kicker">Then and now</p>
-            <h2 className="h2" id="tn-title">
-              Same family. New address.
+            <h2 className="h2" id="tn-title" data-testid="then-now-heading">
+              {siteSettings.then_now_heading}
             </h2>
-            <p className="lede">
-              Drag across the photo. On the left, the Ypao Road warehouse the team rebuilt after
-              Typhoon Karen. On the right, the Harmon headquarters, opened in 2014.
-            </p>
+            <p className="lede">{siteSettings.then_now_lede}</p>
           </Reveal>
         </div>
         <div className="tn-wrap">
@@ -214,13 +161,14 @@ export function HomePage({
             nowMedia={siteSettings.hero_now_media}
             reducedMotionOverride={reducedMotionOverride}
           />
-          <div className="wrap tn-caps">
+          <div className="wrap tn-caps" data-testid="then-now-captions">
             <p>
-              <b>Then · Ypao Road, Tamuning</b>The warehouse rebuilt after Super Typhoon Karen in
-              1962.
+              <b>{siteSettings.then_caption_title}</b>
+              {siteSettings.then_caption_text}
             </p>
             <p>
-              <b>Now · Harmon Industrial Park</b>The 60,000 sq ft headquarters, opened in 2014.
+              <b>{siteSettings.now_caption_title}</b>
+              {siteSettings.now_caption_text}
             </p>
           </div>
         </div>
@@ -232,7 +180,6 @@ export function HomePage({
           apiBaseUrl={apiBaseUrl}
           skipRemoteFetch={skipRemoteFetch}
           initialMilestones={initialMilestones}
-          onMilestonesLoaded={handleMilestonesLoaded}
           reducedMotionOverride={reducedMotionOverride}
           headingLevel="h2"
           crestMedia={crests}
@@ -249,12 +196,17 @@ export function HomePage({
             </h2>
           </Reveal>
           <Reveal as="ul" className="cos">
-            {COMPANIES.map((company) => {
-              const crest = crests[company.key];
+            {siteSettings.company_cards.map((company) => {
+              const key = companyKeyForSlug(company.branch_slug);
+              const crest = key ? crests[key] : undefined;
               return (
-                <li className="co" key={company.slug} data-testid={`company-${company.slug}`}>
+                <li
+                  className="co"
+                  key={company.branch_slug}
+                  data-testid={`company-${company.branch_slug}`}
+                >
                   <span className="co-crest">
-                    {company.slug === "guam-hq" ? (
+                    {company.branch_slug === "guam-hq" ? (
                       <AmbrosCrestMark className="h-full w-full" />
                     ) : crest?.url ? (
                       <img src={crest.url} alt="" loading="lazy" decoding="async" />
@@ -265,10 +217,10 @@ export function HomePage({
                     )}
                   </span>
                   <h3 className="h3">{company.name}</h3>
-                  <p>{company.detail}</p>
-                  <p className="label">{company.label}</p>
+                  {company.detail ? <p>{company.detail}</p> : null}
+                  {company.label ? <p className="label">{company.label}</p> : null}
                   <Link
-                    to={`/oceania/${company.slug}`}
+                    to={`/oceania/${company.branch_slug}`}
                     className="text-link text-link--cta co-link"
                   >
                     Visit {company.name} <span aria-hidden="true">→</span>
@@ -299,7 +251,7 @@ export function HomePage({
         <Reveal className="wrap door-in">
           <p className="kicker">Our brands</p>
           <h2 className="h2" id="door-title">
-            97 brands. Seven divisions.
+            {brandsDoorHeading(siteSettings.brand_count)}
           </h2>
           <p>
             Beverages, household goods and industrial supplies, for stores, restaurants and
@@ -373,24 +325,33 @@ export function HomePage({
                 Questions about a product, an order or a sponsorship? Call the Harmon office or send
                 us a message.
               </p>
-              <dl className="contact-list">
-                <div>
-                  <dt>Visit</dt>
-                  <dd>
-                    124 Chalan Achote Drive
-                    <br />
-                    Tamuning, Guam 96913
-                  </dd>
-                </div>
-                <div>
-                  <dt>Call</dt>
-                  <dd>
-                    <a className="tap-row" href="tel:+16714771826" data-testid="home-phone-link">
-                      (671) 477-1826
-                    </a>
-                  </dd>
-                </div>
-              </dl>
+              {/* The address and phone come from the Guam island record (admin: Islands). */}
+              {headquarters ? (
+                <dl className="contact-list" data-testid="home-contact-list">
+                  {headquarters.address ? (
+                    <div>
+                      <dt>Visit</dt>
+                      <dd className="whitespace-pre-line" data-testid="home-address">
+                        {headquarters.address}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {headquarters.phone ? (
+                    <div>
+                      <dt>Call</dt>
+                      <dd>
+                        {hqTel ? (
+                          <a className="tap-row" href={hqTel} data-testid="home-phone-link">
+                            {headquarters.phone}
+                          </a>
+                        ) : (
+                          headquarters.phone
+                        )}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              ) : null}
               <div className="actions">
                 <Link className="btn btn-primary" to="/contact">
                   Send a message

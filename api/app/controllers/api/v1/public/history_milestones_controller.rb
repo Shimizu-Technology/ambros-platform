@@ -24,7 +24,12 @@ module Api
             media: milestone.media&.public_payload(for_open_corporate: true),
             # Small milestone photo: open-page rule, re-checked on every request.
             photo: milestone.public_photo_media,
-            facts: milestone.facts
+            facts: milestone.facts,
+            # Where the stop lights up on the map (nil: not on the map) and its big number (nil:
+            # the year), both chosen by staff (slice W3).
+            map_stop: milestone.map_stop,
+            big_number: milestone.big_number,
+            big_number_caption: milestone.big_number_caption
           }
         end
       end

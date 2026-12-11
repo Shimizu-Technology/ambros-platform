@@ -499,7 +499,7 @@ export function BranchHubPage({
                 {branch.address && (
                   <div className="flex items-start gap-2.5">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-2" aria-hidden="true" />
-                    <dd className="m-0">{branch.address}</dd>
+                    <dd className="m-0 whitespace-pre-line">{branch.address}</dd>
                   </div>
                 )}
                 {branch.phone && (

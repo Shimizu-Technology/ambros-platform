@@ -408,7 +408,7 @@ class MediaAsset < ApplicationRecord
   end
 
   # The attachment guard (slice M1). A classification edit, a status change or a replaced file
-  # must never leave this photo attached where it's no longer allowed. Every one of the 17 foreign
+  # must never leave this photo attached where it's no longer allowed. Every one of the 19 foreign
   # keys is checked with its own slot rule (MediaSlots). Only problems this change introduces are
   # refused, so a photo that was attached before a rule tightened can still get, say, a better
   # description. Each error names the place and the reason, and is filed under the field that

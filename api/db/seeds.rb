@@ -13,7 +13,10 @@ SYNTHETIC_BRANCHES = [
     territory_code: "GU",
     timezone: "Pacific/Guam",
     sort_order: 1,
-    description: "Synthetic Guam headquarters fixture for local development and CI."
+    description: "Synthetic Guam headquarters fixture for local development and CI.",
+    # The homepage and footer show the headquarters address and phone from this record (slice W2).
+    address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913",
+    phone: "(671) 000-0100"
   },
   {
     slug: "saipan-marpac",
@@ -53,6 +56,8 @@ SYNTHETIC_BRANCHES.each do |attrs|
     record.description = attrs[:description]
     record.external_consumer_url = attrs[:external_consumer_url]
     record.external_consumer_label = attrs[:external_consumer_label]
+    record.address = attrs[:address]
+    record.phone = attrs[:phone]
     record.active = true
   end
   branches_by_slug[branch.slug] = branch
@@ -163,6 +168,7 @@ SYNTHETIC_HISTORY_MILESTONES = [
     era_slug: "synthetic-stop-01",
     stop_location: "Island Hub A",
     title: "Synthetic Founding Stop (Structural Fixture)",
+    map_stop: "asan",
     body: "Synthetic structural placeholder milestone for local development and CI testing. Production heritage stories load strictly from the private seed bundle or admin portal.",
     sort_order: 10
   },
@@ -194,6 +200,7 @@ SYNTHETIC_HISTORY_MILESTONES.each do |attrs|
     title: attrs[:title],
     body: attrs[:body],
     sort_order: attrs[:sort_order],
+    map_stop: attrs[:map_stop],
     active: true
   )
   milestone.save!

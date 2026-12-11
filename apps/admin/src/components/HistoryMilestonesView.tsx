@@ -13,13 +13,15 @@ import {
 } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
-import { applyOrder, ReorderableList, useReplyOrder } from "../ui";
+import { applyOrder, ConfirmDialog, ReorderableList, useReplyOrder } from "../ui";
 import type {
   AdminHistoryMilestone,
   AdminHistoryMilestoneInput,
   AdminMeResponse,
   AdminOpenPagePhoto,
+  HistoryMapStop,
 } from "../types/admin";
+import { useUnsavedChangesWarning } from "../ui/useUnsavedChanges";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
@@ -34,26 +36,55 @@ interface HistoryMilestonesViewProps {
 
 interface MilestoneFormState {
   year_label: string;
-  era_slug: string;
   stop_location: string;
   title: string;
   body: string;
   media_id: number | null;
   photo_media_id: number | null;
   facts: string;
+  /** "" is "Not on the map". */
+  map_stop: HistoryMapStop | "";
+  big_number: string;
+  big_number_caption: string;
   active: boolean;
+}
+
+/**
+ * Where a stop can light up on the History map (HistoryMilestone::MAP_STOPS on the API), in the
+ * order the road travels. The public map draws each one.
+ */
+const MAP_STOP_OPTIONS: { value: HistoryMapStop | ""; label: string }[] = [
+  { value: "", label: "Not on the map" },
+  { value: "east_hagatna", label: "Guam: East Hagåtña (the first home, 1949)" },
+  { value: "asan", label: "Guam: Asan" },
+  { value: "tamuning", label: "Guam: Ypao Road, Tamuning" },
+  { value: "anigua", label: "Guam: Anigua" },
+  { value: "harmon", label: "Guam: Harmon headquarters" },
+  { value: "guam_island_wide", label: "Guam: the whole island" },
+  { value: "micronesia", label: "Guam, with shipping to Micronesia (FSM and Marshall Islands)" },
+  { value: "saipan", label: "Saipan (MarPac)" },
+  { value: "palau", label: "Palau (Shimbros)" },
+  { value: "american_samoa", label: "American Samoa (SoPac)" },
+  { value: "harmon_american_samoa", label: "Harmon headquarters and American Samoa" },
+  { value: "all_islands", label: "All four islands" },
+];
+
+function mapStopLabel(value: HistoryMapStop | null | undefined): string {
+  return MAP_STOP_OPTIONS.find((option) => option.value === (value ?? ""))?.label ?? "";
 }
 
 function emptyFormState(): MilestoneFormState {
   return {
     year_label: "",
-    era_slug: "",
     stop_location: "",
     title: "",
     body: "",
     media_id: null,
     photo_media_id: null,
     facts: "",
+    map_stop: "",
+    big_number: "",
+    big_number_caption: "",
     active: true,
   };
 }
@@ -61,13 +92,15 @@ function emptyFormState(): MilestoneFormState {
 function toFormState(milestone: AdminHistoryMilestone): MilestoneFormState {
   return {
     year_label: milestone.year_label,
-    era_slug: milestone.era_slug,
     stop_location: milestone.stop_location,
     title: milestone.title,
     body: milestone.body,
     media_id: milestone.media_id,
     photo_media_id: milestone.photo_media_id ?? null,
     facts: (milestone.facts ?? []).join("\n"),
+    map_stop: milestone.map_stop ?? "",
+    big_number: milestone.big_number ?? "",
+    big_number_caption: milestone.big_number_caption ?? "",
     active: milestone.active,
   };
 }
@@ -147,40 +180,56 @@ function MilestoneEditorForm({
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Year Label</span>
+          <span className="font-semibold text-neutral-800">Year</span>
           <input
             type="text"
             required
             value={form.year_label}
             onChange={(e) => setForm((prev) => ({ ...prev, year_label: e.target.value }))}
-            placeholder="e.g. 1980"
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            placeholder="e.g. 1980, or 1977–1983"
+            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
           />
         </label>
 
         <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Era Slug</span>
-          <input
-            type="text"
-            required
-            value={form.era_slug}
-            onChange={(e) => setForm((prev) => ({ ...prev, era_slug: e.target.value }))}
-            placeholder="e.g. 1980-regional-hub"
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
-          />
-        </label>
-
-        <label className="space-y-1.5 text-sm">
-          <span className="font-semibold text-neutral-800">Stop Location</span>
+          <span className="font-semibold text-neutral-800">Place</span>
           <input
             type="text"
             required
             value={form.stop_location}
             onChange={(e) => setForm((prev) => ({ ...prev, stop_location: e.target.value }))}
-            placeholder="e.g. Island Hub B"
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            placeholder="e.g. Dededo, Guam"
+            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
           />
         </label>
+
+        <div className="space-y-1.5 text-sm">
+          <label htmlFor={`milestone-map-stop-${recordKey}`} className="block">
+            <span className="font-semibold text-neutral-800">Where it is on the map</span>
+          </label>
+          <select
+            id={`milestone-map-stop-${recordKey}`}
+            aria-describedby={`milestone-map-stop-help-${recordKey}`}
+            value={form.map_stop}
+            onChange={(e) =>
+              setForm((prev) => ({ ...prev, map_stop: e.target.value as HistoryMapStop | "" }))
+            }
+            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            data-testid="milestone-map-stop"
+          >
+            {MAP_STOP_OPTIONS.map((option) => (
+              <option key={option.value || "none"} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p
+            id={`milestone-map-stop-help-${recordKey}`}
+            className="m-0 text-xs font-normal text-neutral-600"
+          >
+            The map on the History section lights up this place when visitors reach this stop.
+          </p>
+        </div>
 
         <label className="space-y-1.5 text-sm sm:col-span-2">
           <span className="font-semibold text-neutral-800">Title</span>
@@ -194,8 +243,41 @@ function MilestoneEditorForm({
           />
         </label>
 
+        <label className="space-y-1.5 text-sm">
+          <span className="font-semibold text-neutral-800">Big number (optional)</span>
+          <input
+            type="text"
+            maxLength={16}
+            value={form.big_number}
+            onChange={(e) => setForm((prev) => ({ ...prev, big_number: e.target.value }))}
+            placeholder="e.g. 500"
+            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+          />
+          <span className="block text-xs font-normal text-neutral-600">
+            Shown large on the stop’s card. Leave empty to show the year.
+          </span>
+        </label>
+
+        <label className="space-y-1.5 text-sm sm:col-span-2">
+          <span className="font-semibold text-neutral-800">Words under the big number</span>
+          <input
+            type="text"
+            maxLength={120}
+            value={form.big_number_caption}
+            onChange={(e) => setForm((prev) => ({ ...prev, big_number_caption: e.target.value }))}
+            disabled={!form.big_number.trim()}
+            placeholder="e.g. cases in the first shipment, sold out in two days"
+            className="w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950 disabled:bg-neutral-50 disabled:text-neutral-500"
+          />
+          {!form.big_number.trim() ? (
+            <span className="block text-xs font-normal text-neutral-600">
+              Add a big number first. Without one, the card shows the year and title.
+            </span>
+          ) : null}
+        </label>
+
         <label className="space-y-1.5 text-sm sm:col-span-2 lg:col-span-3">
-          <span className="font-semibold text-neutral-800">Story Body</span>
+          <span className="font-semibold text-neutral-800">Story</span>
           <textarea
             rows={3}
             required
@@ -328,6 +410,23 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     message: string;
   }>({ kind: "idle", message: "" });
 
+  // An open form with changes asks before the screen or tab closes.
+  const editingMilestone =
+    editingId === null ? null : (milestones.find((m) => m.id === editingId) ?? null);
+  const formBaseline = createFormOpen
+    ? emptyFormState()
+    : editingMilestone
+      ? toFormState(editingMilestone)
+      : null;
+  const dirty = formBaseline !== null && JSON.stringify(form) !== JSON.stringify(formBaseline);
+  useUnsavedChangesWarning(dirty);
+  // Add, Edit on another stop and Cancel ask first when the open form has changes.
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const whenFormClean = (action: () => void) => {
+    if (dirty) setPendingLeave(() => action);
+    else action();
+  };
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -412,15 +511,19 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
     }
     const parsedPhotoId = form.photo_media_id;
 
+    // The era slug is made by the API from the year and title (and never changes after that).
     const payload: AdminHistoryMilestoneInput = {
       year_label: form.year_label.trim(),
-      era_slug: form.era_slug.trim().toLowerCase(),
       stop_location: form.stop_location.trim(),
       title: form.title.trim(),
       body: form.body.trim(),
       media_id: parsedMediaId,
       photo_media_id: parsedPhotoId,
       facts,
+      map_stop: form.map_stop || null,
+      big_number: form.big_number.trim() || null,
+      // A caption only travels with a big number, so clearing the number clears it too.
+      big_number_caption: (form.big_number.trim() && form.big_number_caption.trim()) || null,
       active: form.active,
     };
 
@@ -571,7 +674,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
             </button>
             <button
               type="button"
-              onClick={openCreateForm}
+              onClick={() => whenFormClean(openCreateForm)}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
               style={{ backgroundColor: "var(--ambros-crimson)" }}
             >
@@ -610,7 +713,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
           waiting={reordering}
           formError={formError}
           onSubmit={(e) => void handleSubmit(e)}
-          onCancel={closeForm}
+          onCancel={() => whenFormClean(closeForm)}
         />
       )}
 
@@ -705,7 +808,12 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       </div>
                       <p className="text-sm font-bold text-neutral-950">{milestone.title}</p>
                       <p className="text-xs text-neutral-600 line-clamp-2">{milestone.body}</p>
-                      <p className="text-[11px] font-mono text-neutral-500">{milestone.era_slug}</p>
+                      <p
+                        className="text-xs text-neutral-600"
+                        data-testid={`milestone-map-${milestone.id}`}
+                      >
+                        On the map: {mapStopLabel(milestone.map_stop)}
+                      </p>
                     </div>
                   </div>
 
@@ -731,7 +839,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => openEditForm(milestone)}
+                      onClick={() => whenFormClean(() => openEditForm(milestone))}
                       aria-label={`Edit ${milestone.title}`}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
                     >
@@ -742,10 +850,14 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       type="button"
                       disabled={isBusy}
                       onClick={() => {
-                        setConfirmDeleteId(isConfirmingDelete ? null : milestone.id);
                         if (editingId === milestone.id) {
-                          closeForm();
+                          whenFormClean(() => {
+                            closeForm();
+                            setConfirmDeleteId(milestone.id);
+                          });
+                          return;
                         }
+                        setConfirmDeleteId(isConfirmingDelete ? null : milestone.id);
                       }}
                       aria-label={`Delete ${milestone.title}`}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
@@ -811,7 +923,7 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
                       waiting={reordering}
                       formError={formError}
                       onSubmit={(e) => void handleSubmit(e)}
-                      onCancel={closeForm}
+                      onCancel={() => whenFormClean(closeForm)}
                     />
                   )}
                 </div>
@@ -820,6 +932,19 @@ export function HistoryMilestonesView({ api, me }: HistoryMilestonesViewProps) {
           />
         </div>
       )}
+      <ConfirmDialog
+        open={pendingLeave !== null}
+        title="Leave without saving?"
+        message="Your changes to this history stop haven't been saved. If you leave now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingLeave(null)}
+        onConfirm={() => {
+          const next = pendingLeave;
+          setPendingLeave(null);
+          next?.();
+        }}
+      />
     </section>
   );
 }

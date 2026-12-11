@@ -1359,7 +1359,13 @@ CREATE TABLE public.history_milestones (
     updated_at timestamp(6) without time zone NOT NULL,
     photo_media_id bigint,
     facts jsonb DEFAULT '[]'::jsonb NOT NULL,
-    CONSTRAINT history_milestones_facts_array CHECK (((jsonb_typeof(facts) = 'array'::text) AND (jsonb_array_length(facts) <= 3)))
+    map_stop character varying,
+    big_number character varying,
+    big_number_caption character varying,
+    CONSTRAINT history_milestones_big_number_caption_length CHECK (((big_number_caption IS NULL) OR (char_length((big_number_caption)::text) <= 120))),
+    CONSTRAINT history_milestones_big_number_length CHECK (((big_number IS NULL) OR (char_length((big_number)::text) <= 16))),
+    CONSTRAINT history_milestones_facts_array CHECK (((jsonb_typeof(facts) = 'array'::text) AND (jsonb_array_length(facts) <= 3))),
+    CONSTRAINT history_milestones_map_stop_known CHECK (((map_stop IS NULL) OR ((map_stop)::text = ANY ((ARRAY['east_hagatna'::character varying, 'asan'::character varying, 'tamuning'::character varying, 'anigua'::character varying, 'harmon'::character varying, 'guam_island_wide'::character varying, 'micronesia'::character varying, 'saipan'::character varying, 'palau'::character varying, 'american_samoa'::character varying, 'harmon_american_samoa'::character varying, 'all_islands'::character varying])::text[]))))
 );
 
 
@@ -2492,6 +2498,15 @@ CREATE TABLE public.site_settings (
     team_media_id bigint,
     hero_mosaic_caption character varying DEFAULT 'Ambros headquarters · Harmon, Guam'::character varying,
     team_media_caption character varying DEFAULT 'Ambros family and managers · Harmon, Guam'::character varying,
+    then_now_heading character varying,
+    then_now_lede character varying,
+    then_caption_title character varying,
+    then_caption_text character varying,
+    now_caption_title character varying,
+    now_caption_text character varying,
+    company_cards jsonb,
+    founder_media_id bigint,
+    founder_family_media_id bigint,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
@@ -5219,6 +5234,20 @@ CREATE INDEX index_site_settings_on_brands_door_media_id ON public.site_settings
 
 
 --
+-- Name: index_site_settings_on_founder_family_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_founder_family_media_id ON public.site_settings USING btree (founder_family_media_id);
+
+
+--
+-- Name: index_site_settings_on_founder_media_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_site_settings_on_founder_media_id ON public.site_settings USING btree (founder_media_id);
+
+
+--
 -- Name: index_site_settings_on_hero_mosaic_target_media_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6004,6 +6033,14 @@ ALTER TABLE ONLY public.promotions
 
 
 --
+-- Name: site_settings fk_rails_5e25956d16; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_5e25956d16 FOREIGN KEY (founder_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: reward_items fk_rails_620408ff74; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6396,6 +6433,14 @@ ALTER TABLE ONLY public.reward_qr_batches
 
 
 --
+-- Name: site_settings fk_rails_ec86547cd7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.site_settings
+    ADD CONSTRAINT fk_rails_ec86547cd7 FOREIGN KEY (founder_family_media_id) REFERENCES public.media_assets(id) ON DELETE SET NULL;
+
+
+--
 -- Name: reward_redemptions fk_rails_eeb014fb5a; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6490,6 +6535,9 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211200200'),
+('20261211200100'),
+('20261211200000'),
 ('20261211170300'),
 ('20261211170200'),
 ('20261211170100'),

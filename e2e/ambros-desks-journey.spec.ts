@@ -41,7 +41,13 @@ const DESKS = [
   },
 ];
 
-function stop(id: number, era_slug: string, year_label: string, stop_location: string) {
+function stop(
+  id: number,
+  era_slug: string,
+  year_label: string,
+  stop_location: string,
+  map_stop: string,
+) {
   return {
     id,
     era_slug,
@@ -53,17 +59,24 @@ function stop(id: number, era_slug: string, year_label: string, stop_location: s
     media: null,
     photo: null,
     facts: [],
+    map_stop,
   };
 }
 
 const ROAD = [
-  stop(1, "1949-guam-founding", "1949", "East Hagåtña, Guam"),
-  stop(2, "1974-marpac-saipan", "1974", "Saipan, CNMI"),
-  stop(3, "1982-one-million-cases", "1977–1983", "Guam & Chuuk (FSM)"),
-  stop(4, "1984-export-wholesaler-of-the-year", "1984", "Anigua, Guam"),
-  stop(5, "1990-shimbros-palau", "1990", "Malakal, Koror, Palau"),
-  stop(6, "2014-harmon-hq-and-sopac", "2014", "Harmon, Guam & Pago Pago, AS"),
-  stop(7, "2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs"),
+  stop(1, "1949-guam-founding", "1949", "East Hagåtña, Guam", "east_hagatna"),
+  stop(2, "1974-marpac-saipan", "1974", "Saipan, CNMI", "saipan"),
+  stop(3, "1982-one-million-cases", "1977–1983", "Guam & Chuuk (FSM)", "micronesia"),
+  stop(4, "1984-export-wholesaler-of-the-year", "1984", "Anigua, Guam", "anigua"),
+  stop(5, "1990-shimbros-palau", "1990", "Malakal, Koror, Palau", "palau"),
+  stop(
+    6,
+    "2014-harmon-hq-and-sopac",
+    "2014",
+    "Harmon, Guam & Pago Pago, AS",
+    "harmon_american_samoa",
+  ),
+  stop(7, "2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs", "all_islands"),
 ];
 const BRAND_DETAIL = {
   brand: {

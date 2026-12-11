@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { PublicHistoryMilestone } from "./historyMilestones";
+import {
+  MAP_STOP_KEYS,
+  MAP_STOP_TARGETS,
+  type MapStopKey,
+  type PublicHistoryMilestone,
+} from "./historyMilestones";
+import {
+  resolveMilestoneMapTarget,
+  type MilestoneMapTarget,
+} from "../components/GuamVillageRouteMap";
 import {
   JOURNEY,
   PLACES,
@@ -14,7 +23,12 @@ import {
   type JourneyKind,
 } from "./oceaniaJourney";
 
-function stop(era_slug: string, year_label: string, stop_location: string): PublicHistoryMilestone {
+function stop(
+  era_slug: string,
+  year_label: string,
+  stop_location: string,
+  map_stop: MapStopKey | null,
+): PublicHistoryMilestone {
   return {
     id: 1,
     era_slug,
@@ -24,30 +38,79 @@ function stop(era_slug: string, year_label: string, stop_location: string): Publ
     body: "Synthetic body.",
     sort_order: 1,
     media: null,
+    map_stop,
   };
 }
 
-// The road's stops as the preview API names them (structure only; copy is synthetic).
-const ROAD: [string, string, string, JourneyKind][] = [
-  ["1949-guam-founding", "1949", "East Hagåtña, Guam", "guam"],
-  ["1950-asan-growth", "1950", "Asan, Guam", "guam"],
-  ["1962-typhoon-karen", "1962–1965", "Ypao Road, Tamuning", "guam"],
-  ["1973-shimizu-family-leadership", "1973", "Tamuning, Guam", "guam"],
-  ["1974-marpac-saipan", "1974", "Saipan, CNMI", "saipan"],
-  ["1982-one-million-cases", "1977–1983", "Guam & Chuuk (FSM)", "export"],
-  ["1984-export-wholesaler-of-the-year", "1984", "Anigua, Guam", "guam"],
-  ["1990-shimbros-palau", "1990", "Malakal, Koror, Palau", "palau"],
-  ["2007-irecycle-guam", "2007", "Guam Schools & Villages", "guam"],
-  ["2014-harmon-hq-and-sopac", "2014", "Harmon, Guam & Pago Pago, AS", "samoa"],
-  ["2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs", "today"],
+// The road's stops as the preview API names them (structure only; copy is synthetic), with the map
+// place the W3 data migration gives each one (api/spec/migrations/homepage_history_editable_*).
+const ROAD: [string, string, string, MapStopKey, JourneyKind][] = [
+  ["1949-guam-founding", "1949", "East Hagåtña, Guam", "east_hagatna", "guam"],
+  ["1950-asan-growth", "1950", "Asan, Guam", "asan", "guam"],
+  ["1962-typhoon-karen", "1962–1965", "Ypao Road, Tamuning", "tamuning", "guam"],
+  ["1973-shimizu-family-leadership", "1973", "Tamuning, Guam", "tamuning", "guam"],
+  ["1974-marpac-saipan", "1974", "Saipan, CNMI", "saipan", "saipan"],
+  ["1982-one-million-cases", "1977–1983", "Guam & Chuuk (FSM)", "micronesia", "export"],
+  ["1984-export-wholesaler-of-the-year", "1984", "Anigua, Guam", "anigua", "guam"],
+  ["1990-shimbros-palau", "1990", "Malakal, Koror, Palau", "palau", "palau"],
+  ["2007-irecycle-guam", "2007", "Guam Schools & Villages", "guam_island_wide", "guam"],
+  [
+    "2014-harmon-hq-and-sopac",
+    "2014",
+    "Harmon, Guam & Pago Pago, AS",
+    "harmon_american_samoa",
+    "samoa",
+  ],
+  ["2023-2024-mawar-and-75th", "2023–2024", "All Four Island Hubs", "all_islands", "today"],
 ];
 
+// The picture the map drew for each place before W3 (its old slug guess, branch by branch), so a
+// stop given its place by the migration looks exactly as it did.
+const BEFORE_W3: Record<MapStopKey, MilestoneMapTarget> = {
+  east_hagatna: { guamStops: ["east_hagatna"], oceaniaPills: [], guamProgressIndex: 0 },
+  asan: { guamStops: ["asan"], oceaniaPills: [], guamProgressIndex: 1 },
+  tamuning: { guamStops: ["tamuning"], oceaniaPills: [], guamProgressIndex: 2 },
+  saipan: { guamStops: [], oceaniaPills: ["saipan"], guamProgressIndex: 2 },
+  micronesia: { guamStops: ["tamuning"], oceaniaPills: ["micronesia"], guamProgressIndex: 2 },
+  anigua: { guamStops: ["anigua"], oceaniaPills: [], guamProgressIndex: 3 },
+  palau: { guamStops: [], oceaniaPills: ["palau"], guamProgressIndex: 3 },
+  guam_island_wide: {
+    guamStops: ["anigua"],
+    oceaniaPills: [],
+    guamProgressIndex: 3,
+    islandWide: true,
+  },
+  harmon: { guamStops: ["harmon"], oceaniaPills: [], guamProgressIndex: 4 },
+  american_samoa: { guamStops: [], oceaniaPills: ["american_samoa"], guamProgressIndex: 4 },
+  harmon_american_samoa: {
+    guamStops: ["harmon"],
+    oceaniaPills: ["american_samoa"],
+    guamProgressIndex: 4,
+  },
+  all_islands: {
+    guamStops: ["harmon"],
+    oceaniaPills: ["saipan", "micronesia", "palau", "american_samoa"],
+    guamProgressIndex: 4,
+    islandWide: true,
+  },
+};
+
 describe("Oceania journey", () => {
-  it("maps every road stop to its map view", () => {
-    for (const [slug, year, place, kind] of ROAD) {
-      expect(journeyKindFor(stop(slug, year, place)), slug).toBe(kind);
+  it("maps every road stop to its map view from the place staff chose", () => {
+    for (const [slug, year, place, mapStop, kind] of ROAD) {
+      expect(journeyKindFor(stop(slug, year, place, mapStop)), slug).toBe(kind);
     }
     expect(journeyKindFor(null)).toBe("guam");
+  });
+
+  it("draws every map place exactly as before, and never guesses from the slug", () => {
+    expect(Object.keys(MAP_STOP_TARGETS).sort()).toEqual([...MAP_STOP_KEYS].sort());
+    for (const key of MAP_STOP_KEYS) {
+      expect(resolveMilestoneMapTarget(stop("x", "x", "x", key)), key).toEqual(BEFORE_W3[key]);
+    }
+    expect(
+      resolveMilestoneMapTarget(stop("1990-shimbros-palau", "1990", "Koror, Palau", null)),
+    ).toEqual({ guamStops: [], oceaniaPills: [], guamProgressIndex: -1 });
   });
 
   it("handles the antimeridian: American Samoa sits east of Majuro, not wrapped to the far west", () => {

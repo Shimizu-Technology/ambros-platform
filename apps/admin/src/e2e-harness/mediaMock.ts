@@ -112,6 +112,7 @@ const ALCOHOL_BRAND_CATEGORY_IDS: ReadonlySet<number> = new Set([1]);
 /** Which "Can be used on" rule each picker slot follows here (the API's MediaSlots table). */
 const PICKER_PLACE: Record<MediaSlotKey, string> = {
   homepage: "homepage",
+  founder: "history",
   leadership: "leadership",
   history: "history",
   history_photo: "homepage",

@@ -395,11 +395,30 @@ export interface AdminHomepageSettings {
   hero_mosaic_caption?: string | null;
   team_media_caption?: string | null;
   team_media?: AdminMosaicMediaRef | null;
-  current_guam_bridge_copy: string;
   footer_greeting: string;
+  /** Slice W2: the "Then and now" words, the four company cards and the founder story photos. */
+  then_now_heading?: string;
+  then_now_lede?: string;
+  then_caption_title?: string;
+  then_caption_text?: string;
+  now_caption_title?: string;
+  now_caption_text?: string;
+  company_cards?: AdminCompanyCard[];
+  founder_media_id?: number | null;
+  founder_media?: AdminMosaicMediaRef | null;
+  founder_family_media_id?: number | null;
+  founder_family_media?: AdminMosaicMediaRef | null;
   updated_by_staff_user_id: number | null;
   created_at: string;
   updated_at: string;
+}
+
+/** One of the four island company cards (the companies are fixed; staff edit the words). */
+export interface AdminCompanyCard {
+  branch_slug: string;
+  name: string;
+  detail: string;
+  label: string;
 }
 
 export interface AdminHomepageUpdateInput {
@@ -416,8 +435,16 @@ export interface AdminHomepageUpdateInput {
   hero_subheadline?: string;
   hero_then_label?: string;
   hero_now_label?: string;
-  current_guam_bridge_copy?: string;
   footer_greeting?: string;
+  then_now_heading?: string;
+  then_now_lede?: string;
+  then_caption_title?: string;
+  then_caption_text?: string;
+  now_caption_title?: string;
+  now_caption_text?: string;
+  company_cards?: AdminCompanyCard[];
+  founder_media_id?: number | null;
+  founder_family_media_id?: number | null;
 }
 
 /** The whole singleton record (used by fixtures); each endpoint returns only its half. */
@@ -441,7 +468,19 @@ export interface AdminSiteSettings {
   team_media_caption?: string | null;
   team_media?: AdminMosaicMediaRef | null;
   responsible_drinking_notice: string;
-  current_guam_bridge_copy: string;
+  /** Shown nowhere since slice W2 (no screen edits it); the column stays for the seed bundle. */
+  current_guam_bridge_copy?: string;
+  then_now_heading?: string;
+  then_now_lede?: string;
+  then_caption_title?: string;
+  then_caption_text?: string;
+  now_caption_title?: string;
+  now_caption_text?: string;
+  company_cards?: AdminCompanyCard[];
+  founder_media_id?: number | null;
+  founder_media?: AdminMosaicMediaRef | null;
+  founder_family_media_id?: number | null;
+  founder_family_media?: AdminMosaicMediaRef | null;
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
@@ -626,6 +665,7 @@ export interface LibraryPhoto extends AdminMediaAsset {
 /** Every photo spot the API knows (MediaSlots): the PhotoPicker asks for one of them. */
 export type MediaSlotKey =
   | "homepage"
+  | "founder"
   | "leadership"
   | "history"
   | "history_photo"
@@ -837,14 +877,35 @@ export interface AdminHistoryMilestone {
   photo?: AdminOpenPagePhoto | null;
   /** p1.14 up to three verified facts (sister-company stops). */
   facts?: string[];
+  /** Slice W3: where the stop lights up on the History map (null: not on the map). */
+  map_stop?: HistoryMapStop | null;
+  /** Slice W3: the big number on the stop's card (null: the year) and the words under it. */
+  big_number?: string | null;
+  big_number_caption?: string | null;
   sort_order: number;
   active: boolean;
   created_at: string;
   updated_at: string;
 }
 
+/** The map places a history stop can have (HistoryMilestone::MAP_STOPS). */
+export type HistoryMapStop =
+  | "east_hagatna"
+  | "asan"
+  | "tamuning"
+  | "anigua"
+  | "harmon"
+  | "guam_island_wide"
+  | "micronesia"
+  | "saipan"
+  | "palau"
+  | "american_samoa"
+  | "harmon_american_samoa"
+  | "all_islands";
+
 export interface AdminHistoryMilestoneInput {
   year_label?: string;
+  /** Made by the API from the year and title for a new stop; staff never type it. */
   era_slug?: string;
   stop_location?: string;
   title?: string;
@@ -852,6 +913,9 @@ export interface AdminHistoryMilestoneInput {
   media_id?: number | null;
   photo_media_id?: number | null;
   facts?: string[];
+  map_stop?: HistoryMapStop | null;
+  big_number?: string | null;
+  big_number_caption?: string | null;
   active?: boolean;
 }
 

@@ -36,6 +36,25 @@ en:
         terms_markdown: "Terms of use"
         privacy_markdown: "Privacy policy"
         applicant_privacy_notice: "Applicant privacy notice"
+        # Slice W2: the homepage screen shows these as they are ("Heading can't be blank").
+        then_now_heading: "Then and now heading"
+        then_now_lede: "Then and now line"
+        then_caption_title: "Older photo caption heading"
+        then_caption_text: "Older photo caption"
+        now_caption_title: "Newer photo caption heading"
+        now_caption_text: "Newer photo caption"
+        company_cards: "Island company cards"
+        founder_media: "Founder portrait"
+        founder_family_media: "Founder family photo"
+      # Slice W3: the History screen.
+      history_milestone:
+        year_label: "Year"
+        stop_location: "Place"
+        body: "Story"
+        map_stop: "Place on the map"
+        big_number: "Big number"
+        big_number_caption: "Words under the big number"
+        era_slug: "Year and title"
       promotion:
         official_rules_markdown: "Official rules"
         sase_amoe_instructions: "Free mail-in entry"
