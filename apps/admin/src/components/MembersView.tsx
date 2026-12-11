@@ -4,6 +4,7 @@ import { AdminApiError, type AdminApiClient } from "../lib/api";
 import {
   LOOKUP_HELP,
   classifyLookup,
+  formatPoints,
   memberSince,
   redemptionTimeline,
   signedPoints,
@@ -49,7 +50,13 @@ export function MembersView({
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [tab, setTab] = useState<Tab>("points");
   const [moreBusy, setMoreBusy] = useState<"ledger" | "redemptions" | null>(null);
-  const [moreError, setMoreError] = useState<string | null>(null);
+  // A failed "Show more" belongs to one list of one member: it never shows on the other tab, or
+  // after a new lookup.
+  const [moreError, setMoreError] = useState<{
+    memberId: string;
+    which: "ledger" | "redemptions";
+    text: string;
+  } | null>(null);
   const latest = useRef(0);
 
   async function lookup(event: FormEvent) {
@@ -115,11 +122,14 @@ export function MembersView({
         );
       }
     } catch (err) {
-      setMoreError(
-        err instanceof AdminApiError && err.status === 404
-          ? "This page has timed out. Look the member up again to see more."
-          : message(err, "We couldn't load more. Try again."),
-      );
+      setMoreError({
+        memberId,
+        which,
+        text:
+          err instanceof AdminApiError && err.status === 404
+            ? "This page has timed out. Look the member up again to see more."
+            : message(err, "We couldn't load more. Try again."),
+      });
     } finally {
       setMoreBusy(null);
     }
@@ -176,7 +186,7 @@ export function MembersView({
           onTab={setTab}
           onMore={showMore}
           moreBusy={moreBusy}
-          moreError={moreError}
+          moreError={moreError && moreError.memberId === loaded.member.id ? moreError : null}
           onOpenPickup={onOpenPickup}
         />
       ) : (
@@ -206,7 +216,7 @@ function MemberDetail({
   onTab: (tab: Tab) => void;
   onMore: (which: "ledger" | "redemptions") => void;
   moreBusy: "ledger" | "redemptions" | null;
-  moreError: string | null;
+  moreError: { which: "ledger" | "redemptions"; text: string } | null;
   onOpenPickup?: (code: string) => void;
 }) {
   const { member } = loaded;
@@ -229,7 +239,7 @@ function MemberDetail({
             {member.status_label}
           </Badge>
           <span className="text-lg font-semibold text-neutral-900" data-testid="member-balance">
-            {member.points_balance} points
+            {formatPoints(member.points_balance)} points
           </span>
         </div>
       </div>
@@ -252,7 +262,7 @@ function MemberDetail({
             rows={loaded.ledger}
             hasMore={Boolean(loaded.ledgerNext)}
             busy={moreBusy === "ledger"}
-            error={moreBusy === null ? moreError : null}
+            error={moreError?.which === "ledger" ? moreError.text : null}
             onMore={() => onMore("ledger")}
           />
         ) : (
@@ -260,7 +270,7 @@ function MemberDetail({
             rows={loaded.redemptions}
             hasMore={Boolean(loaded.redemptionsNext)}
             busy={moreBusy === "redemptions"}
-            error={moreBusy === null ? moreError : null}
+            error={moreError?.which === "redemptions" ? moreError.text : null}
             onMore={() => onMore("redemptions")}
             onOpenPickup={onOpenPickup}
           />
@@ -272,13 +282,10 @@ function MemberDetail({
 
 function PointsPanel({ member }: { member: AdminMember }) {
   const lines: [string, string][] = [
-    ["Points now", `${member.points_balance}`],
-    ["Earned from QR cards", member.points_earned ? `+${member.points_earned}` : "0"],
-    ["Spent on prizes and drawings", member.points_spent ? `−${member.points_spent}` : "0"],
-    [
-      "Given back (cancelled, missed or expired pickups)",
-      member.points_returned ? `+${member.points_returned}` : "0",
-    ],
+    ["Points now", formatPoints(member.points_balance)],
+    ["Earned from QR cards", signedPoints(member.points_earned)],
+    ["Spent on prizes and drawings", signedPoints(-member.points_spent)],
+    ["Given back (cancelled, missed or expired pickups)", signedPoints(member.points_returned)],
   ];
   return (
     <dl
@@ -403,13 +410,14 @@ function PickupsPanel({
                   {r.item_title}
                   {r.selected_size ? ` (${r.selected_size})` : ""}
                   {r.kind === "raffle_entry"
-                    ? ` · ${r.entries} ${r.entries === 1 ? "entry" : "entries"}`
+                    ? ` · ${r.entries} ${r.entries === 1 ? "drawing entry" : "drawing entries"}`
                     : ""}
                 </span>
                 <Badge tone={chip.tone}>{chip.label}</Badge>
               </div>
               <p className="text-sm text-neutral-700">
-                <span className="font-mono">{r.confirmation_code}</span> · {r.points_spent} points
+                <span className="font-mono">{r.confirmation_code}</span> ·{" "}
+                {formatPoints(r.points_spent)} points
               </p>
               <ul className="space-y-0.5 text-sm text-neutral-600">
                 {redemptionTimeline(r).map((line) => (

@@ -108,6 +108,24 @@ RSpec.describe "Admin members lookup", type: :request do
   end
 
   describe "permission and two-step sign-in" do
+    it "403s a page whose token was issued before the permission was taken away" do
+      token = token_for(desk, member_code: member.public_reference)
+      members_role.staff_role_permissions.where(permission_key: "current.members").delete_all
+      get "/api/v1/admin/members/#{token}", headers: h(desk)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("insufficient_permission")
+      get "/api/v1/admin/members/#{token}/ledger", headers: h(desk)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "403s a role holding current.members assigned to one island only (it's an all-islands permission)" do
+      island = Branch.create!(slug: "spec-members-island", name: "Spec Members Island", territory_code: "GU", timezone: "Pacific/Guam")
+      islander = staff_with_roles!([ members_role, { branch: island } ])
+      lookup(islander, member_code: member.public_reference)
+      expect(response).to have_http_status(:forbidden)
+      expect(ability_for(islander).permitted_sections).not_to include("members")
+    end
+
     it "403s staff without current.members, even the Rewards marketing role" do
       lookup(marketing, member_code: member.public_reference)
       expect(response).to have_http_status(:forbidden)
@@ -176,7 +194,10 @@ RSpec.describe "Admin members lookup", type: :request do
 
   describe "rate limits" do
     it "allows 30 lookups per staff member in 10 minutes, misses included, then 429s" do
-      stub_const("Api::V1::Admin::MembersController::LOOKUPS_PER_WINDOW", 3)
+      stub_const("AdminMemberLookupThrottle::LIMIT", 3)
+      # A typo never spends the budget.
+      lookup(desk, phone: "12")
+      expect(response).to have_http_status(:unprocessable_content)
       3.times { |i| lookup(desk, phone: typed_phone(80 + i)) }
       expect(response).to have_http_status(:not_found)
       lookup(desk, member_code: member.public_reference)
@@ -191,6 +212,34 @@ RSpec.describe "Admin members lookup", type: :request do
         lookup(desk, member_code: member.public_reference)
         expect(response).to have_http_status(:ok)
       end
+    end
+
+    it "shares one budget of 30 with the pickup desk and the Pickups list's member filter" do
+      book!(member)
+      10.times { lookup(owner, member_code: member.public_reference) }
+      expect(response).to have_http_status(:ok)
+      10.times do
+        post "/api/v1/admin/pickup_desk/lookup", params: { store_id: store.id, phone: typed_phone(71) }.to_json, headers: h(owner)
+      end
+      expect(response).to have_http_status(:ok)
+      10.times { get "/api/v1/admin/reward_redemptions", params: { member: member.public_reference }, headers: h(owner) }
+      expect(response).to have_http_status(:ok)
+      expect(AdminMemberLookupThrottle.used(owner)).to eq(30)
+
+      # The 31st, by any of the three ways, is refused and isn't logged.
+      lookup(owner, member_code: member.public_reference)
+      expect(response).to have_http_status(:too_many_requests)
+      post "/api/v1/admin/pickup_desk/lookup", params: { store_id: store.id, phone: typed_phone(71) }.to_json, headers: h(owner)
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["code"]).to eq("lookup_limited")
+      get "/api/v1/admin/reward_redemptions", params: { member: member.public_reference }, headers: h(owner)
+      expect(response).to have_http_status(:too_many_requests)
+      expect(AdminMemberLookupThrottle.used(owner)).to eq(30)
+
+      # A pickup code at the desk isn't a member lookup, so it still works.
+      post "/api/v1/admin/pickup_desk/lookup", params: { store_id: store.id, code: member.reward_redemptions.first.confirmation_code }.to_json,
+                                               headers: h(owner)
+      expect(response).to have_http_status(:ok)
     end
 
     context "per connection" do
@@ -230,13 +279,14 @@ RSpec.describe "Admin members lookup", type: :request do
 
       expect(body["member"]).to include(
         "id" => token, "status" => "active", "status_label" => "Active",
-        "member_reference" => member.masked_reference, "phone_masked" => "•••-•••-#{demo_phone(71)[-4..]}",
+        "member_reference" => member.masked_reference, "phone_masked" => "•••-•••-••#{demo_phone(71)[-2..]}",
         "points_balance" => 100 - 30, "points_earned" => 100, "points_spent" => 60, "points_returned" => 30
       )
       expect(body["member"]["points_balance"]).to eq(balance_of(member))
       expect(body["member"]["joined_at"]).to be_present
       expect(response.body).not_to include(member.public_reference)
       expect(response.body).not_to include(demo_phone(71))
+      expect(response.body).not_to include(demo_phone(71)[-4..])
       expect(response.body).not_to include(member.id.to_s.then { |id| "\"consumer_account_id\":#{id}" })
 
       kinds = body["ledger"].map { |row| [ row["kind"], row["points"] ] }

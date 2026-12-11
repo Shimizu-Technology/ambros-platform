@@ -22,7 +22,7 @@ const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).to
 const MEMBER: AdminMember = {
   id: TOKEN,
   member_reference: "CGR-•••••Q7Z",
-  phone_masked: `•••-•••-${HARNESS_MEMBER_LINE}`,
+  phone_masked: `•••-•••-••${HARNESS_MEMBER_LINE.slice(-2)}`,
   status: "active",
   status_label: "Active",
   joined_at: "2026-11-02T01:00:00Z",

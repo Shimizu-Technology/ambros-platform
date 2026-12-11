@@ -69,7 +69,7 @@ class AdminMemberHistory
     {
       id: token,
       member_reference: @account.masked_reference,
-      phone_masked: @account.masked_phone,
+      phone_masked: staff_phone_mask,
       status: @account.status,
       status_label: STATUS_WORDS.fetch(@account.status, @account.status),
       joined_at: (@account.phone_verified_at || @account.created_at).iso8601,
@@ -99,6 +99,15 @@ class AdminMemberHistory
   end
 
   private
+
+  # Staff see the last two digits only ("•••-•••-••23"): enough to check with a caller, too little
+  # to be someone's number. The member's own app keeps its four-digit mask.
+  def staff_phone_mask
+    phone = @account.phone_e164.to_s
+    return nil if phone.length < 2
+
+    "•••-•••-••#{phone[-2..]}"
+  end
 
   def page(scope, before)
     scope = scope.where(id: ...before) if before

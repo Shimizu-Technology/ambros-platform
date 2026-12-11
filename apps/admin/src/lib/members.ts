@@ -4,28 +4,37 @@ import { guamDay, guamTime } from "./rewardPickups";
 /**
  * Members (slice M1): what the one lookup box was given. A member code starts "CGR", a pickup
  * code is "CG-" and six letters or digits (or just the six), and anything made of digits, spaces,
- * dashes, dots, brackets and a leading + is a phone number. The API checks each one again and
- * only ever matches the whole thing.
+ * dashes, dots, brackets and a leading + is a phone number: ten or eleven digits (a local number,
+ * maybe with its 1), or an international number of 8 to 15 digits after a +. Dashes pasted from a
+ * document (– or —) become plain ones. The API checks each one again and only ever matches the
+ * whole thing.
  */
 export function classifyLookup(raw: string): MemberLookupInput | null {
-  const text = raw.trim();
+  const text = raw.trim().replace(/[–—]/g, "-");
   if (!text) return null;
-  const tidy = text
-    .replace(/[\s–—]/g, "")
-    .replace(/_/g, "-")
-    .toUpperCase();
+  const tidy = text.replace(/\s/g, "").replace(/_/g, "-").toUpperCase();
   if (/^CGR-?[A-Z0-9]{10}$/.test(tidy)) return { member_code: tidy };
   if (/^(CG-?)?[A-Z0-9]{6}$/.test(tidy)) return { pickup_code: tidy };
-  if (/^\+?[\d\s().-]+$/.test(text) && text.replace(/\D/g, "").length >= 10) return { phone: text };
+  if (!/^\+?[\d\s().-]+$/.test(text)) return null;
+  const digits = text.replace(/\D/g, "").length;
+  const international = text.startsWith("+");
+  if (international ? digits >= 8 && digits <= 15 : digits === 10 || digits === 11)
+    return { phone: text };
   return null;
 }
 
 export const LOOKUP_HELP =
   "Type the whole phone number, a member code like CGR-7K3QXM2P9A, or a pickup code like CG-7K3QXM.";
 
-/** "+10", "−30" (a real minus sign). */
+/** A count with thousands separators: "1,250". */
+export function formatPoints(points: number): string {
+  return points.toLocaleString("en-US");
+}
+
+/** "+10", "−1,250" (a real minus sign), and a plain "0". */
 export function signedPoints(points: number): string {
-  return points > 0 ? `+${points}` : `−${Math.abs(points)}`;
+  if (points === 0) return "0";
+  return points > 0 ? `+${formatPoints(points)}` : `−${formatPoints(Math.abs(points))}`;
 }
 
 /** "Member since Dec 2026" in Guam time. */
@@ -42,7 +51,11 @@ export function memberSince(iso: string): string {
 
 /** What happened to a pickup or entry, in order, in plain words and Guam time. */
 export function redemptionTimeline(r: AdminMemberRedemption): string[] {
-  const out = [`Booked ${guamTime(r.created_at)}`];
+  const out = [
+    r.kind === "raffle_entry"
+      ? `Entered the drawing ${guamTime(r.created_at)}`
+      : `Booked ${guamTime(r.created_at)}`,
+  ];
   if (r.kind === "pickup" && r.pickup_date) {
     out.push(
       `Pickup ${guamDay(r.pickup_date)}${r.pickup_window_label ? `, ${r.pickup_window_label}` : ""}${

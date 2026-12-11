@@ -5,13 +5,14 @@ module Api
       # Owner turns it on). Lookup only: there is no list of members and no partial match. Staff
       # type one exact identifier, the whole phone number, the member code or a pickup code, and
       # get a short-lived token for that member's page. The phone number is never sent back, and
-      # the member shows by a masked member code and the masked phone.
+      # the member shows by a masked member code and a masked phone (last two digits).
       #
-      # Every lookup is written to the activity log without what was typed, and counts against a
-      # budget per staff member (LOOKUPS_PER_WINDOW in LOOKUP_WINDOW) and per connection
-      # (Rack::Attack "admin/member_lookup/ip"). An unknown identifier and an account that can't be
-      # shown (closed, or never finished signing up) get the same plain "No member found", so the
-      # box can't be used to find out who is a member. Answers are never cached.
+      # Every lookup is written to the activity log without what was typed, and counts against the
+      # one member-lookup budget per staff member that the pickup desk and the Pickups list share
+      # (AdminMemberLookupThrottle), and a budget per connection (Rack::Attack
+      # "admin/member_lookup/ip"). An unknown identifier and an account that can't be shown
+      # (closed, or never finished signing up) get the same plain "No member found", so the box
+      # can't be used to find out who is a member. Answers are never cached.
       #
       #   POST /api/v1/admin/members/lookup          exactly one of { phone } { member_code } { pickup_code }
       #   GET  /api/v1/admin/members/:id             the member, and the first page of each list
@@ -20,10 +21,13 @@ module Api
       class MembersController < BaseController
         PERMISSION = "current.members".freeze
         LOOKUP_ACTION = "member.lookup".freeze
-        LOOKUPS_PER_WINDOW = 30
-        LOOKUP_WINDOW = 10.minutes
         IDENTIFIERS = %w[phone member_code pickup_code].freeze
         NOT_FOUND = "No member found. Check the number or code and try again.".freeze
+        INVALID = {
+          "phone" => "Type the whole phone number, with the area code.",
+          "member_code" => "Type the whole member code, like CGR-7K3QXM2P9A.",
+          "pickup_code" => "Type the whole pickup code, like CG-7K3QXM."
+        }.freeze
 
         # Prepended, so the base controller's sign-in, deactivation and two-step refusals send
         # no-store as well.
@@ -31,19 +35,26 @@ module Api
         before_action -> { require_permission!(PERMISSION, :view, message: "You don't have access to Rewards members.") }
         before_action :load_member!, except: :lookup
 
+        rescue_from AdminMemberLookupThrottle::Limited do |error|
+          response.set_header("Retry-After", error.retry_after.to_s)
+          render json: { error: "rate_limited", code: "lookup_limited",
+                         message: "That's a lot of lookups in a few minutes. Wait about 10 minutes, then try again." },
+                 status: :too_many_requests
+        end
+
         def lookup
           method, raw = one_identifier
           return if performed?
 
-          throttle!
-          return if performed?
+          # The format first: a typo never spends the budget.
+          value = normalize(method, raw)
+          return render_invalid(INVALID.fetch(method)) if value.nil?
 
-          account = find_account(method, raw)
-          return if performed?
-
-          AuditLog.record!(actor: current_staff_user, action: LOOKUP_ACTION, target_type: "ConsumerAccount",
-                           target_id: account&.id || "none", metadata: { method: method, found: account.present? },
-                           request_id: request.request_id)
+          account = AdminMemberLookupThrottle.lookup!(staff_user: current_staff_user, action: LOOKUP_ACTION,
+                                                      target_type: "ConsumerAccount", request_id: request.request_id) do
+            found = find_account(method, value)
+            [ found, found&.id || "none", { method: method, found: found.present? } ]
+          end
           return render_not_found if account.nil?
 
           render json: { member: { id: AdminMemberHistory.token_for(account, current_staff_user) } }
@@ -90,37 +101,23 @@ module Api
           render_invalid("Type a phone number, a member code or a pickup code.")
         end
 
-        def find_account(method, raw)
+        def normalize(method, raw)
           case method
-          when "phone"
-            phone = ConsumerPhone.normalize(raw)
-            return render_invalid("Type the whole phone number, with the area code.") if phone.nil?
-
-            ConsumerAccount.find_by(phone_e164: phone, status: "active")
-          when "member_code"
-            code = AdminMemberHistory.normalize_member_code(raw)
-            return render_invalid("Type the whole member code, like CGR-7K3QXM2P9A.") if code.nil?
-
-            ConsumerAccount.find_by(public_reference: code, status: "active")
-          when "pickup_code"
-            code = AdminMemberHistory.normalize_pickup_code(raw)
-            return render_invalid("Type the whole pickup code, like CG-7K3QXM.") if code.nil?
-
-            redemption = RewardRedemption.includes(:consumer_account).find_by(confirmation_code: code)
-            account = redemption&.consumer_account
-            account if account&.active?
+          when "phone" then ConsumerPhone.normalize(raw)
+          when "member_code" then AdminMemberHistory.normalize_member_code(raw)
+          when "pickup_code" then AdminMemberHistory.normalize_pickup_code(raw)
           end
         end
 
-        def throttle!
-          recent = AuditLog.where(actor_staff_user_id: current_staff_user.id, action: LOOKUP_ACTION)
-                           .where(created_at: LOOKUP_WINDOW.ago..).count
-          return if recent < LOOKUPS_PER_WINDOW
-
-          response.set_header("Retry-After", LOOKUP_WINDOW.to_i.to_s)
-          render json: { error: "rate_limited", code: "lookup_limited",
-                         message: "That's a lot of lookups in a few minutes. Wait about 10 minutes, then try again." },
-                 status: :too_many_requests
+        # One query for each kind, open accounts only, so a hit and a miss take the same path.
+        def find_account(method, value)
+          active = ConsumerAccount.where(status: "active")
+          case method
+          when "phone" then active.find_by(phone_e164: value)
+          when "member_code" then active.find_by(public_reference: value)
+          when "pickup_code"
+            active.find_by(id: RewardRedemption.where(confirmation_code: value).select(:consumer_account_id))
+          end
         end
 
         # A token that's forged, expired, someone else's, or for an account that can't be shown
