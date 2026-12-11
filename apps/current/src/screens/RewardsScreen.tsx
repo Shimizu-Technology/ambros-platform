@@ -10,6 +10,7 @@ import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
+import { PrizeFlow } from "../flows/PrizeFlow";
 import { isRaffle, progressTo } from "../lib/ladder";
 import { shopItems, itemsInCategory } from "../lib/shop";
 import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
@@ -139,6 +140,7 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
               Bring a photo ID. Held until {monthDay(Date.parse(order.expiresAt))}.
             </span>
           ) : null}
+          {order.prize ? <span className="order-hold">Drawing prize · free</span> : null}
           {error ? (
             <span className="msg" role="alert">
               {error}
@@ -163,7 +165,11 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
       {confirming ? (
         <ConfirmDialog
           title="Cancel this pickup?"
-          message={`Your ${order.item.name}${order.size ? ` (${order.size})` : ""} goes back to the shop and your points come back. If you still want it, you’ll need to redeem it again.`}
+          message={
+            order.prize
+              ? `Your ${order.item.name} prize stays yours until the claim date. Book a new time from the “You won” card.`
+              : `Your ${order.item.name}${order.size ? ` (${order.size})` : ""} goes back to the shop and your points come back. If you still want it, you’ll need to redeem it again.`
+          }
           confirmLabel="Cancel pickup"
           cancelLabel="Keep my pickup"
           // The question closes on yes; the row's Cancel shows the wait and any error.
@@ -175,6 +181,58 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
         />
       ) : null}
     </li>
+  );
+}
+
+/** "You won" (slice D1): the member's own drawing wins, until they're picked up. */
+function WinsSection() {
+  const app = useAppState();
+  const sheet = useSheet();
+  const shown = app.wins.filter((w) => w.status !== "collected");
+  if (!shown.length) return null;
+  return (
+    <section className="rs" aria-labelledby="h-won">
+      <div className="sh-row">
+        <h2 className="sh" id="h-won">
+          You won
+        </h2>
+      </div>
+      <ul className="wins" data-testid="wins">
+        {shown.map((win) => {
+          const by = Date.parse(win.claimBy);
+          return (
+            <li key={win.id} className="win-card" data-testid={`win-${win.id}`}>
+              <h3>You won the {win.itemTitle} drawing!</h3>
+              {win.status === "choose_pickup" ? (
+                <>
+                  <p>
+                    Choose a store, day and time to pick up your prize
+                    {Number.isNaN(by) ? "" : ` by ${monthDay(by)}`}. Bring a 21+ photo ID.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => sheet.open(<PrizeFlow win={win} />, "Your prize")}
+                  >
+                    Choose a pickup
+                  </button>
+                </>
+              ) : win.status === "booked" ? (
+                <p>
+                  Your pickup is booked{win.pickupCode ? ` (code ${win.pickupCode})` : ""}. It’s in
+                  Your pickups below.
+                </p>
+              ) : (
+                <p>
+                  The time to book this pickup has ended. Contact Current Guam if you think that’s
+                  wrong.
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -321,6 +379,7 @@ export function RewardsScreen() {
         </section>
 
         <div>
+          <WinsSection />
           {app.ordersStatus === "loading" && !app.orders.length ? (
             <p className="fine" role="status" data-testid="pickups-loading">
               Loading your pickups…

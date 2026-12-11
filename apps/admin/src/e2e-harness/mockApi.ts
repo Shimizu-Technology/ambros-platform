@@ -4,6 +4,7 @@ import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
 import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaMock";
 import { createRewardItemsMock } from "./rewardItemsMock";
 import { createMembersMock } from "./membersMock";
+import { createDrawingsMock } from "./drawingsMock";
 import { createInquiriesMock, type InquiryRequest } from "./inquiriesMock";
 import { createCareersMock, type CareerRequest } from "./careersMock";
 import { OWNER_PERMISSIONS, permissionMap } from "../test/roleFixtures";
@@ -851,6 +852,7 @@ export function createHarnessApi(): AdminApiClient {
     ...desk,
     ...createRewardItemsMock(),
     ...createMembersMock(),
+    ...createDrawingsMock(),
     ...createMediaMock({
       access: harnessMediaAccess(photoViewer ? "viewer" : "owner"),
       requests: hooks.mediaRequests,

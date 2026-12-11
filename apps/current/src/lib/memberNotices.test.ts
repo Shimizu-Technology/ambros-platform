@@ -6,6 +6,7 @@ import {
   previewNotice,
   recordVisit,
   REOPENED_NOTICE,
+  WON_NOTICE,
 } from "./memberNotices";
 import type { ApiHistoryRow } from "./rewardsApi";
 
@@ -48,6 +49,17 @@ describe("member notices (slice M5)", () => {
   it("keeps each member's marker apart", () => {
     commitNotice(previewNotice("CGR-A", [row(9, "For A.")], null, NOW)!);
     expect(previewNotice("CGR-B", [row(9, "For B.")], null, NOW)?.text).toBe("For B.");
+  });
+
+  it("says a drawing win once per win stamp, for that member only (slice D1)", () => {
+    const won = new Date(NOW - DAY).toISOString();
+    const first = previewNotice("CGR-W", [], null, NOW, won);
+    expect(first?.text).toBe(WON_NOTICE);
+    expect(previewNotice("CGR-OTHER", [], null, NOW, null)).toBeNull();
+    commitNotice(first!);
+    expect(previewNotice("CGR-W", [], null, NOW, won)).toBeNull();
+    const later = new Date(NOW).toISOString();
+    expect(previewNotice("CGR-W", [], null, NOW, later)?.text).toBe(WON_NOTICE);
   });
 
   it("says the account reopened once per server stamp, for that member only", () => {

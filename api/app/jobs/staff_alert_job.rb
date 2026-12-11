@@ -31,6 +31,12 @@ class StaffAlertJob < ApplicationJob
       return if skip == :not_queued
       return delivery.mark_skipped!(skip) if skip
     end
+    # A win redrawn or called off before this ran, or an account that has no email any more.
+    if delivery.alert_kind == "drawing_winner"
+      return delivery.mark_skipped!("superseded") unless record.won?
+      return delivery.mark_skipped!("member_inactive") unless record.consumer_account&.active?
+      return delivery.mark_skipped!("no_member_email") if record.consumer_account&.email.blank?
+    end
 
     delivery.mark_attempt!
     result = send_alert(delivery, record)

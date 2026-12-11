@@ -5,6 +5,8 @@ module Api
       #   GET  /api/v1/rewards/redemptions                     the member's pickups and raffle entries
       #   POST /api/v1/rewards/redemptions                     redeem: a pickup or raffle entries
       #   POST /api/v1/rewards/redemptions/:code/cancel        cancel a pending pickup (points back)
+      #   POST /api/v1/rewards/wins/:id/pickup                 a drawing winner books the prize pickup
+      #                                                        (slice D1): store, day and time, free
       # Refusals: 422 insufficient_points / invalid pickup or size; 409 out_of_stock,
       # per_member_limit, or a pickup already cancelled, expired or picked up; 404 unknown item or code.
       class RedemptionsController < BaseController
@@ -30,8 +32,30 @@ module Api
             redemptions: redemptions.map do |redemption|
               RewardShopPayload.consumer_redemption(redemption, publishable_media_ids: publishable)
             end,
-            points_balance: RewardLedgerEntry.balance_for(current_consumer_account.id)
+            points_balance: RewardLedgerEntry.balance_for(current_consumer_account.id),
+            # Slice D1: this member's own current drawing wins, for the "You won" card.
+            wins: RewardDrawingWinner.current.where(consumer_account_id: current_consumer_account.id)
+                                     .includes(:reward_item, :prize_pickups).order(drawn_at: :desc, id: :desc)
+                                     .map { |winner| RewardShopPayload.member_win(winner) }
           }
+        end
+
+        # { pickup_store_id, pickup_date, pickup_window, request_key }. Another member's win id is a
+        # 404, the same as one that doesn't exist.
+        def book_prize
+          result = RewardRedemptionCreator.book_prize(
+            account: current_consumer_account,
+            winner_id: StaffAbility.strict_id(params[:id].to_s),
+            pickup_store_ref: params[:pickup_store_id],
+            pickup_date: params[:pickup_date],
+            pickup_window: params[:pickup_window],
+            request_key: params[:request_key]
+          )
+          render json: {
+            redemption: RewardShopPayload.consumer_redemption(result.redemption),
+            points_balance: result.balance,
+            replayed: result.replayed
+          }, status: result.replayed ? :ok : :created
         end
 
         # { reward_item_id, size, pickup_store_id, pickup_date: "YYYY-MM-DD", pickup_window: "am|mid|pm",
@@ -78,7 +102,7 @@ module Api
           render json: {
             redemption: RewardShopPayload.consumer_redemption(result.redemption),
             points_balance: result.balance,
-            refunded_points: result.refund_entry.delta_points
+            refunded_points: result.refund_entry&.delta_points || 0
           }
         end
 

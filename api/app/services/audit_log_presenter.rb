@@ -201,6 +201,20 @@ class AuditLogPresenter
       "marked #{e.count_words(e.meta["pickup_count"].to_i, "Rewards pickup", "Rewards pickups")} as not sent yet to " \
         "#{e.the("pickup store", quoted: false)}"
     },
+    # Slice D1: prize drawings. The members drawn are never named, not even masked.
+    "reward_drawing.drawn" => lambda { |e|
+      "drew #{e.count_words(e.meta["winner_count"].to_i, "winner", "winners")} for #{e.drawing_words}" \
+        "#{e.parenthetical(e.count_words(e.meta["entries_total"].to_i, "entry", "entries"))}"
+    },
+    "reward_drawing.redrawn" => lambda { |e|
+      reason = RewardDrawingWinner::REDRAW_REASONS.fetch(e.meta["reason"].to_s, "redrawn")
+      "drew a new winner for place #{e.meta["position"].to_i} in #{e.drawing_words} (the last one #{reason})" \
+        "#{e.meta["cancelled_pickup"].present? ? " and cancelled their prize pickup #{e.meta["cancelled_pickup"]}" : ""}"
+    },
+    "reward_drawing.called_off" => lambda { |e|
+      "called off #{e.drawing_words} and refunded #{e.count_words(e.meta["refunded_entries"].to_i, "entry", "entries")}" \
+        "#{e.parenthetical(e.count_words(e.meta["refunded_points"].to_i, "point", "points"))}"
+    },
     "member.lookup" => lambda { |e|
       how = { "phone" => "phone number", "member_code" => "member code", "pickup_code" => "pickup code" }
       "looked up a Rewards member by #{how.fetch(e.meta["method"].to_s, "an exact code")}" \
@@ -691,6 +705,12 @@ class AuditLogPresenter
     def reward_item_words
       title = record("RewardItem", meta["reward_item_id"])&.title.to_s.strip.presence
       title ? " for #{quote(title)}" : ""
+    end
+
+    # "the prize drawing “Island Cooler”", or "a prize drawing" once it's gone.
+    def drawing_words
+      title = record("RewardItem", meta["reward_item_id"])&.title.to_s.strip.presence
+      title ? "the prize drawing #{quote(title)}" : "a prize drawing"
     end
 
     # "Rewards pickup CG-7K3QXM" (the code is a plain reference, never personal data).

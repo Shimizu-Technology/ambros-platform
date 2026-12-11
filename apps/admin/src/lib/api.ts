@@ -82,6 +82,9 @@ import type {
   AdminRewardItemRestockResponse,
   AdminRewardItemsResponse,
   AdminRewardRedemption,
+  AdminDrawing,
+  AdminDrawingsResponse,
+  AdminCallOffResponse,
   AdminRewardRedemptionFilters,
   AdminRewardRedemptionsResponse,
   AdminPickListResponse,
@@ -565,6 +568,19 @@ export interface AdminApiClient {
     filters?: AdminRewardRedemptionFilters,
   ) => Promise<AdminDownloadedDocumentBlob>;
   cancelRewardRedemption: (id: number) => Promise<{ reward_redemption: AdminRewardRedemption }>;
+  /** Prize drawings (slice D1): each drawing, its entries and winners. */
+  listDrawings: (page?: number) => Promise<AdminDrawingsResponse>;
+  drawWinners: (
+    id: number,
+    count: number,
+    requestKey: string,
+  ) => Promise<{ drawing: AdminDrawing; replayed: boolean }>;
+  redrawWinner: (
+    winnerId: number,
+    reason: "did_not_claim" | "not_eligible",
+    note?: string,
+  ) => Promise<{ drawing: AdminDrawing }>;
+  callOffDrawing: (id: number) => Promise<AdminCallOffResponse>;
   /** The warehouse's "To send to stores" list for a Guam day or range (slice R5). */
   getPickList: (range: {
     from: string;
@@ -1399,6 +1415,27 @@ export function createAdminApiClient(
         `/api/v1/admin/reward_redemptions/${id}/cancel`,
         { method: "POST" },
       ),
+    listDrawings: (page = 1) =>
+      request<AdminDrawingsResponse>(
+        `/api/v1/admin/reward_drawings${page > 1 ? `?page=${page}` : ""}`,
+      ),
+    drawWinners: (id, count, requestKey) =>
+      request<{ drawing: AdminDrawing; replayed: boolean }>(
+        `/api/v1/admin/reward_drawings/${id}/draw`,
+        { method: "POST", body: JSON.stringify({ count, request_key: requestKey }) },
+      ),
+    redrawWinner: (winnerId, reason, note) =>
+      request<{ drawing: AdminDrawing }>(
+        `/api/v1/admin/reward_drawing_winners/${winnerId}/redraw`,
+        {
+          method: "POST",
+          body: JSON.stringify(note ? { reason, note } : { reason }),
+        },
+      ),
+    callOffDrawing: (id) =>
+      request<AdminCallOffResponse>(`/api/v1/admin/reward_drawings/${id}/call_off`, {
+        method: "POST",
+      }),
     // A POST, so a typed phone number or code never lands in a URL or an access log.
     lookupMember: (input) =>
       request<{ member: { id: string } }>("/api/v1/admin/members/lookup", {

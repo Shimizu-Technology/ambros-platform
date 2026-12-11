@@ -59,7 +59,7 @@ export function shopItemText({
       typeof perMemberLimit === "number" && Number.isInteger(perMemberLimit) && perMemberLimit > 0
         ? ` Up to ${perMemberLimit} ${perMemberLimit === 1 ? "entry" : "entries"} per person.`
         : "";
-    return `${lead}One entry in a prize drawing. You’re not buying the item.${limit}${when} Winners are contacted directly and listed on the drawing’s rules page.`;
+    return `${lead}One entry in a prize drawing. You’re not buying the item.${limit}${when} Winners are told here in Rewards (and by email if they gave one) and pick up at a store with ID.`;
   }
   return `${lead}${
     storeCount === 0
