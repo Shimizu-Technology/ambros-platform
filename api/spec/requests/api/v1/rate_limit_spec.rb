@@ -105,39 +105,68 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
       expect(response).to have_http_status(:too_many_requests)
     end
 
-    it "refuses an IP for a while after too many tokens that don't verify" do
+    it "answers 429 to failing tokens once an IP is over the limit, but never to a valid token" do
       stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 3)
 
       3.times do |n|
         admin_get(auth_headers("made-up-token-#{n}"))
         expect(response).to have_http_status(:unauthorized)
       end
-      # Banned now, even with a real token, until the ban runs out.
-      admin_get(auth_headers("made-up-token-final"))
-      expect(response).to have_http_status(:too_many_requests)
-      admin_get(staff_headers(staff))
+      admin_get(auth_headers("made-up-token-over"))
       expect(response).to have_http_status(:too_many_requests)
       expect(response.parsed_body["message"]).to include("Too many sign-in attempts")
+      expect(response.headers["Retry-After"]).to be_present
 
-      # Another IP is unaffected, and public pages still answer the banned one.
+      # Someone else at the same office IP, signed in properly, is never refused.
+      admin_get(staff_headers(staff))
+      expect(response).to have_http_status(:ok)
+
+      # Another IP is unaffected.
       get "/api/v1/admin/media_uploads", params: { ids: SecureRandom.uuid },
-                                         headers: { "REMOTE_ADDR" => "203.0.113.78" }.merge(staff_headers(staff))
-      expect(response).to have_http_status(:ok)
-      get "/api/v1/public/announcements", headers: office_ip
-      expect(response).to have_http_status(:ok)
+                                         headers: { "REMOTE_ADDR" => "203.0.113.78" }.merge(auth_headers("made-up"))
+      expect(response).to have_http_status(:unauthorized)
     end
 
-    it "doesn't count good sign-ins toward the ban" do
+    it "doesn't count expired tokens: a real session that ran out isn't a guess" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 2)
+      expired = build_staff_jwt(sub: staff.clerk_user_id, mfa: true, iat: 2.hours.ago.to_i, exp: 1.hour.ago.to_i)
+
+      5.times do
+        admin_get(auth_headers(expired))
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.parsed_body["message"]).to eq("Staff session token has expired")
+      end
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "answers 503 when Clerk's keys can't be fetched, and doesn't count it" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 1)
+      allow(ClerkStaffJwtVerifier).to receive(:verify)
+        .and_raise(ClerkStaffJwtVerifier::JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP 502)")
+
+      3.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:service_unavailable)
+        expect(response.parsed_body["code"]).to eq("staff_auth_unavailable")
+      end
+      expect(Rack::Attack.cache.store.read("#{Rack::Attack.cache.prefix}:admin_auth_failures:203.0.113.77")).to be_nil
+    end
+
+    it "doesn't count good sign-ins" do
       stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 2)
 
       5.times do
         admin_get(staff_headers(staff))
         expect(response).to have_http_status(:ok)
       end
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
     end
 
     it "keeps the Send a test throttle on Who gets emails" do
       expect(Rack::Attack.throttles.keys).to include("admin/notification_test/ip", "admin/ip")
+      expect(Rack::Attack.blocklists.keys).to be_empty
     end
   end
 

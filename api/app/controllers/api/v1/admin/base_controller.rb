@@ -37,10 +37,31 @@ module Api
             render_auth_error(:forbidden, error: "access_denied", code: "staff_deactivated",
                                           message: "Your staff account has been deactivated.")
           end
-        rescue ClerkStaffJwtVerifier::VerificationError => e
-          # Counted per IP; too many and Rack::Attack refuses the IP for a while (slice M-Q1).
-          Rack::Attack.admin_auth_failure!(request.ip) unless e.is_a?(ClerkStaffJwtVerifier::ConfigurationError)
+        rescue ClerkStaffJwtVerifier::JwksUnavailableError
+          # Clerk can't be reached: nobody's sign-in can be checked, and it's nobody's fault.
+          render_auth_error(:service_unavailable, error: "unavailable", code: "staff_auth_unavailable",
+                                                  message: "We can't check sign-ins right now. Try again in a minute.")
+        rescue ClerkStaffJwtVerifier::TokenExpiredError, ClerkStaffJwtVerifier::ConfigurationError => e
+          # An expired token is a real one that ran out; a configuration problem is ours. Neither
+          # counts as a failed sign-in.
           render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: e.message)
+        rescue ClerkStaffJwtVerifier::VerificationError => e
+          render_failed_sign_in(e.message)
+        end
+
+        # A token that doesn't verify, counted per IP (slice M-Q1). Past the limit, only requests that
+        # also fail are answered 429: a valid token from the same office IP always goes through.
+        def render_failed_sign_in(message)
+          if Rack::Attack.admin_auth_failure!(request.ip) > Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT
+            retry_after = Rack::Attack::ADMIN_AUTH_FAILURE_PERIOD.to_i
+            response.set_header("Retry-After", retry_after.to_s)
+            render json: { error: "rate_limited", code: "rate_limited",
+                           message: "Too many sign-in attempts from this connection. Please wait a few minutes and try again.",
+                           retry_after_seconds: retry_after },
+                   status: :too_many_requests
+            return
+          end
+          render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: message)
         end
 
         # Spec §3a: two-step sign-in for the whole session, on every admin request, while an Owner

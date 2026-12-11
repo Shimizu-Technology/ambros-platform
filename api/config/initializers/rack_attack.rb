@@ -40,31 +40,26 @@ class Rack::Attack
   # (start, finalize and a check per photo, plus one batch status poll a tick for all of them),
   # and several staff share one office IP, so the admin API has its own, wider per-IP budget
   # instead of the 300 baseline. It's keyed by IP only: nothing in an unverified token can be
-  # trusted to pick a bucket. Failed sign-ins on the admin API are capped much more tightly
-  # (ADMIN_AUTH_FAILURE_*, counted by Api::V1::Admin::BaseController).
+  # trusted to pick a bucket.
+  #
+  # Tokens that don't verify are counted per IP too (admin_auth_failure!, called by
+  # Api::V1::Admin::BaseController). Past ADMIN_AUTH_FAILURE_LIMIT in the period, only requests
+  # that also fail are answered 429; a valid token is never refused, so one person's bad token
+  # can't lock the rest of the office out. Expired tokens and Clerk outages aren't counted.
   ADMIN_PATH = %r{\A/api/v1/admin(?:[/.]|\z)}
   ADMIN_THROTTLE_LIMIT = positive_int_env("ADMIN_RATE_LIMIT_MAX", 1500)
   ADMIN_AUTH_FAILURE_LIMIT = positive_int_env("ADMIN_AUTH_FAILURE_LIMIT", 30)
   ADMIN_AUTH_FAILURE_PERIOD = positive_int_env("ADMIN_AUTH_FAILURE_PERIOD_SECONDS", 300).seconds
-  ADMIN_AUTH_FAILURE_BAN = positive_int_env("ADMIN_AUTH_FAILURE_BAN_SECONDS", 300).seconds
 
   def self.admin_path?(req)
     path_of(req).match?(ADMIN_PATH)
   end
 
-  # One failed admin sign-in from this IP (a token that doesn't verify). Past the limit, the IP is
-  # refused for the ban period: guessing or replaying tokens stops early, and so does the verify
-  # work each one costs.
+  # Counts one failed admin sign-in from this IP in the current period and returns the count.
   def self.admin_auth_failure!(ip)
-    return if ip.blank?
+    return 0 if ip.blank?
 
-    Allow2Ban.filter("admin_auth/#{ip}", maxretry: ADMIN_AUTH_FAILURE_LIMIT,
-                                         findtime: ADMIN_AUTH_FAILURE_PERIOD,
-                                         bantime: ADMIN_AUTH_FAILURE_BAN) { true }
-  end
-
-  def self.admin_auth_banned?(ip)
-    ip.present? && Allow2Ban.banned?("admin_auth/#{ip}")
+    cache.count("admin_auth_failures:#{ip}", ADMIN_AUTH_FAILURE_PERIOD.to_i).to_i
   end
 
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
@@ -75,10 +70,6 @@ class Rack::Attack
 
   throttle("admin/ip", limit: proc { ADMIN_THROTTLE_LIMIT }, period: 5.minutes) do |req|
     req.ip if admin_path?(req)
-  end
-
-  blocklist("admin/auth_failures") do |req|
-    admin_path?(req) && admin_auth_banned?(req.ip)
   end
 
   # Public read-only content (brands, branches, events, settings): a wider per-IP budget.
@@ -178,19 +169,6 @@ class Rack::Attack
       retry_after_seconds: retry_after
     }.to_json
 
-    [ 429, headers, [ body ] ]
-  end
-
-  # Too many failed admin sign-ins from one IP (blocklist above): the same plain 429.
-  self.blocklisted_responder = lambda do |_request|
-    retry_after = ADMIN_AUTH_FAILURE_BAN.to_i
-    headers = { "Content-Type" => "application/json; charset=utf-8", "Retry-After" => retry_after.to_s }
-    body = {
-      error: "rate_limited",
-      code: "rate_limited",
-      message: "Too many sign-in attempts from this connection. Please wait a few minutes and try again.",
-      retry_after_seconds: retry_after
-    }.to_json
     [ 429, headers, [ body ] ]
   end
 end

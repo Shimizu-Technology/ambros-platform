@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -709,7 +710,7 @@ export function PhotoPicker({
   // Leaving the form (it closes, another record opens) drops every answer still out, so an old
   // check can never clear the photo of the form that's open now.
   const onCheckingRef = useRef(onCheckingChange);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onCheckingRef.current = onCheckingChange;
   });
   useEffect(
@@ -725,7 +726,10 @@ export function PhotoPicker({
   );
   // Save waits while the photo is checked against a new rule, and while a new photo uploads.
   const holdSave = ruleCheck !== "idle" || pendingActive || newPhotoCheck?.state === "checking";
-  useEffect(() => {
+  // Told in the same commit as the change: the form's Save is let go in the render that shows the
+  // new photo, never one frame later (a passive effect left Save held for a moment after the
+  // photo filled in, which CI caught).
+  useLayoutEffect(() => {
     onCheckingRef.current?.(holdSave);
   }, [holdSave]);
   const onChangeRef = useRef(onChange);
@@ -774,6 +778,9 @@ export function PhotoPicker({
       // The rule changed under this record and photo, even while an earlier lookup was still
       // out: the photo must be checked against the new rule before the form can trust it.
       ruleCheckPendingRef.current = true;
+      // A new photo started under the old rule isn't put in under the new one (and Save stops
+      // waiting for it); the tray offers it in Photos.
+      dropPending();
     }
     const mustCheck = ruleCheckPendingRef.current && value !== null && !disabled;
     setRuleCheck(mustCheck ? "checking" : "idle");
@@ -882,10 +889,21 @@ export function PhotoPicker({
     const ticket = ++newPhotoTicketRef.current;
     setNewPhotoNote(null);
     setNewPhotoCheck({ state: "checking" });
+    // The field as the check starts: the photo goes in only if it's still the same afterwards.
+    const before = latestRef.current;
+    const valueBefore = valueRef.current;
     try {
-      const { slot: nowSlot, target: nowTarget } = latestRef.current;
-      const answer = await api.getPhotoPicker(query(nowSlot, nowTarget, id));
+      const answer = await api.getPhotoPicker(query(before.slot, before.target, id));
       if (ticket !== newPhotoTicketRef.current) return;
+      const after = latestRef.current;
+      if (
+        after.ruleKey !== before.ruleKey ||
+        after.recordId !== before.recordId ||
+        valueRef.current !== valueBefore
+      ) {
+        setNewPhotoCheck(null);
+        return;
+      }
       setNewPhotoCheck(null);
       setManage(answer.access.manage_library);
       const option = answer.options.find((o) => o.id === id) ?? null;

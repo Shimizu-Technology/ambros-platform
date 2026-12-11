@@ -56,4 +56,49 @@ describe("prepareUpload (slice M-Q1)", () => {
     expect(prepared.file).toBe(file);
     expect(close).toHaveBeenCalled();
   });
+
+  it("ends a shrink cleanly when the tray closes down, without killing the next worker", async () => {
+    vi.useFakeTimers();
+    const workers: FakeWorker[] = [];
+    class FakeWorker extends EventTarget {
+      terminated = false;
+      requests: { id: number }[] = [];
+      constructor() {
+        super();
+        workers.push(this);
+      }
+      postMessage(request: { id: number }) {
+        this.requests.push(request);
+      }
+      terminate() {
+        this.terminated = true;
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    try {
+      const { disposeShrinkWorker } = await import("./downscale");
+      const first = new File(["synthetic"], "first.jpg", { type: "image/jpeg" });
+      const firstDone = prepareUpload(first, "image/jpeg");
+      expect(workers).toHaveLength(1);
+      disposeShrinkWorker();
+      expect(workers[0]!.terminated).toBe(true);
+      expect((await firstDone).file).toBe(first);
+
+      // A new shrink inside the first one's 5 seconds runs on a new worker, which the first
+      // one's timer never ends.
+      const second = new File(["synthetic"], "second.jpg", { type: "image/jpeg" });
+      const secondDone = prepareUpload(second, "image/jpeg");
+      expect(workers).toHaveLength(2);
+      const id = workers[1]!.requests[0]!.id;
+      workers[1]!.dispatchEvent(new MessageEvent("message", { data: { id, keep: true } }));
+      expect((await secondDone).file).toBe(second);
+      // Past the first shrink's 5 seconds: its timer is gone, so the new worker lives on.
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(workers[1]!.terminated).toBe(false);
+      disposeShrinkWorker();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

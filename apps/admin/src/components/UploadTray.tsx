@@ -12,6 +12,7 @@ import { cx } from "../ui/cx";
 
 /** One photo's state in plain words (the percent is shown beside it, never announced). */
 export function uploadStatusText(item: UploadItem): string {
+  if (item.paused && !isFinished(item.status)) return "Sign in again to keep uploading";
   switch (item.status) {
     case "waiting":
       return "Waiting";
@@ -218,7 +219,9 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
                       {item.status === "sending" && (
                         <span aria-hidden="true"> {Math.round(item.progress * 100)}%</span>
                       )}
-                      {item.message && item.status !== "stopped" ? `: ${item.message}` : ""}
+                      {item.message && item.status !== "stopped" && !item.paused
+                        ? `: ${item.message}`
+                        : ""}
                     </p>
                     {item.status === "sending" && (
                       <div
@@ -255,7 +258,8 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
                         </Button>
                       )}
                       {((item.status === "failed" && item.retryable) ||
-                        item.status === "stopped") && (
+                        item.status === "stopped" ||
+                        (item.paused && !isFinished(item.status))) && (
                         <Button
                           variant="secondary"
                           onClick={() => queue.retry(item.key)}

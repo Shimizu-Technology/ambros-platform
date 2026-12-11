@@ -53,4 +53,22 @@ RSpec.describe ClerkStaffJwtVerifier do
 
     expect(fetches.size).to eq(2)
   end
+
+  it "says an expired token has expired (a separate error, so it isn't counted as a guess)" do
+    verify(build_staff_jwt(sub: "user_synthetic"))
+    expired = build_staff_jwt(sub: "user_synthetic", iat: 2.hours.ago.to_i, exp: 1.hour.ago.to_i)
+    expect { verify(expired) }.to raise_error(described_class::TokenExpiredError)
+  end
+
+  it "reports an outage at Clerk as unavailable, not as a bad token" do
+    described_class.reset_cache!
+    failing = Net::HTTPBadGateway.new("1.1", "502", "Bad Gateway")
+    allow_any_instance_of(Net::HTTP).to receive(:get).and_return(failing)
+    expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+      .to raise_error(described_class::JwksUnavailableError, /HTTP 502/)
+
+    allow_any_instance_of(Net::HTTP).to receive(:get).and_raise(Timeout::Error)
+    expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+      .to raise_error(described_class::JwksUnavailableError)
+  end
 end

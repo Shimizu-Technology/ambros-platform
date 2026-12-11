@@ -688,7 +688,7 @@ describe("PhotoPicker review fixes (Gemini and CodeRabbit on #80)", () => {
     fireEvent.click(within(failed).getByRole("button", { name: "Check again" }));
     expect(await screen.findByTestId("photo-picker-cleared")).toBeTruthy();
     expect(onChange).toHaveBeenLastCalledWith(null);
-    expect(checking).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(checking).toHaveBeenLastCalledWith(false));
   });
 
   it("checks against a rule changed while the first lookup was still out", async () => {
@@ -1686,5 +1686,111 @@ describe("PhotoPicker field: the record or rule changes mid-upload (slice M-Q1 r
     expect(pending.textContent).toContain("waiting for its answers");
     fireEvent.click(within(pending).getByRole("button", { name: "Answer questions" }));
     expect(await screen.findByTestId("media-upload-dialog")).toBeTruthy();
+  });
+});
+
+describe("PhotoPicker field: a rule change releases a new photo (slice M-Q1 review 2)", () => {
+  function EventForm({
+    api,
+    onChange,
+    onHold,
+  }: {
+    api: AdminApiClient;
+    onChange: (id: number | null) => void;
+    onHold: (held: boolean) => void;
+  }) {
+    const [adults, setAdults] = useState(true);
+    const [value, setValue] = useState<number | null>(null);
+    return (
+      <>
+        <PhotoPicker
+          api={api}
+          slot={adults ? "event_21" : "event"}
+          label="Event photo"
+          value={value}
+          recordKey="new"
+          onCheckingChange={onHold}
+          onChange={(id) => {
+            setValue(id);
+            onChange(id);
+          }}
+        />
+        <button type="button" onClick={() => setAdults(false)}>
+          All ages
+        </button>
+      </>
+    );
+  }
+
+  function answerAll(upload: HTMLElement) {
+    fireEvent.change(
+      within(upload).getByLabelText("Describe the photo for people who can't see it"),
+      { target: { value: "Synthetic tasting" } },
+    );
+    if (within(upload).queryByRole("radiogroup", { name: "Which website is this photo for?" })) {
+      answer("Which website is this photo for?", "Ambros", upload);
+    }
+    if (
+      within(upload).queryByRole("radiogroup", {
+        name: "Is this an old photo for the history pages?",
+      })
+    ) {
+      answer("Is this an old photo for the history pages?", "No", upload);
+    }
+    answer("Does this photo show alcohol?", "No", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Are there people in the photo?", "No people", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+  }
+
+  async function startUpload() {
+    fireEvent.click(screen.getByTestId("photo-picker-choose"));
+    const picker = await screen.findByTestId("photo-picker-dialog");
+    await within(picker).findByTestId("photo-picker-grid");
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["synthetic"], "tasting.jpg", { type: "image/jpeg" })] },
+    });
+    return upload;
+  }
+
+  it("fills nothing when the event goes all ages while the new photo's check is out, and lets Save go", async () => {
+    const check = deferred<ReturnType<typeof pickerResponse>>();
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) =>
+        query.includeId === 50 ? check.promise : pickerResponse([HARBOR], query.slot),
+      ),
+    );
+    const onChange = vi.fn();
+    const onHold = vi.fn();
+    render(<EventForm api={api} onChange={onChange} onHold={onHold} />);
+    const upload = await startUpload();
+    answerAll(upload);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await screen.findByTestId("photo-picker-checking-upload");
+    expect(onHold).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "All ages" }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-checking-upload")).toBeNull());
+    await waitFor(() => expect(onHold).toHaveBeenLastCalledWith(false));
+    check.resolve(
+      pickerResponse([pickerOption(50, { alt_text: "Synthetic tasting" })], "event_21"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("photo-picker-current").textContent).toBe("No photo");
+  });
+
+  it("releases Save when the rule changes while the photo waits for its answers", async () => {
+    const api = makeApi();
+    const onHold = vi.fn();
+    render(<EventForm api={api} onChange={vi.fn()} onHold={onHold} />);
+    const upload = await startUpload();
+    fireEvent.click(within(upload).getByRole("button", { name: "Answer later" }));
+    await screen.findByTestId("photo-picker-pending");
+    await waitFor(() => expect(onHold).toHaveBeenLastCalledWith(true));
+    fireEvent.click(screen.getByRole("button", { name: "All ages" }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-pending")).toBeNull());
+    await waitFor(() => expect(onHold).toHaveBeenLastCalledWith(false));
   });
 });

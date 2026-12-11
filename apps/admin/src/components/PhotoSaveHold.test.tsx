@@ -205,6 +205,7 @@ describe("forms wait for a new photo before Save (slice M-Q1 review)", () => {
         "Synthetic new photo",
       ),
     );
+    // Let go in the same render that shows the new photo.
     expect(publish.disabled).toBe(false);
     expect(screen.queryByTestId("photo-save-hold")).toBeNull();
   });

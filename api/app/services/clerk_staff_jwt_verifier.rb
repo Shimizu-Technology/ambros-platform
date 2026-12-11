@@ -7,6 +7,10 @@ class ClerkStaffJwtVerifier
   class VerificationError < StandardError; end
   class InvalidLaneError < VerificationError; end
   class ConfigurationError < VerificationError; end
+  # The token was real but has run out (Clerk re-issues one every minute): not a guess.
+  class TokenExpiredError < VerificationError; end
+  # Clerk's key set couldn't be fetched (an outage, a timeout): nobody's token can be checked.
+  class JwksUnavailableError < VerificationError; end
 
   VerifiedToken = Data.define(:subject, :email, :email_verified, :mfa_verified, :claims) do
     def mfa_verified?
@@ -75,7 +79,7 @@ class ClerkStaffJwtVerifier
         claims: payload
       )
     rescue JWT::ExpiredSignature
-      raise VerificationError, "Staff session token has expired"
+      raise TokenExpiredError, "Staff session token has expired"
     rescue JWT::InvalidIssuerError
       raise VerificationError, "Staff session token issuer is invalid"
     rescue JWT::InvalidAudError
@@ -111,15 +115,16 @@ class ClerkStaffJwtVerifier
 
         response = http.get(uri.request_uri)
         unless response.is_a?(Net::HTTPSuccess)
-          raise VerificationError, "Unable to fetch Clerk JWKS (HTTP #{response.code})"
+          raise JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP #{response.code})"
         end
 
         @cached_jwks = JWT::JWK::Set.new(JSON.parse(response.body))
         @cached_at = Time.current
         @cached_jwks
       end
-    rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED => e
-      raise VerificationError, "Unable to verify Clerk JWKS: #{e.message}"
+    rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET,
+           Errno::EHOSTUNREACH, OpenSSL::SSL::SSLError, EOFError => e
+      raise JwksUnavailableError, "Unable to verify Clerk JWKS: #{e.message}"
     end
 
     def validate_lane!(payload)

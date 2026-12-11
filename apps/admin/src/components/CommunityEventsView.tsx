@@ -1082,6 +1082,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           >
             Cancel
           </button>
+          <PhotoSaveHoldNote holding={eventPhotoChecking} />
           <button
             type="submit"
             disabled={saving || eventPhotoChecking}

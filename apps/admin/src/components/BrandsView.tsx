@@ -31,6 +31,7 @@ import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 import { ScreenHeader } from "./ScreenHeader";
 
 interface BrandsViewProps {
@@ -528,6 +529,7 @@ function BrandEditorForm({
         >
           Cancel
         </button>
+        <PhotoSaveHoldNote holding={photosChecking} />
         <button
           type="submit"
           disabled={saving || photosChecking}

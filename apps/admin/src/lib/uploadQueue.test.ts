@@ -3,7 +3,12 @@ import { AdminApiError, UPLOAD_ABORTED_CODE, type AdminApiClient } from "./api";
 import { canStop, isUnsent, UploadQueue, type UploadAnswers } from "./uploadQueue";
 import type { LibraryPhoto, MediaUploadPollResponse } from "../types/admin";
 
+/** Every queue a test made, ended after it so no poll timer leaks into the next test. */
+const made: UploadQueue[] = [];
+
 afterEach(() => {
+  made.splice(0).forEach((queue) => queue.dispose());
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -105,7 +110,14 @@ function file(name = "dock.jpg") {
 }
 
 function makeQueue(api: AdminApiClient, options = {}) {
-  return new UploadQueue(api, { pollMs: 1, maxPollMs: 1, prepare: sendAsChosen, ...options });
+  const queue = new UploadQueue(api, {
+    pollMs: 1,
+    maxPollMs: 1,
+    prepare: sendAsChosen,
+    ...options,
+  });
+  made.push(queue);
+  return queue;
 }
 
 function itemsOf(queue: UploadQueue) {
@@ -320,7 +332,7 @@ describe("UploadQueue (slice M-Q1)", () => {
     expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
   });
 
-  it("reports a refused file without Retry, and a lost sign-in without asking forever", async () => {
+  it("reports a refused file without Retry, a lost sign-in by holding, and lost access for good", async () => {
     const { api, statuses } = makeApi();
     const queue = makeQueue(api);
     const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
@@ -334,6 +346,7 @@ describe("UploadQueue (slice M-Q1)", () => {
       message: "This file isn't a photo we can use.",
     });
 
+    // A sign-in that ran out: the server still has the photo, so it's held, not lost.
     api.getMediaUploads.mockRejectedValue(
       new AdminApiError({
         status: 401,
@@ -342,10 +355,20 @@ describe("UploadQueue (slice M-Q1)", () => {
         message: "",
       }),
     );
-    await vi.waitFor(() => expect(itemsOf(queue)[1]!.status).toBe("failed"));
-    expect(itemsOf(queue)[1]!.message).toBe(
-      "We couldn't check on this photo. Look for it in Photos in a minute.",
+    await vi.waitFor(() => expect(itemsOf(queue)[1]!.paused).toBe(true));
+    expect(itemsOf(queue)[1]!.status).toBe("processing");
+
+    // Access taken away (403): asking again can't help.
+    api.getMediaUploads.mockRejectedValue(
+      new AdminApiError({
+        status: 403,
+        error: "forbidden",
+        code: "insufficient_permission",
+        message: "",
+      }),
     );
+    await vi.waitFor(() => expect(itemsOf(queue)[1]!.status).toBe("failed"));
+    expect(itemsOf(queue)[1]!.retryable).toBe(false);
     const calls = api.getMediaUploads.mock.calls.length;
     await tick(20);
     expect(api.getMediaUploads.mock.calls.length).toBe(calls);
@@ -521,5 +544,108 @@ describe("UploadQueue (slice M-Q1)", () => {
     expect(revoke).toHaveBeenCalledWith("blob:preview");
     expect(itemsOf(queue)[0]!.previewUrl).toBeNull();
     vi.unstubAllGlobals();
+  });
+
+  it("sends one request, not thirty, when the sign-in has run out, and carries on once it works", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { api } = makeApi();
+      const expired = new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "invalid_staff_token",
+        message: "Staff session token has expired",
+      });
+      const working = api.startMediaUpload.getMockImplementation()!;
+      api.startMediaUpload.mockImplementation(async () => {
+        throw expired;
+      });
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const files = Array.from({ length: 30 }, (_, n) => file(`photo-${n}.jpg`));
+      queue.addFiles(batch, files);
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.paused)).toBe(true));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+      expect(itemsOf(queue).every((i) => i.status === "waiting")).toBe(true);
+      expect(itemsOf(queue)[0]!.message).toBe("Sign in again to keep uploading.");
+
+      // Signed in again: the next try works, and the rest carry on.
+      api.startMediaUpload.mockImplementation(working);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      expect(itemsOf(queue).some((i) => i.paused)).toBe(false);
+      expect(api.startMediaUpload).toHaveBeenCalledTimes(31);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds answers on a 401 at finalize and sends them once Retry works", async () => {
+    const { api } = makeApi();
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "invalid_staff_token",
+        message: "",
+      }),
+    );
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.paused).toBe(true));
+    expect(itemsOf(queue)[0]!.status).toBe("sent");
+    queue.retry(added[0]!);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+    expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks about each photo with the client of the sign-in it started with", async () => {
+    const first = makeApi();
+    const second = makeApi();
+    const queue = makeQueue(first.api);
+    const one = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const a = queue.addFiles(one, [file("a.jpg")]).added[0]!;
+    queue.answer(one, { [a]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    queue.setApi(second.api);
+    const two = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const b = queue.addFiles(two, [file("b.jpg")]).added[0]!;
+    queue.answer(two, { [b]: ANSWERS });
+    await vi.waitFor(() =>
+      expect(itemsOf(queue).every((i) => i.status === "processing")).toBe(true),
+    );
+    await vi.waitFor(() => expect(second.api.getMediaUploads).toHaveBeenCalled());
+    await vi.waitFor(() => expect(first.api.getMediaUploads).toHaveBeenCalled());
+    for (const call of first.api.getMediaUploads.mock.calls) expect(call[0]).toEqual(["up-1"]);
+    for (const call of second.api.getMediaUploads.mock.calls) expect(call[0]).toEqual(["up-1"]);
+    expect(first.api.startMediaUpload).toHaveBeenCalledTimes(1);
+    expect(second.api.startMediaUpload).toHaveBeenCalledTimes(1);
+    first.statuses.set("up-1", "ready");
+    second.statuses.set("up-1", "ready");
+    await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "ready")).toBe(true));
+  });
+
+  it("offers no Retry when the API refuses the photo itself at the start", async () => {
+    const { api } = makeApi();
+    api.startMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 422,
+        error: "validation_failed",
+        code: "invalid_upload",
+        message: "Photos can be up to 25 MB.",
+      }),
+    );
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    queue.addFiles(batch, [file()]);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("failed"));
+    expect(itemsOf(queue)[0]).toMatchObject({
+      retryable: false,
+      message: "Photos can be up to 25 MB.",
+    });
   });
 });

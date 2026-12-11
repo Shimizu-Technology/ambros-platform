@@ -28,6 +28,8 @@ type Outcome = { keep: true } | { blob: Blob; type: "image/jpeg" | "image/png" }
 let worker: Worker | null = null;
 let workerBroken = false;
 let nextRequest = 0;
+/** The shrink in flight, so the tray closing down can end it cleanly. */
+let inFlight: { end: (reason: string) => void } | null = null;
 
 function workerSupported(): boolean {
   return !workerBroken && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined";
@@ -40,15 +42,28 @@ function getWorker(): Worker {
   return worker;
 }
 
-/** Drops the worker (it timed out or broke); the next photo starts a fresh one. */
-function dropWorker() {
-  worker?.terminate();
+/**
+ * Drops `target` (it timed out or broke); the next photo starts a fresh one. Only that worker:
+ * a late timer from an earlier one never ends a newer worker busy with another photo.
+ */
+function dropWorker(target: Worker | null) {
+  if (!target || worker !== target) {
+    target?.terminate();
+    return;
+  }
+  target.terminate();
   worker = null;
 }
 
-/** Ends the shrinking worker (the upload tray was closed down); a later photo starts a new one. */
+/**
+ * Ends the shrinking worker (the upload tray was closed down): the shrink in flight stops (its
+ * photo would go up as chosen) and its timer is cleared, so it can't end the next worker. The
+ * worker isn't marked broken; a later photo starts a new one.
+ */
 export function disposeShrinkWorker() {
-  dropWorker();
+  inFlight?.end("disposed");
+  inFlight = null;
+  dropWorker(worker);
 }
 
 function inWorker(file: File, contentType: string, timeoutMs: number): Promise<Outcome> {
@@ -64,7 +79,7 @@ function inWorker(file: File, contentType: string, timeoutMs: number): Promise<O
     const id = ++nextRequest;
     const timer = window.setTimeout(() => {
       cleanup();
-      dropWorker();
+      dropWorker(current);
       reject(new Error("timeout"));
     }, timeoutMs);
     const onMessage = (event: MessageEvent<ShrinkResponse>) => {
@@ -77,17 +92,25 @@ function inWorker(file: File, contentType: string, timeoutMs: number): Promise<O
     };
     const onError = (event: Event) => {
       cleanup();
-      dropWorker();
+      dropWorker(current);
       // A worker that can't even start (an old browser) isn't tried again this visit.
       workerBroken = true;
       event.preventDefault?.();
       reject(new Error("worker error"));
     };
+    const mine = {
+      end: (reason: string) => {
+        cleanup();
+        reject(new Error(reason));
+      },
+    };
     function cleanup() {
       window.clearTimeout(timer);
       current.removeEventListener("message", onMessage);
       current.removeEventListener("error", onError);
+      if (inFlight === mine) inFlight = null;
     }
+    inFlight = mine;
     current.addEventListener("message", onMessage);
     current.addEventListener("error", onError);
     const request: ShrinkRequest = { id, file, contentType };
@@ -197,8 +220,14 @@ export async function prepareUpload(
       try {
         outcome = await inWorker(file, contentType, timeoutMs);
       } catch (error) {
-        // Too slow: the page would be no faster. Anything else: try on the page once.
-        if (error instanceof Error && error.message === "timeout") return original;
+        // Too slow (the page would be no faster), or the tray closed down: send it as chosen.
+        // Anything else: try on the page once.
+        if (
+          error instanceof Error &&
+          (error.message === "timeout" || error.message === "disposed")
+        ) {
+          return original;
+        }
         outcome = null;
       }
     }

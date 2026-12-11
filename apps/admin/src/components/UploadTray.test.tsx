@@ -27,6 +27,7 @@ function item(overrides: Partial<UploadItem> = {}): UploadItem {
     keepInPhotos: false,
     photo: null,
     claimed: false,
+    paused: false,
     ...overrides,
   };
 }
@@ -86,6 +87,9 @@ describe("UploadTray (slice M-Q1)", () => {
     expect(uploadStatusText(item({ status: "failed" }))).toBe("Didn't upload");
     expect(uploadStatusText(item({ status: "failed", retryable: false }))).toBe("Couldn't be used");
     expect(uploadStatusText(item({ status: "stopped" }))).toBe("Stopped");
+    expect(uploadStatusText(item({ status: "sending", paused: true }))).toBe(
+      "Sign in again to keep uploading",
+    );
   });
 
   it("sums the batch up in one line that never changes with the percent", () => {
