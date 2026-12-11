@@ -229,6 +229,12 @@ describe("promotion review fixes", () => {
     expect(lookupPromotion).toHaveBeenCalledWith("synthetic-summer");
     expect(notice.textContent).toContain("Synthetic Summer Flyaway");
     expect(notice.textContent).toContain("This promotion ended on Tue, Dec 1.");
+    // Not indexed while it says it ended; the tag goes when the sheet closes.
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "See what’s on now" }));
+    await waitFor(() => expect(document.head.querySelector('meta[name="robots"]')).toBeNull());
   });
 
   for (const [label, getPromotions] of [

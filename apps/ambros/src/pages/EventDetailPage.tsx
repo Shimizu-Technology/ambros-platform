@@ -6,6 +6,7 @@ import {
   formatEventSchedule,
   type PublicEventDetailResponse,
 } from "../lib/communityEvents";
+import { applyNoindex } from "../lib/noindex";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -82,6 +83,12 @@ export function EventDetailPage({
   }, [detail]);
 
   usePageTitle(notFound ? "Event not found" : null);
+
+  // A not-found page isn't something to index; the page's own robots tag comes back after.
+  useEffect(() => {
+    if (!notFound) return undefined;
+    return applyNoindex(document);
+  }, [notFound]);
 
   if (loading) {
     return (

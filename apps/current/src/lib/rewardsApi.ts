@@ -18,7 +18,6 @@
  * drop it from the body and from sessionStorage.
  */
 import { getApiBaseUrl } from "./config";
-import { markPaused } from "./memberNotices";
 
 export interface ConsumerSummary {
   public_reference: string;
@@ -28,6 +27,8 @@ export interface ConsumerSummary {
   sms_marketing_opt_in: boolean;
   /** The member's ledger balance from `/me`; null when the response didn't carry one (verify). */
   points_balance: number | null;
+  /** When staff last unpaused this account (slice M5), or null. The app says so once. */
+  reopened_at?: string | null;
 }
 
 export interface OtpSent {
@@ -357,10 +358,8 @@ export function createRewardsApi(
       payload = null;
     }
     if (!response.ok) {
-      const code = errorCodeFor(response.status, (payload as { code?: unknown } | null)?.code);
-      // Remembered so the app can say "Your account is open again" once staff unpause it.
-      if (code === "account_suspended") markPaused();
-      throw new RewardsApiError(code, response.status);
+      const code = (payload as { code?: unknown } | null)?.code;
+      throw new RewardsApiError(errorCodeFor(response.status, code), response.status);
     }
     return payload as T;
   }
@@ -377,6 +376,7 @@ export function createRewardsApi(
     age_verified: c.age_verified,
     sms_marketing_opt_in: c.sms_marketing_opt_in,
     points_balance: typeof balance === "number" ? balance : null,
+    reopened_at: typeof c.reopened_at === "string" ? c.reopened_at : null,
   });
 
   /** The member and balance. Session-bound: an expired access token is refreshed and retried. */

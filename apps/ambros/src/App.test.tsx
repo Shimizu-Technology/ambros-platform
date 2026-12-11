@@ -912,6 +912,30 @@ describe("apps/ambros flagship shell & routes", () => {
     ).toBe("/events/synthetic-open-derby-2027");
   });
 
+  it("marks a not-found event page noindex, and puts the page's robots tag back after", async () => {
+    document.head.innerHTML = '<meta name="robots" content="index,follow">';
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={["/events/synthetic-missing"]}>
+          <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+        </MemoryRouter>,
+      );
+      await screen.findByText("Event not found.");
+      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+        "noindex",
+      );
+      unmount();
+      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+        "index,follow",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      document.head.innerHTML = "";
+    }
+  });
+
   it("links an ended event with no next one back to upcoming events", async () => {
     renderAtRoute("/events/synthetic-open-derby", {
       initialEventDetail: {

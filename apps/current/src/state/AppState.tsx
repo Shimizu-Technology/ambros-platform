@@ -29,10 +29,11 @@ import {
   createRewardsApi,
   RewardsApiError,
   tokenStore,
+  type ApiHistoryRow,
   type ConsumerSummary,
   type RewardsApi,
 } from "../lib/rewardsApi";
-import { REOPENED_NOTICE, takeHistoryNotice, takeReopened } from "../lib/memberNotices";
+import { commitNotice, previewNotice, type PendingNotice } from "../lib/memberNotices";
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 
 export interface PickupOrder {
@@ -165,6 +166,8 @@ interface AppStateValue {
   heldCounts: Record<string, number>;
   /** One-time status notice for the signed-in member (slice M5), or null. */
   notice: string | null;
+  /** The notice is on screen: record it as seen for this member on this device. */
+  noticeShown: () => void;
   dismissNotice: () => void;
   dropOverride: DropPhase | null;
   setDropOverride: (phase: DropPhase | null) => void;
@@ -223,7 +226,7 @@ export function AppStateProvider({
   // The member's own pickups and entries from the server (live members), mapped to orders below
   // once the catalog is in.
   const [serverRedemptions, setServerRedemptions] = useState<MemberRedemption[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<PendingNotice | null>(null);
   const [dropOverride, setDropOverride] = useState<DropPhase | null>(initialDropOverride);
 
   // Each balance write bumps this, so a `/me` response that left before a claim can't roll the
@@ -396,30 +399,35 @@ export function AppStateProvider({
   }, [liveAccountRef, clients, ordersAttempt]);
 
   // Once per sign-in or app open: anything that changed without the member (a missed or expired
-  // pickup, a staff cancel or adjustment, a lifted pause) shows once as a notice.
+  // pickup, a staff cancel or adjustment, staff unpausing the account) shows once as a notice. This
+  // only previews; the device records it as seen once MemberNotice has it on screen.
+  const reopenedAt =
+    session.status === "member" && session.kind === "live"
+      ? (session.account.reopened_at ?? null)
+      : null;
   useEffect(() => {
     if (!liveAccountRef) return;
     let cancelled = false;
     const generation = sessionGen.current;
-    const reopened = takeReopened();
-    const show = (fromHistory: string | null) => {
-      if (cancelled || sessionGen.current !== generation) return;
-      const text = [reopened ? REOPENED_NOTICE : null, fromHistory].filter(Boolean).join(" ");
-      if (text) setNotice(text);
+    const current = () => !cancelled && sessionGen.current === generation;
+    const show = (rows: ApiHistoryRow[]) => {
+      if (!current()) return;
+      const pending = previewNotice(liveAccountRef, rows, reopenedAt);
+      if (pending) setNotice(pending);
     };
     const listHistory = clients.pickup.listHistory;
     if (clients.pickup.source !== "live" || !listHistory) {
-      show(null);
+      show([]);
       return;
     }
     listHistory().then(
-      (page) => show(takeHistoryNotice(liveAccountRef, page.rows)),
-      () => show(null),
+      (page) => show(page.rows),
+      () => show([]),
     );
     return () => {
       cancelled = true;
     };
-  }, [liveAccountRef, clients]);
+  }, [liveAccountRef, reopenedAt, clients]);
 
   // Stock changes with every booking and cancel: re-read the catalog quietly (no loading state).
   const refreshCatalogNow = useCallback(() => {
@@ -654,7 +662,11 @@ export function AppStateProvider({
       addOrder: (order) => setOrders((prev) => [order, ...prev]),
       entries: mergeEntries(entries, serverRedemptions),
       heldCounts: heldCounts(orders, serverRedemptions, mergeEntries(entries, serverRedemptions)),
-      notice,
+      // Only the signed-in member's own notice ever shows.
+      notice: notice && notice.memberRef === liveAccountRef ? notice.text : null,
+      noticeShown: () => {
+        if (notice && notice.memberRef === liveAccountRef) commitNotice(notice);
+      },
       dismissNotice: () => setNotice(null),
       addEntries: (itemId, n, code) =>
         setEntries((prev) =>
@@ -683,6 +695,7 @@ export function AppStateProvider({
     entries,
     serverRedemptions,
     notice,
+    liveAccountRef,
     ordersStatus,
     refreshCatalogNow,
     balanceStale,

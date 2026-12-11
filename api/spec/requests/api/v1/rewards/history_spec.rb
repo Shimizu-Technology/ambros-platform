@@ -4,6 +4,7 @@ require "rails_helper"
 RSpec.describe "GET /api/v1/rewards/history", type: :request do
   let!(:store) { shop_store!(slug: "spec-history-store") }
   let!(:towel) { shop_item!(slug: "spec-history-towel", points: 40, stock: 5) }
+  let!(:drawing) { shop_item!(slug: "spec-history-drawing", kind: "raffle", points: 5, stock: 1, draw_at: 10.days.from_now) }
   let!(:member) { create_active_member!(demo_phone(41)) }
   let!(:other) { create_active_member!(demo_phone(42)) }
   let(:staff) { staff_with_roles!("owner") }
@@ -91,19 +92,65 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     expect(second["history"].pluck("id") & first["history"].pluck("id")).to be_empty
     expect(second["history_next"]).to be_nil
 
-    history({ before: "abc" })
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(response.parsed_body["code"]).to eq("invalid_cursor")
+    %w[abc 0 -1 99999999999999999999 1.5].each do |bad|
+      history({ before: bad })
+      expect(response).to have_http_status(:unprocessable_content), "cursor #{bad}: #{response.status}"
+      expect(response.parsed_body["code"]).to eq("invalid_cursor")
+    end
+  end
+
+  it "never reaches another member's rows, even with their cursor" do
+    grant_points!(member, 10)
+    grant_points!(other, 20)
+    grant_points!(other, 30)
+    others = RewardLedgerEntry.where(consumer_account_id: other.id).order(:id).pluck(:id)
+
+    history({ before: (others.last + 1).to_s })
+    rows = response.parsed_body["history"]
+    expect(rows.pluck("points")).to eq([ 10 ])
+    expect(rows.pluck("id") & others).to be_empty
+
+    history({ before: others.first.to_s })
+    expect(response.parsed_body["history"].pluck("id") & others).to be_empty
+  end
+
+  it "words picked-up and missed pickups and drawing entries" do
+    grant_points!(member, 200)
+    collected = book(member)
+    RewardPickupDesk.fulfill!(redemption: collected, staff_user: staff, action_key: "spec-history-fulfil", id_checked: true)
+    missed = book(member)
+    RewardPickupDesk.no_show!(redemption: missed, staff_user: staff, action_key: "spec-history-noshow", override_window: true)
+    RewardRedemptionCreator.call(account: member, item_ref: drawing.slug, entries: 3)
+
+    history
+    rows = response.parsed_body["history"]
+    expect(rows[0]).to include("title" => "3 entries in the #{drawing.title} drawing", "points" => -15, "notice" => nil)
+    no_show_refund = rows.find { |r| r["kind"] == "redemption_refund" }
+    expect(no_show_refund["detail"]).to start_with("Missed: points returned")
+    expect(no_show_refund["notice"]).to eq("You missed your #{towel.title} pickup. 40 points are back.")
+    picked = rows.find { |r| r["title"] == "#{towel.title} pickup #{collected.confirmation_code}" }
+    expect(picked["detail"]).to start_with("Picked up ")
+    expect(picked["detail"]).to end_with(" at #{store.name}")
+    expect(response.body).not_to include(staff.full_name)
   end
 
   it "needs a member token, and a paused or closed member gets the auth error" do
     history(as: json_headers)
     expect(response).to have_http_status(:unauthorized)
+    expect(response.headers["Cache-Control"]).to include("no-store")
 
     token = member_access_token(member)
     AdminMemberActions.suspend!(account: member, staff_user: staff, reason: "Synthetic pause", cancel_pickups: false)
     history(as: json_headers(bearer(token)))
-    expect(response.status).to be_in([ 401, 403 ])
+    expect(response).to have_http_status(:unauthorized)
+
+    # Unpausing stamps reopened_at, which only this member's /me carries (the app says so once).
+    expect(member.reload.reopened_at).to be_nil
+    AdminMemberActions.unsuspend!(account: member, staff_user: staff)
+    get "/api/v1/rewards/me", headers: json_headers(bearer(member_access_token(member)))
+    expect(response.parsed_body.dig("consumer", "reopened_at")).to eq(member.reload.reopened_at.iso8601)
+    get "/api/v1/rewards/me", headers: json_headers(bearer(member_access_token(other)))
+    expect(response.parsed_body.dig("consumer", "reopened_at")).to be_nil
 
     closing = other
     other_token = member_access_token(closing)

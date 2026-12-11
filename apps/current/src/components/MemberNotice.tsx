@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useAppState } from "../state/AppState";
 
 /**
@@ -5,7 +6,11 @@ import { useAppState } from "../state/AppState";
  * pickup expired. 40 points are back."). Shown once under the header until they tap OK.
  */
 export function MemberNotice() {
-  const { notice, dismissNotice } = useAppState();
+  const { notice, noticeShown, dismissNotice } = useAppState();
+  // Seen once it's on screen, not when it was loaded (a cancelled load never counts).
+  useEffect(() => {
+    if (notice) noticeShown();
+  }, [notice, noticeShown]);
   if (!notice) return null;
   return (
     <div className="mnotice" role="status" data-testid="member-notice">

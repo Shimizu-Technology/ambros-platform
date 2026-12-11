@@ -5,13 +5,18 @@ module Api
       # (slice M5), newest first, PER_PAGE rows at a time. A paused or closed member gets the
       # usual auth error from authenticate_consumer!.
       class HistoryController < BaseController
+        # Ledger ids are bigint; a longer cursor is malformed, not a database error.
+        MAX_ID = (2**63) - 1
+
+        # Prepended, so a 401 from sign-in carries no-store too.
+        prepend_before_action :no_store
         before_action :authenticate_consumer!
-        before_action :no_store
 
         def index
           before = nil
           if params[:before].present?
             before = StaffAbility.strict_id(params[:before].to_s)
+            before = nil if before && before > MAX_ID
             if before.nil?
               render json: { error: "validation_failed", code: "invalid_cursor", message: "That page is out of date. Refresh and try again." },
                      status: :unprocessable_content

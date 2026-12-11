@@ -93,6 +93,15 @@ RSpec.describe "Current Guam promotions", type: :request do
       expect(ended["ends_at"]).to be_present
       expect(ended).not_to have_key("official_rules_markdown")
       expect(ended).not_to have_key("sase_amoe_instructions")
+
+      # Ended still means public first: a hidden one, or a sample in production, stays not found.
+      create_promotion!(brands: [ lager ], slug: "spec-ended-hidden", starts_at: 10.days.ago, ends_at: 1.day.ago, active: false)
+      create_promotion!(brands: [ lager ], slug: "spec-ended-sample", starts_at: 10.days.ago, ends_at: 1.day.ago, is_sample: true)
+      get "/api/v1/public/promotions/spec-ended-hidden"
+      expect(response).to have_http_status(:not_found)
+      allow(PlatformMode).to receive(:current).and_return("production")
+      get "/api/v1/public/promotions/spec-ended-sample"
+      expect(response).to have_http_status(:not_found)
     end
 
     it "lists a running promotion even when more scheduled ones than the feed limit start later" do

@@ -957,6 +957,7 @@ CREATE TABLE public.consumer_accounts (
     suspended_at timestamp(6) without time zone,
     suspended_reason text,
     suspended_by_staff_user_id bigint,
+    reopened_at timestamp(6) without time zone,
     CONSTRAINT consumer_accounts_active_requires_verified_phone CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false)))),
     CONSTRAINT consumer_accounts_open_requires_phone CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL))),
@@ -6627,6 +6628,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211270100'),
 ('20261211270000'),
 ('20261211250200'),
 ('20261211250100'),

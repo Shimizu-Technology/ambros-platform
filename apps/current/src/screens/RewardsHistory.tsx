@@ -22,6 +22,17 @@ export function RewardsHistory() {
   const [more, setMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const read = useRef(0);
+  const [shownFor, setShownFor] = useState(member);
+
+  // A different member (or none): nothing of the last member's stays. Reads still in flight for
+  // them are ignored (each read and the cleanup below move `read`). The screen also keys this
+  // list by member, so it remounts.
+  if (shownFor !== member) {
+    setShownFor(member);
+    setRows([]);
+    setNext(null);
+    setStatus("loading");
+  }
 
   useEffect(() => {
     if (!member || !listHistory || app.clients.pickup.source !== "live") return;
@@ -40,6 +51,9 @@ export function RewardsHistory() {
         setStatus("error");
       },
     );
+    return () => {
+      read.current += 1;
+    };
     // app.points: a new ledger row changes the balance, so the list re-reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [member, listHistory, app.points, attempt]);

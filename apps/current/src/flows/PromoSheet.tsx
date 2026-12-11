@@ -11,6 +11,7 @@ import {
   sharePromotion,
   type ShareOutcome,
 } from "../lib/promoShare";
+import { applyNoindex } from "../lib/noindex";
 import { dropWhenLong, weekdayMonthDay } from "../lib/time";
 
 const ELIGIBILITY = "Rewards are for Guam residents 21 and older.";
@@ -148,8 +149,13 @@ export function PromoNotRunningSheet({
   state: "ended" | "scheduled";
   at: string;
 }) {
-  const { close } = useSheet();
+  const { close, isOpen } = useSheet();
   const when = weekdayMonthDay(Date.parse(at));
+  // An ended promotion's link shouldn't be indexed while it says so.
+  useEffect(() => {
+    if (typeof document === "undefined" || !isOpen || state !== "ended") return undefined;
+    return applyNoindex(document);
+  }, [isOpen, state]);
   return (
     <div data-testid="promo-not-running" data-state={state}>
       <div className="p-in">

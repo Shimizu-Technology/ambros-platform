@@ -127,11 +127,12 @@ class AdminMemberActions
     end
 
     def unsuspend!(account:, staff_user:, request_id: nil, now: nil)
-      ConsumerAuthLock.for_account(account, now: now) do |locked, _at|
+      ConsumerAuthLock.for_account(account, now: now) do |locked, at|
         refuse!(:member_not_found) unless changeable?(locked)
         refuse!(:not_suspended) unless locked.suspended?
 
-        locked.update!(status: "active", suspended_at: nil, suspended_reason: nil, suspended_by_staff_user_id: nil)
+        locked.update!(status: "active", suspended_at: nil, suspended_reason: nil, suspended_by_staff_user_id: nil,
+                       reopened_at: at)
         AuditLog.record!(
           actor: staff_user, action: "member.unsuspended", target_type: "ConsumerAccount", target_id: locked.id,
           metadata: {}, request_id: request_id

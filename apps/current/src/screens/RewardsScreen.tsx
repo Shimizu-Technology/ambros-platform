@@ -222,6 +222,10 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
 
 export function RewardsScreen() {
   const app = useAppState();
+  const memberRef =
+    app.session.status === "member" && app.session.kind === "live"
+      ? app.session.account.public_reference
+      : null;
   const { rungs, hero, goal } = useDrop();
   const sheet = useSheet();
   if (app.data.status !== "ready")
@@ -344,7 +348,8 @@ export function RewardsScreen() {
               </ul>
             </section>
           ) : null}
-          <RewardsHistory />
+          {/* Keyed by member: a shared phone never shows one member's history to the next. */}
+          <RewardsHistory key={memberRef ?? "none"} />
           <section className="rs" aria-labelledby="h-sa">
             <div className="sh-row">
               <h2 className="sh" id="h-sa">

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -14,7 +15,6 @@ import {
 import { EventMarker } from "../flows/EventSheet";
 import type { CurrentEvent } from "../data/types";
 import { RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
-import { markPaused } from "../lib/memberNotices";
 import { peekPendingScanCode, setPendingScanCode } from "../lib/scanCode";
 import type { Session } from "../state/AppState";
 
@@ -1008,13 +1008,107 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect(screen.queryByTestId("member-notice")).toBeNull();
   });
 
-  it("says the account is open again after a paused member signs back in (slice M5)", async () => {
+  it("says the account is open again once, from the server's reopened_at (slice M5)", async () => {
     window.localStorage.clear();
-    markPaused();
-    renderApp("/rewards", { clients: liveClients(), rewardsApi: restoring() });
+    const reopened = { ...ACCOUNT, reopened_at: new Date().toISOString() };
+    const rewardsApi = () =>
+      api({ restore: vi.fn(async () => reopened), me: vi.fn(async () => reopened) });
+    renderApp("/rewards", { clients: liveClients(), rewardsApi: rewardsApi() });
     expect((await screen.findByTestId("member-notice")).textContent).toContain(
       "Your account is open again.",
     );
+    cleanup();
+
+    renderApp("/rewards", { clients: liveClients(), rewardsApi: rewardsApi() });
+    await screen.findByTestId("member-code");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("member-notice")).toBeNull();
+  });
+
+  it("under StrictMode the notice still shows once, and is only recorded once shown (slice M5)", async () => {
+    window.localStorage.clear();
+    const listHistory = vi.fn(async () => ({
+      rows: [
+        {
+          id: 11,
+          kind: "staff_adjustment" as const,
+          points: 5,
+          title: "Adjusted by Current Guam: goodwill",
+          detail: null,
+          notice: "Current Guam added 5 points (goodwill).",
+          created_at: new Date().toISOString(),
+        },
+      ],
+      next: null,
+    }));
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={["/rewards"]}>
+          <App clients={liveClients({ listHistory })} rewardsApi={restoring()} />
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    expect((await screen.findByTestId("member-notice")).textContent).toContain(
+      "Current Guam added 5 points (goodwill).",
+    );
+    expect(window.localStorage.getItem("cg_member_seen_v2:CGR-SYNTHETIC2")).toContain('"id":11');
+  });
+
+  it("never shows one member's history to the next member on the same phone (slice M5)", async () => {
+    window.localStorage.clear();
+    const memberB = { ...ACCOUNT, public_reference: "CGR-SYNTHETIC3" };
+    let who: "A" | "B" = "A";
+    let failForB = false;
+    const listHistory = vi.fn(async () => {
+      if (who === "B" && failForB) throw new Error("history down");
+      return {
+        rows: [
+          {
+            id: who === "A" ? 21 : 31,
+            kind: "redemption" as const,
+            points: -90,
+            title: who === "A" ? "Member A cap pickup CG-AAA234" : "Member B scan",
+            detail: null,
+            notice: null,
+            created_at: new Date().toISOString(),
+          },
+        ],
+        next: null,
+      };
+    });
+    for (const fail of [false, true]) {
+      who = "A";
+      failForB = fail;
+      const rewardsApi = api({
+        restore: vi.fn(async () => ACCOUNT),
+        me: vi.fn(async () => (who === "A" ? ACCOUNT : memberB)),
+        verify: vi.fn(async () => {
+          who = "B";
+          return memberB;
+        }),
+      });
+      renderApp("/rewards", { clients: liveClients({ listHistory }), rewardsApi });
+      await screen.findByText("Member A cap pickup CG-AAA234");
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(screen.queryByTestId("rewards-history")).toBeNull());
+      fireEvent.click(await screen.findByRole("button", { name: "Join, it’s free" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
+      const signin = await screen.findByTestId("join-signin");
+      fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+        target: { value: "6710000000" },
+      });
+      fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+      fireEvent.change(await screen.findByLabelText("6-digit code"), {
+        target: { value: "123456" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      const history = await screen.findByTestId("rewards-history");
+      if (fail) await within(history).findByText(/We couldn’t load your history/);
+      else await within(history).findByText("Member B scan");
+      expect(screen.queryByText("Member A cap pickup CG-AAA234")).toBeNull();
+      expect(document.body.textContent).not.toContain("CG-AAA234");
+      cleanup();
+    }
   });
 
   it("shows how long a waiting pickup is held, with the photo ID reminder (slice M5)", async () => {

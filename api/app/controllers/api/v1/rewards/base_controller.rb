@@ -56,6 +56,8 @@ module Api
             age_verified_at: account.age_verified_at&.iso8601,
             sms_marketing_opt_in: account.sms_marketing_opt_in,
             sms_consent_at: account.sms_consent_at&.iso8601,
+            # When staff last unpaused this account (slice M5): the app says so once.
+            reopened_at: account.reopened_at&.iso8601,
             created_at: account.created_at.iso8601
           }
         end
