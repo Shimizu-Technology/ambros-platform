@@ -954,12 +954,20 @@ CREATE TABLE public.consumer_accounts (
     anonymized_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    suspended_at timestamp(6) without time zone,
+    suspended_reason text,
+    suspended_by_staff_user_id bigint,
     CONSTRAINT consumer_accounts_active_requires_verified_phone CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false)))),
     CONSTRAINT consumer_accounts_open_requires_phone CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL))),
     CONSTRAINT consumer_accounts_sms_opt_in_requires_consent_at CHECK (((sms_marketing_opt_in = false) OR (sms_consent_at IS NOT NULL))),
+    CONSTRAINT consumer_accounts_suspension_shape CHECK (
+CASE
+    WHEN ((status)::text = 'suspended'::text) THEN ((suspended_at IS NOT NULL) AND (phone_verified_at IS NOT NULL) AND (suspended_reason IS NOT NULL) AND ((char_length(btrim(suspended_reason)) >= 1) AND (char_length(btrim(suspended_reason)) <= 300)))
+    ELSE ((suspended_at IS NULL) AND (suspended_reason IS NULL) AND (suspended_by_staff_user_id IS NULL))
+END),
     CONSTRAINT consumer_accounts_valid_age_verification_method CHECK (((age_verification_method)::text = 'self_attested_dob'::text)),
-    CONSTRAINT consumer_accounts_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_verification'::character varying, 'active'::character varying, 'closed'::character varying])::text[])))
+    CONSTRAINT consumer_accounts_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_verification'::character varying, 'active'::character varying, 'suspended'::character varying, 'closed'::character varying])::text[])))
 );
 
 
@@ -2241,11 +2249,19 @@ CREATE TABLE public.reward_ledger_entries (
     reason character varying NOT NULL,
     created_at timestamp(6) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     reward_redemption_id bigint,
+    adjusted_by_staff_user_id bigint,
+    adjustment_reason character varying,
+    adjustment_note text,
     CONSTRAINT reward_ledger_entries_nonzero_delta CHECK ((delta_points <> 0)),
     CONSTRAINT reward_ledger_entries_qr_claim_shape CHECK ((((entry_kind)::text <> 'qr_claim'::text) OR ((reward_qr_code_id IS NOT NULL) AND (delta_points > 0)))),
     CONSTRAINT reward_ledger_entries_redemption_refund_shape CHECK ((((entry_kind)::text <> 'redemption_refund'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points > 0) AND (reward_qr_code_id IS NULL)))),
     CONSTRAINT reward_ledger_entries_redemption_shape CHECK ((((entry_kind)::text <> 'redemption'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points < 0) AND (reward_qr_code_id IS NULL)))),
-    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying])::text[])))
+    CONSTRAINT reward_ledger_entries_staff_adjustment_shape CHECK (
+CASE
+    WHEN ((entry_kind)::text = 'staff_adjustment'::text) THEN ((adjusted_by_staff_user_id IS NOT NULL) AND (adjustment_reason IS NOT NULL) AND ((adjustment_reason)::text = ANY ((ARRAY['lost_or_damaged_card'::character varying, 'scan_failed'::character varying, 'goodwill'::character varying, 'correction'::character varying, 'other'::character varying])::text[])) AND (adjustment_note IS NOT NULL) AND ((char_length(btrim(adjustment_note)) >= 1) AND (char_length(btrim(adjustment_note)) <= 500)) AND ((delta_points >= '-100000'::integer) AND (delta_points <= 100000)) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))
+    ELSE ((adjusted_by_staff_user_id IS NULL) AND (adjustment_reason IS NULL) AND (adjustment_note IS NULL))
+END),
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying])::text[])))
 );
 
 
@@ -4324,6 +4340,13 @@ CREATE INDEX index_consumer_accounts_on_status_and_created_at ON public.consumer
 
 
 --
+-- Name: index_consumer_accounts_on_suspended_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_accounts_on_suspended_by_staff_user_id ON public.consumer_accounts USING btree (suspended_by_staff_user_id) WHERE (suspended_by_staff_user_id IS NOT NULL);
+
+
+--
 -- Name: index_consumer_otp_challenges_on_consumed_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5021,6 +5044,13 @@ CREATE UNIQUE INDEX index_reward_items_on_slug ON public.reward_items USING btre
 --
 
 CREATE INDEX index_reward_items_on_updated_by_staff_user_id ON public.reward_items USING btree (updated_by_staff_user_id);
+
+
+--
+-- Name: index_reward_ledger_entries_on_adjusted_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_ledger_entries_on_adjusted_by_staff_user_id ON public.reward_ledger_entries USING btree (adjusted_by_staff_user_id) WHERE (adjusted_by_staff_user_id IS NOT NULL);
 
 
 --
@@ -6353,6 +6383,14 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: reward_ledger_entries fk_rails_ccdce1a814; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_ledger_entries
+    ADD CONSTRAINT fk_rails_ccdce1a814 FOREIGN KEY (adjusted_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: site_settings fk_rails_d532767f17; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 -- Name: media_uploads fk_rails_cea7848416; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -6390,6 +6428,14 @@ ALTER TABLE ONLY public.site_settings
 
 ALTER TABLE ONLY public.reward_items
     ADD CONSTRAINT fk_rails_d7d9b9f6ae FOREIGN KEY (created_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: consumer_accounts fk_rails_d9b598192f; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_accounts
+    ADD CONSTRAINT fk_rails_d9b598192f FOREIGN KEY (suspended_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
 
 
 --
@@ -6535,6 +6581,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261211210100'),
+('20261211210000'),
 ('20261211200200'),
 ('20261211200100'),
 ('20261211200000'),

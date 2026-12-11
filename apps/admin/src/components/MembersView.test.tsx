@@ -47,6 +47,9 @@ const detail: AdminMemberDetail = {
     points_earned: 440,
     points_spent: 100,
     points_returned: 0,
+    points_adjusted: 0,
+    waiting_pickups: 1,
+    suspension: null,
   },
   ledger: [
     {
@@ -299,5 +302,162 @@ describe("MembersView", () => {
     await screen.findByTestId("member-detail");
     fireEvent.click(screen.getByRole("tab", { name: "Pickups" }));
     expect(screen.queryByRole("button", { name: /Open pickup/ })).toBeNull();
+  });
+});
+
+describe("MembersView changes (slice M2)", () => {
+  const adjusted: AdminMemberDetail = {
+    ...detail,
+    member: { ...detail.member, points_balance: 300, points_adjusted: -40 },
+    ledger: [
+      {
+        id: 9,
+        kind: "staff_adjustment",
+        points: -40,
+        description: "Adjusted by Current Guam: correction",
+        brand: null,
+        batch_label: null,
+        pickup_code: null,
+        redemption_id: null,
+        adjustment: { reason: "correction", note: "Claimed twice", by: "Ana Example" },
+        created_at: "2026-12-11T02:00:00Z",
+      },
+      ...detail.ledger,
+    ],
+  };
+
+  async function openMember(api: AdminApiClient, props: Record<string, boolean> = {}) {
+    render(<MembersView api={api} {...props} />);
+    lookUp("CGR-SYNTH00Q7Z");
+    await screen.findByTestId("member-detail");
+  }
+
+  function fill(testId: string, value: string) {
+    fireEvent.change(screen.getByTestId(testId), { target: { value } });
+  }
+
+  it("shows no change buttons without the permissions", async () => {
+    await openMember(apiWith());
+    expect(screen.queryByTestId("member-actions")).toBeNull();
+  });
+
+  it("takes points away after a review step, with one request key however many taps", async () => {
+    const adjust = vi.fn().mockResolvedValue(adjusted);
+    await openMember(apiWith({ adjustMemberPoints: adjust }), { canAdjust: true });
+    expect(screen.queryByRole("button", { name: "Pause account" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change points" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Take away points" }));
+    fill("points-amount", "600");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText(/at most 500 points at a time/)).toBeTruthy();
+    expect(screen.getByText("Pick a reason.")).toBeTruthy();
+    expect(screen.getByText(/Add a short note/)).toBeTruthy();
+
+    fill("points-amount", "40");
+    fill("points-reason", "correction");
+    fill("points-note", "Claimed twice");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByTestId("change-points-review").textContent).toContain(
+      "Take away 40 points (correction). They’ll have 300 points.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+    expect(await screen.findByTestId("member-saved")).toBeTruthy();
+    expect(screen.getByTestId("member-saved").textContent).toContain("Took away 40 points");
+    expect(adjust).toHaveBeenCalledTimes(1);
+    const [id, input] = adjust.mock.calls[0]!;
+    expect(id).toBe("token-1");
+    expect(input).toMatchObject({ points: -40, reason: "correction", note: "Claimed twice" });
+    expect(input.request_key).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+
+    expect(screen.getByTestId("member-balance").textContent).toBe("300 points");
+    expect(
+      within(screen.getByTestId("member-points")).getByText("Changed by Current Guam staff")
+        .nextSibling?.textContent,
+    ).toBe("−40");
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
+    const history = screen.getByTestId("member-history");
+    expect(within(history).getByText("Adjusted by Current Guam: correction")).toBeTruthy();
+    expect(within(history).getByText("Note: Claimed twice")).toBeTruthy();
+  });
+
+  it("won't take away more points than they have, and lets an Owner go past 500", async () => {
+    const adjust = vi.fn().mockResolvedValue(detail);
+    await openMember(apiWith({ adjustMemberPoints: adjust }), { canAdjust: true, isOwner: true });
+    fireEvent.click(screen.getByRole("button", { name: "Change points" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Take away points" }));
+    fill("points-amount", "341");
+    fill("points-reason", "correction");
+    fill("points-note", "x");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText(/you can take away at most that many/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Add points" }));
+    fill("points-amount", "900");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByTestId("change-points-review")).toBeTruthy();
+  });
+
+  it("pauses with a reason and an optional pickup cancel, then unpauses", async () => {
+    const paused: AdminMemberDetail = {
+      ...detail,
+      member: {
+        ...detail.member,
+        status: "suspended",
+        status_label: "Paused",
+        suspension: {
+          suspended_at: "2026-12-11T02:00:00Z",
+          reason: "Card farming",
+          by: "Ana Example",
+        },
+      },
+    };
+    const suspend = vi.fn().mockResolvedValue(paused);
+    const unsuspend = vi.fn().mockResolvedValue(detail);
+    await openMember(apiWith({ suspendMember: suspend, unsuspendMember: unsuspend }), {
+      canManageAccount: true,
+    });
+    expect(screen.queryByRole("button", { name: "Change points" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pause account" }));
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Pause account" }));
+    expect(within(dialog).getByText("Say why you're pausing this account.")).toBeTruthy();
+    expect(suspend).not.toHaveBeenCalled();
+
+    fill("pause-reason", "Card farming");
+    expect(within(dialog).getByText(/Also cancel their 1 waiting pickup/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pause-cancel-pickups"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Pause account" }));
+    await screen.findByTestId("member-paused");
+    expect(suspend).toHaveBeenCalledWith("token-1", {
+      reason: "Card farming",
+      cancel_pickups: true,
+    });
+    expect(screen.getByTestId("member-paused").textContent).toContain(
+      "by Ana Example: Card farming",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Unpause account" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Unpause account" }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("member-paused")).toBeNull());
+    expect(unsuspend).toHaveBeenCalledWith("token-1");
+  });
+
+  it("closes an account after a plain warning and goes back to the search box", async () => {
+    const close = vi.fn().mockResolvedValue({ closed: true });
+    await openMember(apiWith({ closeMember: close }), { canManageAccount: true });
+    fireEvent.click(screen.getByRole("button", { name: "Close account" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("removes their phone number and email for good");
+    expect(dialog.textContent).toContain("Their 1 waiting pickup is cancelled");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close account" }));
+    expect((await screen.findByTestId("member-not-found")).textContent).toContain(
+      "Account closed.",
+    );
+    expect(screen.queryByTestId("member-detail")).toBeNull();
+    expect(close).toHaveBeenCalledWith("token-1");
   });
 });

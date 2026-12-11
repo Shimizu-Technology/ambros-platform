@@ -121,6 +121,55 @@ for (const width of [390, 1280]) {
       await page.getByTestId("member-detail").getByRole("tab", { name: "Pickups" }).click();
       await expect(page.getByTestId("member-pickups")).toBeVisible();
       await expect(page.getByRole("button", { name: /Open pickup/ })).toHaveCount(0);
+      // Slice M2: and no buttons to change the member.
+      await expect(page.getByTestId("member-actions")).toHaveCount(0);
+    });
+
+    // Slice M2: change points (with a review step), pause and unpause, then close the account.
+    test("changes points, pauses, unpauses and closes, each after a confirm", async ({ page }) => {
+      await page.goto(`${HARNESS}?section=members`);
+      await lookUp(page, "CGR-SYNTH00Q7Z");
+      await expect(page.getByTestId("member-balance")).toHaveText("340 points");
+
+      await page.getByRole("button", { name: "Change points" }).click();
+      const pointsDialog = page.getByTestId("change-points-dialog");
+      await pointsDialog.getByRole("radio", { name: "Add points" }).click();
+      await pointsDialog.getByTestId("points-amount").fill("25");
+      await pointsDialog.getByTestId("points-reason").selectOption("scan_failed");
+      await pointsDialog.getByTestId("points-note").fill("Card would not scan at the store");
+      expect(await undersized(page, '[data-testid="change-points-dialog"]')).toEqual([]);
+      await pointsDialog.getByRole("button", { name: "Review" }).click();
+      await expect(page.getByTestId("change-points-review")).toContainText(
+        "Add 25 points (scan failed). They’ll have 365 points.",
+      );
+      await pointsDialog.getByRole("button", { name: "Save change" }).click();
+      await expect(page.getByTestId("member-saved")).toContainText("Added 25 points");
+      await expect(page.getByTestId("member-balance")).toHaveText("365 points");
+      await page.getByTestId("member-detail").getByRole("tab", { name: "History" }).click();
+      await expect(page.getByTestId("member-history")).toContainText(
+        "Adjusted by Current Guam: scan failed",
+      );
+
+      await page.getByRole("button", { name: "Pause account" }).click();
+      const pause = page.getByRole("alertdialog");
+      await pause.getByTestId("pause-reason").fill("Card farming reported at a store");
+      await expect(pause).toContainText("Also cancel their 2 waiting pickups");
+      expect(await undersized(page, '[role="alertdialog"]')).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await pause.getByRole("button", { name: "Pause account" }).click();
+      await expect(page.getByTestId("member-paused")).toContainText("Card farming reported");
+
+      await page.getByRole("button", { name: "Unpause account" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Unpause account" }).click();
+      await expect(page.getByTestId("member-paused")).toHaveCount(0);
+      expect(await undersized(page, '[data-testid="members-view"]')).toEqual([]);
+
+      await page.getByRole("button", { name: "Close account" }).click();
+      const close = page.getByRole("alertdialog");
+      await expect(close).toContainText("removes their phone number and email for good");
+      await close.getByRole("button", { name: "Close account" }).click();
+      await expect(page.getByTestId("member-not-found")).toContainText("Account closed.");
+      await expect(page.getByTestId("member-detail")).toHaveCount(0);
     });
   });
 }
