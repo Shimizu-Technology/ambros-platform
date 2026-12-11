@@ -5,8 +5,9 @@ module Api
         before_action :require_templates_access!
 
         def index
-          templates = scoped_templates.includes(:branch).ordered
+          templates = scoped_templates.includes(:branch).ordered.to_a
           branches = scoped_branch_refs.ordered
+          @usage_counts = usage_counts_for(templates.map(&:id))
 
           render json: {
             application_form_templates: templates.map { |t| serialize_template(t) },
@@ -28,9 +29,7 @@ module Api
 
           template = ApplicationFormTemplate.new(attrs.merge(branch_id: target_branch_id))
 
-          ActiveRecord::Base.transaction do
-            template.save!
-
+          template.save_new_with_fresh_slug!(auto_slug: attrs[:slug].blank?) do
             AuditLog.record!(
               actor: current_staff_user,
               action: "careers.template.created",
@@ -49,6 +48,8 @@ module Api
           render json: { application_form_template: serialize_template(template.reload) }, status: :created
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ApplicationRecord::SlugTaken
+          render_slug_taken
         end
 
         def update
@@ -75,6 +76,9 @@ module Api
               render_template_forbidden
               return
             end
+            # Then its jobs (form before job, the same order a job save takes them), so the keys
+            # those jobs use can't change while this form picks keys for new questions.
+            JobPosting.where(application_form_template_id: template.id).order(:id).lock.pluck(:id)
             template.assign_attributes(attrs)
             changed_fields = template.changed.sort
             template.save!
@@ -99,6 +103,10 @@ module Api
           render json: { application_form_template: serialize_template(template.reload) }
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
+        rescue ActiveRecord::RecordNotUnique => e
+          raise unless e.message.include?("slug")
+
+          render_slug_taken
         end
 
         def destroy
@@ -112,11 +120,18 @@ module Api
               render_template_forbidden
               return
             end
-            if template.active_job_postings_attached?
+            # Lock the jobs using this form before counting the open ones, so a job reopened at the
+            # same moment either finishes first (and is counted) or waits for the delete (and
+            # reopens without this form, never pointing at a deleted one).
+            statuses = JobPosting.where(application_form_template_id: template.id).order(:id).lock.pluck(:status)
+            in_use = statuses.count { |status| ApplicationFormTemplate::ACTIVE_POSTING_STATUSES.include?(status) }
+            if in_use.positive?
+              jobs = in_use == 1 ? "1 open or draft job uses" : "#{in_use} open or draft jobs use"
               render json: {
                 error: "validation_failed",
                 code: "template_in_use",
-                message: "Cannot delete this application form template while active or open job postings still reference it."
+                message: "#{jobs} this form, so it can't be deleted. Give those jobs another form, " \
+                         "or close them, then try again."
               }, status: :unprocessable_content
               return
             end
@@ -146,6 +161,14 @@ module Api
         end
 
         private
+
+        def render_slug_taken
+          render json: {
+            error: "validation_failed",
+            code: "slug_taken",
+            message: "Another form already has that web address. Change the name a little and save again."
+          }, status: :unprocessable_content
+        end
 
         def require_templates_access!
           return if current_ability.can_any?("careers.templates", required_level)
@@ -228,7 +251,7 @@ module Api
           render json: {
             error: "validation_failed",
             code: "validation_failed",
-            message: record.errors.full_messages.to_sentence,
+            message: CareersFieldValidator.error_sentence(record.errors),
             details: record.errors.messages
           }, status: :unprocessable_content
         end
@@ -258,8 +281,23 @@ module Api
           }
         end
 
+        # { template_id => { total:, active: } }: every job using each form, and the open or draft
+        # ones (which block a delete), in one grouped query for the whole list.
+        def usage_counts_for(template_ids)
+          return {} if template_ids.empty?
+
+          JobPosting.where(application_form_template_id: template_ids).group(:application_form_template_id, :status).count
+                    .each_with_object(Hash.new { |h, k| h[k] = { total: 0, active: 0 } }) do |((id, status), n), out|
+            out[id][:total] += n
+            out[id][:active] += n if ApplicationFormTemplate::ACTIVE_POSTING_STATUSES.include?(status)
+          end
+        end
+
         def serialize_template(template)
+          usage = (@usage_counts || usage_counts_for([ template.id ])).fetch(template.id, { total: 0, active: 0 })
           {
+            jobs_count: usage[:total],
+            active_jobs_count: usage[:active],
             id: template.id,
             branch_id: template.branch_id,
             branch_slug: template.branch&.slug,

@@ -95,7 +95,7 @@ const STEPS: Record<string, Step[]> = {
     button("New store"),
     button("Pickups"),
   ],
-  careers: [button("New Job Posting"), tab("Form templates")],
+  careers: [button("Add a job"), tab("Application forms"), button("Make a form")],
   staff: [button("Invite staff")],
 };
 

@@ -114,6 +114,16 @@ class Rack::Attack
               req.params["q"].to_s.strip.present?
   end
 
+  # Applicant name search (slice C1-HR): the same budget and rule as inquiry search, since each
+  # search decrypts up to 2,000 applications. A whole reference (APP-20261209-AB12CD, opened from
+  # an alert email) is matched in SQL only, so it isn't counted.
+  APPLICATION_SEARCH_THROTTLE_LIMIT = positive_int_env("APPLICATION_SEARCH_RATE_LIMIT", 30)
+  throttle("admin/application_search/ip", limit: proc { APPLICATION_SEARCH_THROTTLE_LIMIT }, period: 1.minute) do |req|
+    query = req.params["q"].to_s.strip
+    req.ip if (req.get? || req.head?) && path_of(req).match?(%r{\A/api/v1/admin/job_applications(?:\.[^/]+)?/?\z}) &&
+              query.present? && !JobApplication::REFERENCE_FORMAT.match?(query)
+  end
+
   # Members lookup (slice M1): each staff member also has their own budget, counted in the
   # controller; this one stops a shared connection from trying numbers faster than staff could type.
   MEMBER_LOOKUP_THROTTLE_LIMIT = positive_int_env("MEMBER_LOOKUP_RATE_LIMIT", 60)

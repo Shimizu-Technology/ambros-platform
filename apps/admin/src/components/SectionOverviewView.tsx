@@ -158,6 +158,8 @@ const TASKS: Task[] = [
     viewTitle: "Review applications",
     hint: "People who applied for a job.",
     count: { key: "new_applications", words: NEW },
+    // Opens the list on New, the applications the count is about.
+    query: { status: "new" },
   },
   {
     // Library staff and anyone who can upload into a section's photo spot (island managers too).
