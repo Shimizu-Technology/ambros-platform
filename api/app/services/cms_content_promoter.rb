@@ -344,6 +344,11 @@ class CmsContentPromoter
           "terms_markdown" => site_setting.terms_markdown,
           "privacy_markdown" => site_setting.privacy_markdown,
           "applicant_privacy_notice" => site_setting.applicant_privacy_notice,
+          # Current Guam's legal pages (L1). Their "Last updated" dates and the applicant notice
+          # version don't travel: the target stamps them when the words change there.
+          "current_terms_markdown" => site_setting.current_terms_markdown,
+          "current_privacy_markdown" => site_setting.current_privacy_markdown,
+          "current_official_rules_markdown" => site_setting.current_official_rules_markdown,
           "footer_greeting" => site_setting.footer_greeting,
           "hero_mosaic_caption" => site_setting.hero_mosaic_caption,
           "team_media_caption" => site_setting.team_media_caption,

@@ -39,7 +39,7 @@ module Api
           render json: {
             job: serialize_job_detail(job),
             applicant_privacy_notice: site_settings.applicant_privacy_notice,
-            privacy_notice_version: JobApplication::PRIVACY_NOTICE_VERSION,
+            privacy_notice_version: site_settings.applicant_notice_version,
             platform_mode: PlatformMode.current
           }
         end

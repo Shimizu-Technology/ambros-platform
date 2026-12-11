@@ -36,6 +36,9 @@ en:
         terms_markdown: "Terms of use"
         privacy_markdown: "Privacy policy"
         applicant_privacy_notice: "Applicant privacy notice"
+        current_terms_markdown: "Current Guam Terms"
+        current_privacy_markdown: "Current Guam Privacy"
+        current_official_rules_markdown: "Official rules"
         # Slice W2: the homepage screen shows these as they are ("Heading can't be blank").
         then_now_heading: "Then and now heading"
         then_now_lede: "Then and now line"

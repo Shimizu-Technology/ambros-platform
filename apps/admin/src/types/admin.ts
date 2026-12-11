@@ -361,6 +361,18 @@ export interface AdminLegalSettings {
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
+  /** Set by the server; a new one each time the applicant notice's words change (slice L1). */
+  applicant_notice_version: string;
+  current_terms_markdown: string;
+  current_privacy_markdown: string;
+  current_official_rules_markdown: string;
+  /** When each text's words last changed (null: not known). */
+  terms_updated_at: string | null;
+  privacy_updated_at: string | null;
+  applicant_privacy_notice_updated_at: string | null;
+  current_terms_updated_at: string | null;
+  current_privacy_updated_at: string | null;
+  current_official_rules_updated_at: string | null;
   updated_by_staff_user_id: number | null;
   created_at: string;
   updated_at: string;
@@ -372,6 +384,9 @@ export interface AdminLegalSettingsUpdateInput {
   terms_markdown?: string;
   privacy_markdown?: string;
   applicant_privacy_notice?: string;
+  current_terms_markdown?: string;
+  current_privacy_markdown?: string;
+  current_official_rules_markdown?: string;
 }
 
 /** /admin/homepage: the Ambros homepage (`ambros.homepage`). */
@@ -484,6 +499,10 @@ export interface AdminSiteSettings {
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
+  applicant_notice_version?: string;
+  current_terms_markdown?: string;
+  current_privacy_markdown?: string;
+  current_official_rules_markdown?: string;
   footer_greeting: string;
   updated_by_staff_user_id: number | null;
   created_at: string;

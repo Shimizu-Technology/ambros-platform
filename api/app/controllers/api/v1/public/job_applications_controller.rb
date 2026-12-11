@@ -69,7 +69,8 @@ module Api
             answers_json: snapshot_result.snapshot,
             consent_attested: consent_accepted,
             consent_attested_at: consent_accepted ? Time.current : nil,
-            privacy_notice_version: JobApplication::PRIVACY_NOTICE_VERSION,
+            # The wording shown now, by the version the server keeps (bumped on every edit).
+            privacy_notice_version: SiteSetting.current.applicant_notice_version,
             retain_until: JobApplication::DEFAULT_RETENTION_PERIOD.from_now,
             submitted_ip_hash: JobApplication.hash_ip(request.remote_ip)
           )

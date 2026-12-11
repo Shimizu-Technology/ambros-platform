@@ -9,7 +9,7 @@ import type { DropPhase } from "./lib/dropState";
 import type { RewardsApi } from "./lib/rewardsApi";
 import { DropScreen, PromoLanding } from "./screens/DropScreen";
 import { EventsScreen } from "./screens/EventsScreen";
-import { NotFoundPage, PrivacyPage, TermsPage } from "./screens/LegalPages";
+import { NotFoundPage, PrivacyPage, RulesPage, TermsPage } from "./screens/LegalPages";
 import { RewardsScreen } from "./screens/RewardsScreen";
 import { ScanScreen, ShortLinkRedirect } from "./screens/ScanScreen";
 import { ShopScreen } from "./screens/ShopScreen";
@@ -53,6 +53,7 @@ function Shell() {
           <Route path="/rewards/shop/:category" element={<ShopScreen />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/rules" element={<RulesPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>

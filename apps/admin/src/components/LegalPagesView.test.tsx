@@ -14,6 +14,16 @@ const SETTINGS: AdminLegalSettings = {
   terms_markdown: "# Terms of Use\n\nSynthetic terms with **bold** words.",
   privacy_markdown: "# Privacy Policy\n\n## Cookies\n\nSynthetic privacy text.",
   applicant_privacy_notice: "Synthetic applicant notice.",
+  applicant_notice_version: "2026-12-v2",
+  current_terms_markdown: "# Points\n\nSynthetic Current Guam terms.",
+  current_privacy_markdown: "# What we collect\n\nSynthetic Current Guam privacy.",
+  current_official_rules_markdown: "# Free entry by mail\n\nSynthetic rules.",
+  terms_updated_at: "2026-12-03T03:00:00Z",
+  privacy_updated_at: "2026-12-04T03:00:00Z",
+  applicant_privacy_notice_updated_at: "2026-12-05T03:00:00Z",
+  current_terms_updated_at: "2026-12-11T03:00:00Z",
+  current_privacy_updated_at: "2026-12-11T03:00:00Z",
+  current_official_rules_updated_at: null,
   updated_by_staff_user_id: 1,
   created_at: "2026-12-08T00:00:00Z",
   updated_at: "2026-12-08T00:00:00Z",
@@ -52,7 +62,7 @@ describe("LegalPagesView", () => {
     expect(document.body.textContent).not.toMatch(/copy version/i);
   });
 
-  it("saves the four page fields only, never the age check", async () => {
+  it("saves the page fields of both sites only, never the age check", async () => {
     const api = mockApi();
     render(<LegalPagesView api={api} />);
     await screen.findByRole("textbox", { name: "Terms of use text" });
@@ -62,15 +72,40 @@ describe("LegalPagesView", () => {
     const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(Object.keys(payload).sort()).toEqual([
       "applicant_privacy_notice",
+      "current_official_rules_markdown",
+      "current_privacy_markdown",
+      "current_terms_markdown",
       "privacy_markdown",
       "responsible_drinking_notice",
       "terms_markdown",
     ]);
+    expect(payload.current_terms_markdown).toBe(SETTINGS.current_terms_markdown);
     // Opening the editors changed nothing: the stored text goes back exactly as it came.
     expect(payload.terms_markdown).toBe(SETTINGS.terms_markdown);
     expect(payload.privacy_markdown).toBe(SETTINGS.privacy_markdown);
     expect(payload.responsible_drinking_notice).toBe("21+ · Updated");
     expect(await screen.findByText("Legal pages saved. They're on the website now.")).toBeTruthy();
+  });
+
+  it("shows Current Guam's pages with their Last updated dates and the applicant notice version", async () => {
+    render(<LegalPagesView api={mockApi()} />);
+    const terms = await screen.findByRole("textbox", { name: "Current Guam Terms text" });
+    expect(terms.querySelector("h1")?.textContent).toBe("Points");
+    expect(screen.getByRole("textbox", { name: "Current Guam Privacy text" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Official rules text" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Ambros website" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Current Guam" })).toBeTruthy();
+    // Guam dates: 03:00 UTC is 1 PM the same day in Guam.
+    expect(screen.getByTestId("legal-terms-updated").textContent).toBe("Last updated Dec 3, 2026.");
+    expect(screen.getByTestId("legal-current-terms-updated").textContent).toBe(
+      "Last updated Dec 11, 2026.",
+    );
+    expect(screen.getByTestId("legal-current-rules-updated").textContent).toBe(
+      "Not changed here yet.",
+    );
+    expect(screen.getByTestId("legal-applicant-version").textContent).toContain(
+      "This is version 2026-12-v2.",
+    );
   });
 
   it("asks before asking visitors to confirm their age again, then bumps the version only", async () => {

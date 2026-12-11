@@ -1,0 +1,28 @@
+module Api
+  module V1
+    module Public
+      # Current Guam's Terms, Privacy and prize drawing Official Rules (slice L1): the words staff
+      # keep on the admin Legal pages screen, each with when it last changed. Just these three, so
+      # Current Guam never loads the Ambros homepage settings to show a legal page.
+      class CurrentLegalPagesController < ApplicationController
+        PAGES = {
+          terms: :current_terms_markdown,
+          privacy: :current_privacy_markdown,
+          official_rules: :current_official_rules_markdown
+        }.freeze
+
+        def show
+          setting = SiteSetting.current
+
+          response.headers["Cache-Control"] = "public, max-age=60"
+          render json: {
+            legal_pages: PAGES.to_h do |page, field|
+              stamp = SiteSetting::LEGAL_TEXT_STAMPS.fetch(field)
+              [ page, { markdown: setting.public_send(field), updated_at: setting.public_send(stamp)&.iso8601 } ]
+            end
+          }
+        end
+      end
+    end
+  end
+end

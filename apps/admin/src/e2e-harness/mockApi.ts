@@ -438,11 +438,28 @@ Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is pro
 
 Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
 
-## Age Verification Cookies
+## Age checks
 
-The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (\`cg_age\`) without retaining your date of birth.`,
+The Ambros Inc. site has no age check and sets no age cookie. Current Guam checks age once, when a member joins Rewards, and never keeps the date of birth.`,
   applicant_privacy_notice:
     "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
+  applicant_notice_version: "2026-12-v1",
+  // Shortened Current Guam pages (the real ones are in api/app/models/legal_page_defaults.rb).
+  current_terms_markdown: `# Points
+
+Each code from a participating 12-pack adds points to your account once. Points can’t be sold or transferred, and have no cash value.`,
+  current_privacy_markdown: `# What we collect
+
+Your mobile number, an optional email for receipts, the date and method of your age check, your points and your pickups.`,
+  current_official_rules_markdown: `# No purchase necessary
+
+**NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase does not improve your chances of winning.`,
+  terms_updated_at: "2026-12-03T03:00:00Z",
+  privacy_updated_at: "2026-12-11T03:00:00Z",
+  applicant_privacy_notice_updated_at: "2026-12-05T03:00:00Z",
+  current_terms_updated_at: "2026-12-11T03:00:00Z",
+  current_privacy_updated_at: "2026-12-11T03:00:00Z",
+  current_official_rules_updated_at: "2026-12-11T03:00:00Z",
   updated_by_staff_user_id: 1,
   created_at: "2026-12-08T00:00:00Z",
   updated_at: "2026-12-08T00:00:00Z",

@@ -74,6 +74,10 @@ export interface PublicSiteSettings {
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
+  /** When each legal text's words last changed (slice L1), for "Last updated" on its page. */
+  terms_updated_at?: string | null;
+  privacy_updated_at?: string | null;
+  applicant_privacy_notice_updated_at?: string | null;
   footer_greeting: string;
   updated_at?: string;
 }
@@ -142,14 +146,33 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
     "",
     "Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.",
     "",
-    "## Age Verification Cookies",
+    "## Age checks",
     "",
-    "The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (cg_age) without retaining your date of birth.",
+    "The Ambros Inc. site has no age check and sets no age cookie. Current Guam checks age once, when a member joins Rewards, and never keeps the date of birth.",
   ].join("\n"),
   applicant_privacy_notice:
     "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
   footer_greeting: "Håfa adai.",
 };
+
+const GUAM_DATE = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Pacific/Guam",
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+
+/**
+ * "Last updated December 11, 2026", from the newest of the given dates (a page can show more than
+ * one text), or null when none is known.
+ */
+export function lastUpdatedLabel(...dates: Array<string | null | undefined>): string | null {
+  const times = dates
+    .map((date) => (typeof date === "string" ? Date.parse(date) : Number.NaN))
+    .filter((time) => !Number.isNaN(time));
+  if (times.length === 0) return null;
+  return `Last updated ${GUAM_DATE.format(new Date(Math.max(...times)))}`;
+}
 
 const UNAVAILABLE_SITE_SETTINGS: PublicSiteSettings = {
   ...DEFAULT_SITE_SETTINGS,
