@@ -16,7 +16,6 @@ import {
   newItemForm,
   isRunningLow,
   itemToForm,
-  MERCH_CATEGORIES,
   suggestedSlug,
   validateItemForm,
   type ItemForm,
@@ -37,6 +36,7 @@ import {
   TextInput,
   useUnsavedChangesWarning,
 } from "../ui";
+import { optionLabel } from "../ui/optionLabel";
 import { OpenOnSite } from "./OpenOnSite";
 import { RewardItemEditor, type PreviewPhoto } from "./RewardItemEditor";
 
@@ -53,11 +53,6 @@ const DEFAULT_RESTOCK_REASONS = [
 const RESTOCK_NOTE_MAX = 200;
 type StockFilter = "all" | "low" | "out";
 type ShownFilter = "all" | "shown" | "hidden";
-
-const CATEGORY_LABEL: Record<string, string> = {
-  ...Object.fromEntries(MERCH_CATEGORIES.map((c) => [c.id, c.label])),
-  raffle: "Prize drawing",
-};
 
 function message(err: unknown, fallback: string) {
   return err instanceof AdminApiError ? err.message : fallback;
@@ -343,6 +338,15 @@ export function RewardItemsPanel({
   useEffect(() => {
     void load();
   }, [load]);
+  // Only the brand list, after staff come back from Brands: an open editor keeps everything else.
+  const refreshBrands = useCallback(async () => {
+    try {
+      const res = await api.listRewardItems();
+      setData((prev) => (prev ? { ...prev, eligible_brands: res.eligible_brands } : res));
+    } catch {
+      // The list stays as it was; Refresh tries again.
+    }
+  }, [api]);
 
   // The item sheet says "one of N stores": the stores members can book, counted by the API with
   // the list (PickupStore.bookable). Unknown (null) until the list loads, or when it failed.
@@ -387,7 +391,7 @@ export function RewardItemsPanel({
   }, [dirty, onDirtyChange]);
 
   function openEditor(item: AdminRewardItem | null, newKind: ItemForm["kind"] = "merch") {
-    const next = item ? itemToForm(item) : newItemForm(newKind);
+    const next = item ? itemToForm(item) : newItemForm(newKind, data?.categories ?? []);
     setFormError(null);
     setChecked(false);
     setToast(null);
@@ -507,6 +511,11 @@ export function RewardItemsPanel({
   const [deleting, setDeleting] = useState(false);
 
   const all = useMemo(() => data?.reward_items ?? [], [data]);
+  const categoryList = useMemo(() => data?.categories ?? [], [data]);
+  // The category's name as staff set it (the slug only if the list doesn't have it).
+  const categoryName = (item: AdminRewardItem) =>
+    categoryList.find((c) => c.id === item.category_id || c.slug === item.category)?.name ??
+    item.category;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return all.filter((item) => {
@@ -514,7 +523,11 @@ export function RewardItemsPanel({
         const text = `${item.title} ${item.short_name} ${item.brand?.name ?? ""}`.toLowerCase();
         if (!text.includes(q)) return false;
       }
-      if (category !== "all" && item.category !== category && !item.also_in.includes(category))
+      if (
+        category !== "all" &&
+        String(item.category_id) !== category &&
+        !(item.also_in_ids ?? []).some((id) => String(id) === category)
+      )
         return false;
       if (kind !== "all" && item.kind !== kind) return false;
       if (stock === "low" && !isRunningLow(item, lowAt)) return false;
@@ -628,6 +641,7 @@ export function RewardItemsPanel({
           onSubmit={() => void save()}
           onCancel={requestClose}
           onLoadLatest={() => void loadLatest()}
+          onRefreshBrands={() => void refreshBrands()}
         />
       ) : null}
 
@@ -667,12 +681,12 @@ export function RewardItemsPanel({
         <Field label="Category to show">
           <Select value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="all">All categories</option>
-            {MERCH_CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
+            {categoryList.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {optionLabel(c.name, 40)}
+                {c.active ? "" : " (hidden)"}
               </option>
             ))}
-            <option value="raffle">Prize drawings</option>
           </Select>
         </Field>
         <Field label="Type to show">
@@ -748,7 +762,7 @@ export function RewardItemsPanel({
                         ) : null}
                       </p>
                       <p className="text-sm text-neutral-600 tabular-nums">
-                        {CATEGORY_LABEL[item.category] ?? item.category} · {item.points_cost} pts
+                        {categoryName(item)} · {item.points_cost} pts
                         {merch ? "" : " an entry"} ·{" "}
                         <span
                           className={low ? "font-semibold text-amber-900" : undefined}

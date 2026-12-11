@@ -69,6 +69,8 @@ import type {
   AdminPickupStore,
   AdminPickupStoreInput,
   AdminPickupStoresResponse,
+  AdminRewardCategoriesResponse,
+  AdminRewardCategory,
   AdminRewardItem,
   AdminRewardItemInput,
   AdminRestockReason,
@@ -510,6 +512,20 @@ export interface AdminApiClient {
     payload: Partial<AdminPickupStoreInput>,
   ) => Promise<{ pickup_store: AdminPickupStore }>;
   deletePickupStore: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  listRewardCategories: () => Promise<AdminRewardCategoriesResponse>;
+  createRewardCategory: (payload: {
+    name: string;
+    active: boolean;
+  }) => Promise<{ reward_category: AdminRewardCategory }>;
+  updateRewardCategory: (
+    id: number,
+    payload: Partial<{ name: string; active: boolean }>,
+  ) => Promise<{ reward_category: AdminRewardCategory }>;
+  deleteRewardCategory: (id: number) => Promise<{ deleted: boolean; id: number }>;
+  reorderRewardCategories: (
+    ids: number[],
+    expectedIds: number[],
+  ) => Promise<AdminRewardCategoriesResponse>;
   listRewardRedemptions: (
     filters?: AdminRewardRedemptionFilters,
   ) => Promise<AdminRewardRedemptionsResponse>;
@@ -1246,6 +1262,27 @@ export function createAdminApiClient(
     deletePickupStore: (id) =>
       request<{ deleted: boolean; id: number }>(`/api/v1/admin/pickup_stores/${id}`, {
         method: "DELETE",
+      }),
+    listRewardCategories: () =>
+      request<AdminRewardCategoriesResponse>("/api/v1/admin/reward_categories"),
+    createRewardCategory: (payload) =>
+      request<{ reward_category: AdminRewardCategory }>("/api/v1/admin/reward_categories", {
+        method: "POST",
+        body: JSON.stringify({ reward_category: payload }),
+      }),
+    updateRewardCategory: (id, payload) =>
+      request<{ reward_category: AdminRewardCategory }>(`/api/v1/admin/reward_categories/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ reward_category: payload }),
+      }),
+    deleteRewardCategory: (id) =>
+      request<{ deleted: boolean; id: number }>(`/api/v1/admin/reward_categories/${id}`, {
+        method: "DELETE",
+      }),
+    reorderRewardCategories: (ids, expectedIds) =>
+      request<AdminRewardCategoriesResponse>("/api/v1/admin/reward_categories/reorder", {
+        method: "PATCH",
+        body: JSON.stringify({ ids, expected_ids: expectedIds }),
       }),
     listRewardRedemptions: (filters = {}) => {
       const query = redemptionQuery(filters);

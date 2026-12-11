@@ -15,14 +15,16 @@ export interface ItemForm {
   shortName: string;
   description: string;
   kind: "merch" | "raffle";
+  /** The category's id ("" until one is picked). A prize drawing always uses Prize drawings. */
   category: string;
-  /** Extra Shop all categories a merch item also shows under. */
-  alsoIn: string[];
+  /** Extra Shop all categories (ids) a merch item also shows under. */
+  alsoIn: number[];
   brandId: string;
   points: string;
   stock: string;
   limit: string;
-  sizes: string;
+  /** The size chips, in order (stored as the same list as before). */
+  sizes: string[];
   drawOn: string;
   /** The stored draw instant, kept as is unless staff changes the date. */
   drawAt: string | null;
@@ -43,19 +45,33 @@ export interface ItemForm {
 
 export type ItemFormErrors = Partial<Record<keyof ItemForm, string>>;
 
-export const MERCH_CATEGORIES = [
-  { id: "hats", label: "Hats" },
-  { id: "shirts", label: "Shirts" },
-  { id: "outdoor", label: "Outdoor" },
-  { id: "holiday", label: "Holiday" },
-] as const;
+/** The common sizes the size chips offer with one tap. */
+export const COMMON_SIZES = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "One size"] as const;
+export const MAX_SIZES = 8;
+export const SIZE_MAX_LENGTH = 12;
+const SIZE_FORMAT = /^[A-Za-z0-9 ./-]{1,12}$/;
+
+/** A size someone typed, checked the way the API checks it; null when it's fine. */
+export function sizeProblem(size: string, sizes: string[]): string | null {
+  const value = size.trim();
+  if (!value) return "Type a size first.";
+  if (value.length > SIZE_MAX_LENGTH) return `Keep a size to ${SIZE_MAX_LENGTH} characters.`;
+  if (!SIZE_FORMAT.test(value)) return "Use letters, numbers, spaces, dots, dashes or /.";
+  if (sizes.some((s) => s.toLowerCase() === value.toLowerCase()))
+    return `${value} is already added.`;
+  if (sizes.length >= MAX_SIZES) return `An item can have at most ${MAX_SIZES} sizes.`;
+  return null;
+}
+
+/** The categories a merch item can be in: every one but Prize drawings, in order. */
+export function merchCategories<T extends { system: boolean }>(categories: T[]): T[] {
+  return categories.filter((c) => !c.system);
+}
 
 /** The API's limit when it doesn't say (one or two sentences). */
 export const DEFAULT_DESCRIPTION_MAX = 300;
 export const DEFAULT_LOW_STOCK_AT = 5;
 const MAX_POINTS = 100_000;
-const MAX_SIZES = 8;
-const SIZE_FORMAT = /^[A-Za-z0-9 ./-]{1,12}$/;
 const SLUG_FORMAT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const WHOLE = /^\d+$/;
 
@@ -66,13 +82,13 @@ export const EMPTY_ITEM: ItemForm = {
   shortName: "",
   description: "",
   kind: "merch",
-  category: "hats",
+  category: "",
   alsoIn: [],
   brandId: "",
   points: "100",
   stock: "10",
   limit: "",
-  sizes: "",
+  sizes: [],
   drawOn: "",
   drawAt: null,
   rulesUrl: "",
@@ -105,11 +121,19 @@ export const ITEM_TYPES = {
   },
 } as const;
 
-/** A blank form for a new item of one type. */
-export function newItemForm(kind: ItemForm["kind"]): ItemForm {
-  return kind === "raffle"
-    ? { ...EMPTY_ITEM, kind: "raffle", category: "raffle", stock: "1", points: "20" }
-    : { ...EMPTY_ITEM };
+/**
+ * A blank form for a new item of one type. Merch starts in the first shown category (the first
+ * one at all when every one is hidden).
+ */
+export function newItemForm(
+  kind: ItemForm["kind"],
+  categories: { id: number; active: boolean; system: boolean }[] = [],
+): ItemForm {
+  if (kind === "raffle")
+    return { ...EMPTY_ITEM, kind: "raffle", category: "", stock: "1", points: "20" };
+  const merch = merchCategories(categories);
+  const first = merch.find((c) => c.active) ?? merch[0];
+  return { ...EMPTY_ITEM, category: first ? String(first.id) : "" };
 }
 
 /** The Guam calendar date (YYYY-MM-DD) of an instant. */
@@ -130,13 +154,13 @@ export function itemToForm(item: AdminRewardItem): ItemForm {
     shortName: item.short_name,
     description: item.description ?? "",
     kind: item.kind,
-    category: item.category,
-    alsoIn: item.also_in ?? [],
+    category: item.kind === "merch" && item.category_id ? String(item.category_id) : "",
+    alsoIn: item.also_in_ids ?? [],
     brandId: item.brand_id ? String(item.brand_id) : "",
     points: String(item.points_cost),
     stock: String(item.stock_qty),
     limit: item.per_member_limit ? String(item.per_member_limit) : "",
-    sizes: item.sizes.join(", "),
+    sizes: [...item.sizes],
     drawOn: item.draw_at ? guamDateOf(item.draw_at) : "",
     drawAt: item.draw_at,
     rulesUrl: item.official_rules_url ?? "",
@@ -150,13 +174,6 @@ export function itemToForm(item: AdminRewardItem): ItemForm {
     active: item.active,
     attested: item.prize_content_attested ?? false,
   };
-}
-
-function sizeList(text: string): string[] {
-  return text
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 /** The draw instant to send: the stored one while the date is unchanged, else 7 PM Guam time. */
@@ -175,13 +192,14 @@ export function formToItem(form: ItemForm): AdminRewardItemInput {
     short_name: form.shortName.trim(),
     description: form.description.trim() || null,
     kind: form.kind,
-    category: drawing ? "raffle" : form.category,
-    also_in: drawing ? [] : form.alsoIn.filter((c) => c !== form.category),
+    // A drawing sends none: the server always puts it in Prize drawings.
+    category_id: drawing || !form.category ? null : Number(form.category),
+    also_in_ids: drawing ? [] : form.alsoIn.filter((id) => String(id) !== form.category),
     brand_id: form.brandId ? Number(form.brandId) : null,
     points_cost: Number(form.points),
     stock_qty: Number(form.stock),
     per_member_limit: form.limit ? Number(form.limit) : null,
-    sizes: drawing ? [] : sizeList(form.sizes),
+    sizes: drawing ? [] : form.sizes.map((s) => s.trim()).filter(Boolean),
     draw_at: drawAtOf(form),
     official_rules_url: drawing ? form.rulesUrl.trim() || null : null,
     sase_amoe_instructions: drawing ? form.freeEntry.trim() || null : null,
@@ -242,9 +260,9 @@ export function validateItemForm(
   if (limit && (!WHOLE.test(limit) || Number(limit) < 1))
     errors.limit = "Leave the limit empty, or enter 1 or more.";
   if (form.kind === "merch") {
-    const sizes = sizeList(form.sizes);
-    if (sizes.length > MAX_SIZES || !sizes.every((s) => SIZE_FORMAT.test(s)))
-      errors.sizes = "List up to 8 short sizes, separated by commas, like “S, M, L”.";
+    if (!form.category) errors.category = "Pick a category.";
+    if (form.sizes.length > MAX_SIZES || !form.sizes.every((s) => SIZE_FORMAT.test(s)))
+      errors.sizes = `An item can have up to ${MAX_SIZES} short sizes, like S, M and L.`;
   } else {
     // A drawing with no date would take entries forever, so the API asks for one too.
     if (!form.drawOn) errors.drawOn = "Pick the day the winners are drawn.";

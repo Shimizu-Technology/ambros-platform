@@ -23,6 +23,8 @@ const BASE: AdminRewardItem = {
   kind: "merch",
   category: "hats",
   also_in: [],
+  category_id: 1,
+  also_in_ids: [],
   brand_id: null,
   brand: null,
   points_cost: 80,
@@ -59,7 +61,9 @@ const ITEMS: AdminRewardItem[] = [
     title: "Synthetic Holiday Tee",
     short_name: "tee",
     category: "shirts",
+    category_id: 2,
     also_in: ["holiday"],
+    also_in_ids: [4],
     stock_qty: 3,
     image: { path: null, url: "https://media.example.test/tee.webp", alt: "Tee", framed: true },
     image_framed: true,
@@ -71,6 +75,7 @@ const ITEMS: AdminRewardItem[] = [
     title: "Synthetic Towel",
     short_name: "towel",
     category: "outdoor",
+    category_id: 3,
     stock_qty: 0,
     out_of_stock: true,
     active: false,
@@ -84,17 +89,26 @@ const ITEMS: AdminRewardItem[] = [
     short_name: "canopy",
     kind: "raffle",
     category: "raffle",
+    category_id: 5,
     stock_qty: 1,
     draw_at: "2027-01-20T09:00:00Z",
     raffle_notice: "Synthetic demo notice",
   },
 ];
 
+const CATEGORIES: AdminRewardItemsResponse["categories"] = [
+  { id: 1, slug: "hats", name: "Hats", active: true, system: false },
+  { id: 2, slug: "shirts", name: "Shirts", active: true, system: false },
+  { id: 3, slug: "outdoor", name: "Outdoor", active: true, system: false },
+  { id: 4, slug: "holiday", name: "Holiday", active: true, system: false },
+  { id: 5, slug: "raffle", name: "Prize drawings", active: true, system: true },
+];
+
 function response(overrides: Partial<AdminRewardItemsResponse> = {}): AdminRewardItemsResponse {
   return {
     reward_items: ITEMS,
     eligible_brands: [],
-    categories: [],
+    categories: CATEGORIES,
     raffle_notice: "Synthetic demo notice",
     low_stock_at: 5,
     description_max: 300,
@@ -156,7 +170,7 @@ describe("Rewards item list (slice R1a)", () => {
     expect(within(towel).getByText("Hidden")).toBeTruthy();
     // Prize drawings: per entry, "prizes", and the demo notice.
     const canopy = rowFor("Synthetic Canopy");
-    expect(canopy.textContent).toContain("Prize drawing · 80 pts an entry · 1 prize");
+    expect(canopy.textContent).toContain("Prize drawings · 80 pts an entry · 1 prize");
     expect(canopy.textContent).toContain("Synthetic demo notice");
   });
 
@@ -169,7 +183,7 @@ describe("Rewards item list (slice R1a)", () => {
     expect(rows()).toHaveLength(4);
 
     // An extra category counts: the tee also shows under Holiday.
-    fireEvent.change(screen.getByLabelText("Category to show"), { target: { value: "holiday" } });
+    fireEvent.change(screen.getByLabelText("Category to show"), { target: { value: "4" } });
     expect(rows()).toHaveLength(1);
     expect(rows()[0]!.textContent).toContain("Synthetic Holiday Tee");
     fireEvent.change(screen.getByLabelText("Category to show"), { target: { value: "all" } });
@@ -292,21 +306,21 @@ describe("Rewards item editor (slice R1a)", () => {
   });
 
   it("checks names, numbers and sizes in plain words before saving", async () => {
-    const api = await renderPanel();
+    const api = await renderPanel(
+      makeApi({
+        // An older item saved with a size the chips would never add.
+        reward_items: [{ ...BASE, sizes: ["S", "Extra extra large"] }, ...ITEMS.slice(1)],
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: " " } });
     fireEvent.change(screen.getByLabelText(/^Points/), { target: { value: "0" } });
     fireEvent.change(screen.getByLabelText(/^In stock/), { target: { value: "-1" } });
-    fireEvent.change(screen.getByLabelText(/^Sizes/), {
-      target: { value: "S, M, Extra extra large" },
-    });
     fireEvent.click(screen.getByRole("button", { name: "Save item" }));
     expect(await screen.findByText("Give the item a name.")).toBeTruthy();
     expect(screen.getByText("Points must be a whole number from 1 to 100,000.")).toBeTruthy();
     expect(screen.getByText("Stock must be a whole number, 0 or more.")).toBeTruthy();
-    expect(
-      screen.getByText("List up to 8 short sizes, separated by commas, like “S, M, L”."),
-    ).toBeTruthy();
+    expect(screen.getByText("An item can have up to 8 short sizes, like S, M and L.")).toBeTruthy();
     expect(screen.getByTestId("item-form-errors").textContent).toBe("4 things need fixing above.");
     expect(api.updateRewardItem).not.toHaveBeenCalled();
   });
@@ -326,7 +340,8 @@ describe("Rewards item editor (slice R1a)", () => {
         1,
         expect.objectContaining({
           image_framed: true,
-          also_in: ["holiday"],
+          category_id: 1,
+          also_in_ids: [4],
           prize_content_attested: false,
           expected_updated_at: BASE.updated_at,
         }),
@@ -708,7 +723,7 @@ describe("Rewards integrity (slice R6)", () => {
       expect(api.createRewardItem).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: "raffle",
-          category: "raffle",
+          category_id: null,
           draw_at: "2027-02-14T19:00:00+10:00",
         }),
       ),
@@ -820,5 +835,103 @@ describe("Rewards integrity (slice R6)", () => {
     expect(within(rowFor("Synthetic Canopy")).getByTestId("drawing-needs").textContent).toBe(
       "Needs a draw date and free mail-in entry before the live site takes entries.",
     );
+  });
+});
+
+describe("Categories, sizes and brands in the editor (slice C1-Shop)", () => {
+  it("offers the shop's own categories, marks hidden ones, and never Prize drawings for merch", async () => {
+    await renderPanel(
+      makeApi({
+        categories: [
+          ...CATEGORIES,
+          { id: 9, slug: "drinkware", name: "Drinkware", active: false, system: false },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    const options = Array.from(
+      (screen.getByLabelText(/^Category$/) as HTMLSelectElement).options,
+    ).map((o) => o.textContent);
+    expect(options).toEqual(["Hats", "Shirts", "Outdoor", "Holiday", "Drinkware (hidden)"]);
+    expect(within(screen.getByTestId("also-in")).getByLabelText("Drinkware (hidden)")).toBeTruthy();
+  });
+
+  it("starts a new merch item in the first shown category and saves the size chips as a list", async () => {
+    const api = await renderPanel(
+      makeApi({
+        categories: [
+          { id: 7, slug: "gone", name: "Gone", active: false, system: false },
+          ...CATEGORIES.slice(1),
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add merch item" }));
+    expect((screen.getByLabelText(/^Category$/) as HTMLSelectElement).value).toBe("2");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Synthetic Mug" } });
+    fireEvent.change(screen.getByLabelText("Short name"), { target: { value: "mug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add size L" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add size M" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.createRewardItem).toHaveBeenCalledWith(
+        expect.objectContaining({ category_id: 2, also_in_ids: [], sizes: ["L", "M"] }),
+      ),
+    );
+  });
+
+  it("shows a saved item's sizes as chips, in order, and saves what's left", async () => {
+    const api = await renderPanel(
+      makeApi({ reward_items: [{ ...BASE, sizes: ["S", "M", "L"] }, ...ITEMS.slice(1)] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    const chosen = screen.getByTestId("size-chips-chosen");
+    expect(
+      within(chosen)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["S", "M", "L"]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove size M" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(api.updateRewardItem).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ sizes: ["S", "L"] }),
+      ),
+    );
+  });
+
+  it("explains the brand and links to Brands only for staff who can open it", async () => {
+    await renderPanel(makeApi({ can_open_brands: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    expect(
+      screen.getByText(
+        "Only brands Ambros carries. Members don't see it: it keeps tobacco out and groups the item in reports.",
+      ),
+    ).toBeTruthy();
+    const link = screen.getByTestId("manage-brands-link") as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toMatch(/\?section=brands$/);
+    expect(link.target).toBe("_blank");
+    cleanup();
+
+    await renderPanel(makeApi({ can_open_brands: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    expect(screen.queryByTestId("manage-brands-link")).toBeNull();
+    expect(screen.getByTestId("brand-missing").textContent).toBe(
+      "Brand missing? Ask someone who manages Brands to add it.",
+    );
+  });
+
+  it("reloads the brand list when staff come back from Brands, keeping the editor open", async () => {
+    const api = await renderPanel(makeApi({ can_open_brands: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      response({ eligible_brands: [{ id: 44, name: "Synthetic New Brand", slug: "new-brand" }] }),
+    );
+    const link = screen.getByTestId("manage-brands-link");
+    link.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(link);
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("option", { name: "Synthetic New Brand" })).toBeTruthy();
+    expect(screen.getByTestId("reward-item-editor")).toBeTruthy();
   });
 });

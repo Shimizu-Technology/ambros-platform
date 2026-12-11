@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, type FormEvent } from "react";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, ExternalLink } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import {
   DEFAULT_DESCRIPTION_MAX,
   drawAtOf,
   ITEM_TYPES,
-  MERCH_CATEGORIES,
+  merchCategories,
   type ItemForm,
   type ItemFormErrors,
 } from "../lib/rewardItemForm";
@@ -16,6 +16,7 @@ import { optionLabel } from "../ui/optionLabel";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { RewardItemPreview } from "./RewardItemPreview";
+import { SizeChips } from "./SizeChips";
 import { drawingDemoNotice } from "../lib/rewardPreview";
 import { currentMediaUrl } from "../lib/siteLinks";
 
@@ -49,6 +50,14 @@ interface RewardItemEditorProps {
   onLoadLatest: () => void;
   /** Counts Saves refused by the form's own checks (each one reopens More settings if needed). */
   submitAttempt: number;
+  /** Asks the API for the brand list again (after staff come back from Brands). */
+  onRefreshBrands?: () => void;
+}
+
+/** The Brands section of this admin, opened in a new tab from the item editor. */
+function brandsSectionUrl(): string {
+  if (typeof window === "undefined") return "?section=brands";
+  return `${window.location.pathname}?section=brands`;
 }
 
 /** A checkbox row with a 44px target and the words beside it. */
@@ -128,6 +137,7 @@ export function RewardItemEditor({
   onSubmit,
   onCancel,
   onLoadLatest,
+  onRefreshBrands,
 }: RewardItemEditorProps) {
   // "More settings" opens by itself on every Save that finds a problem with the web address (even
   // after staff folded it), so every message the count below mentions is on screen.
@@ -139,7 +149,21 @@ export function RewardItemEditor({
   const descriptionMax = data?.description_max ?? DEFAULT_DESCRIPTION_MAX;
   const descriptionLength = form.description.trim().length;
   const countId = useId();
-  const otherCategories = MERCH_CATEGORIES.filter((c) => c.id !== form.category);
+  const categories = merchCategories(data?.categories ?? []);
+  const otherCategories = categories.filter((c) => String(c.id) !== form.category);
+  const brandHelpId = useId();
+  // After "Manage brands" opens Brands in a new tab, coming back here reloads the brand list, so a
+  // brand added there is a choice without reopening the item.
+  const brandsOpened = useRef(false);
+  useEffect(() => {
+    function onFocus() {
+      if (!brandsOpened.current) return;
+      brandsOpened.current = false;
+      onRefreshBrands?.();
+    }
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [onRefreshBrands]);
   // The item's saved brand stays a choice for the whole edit, even after staff pick another one
   // and want it back, though it's no longer in the eligible list (turned off, say).
   const brandGone =
@@ -216,19 +240,25 @@ export function RewardItemEditor({
                 <p className="text-sm text-neutral-600">{ITEM_TYPES[form.kind].explain}</p>
               </div>
               {!drawing ? (
-                <Field label="Category">
+                <Field
+                  label="Category"
+                  help="The Shop all row members find it in. Add or rename rows in Categories."
+                  error={errors.category}
+                >
                   <Select
                     value={form.category}
                     onChange={(e) =>
                       onChange({
                         category: e.target.value,
-                        alsoIn: form.alsoIn.filter((c) => c !== e.target.value),
+                        alsoIn: form.alsoIn.filter((c) => String(c) !== e.target.value),
                       })
                     }
                   >
-                    {MERCH_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
+                    {form.category ? null : <option value="">Pick a category</option>}
+                    {categories.map((c) => (
+                      <option key={c.id} value={String(c.id)}>
+                        {optionLabel(c.name, 40)}
+                        {c.active ? "" : " (hidden)"}
                       </option>
                     ))}
                   </Select>
@@ -251,7 +281,7 @@ export function RewardItemEditor({
                     {otherCategories.map((c) => (
                       <CheckRow
                         key={c.id}
-                        label={c.label}
+                        label={c.active ? c.name : `${c.name} (hidden)`}
                         checked={form.alsoIn.includes(c.id)}
                         onChange={(on) =>
                           onChange({
@@ -265,9 +295,13 @@ export function RewardItemEditor({
                   </div>
                 </fieldset>
               ) : null}
-              <Field label="Brand (optional)">
+              <Field
+                label="Brand (optional)"
+                help="Only brands Ambros carries. Members don't see it: it keeps tobacco out and groups the item in reports."
+              >
                 <Select
                   value={form.brandId}
+                  aria-describedby={brandHelpId}
                   onChange={(e) => onChange({ brandId: e.target.value })}
                 >
                   <option value="">No brand</option>
@@ -283,6 +317,33 @@ export function RewardItemEditor({
                     getText={(brand) => brand.name}
                   />
                 </Select>
+                <p
+                  id={brandHelpId}
+                  className="text-sm text-neutral-600"
+                  data-testid="brand-missing"
+                >
+                  {data?.can_open_brands ? (
+                    <>
+                      Brand missing?{" "}
+                      <a
+                        href={brandsSectionUrl()}
+                        target="_blank"
+                        rel="noopener"
+                        className="inline-flex min-h-11 items-center gap-1 font-semibold text-neutral-950 underline"
+                        onClick={() => {
+                          brandsOpened.current = true;
+                        }}
+                        data-testid="manage-brands-link"
+                      >
+                        Manage brands
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                        <span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    </>
+                  ) : (
+                    "Brand missing? Ask someone who manages Brands to add it."
+                  )}
+                </p>
               </Field>
             </div>
           </Section>
@@ -338,17 +399,11 @@ export function RewardItemEditor({
                 />
               </Field>
               {!drawing ? (
-                <Field
-                  label="Sizes (optional)"
-                  help="Separate them with commas. Leave empty if it has no sizes."
+                <SizeChips
+                  sizes={form.sizes}
+                  onChange={(sizes) => onChange({ sizes })}
                   error={errors.sizes}
-                >
-                  <TextInput
-                    placeholder="S, M, L, XL"
-                    value={form.sizes}
-                    onChange={(e) => onChange({ sizes: e.target.value })}
-                  />
-                </Field>
+                />
               ) : null}
             </div>
           </Section>

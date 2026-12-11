@@ -1,11 +1,13 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
-import type { AdminRewardItem, AdminRewardItemInput } from "../types/admin";
+import type { AdminRewardCategory, AdminRewardItem, AdminRewardItemInput } from "../types/admin";
 
 // The Rewards shop's items on synthetic data, for e2e/admin-rewards-*.spec.ts (slice R1a). It
 // mirrors the API's answers: HTML in a description is refused in plain words, a restock applies a
 // relative change to the stock it finds and refuses going below zero, and the list carries the
 // Overview's low-stock number and whether the shop shows each item. Slice R6: the type can't
 // change after an item is made, a drawing needs a draw date, and a restock needs a reason.
+// Slice C1-Shop: the shop's categories (add, rename, reorder, hide, and delete refused while an
+// item uses one), shared with the items so a new category can be picked in the editor.
 
 const T = "2026-12-10T00:00:00Z";
 const BRAND = { id: 1, name: "Synthetic Island Sparkling Water", slug: "synthetic-sparkling" };
@@ -25,6 +27,8 @@ function item(id: number, overrides: Partial<AdminRewardItem>): AdminRewardItem 
     kind: "merch",
     category: "hats",
     also_in: [],
+    category_id: 1,
+    also_in_ids: [],
     brand_id: null,
     brand: null,
     points_cost: 100,
@@ -76,7 +80,9 @@ const SEED: AdminRewardItem[] = [
     title: "Synthetic holiday tee",
     short_name: "holiday tee",
     category: "shirts",
+    category_id: 2,
     also_in: ["holiday"],
+    also_in_ids: [4],
     sizes: ["S", "M", "L"],
     points_cost: 165,
     stock_qty: 3,
@@ -88,6 +94,7 @@ const SEED: AdminRewardItem[] = [
     title: "Synthetic beach towel",
     short_name: "beach towel",
     category: "outdoor",
+    category_id: 3,
     points_cost: 90,
     stock_qty: 0,
     active: false,
@@ -99,11 +106,29 @@ const SEED: AdminRewardItem[] = [
     short_name: "canopy",
     kind: "raffle",
     category: "raffle",
+    category_id: 5,
     points_cost: 20,
     stock_qty: 1,
     draw_at: "2027-01-20T09:00:00Z",
     raffle_notice: "Synthetic demo notice",
   }),
+];
+
+function category(
+  id: number,
+  slug: string,
+  name: string,
+  system = false,
+): Omit<AdminRewardCategory, "item_count" | "in_use"> {
+  return { id, slug, name, sort_order: id * 10, active: true, system, updated_at: T };
+}
+
+const CATEGORY_SEED = [
+  category(1, "hats", "Hats"),
+  category(2, "shirts", "Shirts"),
+  category(3, "outdoor", "Outdoor"),
+  category(4, "holiday", "Holiday"),
+  category(5, "raffle", "Prize drawings", true),
 ];
 
 const HTML = /<[!?]|<\/?[A-Za-z][A-Za-z0-9-]*(?:[ \t\r\n\f/][^>]*)?>/;
@@ -118,7 +143,29 @@ function refuse(
 
 export function createRewardItemsMock(): Partial<AdminApiClient> {
   let items = SEED.map((i) => ({ ...i }));
+  let categories = CATEGORY_SEED.map((c) => ({ ...c }));
   let nextId = 100;
+  let nextCategoryId = 50;
+
+  const slugOf = (id: number | null | undefined) => categories.find((c) => c.id === id)?.slug;
+  function counted(c: (typeof categories)[number]): AdminRewardCategory {
+    const count = items.filter(
+      (i) => i.category_id === c.id || (i.also_in_ids ?? []).includes(c.id),
+    ).length;
+    return { ...c, item_count: count, in_use: c.system || count > 0 };
+  }
+  const listCategories = () => ({
+    reward_categories: categories.map(counted),
+    can_manage: true,
+  });
+  function notFound(): never {
+    throw new AdminApiError({
+      status: 404,
+      error: "not_found",
+      code: "reward_category_not_found",
+      message: "Category not found.",
+    });
+  }
   // Restocks already applied, by request key (the API keeps them in the activity log).
   const applied = new Map<string, { change: number; before: number }>();
 
@@ -148,6 +195,15 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
         },
       );
     }
+    const system = categories.find((c) => c.system)!;
+    const categoryId =
+      kind === "raffle" ? system.id : (input.category_id ?? target.category_id ?? null);
+    if (kind === "merch" && (categoryId === null || categoryId === system.id)) {
+      refuse("Category must be picked: choose a category");
+    }
+    const alsoInIds = (input.also_in_ids ?? target.also_in_ids ?? []).filter(
+      (id) => id !== categoryId,
+    );
     const next = item(target.id, {
       ...target,
       ...(input.title !== undefined ? { title: input.title } : {}),
@@ -155,10 +211,13 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       ...(input.short_name !== undefined ? { short_name: input.short_name } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.kind !== undefined ? { kind: input.kind } : {}),
-      ...(input.category !== undefined
-        ? { category: input.category as AdminRewardItem["category"] }
-        : {}),
-      ...(input.also_in !== undefined ? { also_in: input.also_in } : {}),
+      category_id: categoryId ?? undefined,
+      category: slugOf(categoryId) ?? target.category,
+      also_in_ids: kind === "raffle" ? [] : alsoInIds,
+      also_in:
+        kind === "raffle"
+          ? []
+          : alsoInIds.map((id) => slugOf(id)).filter((s): s is string => Boolean(s)),
       ...(input.points_cost !== undefined ? { points_cost: input.points_cost } : {}),
       ...(input.stock_qty !== undefined ? { stock_qty: input.stock_qty } : {}),
       ...(input.per_member_limit !== undefined ? { per_member_limit: input.per_member_limit } : {}),
@@ -182,7 +241,14 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
     listRewardItems: async () => ({
       reward_items: items.map((i) => ({ ...i })),
       eligible_brands: [BRAND],
-      categories: [{ id: "hats", label: "Hats" }],
+      categories: categories.map(({ id, slug, name, active, system }) => ({
+        id,
+        slug,
+        name,
+        active,
+        system,
+      })),
+      can_open_brands: true,
       restock_reasons: [
         { id: "shipment_received", label: "Shipment received" },
         { id: "damaged", label: "Damaged" },
@@ -217,6 +283,70 @@ export function createRewardItemsMock(): Partial<AdminApiClient> {
       const updated = apply(found, input);
       items = items.map((i) => (i.id === id ? updated : i));
       return { reward_item: updated };
+    },
+    listRewardCategories: async () => listCategories(),
+    createRewardCategory: async ({ name, active }) => {
+      const clean = name.trim();
+      if (!clean) refuse("Name can't be blank", "validation_failed", { name: ["can't be blank"] });
+      if (categories.some((c) => c.name.toLowerCase() === clean.toLowerCase()))
+        refuse("Name is already used by another category", "validation_failed", {
+          name: ["is already used by another category"],
+        });
+      const slug = clean
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const created = {
+        id: nextCategoryId++,
+        slug: slug || `category-${nextCategoryId}`,
+        name: clean,
+        sort_order: (categories.at(-1)?.sort_order ?? 0) + 10,
+        active,
+        system: false,
+        updated_at: new Date().toISOString(),
+      };
+      categories = [...categories, created];
+      return { reward_category: counted(created) };
+    },
+    updateRewardCategory: async (id, changes) => {
+      const found = categories.find((c) => c.id === id) ?? notFound();
+      const next = { ...found, ...changes, updated_at: new Date().toISOString() };
+      categories = categories.map((c) => (c.id === id ? next : c));
+      return { reward_category: counted(next) };
+    },
+    deleteRewardCategory: async (id) => {
+      const found = categories.find((c) => c.id === id) ?? notFound();
+      const withCount = counted(found);
+      if (found.system)
+        refuse(
+          "Prize drawings is built in, so it can't be deleted. You can rename it or hide it.",
+          "category_built_in",
+        );
+      if (withCount.item_count > 0)
+        refuse(
+          `${withCount.item_count === 1 ? "1 item uses" : `${withCount.item_count} items use`} this category, so it can't be deleted. Hide it instead: members stop seeing the row and nothing is lost. Or move the items to another category first.`,
+          "category_in_use",
+        );
+      categories = categories.filter((c) => c.id !== id);
+      return { deleted: true, id };
+    },
+    reorderRewardCategories: async (ids, expectedIds) => {
+      const current = categories.map((c) => c.id);
+      if (
+        JSON.stringify(current) !== JSON.stringify(expectedIds) ||
+        [...ids].sort().join() !== [...current].sort().join()
+      )
+        throw new AdminApiError({
+          status: 409,
+          error: "conflict",
+          code: "list_changed",
+          message: "Someone else changed this list at the same time.",
+        });
+      categories = ids.map((id, index) => ({
+        ...categories.find((c) => c.id === id)!,
+        sort_order: (index + 1) * 10,
+      }));
+      return listCategories();
     },
     deleteRewardItem: async (id) => {
       items = items.filter((i) => i.id !== id);
