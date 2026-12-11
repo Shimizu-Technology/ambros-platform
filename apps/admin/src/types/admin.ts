@@ -2053,6 +2053,61 @@ export interface AdminStaffPhoto {
 
 export type AdminRewardRedemptionStatus = AdminRewardRedemption["status"];
 
+/** Slice D1: one winner of a prize drawing. The member shows as a masked code only. */
+export interface AdminDrawingWinner {
+  id: number;
+  /** Which prize (1, 2, …) when a drawing has more than one winner. */
+  position: number;
+  /** won: the current winner; redrawn: someone else was drawn instead; void: called off. */
+  status: "won" | "redrawn" | "void";
+  member_reference: string;
+  member_status: string | null;
+  /** The winner's own entries in this drawing, and everyone's at the draw. */
+  member_entries: number;
+  pool_total: number;
+  drawn_at: string;
+  drawn_by: string | null;
+  claim_by: string;
+  claim_open: boolean;
+  prize_pickup: {
+    confirmation_code: string;
+    status: AdminRewardRedemptionStatus;
+    store_name: string | null;
+    pickup_date: string | null;
+    pickup_window_label: string | null;
+  } | null;
+  /** The optional "You won" email: none (no email on their account), queued, delivered, failed, skipped. */
+  email: "none" | "queued" | "delivered" | "failed" | "skipped";
+  redrawn_at: string | null;
+  redrawn_by: string | null;
+  redraw_reason: "did_not_claim" | "not_eligible" | null;
+  replaces_winner_id: number | null;
+}
+
+export interface AdminDrawing {
+  id: number;
+  title: string;
+  active: boolean;
+  draw_at: string | null;
+  draw_due: boolean;
+  called_off_at: string | null;
+  entries_total: number;
+  members_count: number;
+  /** Members who can win: not paused or closed. */
+  eligible_members_count: number;
+  refunded_entries_count: number;
+  points_cost: number;
+  drawn: boolean;
+  winners: AdminDrawingWinner[];
+}
+
+export interface AdminDrawingsResponse {
+  drawings: AdminDrawing[];
+  can_manage: boolean;
+  claim_days: number;
+  max_winners: number;
+}
+
 /** The Pickups list's filters (slice R5). Dates are Guam days, YYYY-MM-DD, by booked date. */
 export interface AdminRewardRedemptionFilters {
   status?: string;
@@ -2119,6 +2174,8 @@ export interface PickupDeskPickup {
   /** Masked, for example "CGR-•••••3XQ". Never a phone number or email. */
   member_reference: string;
   item_title: string;
+  /** Slice D1: a prize drawing winner's prize (no points were spent). */
+  prize?: boolean;
   /** Slice R5: the item's photo, to match it on the shelf. */
   item_image?: AdminStaffPhoto;
   /** When the warehouse sent it to this store (null: not sent yet). */

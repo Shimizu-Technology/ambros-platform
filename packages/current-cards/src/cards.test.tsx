@@ -97,7 +97,7 @@ describe("copy", () => {
     expect(one(-1)).not.toContain("Up to");
     expect(one(Number.NaN)).not.toContain("Up to");
     expect(text).toContain("Winners are drawn Sat, Dec 19 (demo date).");
-    expect(text).toContain("contacted directly");
+    expect(text).toContain("Winners are told here in Rewards");
     expect(text.toLowerCase()).not.toContain("raffle");
     expect(text).not.toContain("@currentguam");
   });

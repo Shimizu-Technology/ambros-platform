@@ -15,6 +15,7 @@ import { DEMO_MEMBER_POINTS, PICKUP_WINDOWS } from "../data/fixtures";
 import {
   createFixturePickupClient,
   type MemberRedemption,
+  type MemberWin,
   type PickupClient,
 } from "../data/rewards";
 import type {
@@ -58,6 +59,8 @@ export interface PickupOrder {
   cancellable?: boolean;
   /** Live pickups only: when the store stops holding it (ISO). */
   expiresAt?: string | null;
+  /** A drawing winner's free prize pickup (slice D1): no points to give back. */
+  prize?: boolean;
 }
 
 export type Session =
@@ -127,6 +130,8 @@ interface AppStateValue {
   /** The member's pickups list from the server: "error" offers a retry, keeping what showed. */
   ordersStatus: "idle" | "loading" | "ready" | "error";
   retryOrders: () => void;
+  /** The live member's own prize drawing wins (slice D1), from the same load as the pickups. */
+  wins: MemberWin[];
   rewardsApi: RewardsApi;
   data: AppData;
   reload: () => void;
@@ -236,6 +241,7 @@ export function AppStateProvider({
   // The member's own pickups and entries from the server (live members), mapped to orders below
   // once the catalog is in.
   const [serverRedemptions, setServerRedemptions] = useState<MemberRedemption[] | null>(null);
+  const [wins, setWins] = useState<MemberWin[]>([]);
   const [notice, setNotice] = useState<PendingNotice | null>(null);
   const [dropOverride, setDropOverride] = useState<DropPhase | null>(initialDropOverride);
 
@@ -370,6 +376,7 @@ export function AppStateProvider({
     setOrders([]);
     setEntries([]);
     setServerRedemptions(null);
+    setWins([]);
     setOrdersStatus("idle");
     setNotice(null);
   }, []);
@@ -396,6 +403,7 @@ export function AppStateProvider({
       (res) => {
         if (cancelled || sessionGen.current !== generation) return;
         setServerRedemptions(res.redemptions);
+        setWins(res.wins ?? []);
         setOrdersStatus("ready");
       },
       () => {
@@ -409,11 +417,16 @@ export function AppStateProvider({
   }, [liveAccountRef, clients, ordersAttempt]);
 
   // Once per sign-in or app open: anything that changed without the member (a missed or expired
-  // pickup, a staff cancel or adjustment, staff unpausing the account) shows once as a notice. This
-  // only previews; the device records it as seen once MemberNotice has it on screen.
+  // pickup, a staff cancel or adjustment, staff unpausing the account, a drawing win) shows once
+  // as a notice. This only previews; the device records it as seen once MemberNotice has it on
+  // screen.
   const reopenedAt =
     session.status === "member" && session.kind === "live"
       ? (session.account.reopened_at ?? null)
+      : null;
+  const wonAt =
+    session.status === "member" && session.kind === "live"
+      ? (session.account.won_at ?? null)
       : null;
   useEffect(() => {
     if (!liveAccountRef) return;
@@ -422,10 +435,10 @@ export function AppStateProvider({
     const current = () => !cancelled && sessionGen.current === generation;
     const show = (rows: ApiHistoryRow[], loaded: boolean) => {
       if (!current()) return;
-      const pending = previewNotice(liveAccountRef, rows, reopenedAt);
+      const pending = previewNotice(liveAccountRef, rows, reopenedAt, Date.now(), wonAt);
       if (pending) setNotice(pending);
       // Nothing to show: the visit still counts, so later changes aren't a "first look".
-      else if (loaded) recordVisit(liveAccountRef, rows, reopenedAt);
+      else if (loaded) recordVisit(liveAccountRef, rows, reopenedAt, Date.now(), wonAt);
     };
     const listHistory = clients.pickup.listHistory;
     if (clients.pickup.source !== "live" || !listHistory) {
@@ -457,7 +470,7 @@ export function AppStateProvider({
     return () => {
       cancelled = true;
     };
-  }, [liveAccountRef, reopenedAt, clients]);
+  }, [liveAccountRef, reopenedAt, wonAt, clients]);
 
   // Stock changes with every booking and cancel: re-read the catalog quietly (no loading state).
   const refreshCatalogNow = useCallback(() => {
@@ -590,6 +603,7 @@ export function AppStateProvider({
       refreshBalance: () => loadBalance(true),
       ordersStatus,
       retryOrders: () => setOrdersAttempt((n) => n + 1),
+      wins,
       rewardsApi,
       data,
       reload: () => {
@@ -724,6 +738,7 @@ export function AppStateProvider({
     orders,
     entries,
     serverRedemptions,
+    wins,
     notice,
     liveAccountRef,
     ordersStatus,
@@ -784,6 +799,7 @@ function mergeOrders(
       status: r.status,
       cancellable: r.cancellable,
       expiresAt: r.expiresAt,
+      prize: r.prize === true,
     });
   }
   // A pickup booked in this session takes its hold date from the server's copy once it's in.

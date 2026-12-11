@@ -922,6 +922,63 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect(screen.queryByText("20 pts an entry")).toBeNull();
   });
 
+  it("tells a winner once, and books their prize pickup for free from the You won card (slice D1)", async () => {
+    window.localStorage.clear();
+    const wonAt = new Date(Date.now() - 3600_000).toISOString();
+    const winner = { ...ACCOUNT, won_at: wonAt };
+    const bookPrize = vi.fn(async () => ({ confirmationCode: "CG-WIN234", balance: 200 }));
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [],
+        balance: 200,
+        wins: [
+          {
+            id: 5,
+            itemTitle: "Synthetic Cooler",
+            status: "choose_pickup" as const,
+            claimBy: new Date(Date.now() + 10 * 86400_000).toISOString(),
+            pickupCode: null,
+          },
+        ],
+      })),
+      bookPrize,
+    });
+    renderApp("/rewards", {
+      clients,
+      rewardsApi: api({ restore: vi.fn(async () => winner), me: vi.fn(async () => winner) }),
+    });
+    expect((await screen.findByTestId("member-notice")).textContent).toContain(
+      "You won a prize drawing!",
+    );
+    const card = await screen.findByTestId("win-5");
+    expect(card.textContent).toContain("You won the Synthetic Cooler drawing!");
+    fireEvent.click(within(card).getByRole("button", { name: "Choose a pickup" }));
+
+    const stores = await screen.findByRole("group", { name: "Pickup store" });
+    fireEvent.click(within(stores).getAllByRole("button")[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Pickup day" })).getAllByRole("button")[0]!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[0]!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByTestId("prize-review").textContent).toContain("Free");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm pickup" }));
+
+    expect((await screen.findByTestId("prize-done")).textContent).toContain("CG-WIN234");
+    expect(bookPrize).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        storeId: expect.any(String),
+        day: expect.any(String),
+        windowId: expect.any(String),
+      }),
+    );
+  });
+
   it("lists the member's history in plain words, newest first, with older pages on request (slice M5)", async () => {
     window.localStorage.clear();
     const listHistory = vi.fn(async (before?: string | null) =>

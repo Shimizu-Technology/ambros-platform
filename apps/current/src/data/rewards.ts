@@ -14,6 +14,7 @@ import {
   RewardsApiError,
   type ApiHistoryRow,
   type ApiRedemption,
+  type ApiWin,
   type RewardsApi,
 } from "../lib/rewardsApi";
 import { mediaOriginUrl } from "./promotions";
@@ -98,6 +99,24 @@ export interface MemberRedemption {
   cancellable: boolean;
   /** When a pending pickup stops being held (ISO), or null. */
   expiresAt?: string | null;
+  /** A drawing winner's free prize pickup (slice D1). */
+  prize?: boolean;
+}
+
+/** One of the member's own drawing wins (slice D1), for the "You won" card. */
+export interface MemberWin {
+  id: number;
+  itemTitle: string;
+  status: ApiWin["status"];
+  claimBy: string;
+  pickupCode: string | null;
+}
+
+export interface PrizeBooking {
+  storeId: string;
+  day: string;
+  windowId: string;
+  requestKey?: string;
 }
 
 /** A page of the member's points history (slice M5). */
@@ -113,7 +132,13 @@ export interface PickupClient {
   bookPickup(booking: PickupBooking): Promise<RedeemResult>;
   enterRaffle(itemId: string, entries: number, options?: RaffleEntryOptions): Promise<RedeemResult>;
   /** The signed-in member's redemptions (live). The demo client has none on the server. */
-  listRedemptions(): Promise<{ redemptions: MemberRedemption[]; balance: number | null }>;
+  listRedemptions(): Promise<{
+    redemptions: MemberRedemption[];
+    balance: number | null;
+    wins?: MemberWin[];
+  }>;
+  /** A drawing winner books the prize pickup (live only, slice D1). */
+  bookPrize?(winId: number, booking: PrizeBooking): Promise<RedeemResult>;
   cancelPickup(code: string): Promise<{ balance: number | null }>;
   /** The signed-in member's points history (live only; the demo client has none). */
   listHistory?(before?: string | null): Promise<MemberHistoryPage>;
@@ -141,7 +166,7 @@ export interface ApiCatalogItem {
   official_rules_url?: string | null;
   sase_amoe_instructions?: string | null;
   entries_open?: boolean | null;
-  entries_closed_reason?: "draw_passed" | "rules_required" | null;
+  entries_closed_reason?: "draw_passed" | "rules_required" | "called_off" | null;
 }
 
 /** An https link, else null (rules links open in a new tab; nothing else is followed). */
@@ -339,6 +364,20 @@ export function redemptionFromApi(
     windowLabel: row.pickup_window_label,
     cancellable: row.cancellable === true,
     expiresAt: typeof row.expires_at === "string" ? row.expires_at : null,
+    prize: row.prize === true,
+  };
+}
+
+const WIN_STATUSES = new Set<ApiWin["status"]>(["choose_pickup", "booked", "collected", "closed"]);
+
+export function winFromApi(row: ApiWin): MemberWin | null {
+  if (!row || typeof row.id !== "number" || !WIN_STATUSES.has(row.status)) return null;
+  return {
+    id: row.id,
+    itemTitle: typeof row.item_title === "string" ? row.item_title : "Prize drawing",
+    status: row.status,
+    claimBy: typeof row.claim_by === "string" ? row.claim_by : "",
+    pickupCode: typeof row.pickup_code === "string" ? row.pickup_code : null,
   };
 }
 
@@ -487,6 +526,19 @@ export function createShopClients(
             redemptionFromApi(row),
           ),
           balance: typeof res.points_balance === "number" ? res.points_balance : null,
+          wins: (Array.isArray(res.wins) ? res.wins : [])
+            .map((row) => winFromApi(row))
+            .filter((w): w is MemberWin => w !== null),
+        };
+      },
+      async bookPrize(winId, booking) {
+        const res = await api.bookPrize(winId, booking);
+        return {
+          confirmationCode: res.redemption.confirmation_code,
+          balance: res.points_balance,
+          status: res.redemption.status,
+          replayed: res.replayed === true,
+          expiresAt: res.redemption.expires_at,
         };
       },
       async cancelPickup(code) {
