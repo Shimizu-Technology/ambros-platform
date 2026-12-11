@@ -65,7 +65,16 @@ for (const width of [390, 1280]) {
       await open(page, width, "homepage");
       const tile = page.getByTestId("mosaic-focal-2");
       await tile.scrollIntoViewIfNeeded();
-      const box = (await tile.boundingBox())!;
+      // The tile resizes as its photo loads; tap only once its size has settled.
+      let box = (await tile.boundingBox())!;
+      await expect
+        .poll(async () => {
+          const next = (await tile.boundingBox())!;
+          const settled = next.height > 0 && next.width === box.width && next.height === box.height;
+          box = next;
+          return settled;
+        })
+        .toBe(true);
       await tile.click({ position: { x: box.width * 0.25, y: box.height * 0.75 } });
       await expect(tile).toHaveAttribute("aria-valuetext", /^2[0-9]% across, 7[0-9]% down$/);
       await page.getByRole("button", { name: "Save Homepage" }).click();
