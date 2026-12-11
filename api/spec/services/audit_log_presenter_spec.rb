@@ -158,6 +158,8 @@ RSpec.describe AuditLogPresenter do
                                          "(a page that uses the photo doesn't allow the new answers)" ],
       "media_asset.archived" => [ "MediaAsset", photo.id, { status_before: "ready" }, :staff,
                                   "Sam Example archived the photo “Harmon warehouse”" ],
+      "media_asset.supplier_approved" => [ "MediaAsset", photo.id, { with_note: true }, :staff,
+                                           "Sam Example recorded the supplier's approval of the photo “Harmon warehouse”" ],
       "event_candidate.promoted" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1", slug: "night-market" }, :staff,
                                       "Sam Example put the HåfaPass event “Night Market” on This Week" ],
       "event_candidate.ignored" => [ "ExternalEventSnapshot", 999_012, { source: "hafapass", external_id: "e1" }, :staff,
