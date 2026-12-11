@@ -13,7 +13,8 @@ module Api
 
         # Runs the reorder inside one transaction and renders 409/422 itself. Yields the result
         # inside the transaction (for the audit entry) and returns it, or nil after rendering an error.
-        def perform_reorder(list:, relation:, column:, scope_id: 0)
+        # `rebuild_site: false` for a list the prerendered Ambros site doesn't show.
+        def perform_reorder(list:, relation:, column:, scope_id: 0, rebuild_site: true)
           ids = ListReorder.parse_ids(params[:ids])
           expected_ids = ListReorder.parse_ids(params[:expected_ids])
 
@@ -23,7 +24,7 @@ module Api
                                           expected_ids: expected_ids, scope_id: scope_id)
             yield result if result.changed?
           end
-          NetlifyRebuildHookService.trigger_debounced(reason: relation.model.name) if result.changed?
+          NetlifyRebuildHookService.trigger_debounced(reason: relation.model.name) if rebuild_site && result.changed?
           result
         rescue ListReorder::Invalid
           render json: {

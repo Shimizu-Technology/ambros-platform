@@ -13,7 +13,7 @@ module Api
         before_action :set_item, only: %i[update destroy restock]
 
         PERMITTED = %i[
-          slug title short_name description kind category brand_id points_cost stock_qty per_member_limit
+          slug title short_name description kind category category_id brand_id points_cost stock_qty per_member_limit
           draw_at official_rules_url sase_amoe_instructions media_id image_path image_alt image_framed is_new
           on_ladder position active is_sample prize_content_attested
         ].freeze
@@ -21,7 +21,7 @@ module Api
         MAX_RESTOCK_CHANGE = 10_000
 
         def index
-          items = RewardItem.includes(:brand, :media).order(:position, :points_cost, :id).limit(500).to_a
+          items = RewardItem.includes(:brand, :media, :reward_category, :also_in_reward_categories).order(:position, :points_cost, :id).limit(500).to_a
           publishable = RewardItem.publishable_media_ids(items.map(&:media_id))
           visible = PublicVisibility.reward_item_ids(items.map(&:id))
           activity = self.class.activity_counts(items.map(&:id))
@@ -32,7 +32,13 @@ module Api
             eligible_brands: eligible_brands.map { |brand| { id: brand.id, name: brand.name, slug: brand.slug } },
             media_options: Promotion.eligible_hero_media.order(id: :desc).limit(300)
                                     .map { |asset| { id: asset.id, alt_text: asset.alt_text, url: asset.resolved_url } },
-            categories: RewardItem::SHOP_CATEGORIES,
+            # Every shop category, hidden ones too (an item can sit in a hidden one), in order.
+            categories: RewardCategory.ordered.map do |category|
+              { id: category.id, slug: category.slug, name: category.name, active: category.active,
+                system: category.system }
+            end,
+            # Whether this person can add brands, for the editor's "Manage brands" link.
+            can_manage_brands: current_ability.can_any?("ambros.brands", :manage),
             # The restock form's "Why?" choices, in order.
             restock_reasons: RewardItem::RESTOCK_REASONS.map { |id, label| { id: id, label: label } },
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
@@ -67,6 +73,8 @@ module Api
           render_duplicate_slug
         rescue ActiveRecord::CheckViolation => e
           render_database_refusal(e)
+        rescue ActiveRecord::InvalidForeignKey => e
+          render_missing_reference(e)
         end
 
         # RewardItem.staff_save! locks the item row, the same lock a redemption takes, so a stock
@@ -112,6 +120,8 @@ module Api
           render_duplicate_slug
         rescue ActiveRecord::CheckViolation => e
           render_database_refusal(e)
+        rescue ActiveRecord::InvalidForeignKey => e
+          render_missing_reference(e)
         end
 
         # Relative stock change: { change: 5 } adds five, { change: -3 } takes three away, applied to
@@ -205,11 +215,13 @@ module Api
         end
 
         def item_attributes
-          attrs = source.permit(*PERMITTED, sizes: [], also_in: []).to_h
+          attrs = source.permit(*PERMITTED, sizes: [], also_in: [], also_in_ids: []).to_h
           attrs[:sizes_json] = attrs.delete(:sizes) if attrs.key?(:sizes)
+          # `also_in_ids` (category ids) is what the admin sends; `also_in` (slugs) still works.
           attrs[:also_in_categories] = attrs.delete(:also_in) if attrs.key?(:also_in)
           attrs[:sizes_json] = [] if source.key?(:sizes) && source[:sizes].blank?
           attrs[:also_in_categories] = [] if source.key?(:also_in) && source[:also_in].blank?
+          attrs[:also_in_ids] = [] if source.key?(:also_in_ids) && source[:also_in_ids].blank?
           attrs
         end
 
@@ -283,6 +295,10 @@ module Api
             id: item.id,
             slug: item.slug,
             brand_id: item.brand_id,
+            category_id: item.category_id,
+            # False: members don't see its row, so the item is on Current's "All" row only.
+            category_active: item.reward_category&.active != false,
+            also_in_ids: item.also_in_reward_categories.map(&:id),
             # `active`: the editor keeps an item's brand as a choice even after it's turned off, and
             # marks it inactive.
             brand: item.brand && { id: item.brand.id, name: item.brand.name, slug: item.brand.slug, active: item.brand.active },
@@ -311,6 +327,26 @@ module Api
             error: "validation_failed", code: "validation_failed",
             message: record.errors.full_messages.to_sentence, details: record.errors.messages
           }, status: :unprocessable_content
+        end
+
+        CATEGORY_FKS = %w[fk_reward_items_category fk_reward_item_categories_category].freeze
+
+        # Something the item points to was deleted while it was being saved (a foreign key refused
+        # it): a category gets its own words; anything else (the brand, the photo) a general reload.
+        def render_missing_reference(error)
+          if CATEGORY_FKS.any? { |name| error.message.include?(name) }
+            render json: {
+              error: "validation_failed", code: "category_gone",
+              message: "That category was just deleted. Pick another one and save again.",
+              details: { category_id: [ "was just deleted" ] }
+            }, status: :unprocessable_content
+          else
+            render json: {
+              error: "validation_failed", code: "reference_gone",
+              message: "Something this item uses (like its brand or photo) was just removed. Reload the item and try again.",
+              details: {}
+            }, status: :unprocessable_content
+          end
         end
 
         def render_duplicate_slug

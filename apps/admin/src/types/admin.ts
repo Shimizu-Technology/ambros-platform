@@ -1643,8 +1643,14 @@ export interface AdminRewardItem {
   short_name: string;
   description: string | null;
   kind: "merch" | "raffle";
-  category: "hats" | "shirts" | "outdoor" | "holiday" | "raffle";
+  /** The category's web address (stable across renames), as members' links use it. */
+  category: string;
   also_in: string[];
+  /** Slice C1-Shop: the category and the extra categories by id (what the editor saves). */
+  category_id?: number;
+  also_in_ids?: number[];
+  /** False when its category is hidden: members find it on Current's "All" row only. */
+  category_active?: boolean;
   brand_id: number | null;
   /** `active` false: the brand was turned off since; the editor still offers it, marked inactive. */
   brand: { id: number; name: string; slug: string; active?: boolean } | null;
@@ -1697,7 +1703,8 @@ export interface AdminRewardItemInput {
   short_name: string;
   description: string | null;
   kind: "merch" | "raffle";
-  category: string;
+  /** The category's id. A prize drawing leaves it out: the server uses Prize drawings. */
+  category_id?: number | null;
   brand_id: number | null;
   points_cost: number;
   stock_qty: number;
@@ -1714,8 +1721,8 @@ export interface AdminRewardItemInput {
   is_new: boolean;
   on_ladder: boolean;
   active: boolean;
-  /** Extra Shop all categories (merch only). */
-  also_in?: string[];
+  /** Extra Shop all categories by id (merch only). */
+  also_in_ids?: number[];
   image_framed?: boolean;
   prize_content_attested?: boolean;
 }
@@ -1738,7 +1745,10 @@ export interface AdminRestockReason {
 export interface AdminRewardItemsResponse {
   reward_items: AdminRewardItem[];
   eligible_brands: { id: number; name: string; slug: string }[];
-  categories: { id: string; label: string }[];
+  /** Every shop category in order, hidden ones too. */
+  categories: AdminRewardCategoryOption[];
+  /** Whether this person can add brands (the editor's "Manage brands" link). */
+  can_manage_brands?: boolean;
   /** The restock form's "Why?" choices, in order. */
   restock_reasons?: { id: string; label: string }[];
   raffle_notice: string;
@@ -1754,6 +1764,32 @@ export interface AdminRewardItemsResponse {
   bookable_store_count?: number;
   /** "preview" or "production": production drops a drawing's demo notice once its rules are set. */
   platform_mode?: string;
+  can_manage: boolean;
+}
+
+/** A shop category as the item editor and list use it. */
+export interface AdminRewardCategoryOption {
+  id: number;
+  slug: string;
+  name: string;
+  /** False: hidden from members (its items show under All). */
+  active: boolean;
+  /** Prize drawings, the built-in category: only prize drawings use it. */
+  system: boolean;
+}
+
+/** Slice C1-Shop: a shop category in the Categories panel. */
+export interface AdminRewardCategory extends AdminRewardCategoryOption {
+  sort_order: number;
+  /** Items using it, as their category or under "Also show it under". */
+  item_count: number;
+  /** In use or built in: it can be hidden but not deleted. */
+  in_use: boolean;
+  updated_at: string;
+}
+
+export interface AdminRewardCategoriesResponse {
+  reward_categories: AdminRewardCategory[];
   can_manage: boolean;
 }
 

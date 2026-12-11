@@ -83,7 +83,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
       expect(message.downcase).not_to include("raffle")
 
       get "/api/v1/admin/reward_items", headers: h
-      labels = response.parsed_body["categories"].map { |c| c["label"] }
+      labels = response.parsed_body["categories"].map { |c| c["name"] }
       expect(labels).to include("Prize drawings")
       expect(labels.join.downcase).not_to include("raffle")
     end
@@ -279,7 +279,7 @@ RSpec.describe "Admin Rewards item editor", type: :request do
     it "saves the framed photo choice and the extra categories" do
       patch "/api/v1/admin/reward_items/#{item.id}", params: { reward_item: { image_framed: true, also_in: %w[holiday outdoor] } }.to_json, headers: h
       expect(response).to have_http_status(:ok), response.body
-      expect(response.parsed_body["reward_item"]).to include("image_framed" => true, "also_in" => %w[holiday outdoor])
+      expect(response.parsed_body["reward_item"]).to include("image_framed" => true, "also_in" => %w[outdoor holiday])
     end
   end
 end

@@ -15,7 +15,8 @@ class ListReorder
     leadership_profiles: 1,
     contact_desks: 2,
     history_milestones: 3,
-    community_initiatives: 4
+    community_initiatives: 4,
+    reward_categories: 5
   }.freeze
   STEP = 10
   INT4_MAX = 2_147_483_647

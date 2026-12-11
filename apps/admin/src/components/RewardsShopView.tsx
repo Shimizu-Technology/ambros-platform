@@ -3,6 +3,7 @@ import type { AdminApiClient } from "../lib/api";
 import { ScreenHeader } from "./ScreenHeader";
 import { RewardItemsPanel } from "./RewardItemsPanel";
 import { PickupStoresPanel } from "./PickupStoresPanel";
+import { RewardCategoriesPanel } from "./RewardCategoriesPanel";
 import { RewardPickupsPanel, type PickupFilters } from "./RewardPickupsPanel";
 import { RewardPickListPanel } from "./RewardPickListPanel";
 import { ConfirmDialog } from "../ui";
@@ -23,7 +24,13 @@ interface RewardsShopViewProps {
   openPickupCode?: string | null;
 }
 
-type Tab = "items" | "stores" | "pickups" | "pick_list";
+type Tab = "items" | "categories" | "stores" | "pickups" | "pick_list";
+
+const UNSAVED_THING: Partial<Record<Tab, string>> = {
+  items: "item",
+  categories: "category",
+  stores: "store",
+};
 
 export function RewardsShopView({
   api,
@@ -39,6 +46,7 @@ export function RewardsShopView({
     ...(canViewCatalog
       ? [
           { id: "items" as const, label: "Items" },
+          { id: "categories" as const, label: "Categories" },
           { id: "stores" as const, label: "Pickup stores" },
         ]
       : []),
@@ -49,6 +57,7 @@ export function RewardsShopView({
   // The item or store editor's unsaved changes: switching away asks first.
   const [itemsDirty, setItemsDirty] = useState(false);
   const [storesDirty, setStoresDirty] = useState(false);
+  const [categoriesDirty, setCategoriesDirty] = useState(false);
   const [pending, setPending] = useState<{
     tab: Tab;
     filters?: Partial<PickupFilters>;
@@ -59,7 +68,10 @@ export function RewardsShopView({
     openOnPickup ? { status: "", code: openPickupCode ?? "" } : undefined,
   );
   const [pickupsKey, setPickupsKey] = useState(0);
-  const dirty = (tab === "items" && itemsDirty) || (tab === "stores" && storesDirty);
+  const dirty =
+    (tab === "items" && itemsDirty) ||
+    (tab === "categories" && categoriesDirty) ||
+    (tab === "stores" && storesDirty);
 
   function go(next: Tab, filters?: Partial<PickupFilters>) {
     if (next === "pickups") {
@@ -113,6 +125,12 @@ export function RewardsShopView({
               : undefined
           }
         />
+      ) : tab === "categories" && canViewCatalog ? (
+        <RewardCategoriesPanel
+          api={api}
+          canManage={canManageCatalog}
+          onDirtyChange={setCategoriesDirty}
+        />
       ) : tab === "stores" && canViewCatalog ? (
         <PickupStoresPanel api={api} canManage={canManageCatalog} onDirtyChange={setStoresDirty} />
       ) : tab === "pickups" && canViewRedemptions ? (
@@ -128,7 +146,7 @@ export function RewardsShopView({
       <ConfirmDialog
         open={pending !== null}
         title="Leave without saving?"
-        message={`Your changes to this ${tab === "stores" ? "store" : "item"} haven't been saved. If you leave now, they're lost.`}
+        message={`Your changes to this ${UNSAVED_THING[tab] ?? "item"} haven't been saved. If you leave now, they're lost.`}
         confirmLabel="Leave without saving"
         cancelLabel="Keep editing"
         onCancel={() => setPending(null)}
@@ -137,6 +155,7 @@ export function RewardsShopView({
           setPending(null);
           setItemsDirty(false);
           setStoresDirty(false);
+          setCategoriesDirty(false);
         }}
       />
     </section>

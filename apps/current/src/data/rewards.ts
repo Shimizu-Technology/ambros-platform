@@ -16,14 +16,7 @@ import {
   type RewardsApi,
 } from "../lib/rewardsApi";
 import { mediaOriginUrl } from "./promotions";
-import type {
-  Catalog,
-  CatalogCategory,
-  ItemCategory,
-  PickupStore,
-  PickupWindow,
-  RewardItem,
-} from "./types";
+import type { Catalog, CatalogCategory, PickupStore, PickupWindow, RewardItem } from "./types";
 
 export interface CatalogClient {
   readonly source: "live" | "demo";
@@ -163,15 +156,6 @@ export interface ApiCatalog {
 }
 
 export const CATALOG_DEADLINE_MS = 8000;
-const ITEM_CATEGORIES: ItemCategory[] = ["hats", "shirts", "outdoor", "holiday", "raffle"];
-const SHOP_CATEGORIES: CatalogCategory["id"][] = [
-  "new",
-  "hats",
-  "shirts",
-  "outdoor",
-  "holiday",
-  "raffle",
-];
 
 function isApiItem(value: unknown): value is ApiCatalogItem {
   if (!value || typeof value !== "object") return false;
@@ -191,13 +175,9 @@ export function itemFromApi(
   mediaBase: string = getMediaBaseUrl(),
 ): RewardItem {
   const raffle = row.kind === "raffle";
-  const category = (
-    raffle
-      ? "raffle"
-      : ITEM_CATEGORIES.includes(row.category as ItemCategory)
-        ? row.category
-        : "hats"
-  ) as ItemCategory;
+  // The category exactly as the API sends it: staff manage the list, so a slug this app has never
+  // seen is normal. An item whose category isn't a shown row appears under "All" only.
+  const category = raffle ? "raffle" : typeof row.category === "string" ? row.category : "";
   const url = mediaOriginUrl(row.image.url, mediaBase);
   const sizes = Array.isArray(row.sizes) ? row.sizes.filter((s) => typeof s === "string") : [];
   return {
@@ -214,7 +194,7 @@ export function itemFromApi(
     },
     isNew: row.is_new === true,
     alsoIn: (Array.isArray(row.also_in) ? row.also_in : []).filter(
-      (c): c is CatalogCategory["id"] => SHOP_CATEGORIES.includes(c as CatalogCategory["id"]),
+      (c): c is string => typeof c === "string" && c !== "",
     ),
     hasSizes: sizes.length > 0,
     sizes,
@@ -243,9 +223,15 @@ export function catalogFromApi(
     (Array.isArray(body.items) ? body.items : []).filter((r) => r?.on_ladder).map((r) => r.id),
   );
   const byPoints = [...items].sort((a, b) => a.points - b.points);
+  // The "Shop all" rows in the API's order (staff set it), each once.
+  const seen = new Set<string>();
   const categories = (Array.isArray(body.categories) ? body.categories : []).filter(
-    (c): c is CatalogCategory =>
-      typeof c?.label === "string" && SHOP_CATEGORIES.includes(c.id as CatalogCategory["id"]),
+    (c): c is CatalogCategory => {
+      if (typeof c?.id !== "string" || !c.id || typeof c.label !== "string" || seen.has(c.id))
+        return false;
+      seen.add(c.id);
+      return true;
+    },
   );
   const stores: PickupStore[] = (Array.isArray(body.stores) ? body.stores : [])
     .filter((s) => typeof s?.id === "string" && typeof s?.name === "string")
