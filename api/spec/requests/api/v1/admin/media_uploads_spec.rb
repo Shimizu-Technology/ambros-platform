@@ -430,6 +430,43 @@ RSpec.describe "Admin media uploads", type: :request do
       expect(AuditLog.where(target_id: photo.id.to_s).pluck(:action)).to include("media_asset.replace_started", "media_asset.replaced")
     end
 
+    # Slice M-Rights: "Supplier photo, approved" (or taking it back) rides with the new file.
+    it "records a supplier's approval sent with a replacement when the file is swapped" do
+      start_replace(owner, supplier_approved: true, supplier_approval_note: "Synthetic supplier email")
+      expect(response).to have_http_status(:accepted), response.body
+      expect(photo.reload.supplier_approved_at).to be_nil
+
+      perform_enqueued_jobs
+      photo.reload
+      expect(photo).to have_attributes(license_status: "licensed", needs_supplier_clearance: false,
+                                       supplier_approved_by_staff_user_id: owner.id,
+                                       supplier_approval_note: "Synthetic supplier email")
+      expect(photo.supplier_approved_at).to be_present
+      entry = AuditLog.where(action: "media_asset.supplier_approved", target_id: photo.id.to_s).sole
+      expect(entry.actor_staff_user_id).to eq(owner.id)
+    end
+
+    it "takes back a supplier's approval with a replacement, and audits it" do
+      photo.update_columns(supplier_approved_at: 1.day.ago, supplier_approved_by_staff_user_id: owner.id,
+                           supplier_approval_note: "Synthetic email")
+      start_replace(owner, supplier_approved: false)
+      expect(response).to have_http_status(:accepted), response.body
+
+      perform_enqueued_jobs
+      expect(photo.reload.supplier_approved_at).to be_nil
+      expect(photo.supplier_approval_note).to be_nil
+      expect(AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_id: photo.id.to_s).count).to eq(1)
+    end
+
+    it "keeps recording a supplier's approval with a replacement to media.rights" do
+      waiting = ready_photo("spec-replace-waiting", license_status: "needs_rights", needs_supplier_clearance: true)
+      upload_id = upload!(site_editor, purpose: "replace", media_asset_id: waiting.id)
+      finalize(site_editor, upload_id, alt_text: waiting.alt_text, license_status: "needs_rights", supplier_approved: true)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("media_rights_required")
+      expect(enqueued_jobs).to be_empty
+    end
+
     it "refuses answers that would break a page using the photo, before processing" do
       start_replace(owner, shows_minors: true)
       expect(response).to have_http_status(:unprocessable_content)

@@ -326,6 +326,28 @@ describe("MediaLibraryView", () => {
     expect(banner.textContent).toContain("until the Owner or a marketing lead approves it");
   });
 
+  // Neon review: a rights holder's decision stays theirs.
+  it("locks a recorded supplier approval for staff without the rights permission", async () => {
+    const approved = photo(1, {
+      license_status: "licensed",
+      supplier_approved_at: "2026-12-12T02:00:00Z",
+      supplier_approval_note: "Supplier email",
+    });
+    const api = makeApi(EDITOR_ACCESS, [approved]);
+    renderView(api);
+    fireEvent.click(
+      within(await screen.findByTestId("photo-grid")).getAllByTestId("photo-tile")[0]!,
+    );
+    const panel = await screen.findByTestId("media-detail-dialog");
+    const owner = await within(panel).findByRole("radiogroup", { name: "Who owns this photo?" });
+    const radios = within(owner).getAllByRole("radio") as HTMLButtonElement[];
+    expect(radios.filter((radio) => !radio.disabled).map((radio) => radio.textContent)).toEqual([
+      "Supplier photo, approved",
+    ]);
+    expect((within(panel).getByTestId("approval-note") as HTMLInputElement).disabled).toBe(true);
+    expect(within(panel).getByText(/Only they can change who owns this photo/)).toBeTruthy();
+  });
+
   it("filters in plain words and pages with page/per_page", async () => {
     const many = Array.from({ length: 24 }, (_, i) => photo(i + 1));
     const api = makeApi(OWNER_ACCESS, many);

@@ -312,6 +312,9 @@ class CmsSeedBundleLoader
       record.kind = attrs["kind"] if attrs.key?("kind")
       record.variants = attrs["variants"].is_a?(Hash) ? attrs["variants"].slice(*MediaAsset::VARIANT_NAMES) : {} if attrs.key?("variants")
       record.focal_point = attrs["focal_point"] if attrs.key?("focal_point")
+      # Slice M-Rights: a recorded supplier approval (when and how), carried by CmsContentPromoter.
+      record.supplier_approved_at = attrs["supplier_approved_at"] if attrs.key?("supplier_approved_at")
+      record.supplier_approval_note = attrs["supplier_approval_note"] if attrs.key?("supplier_approval_note")
       record.save!
       media_by_key[record.object_key] = record
       counts["media_assets"] += 1

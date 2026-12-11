@@ -128,28 +128,22 @@ module Api
 
         def update
           @media_asset.assign_attributes(classification_params)
-          approving = supplier_approval_requested?
-          @media_asset.record_supplier_approval(current_staff_user, supplier_approval_note) if approving
+          @media_asset.record_supplier_approval(current_staff_user, supplier_approval_note) if supplier_approval_requested?
           @media_asset.forget_supplier_approval if supplier_approval_withdrawn?
           return render_rights_required if @media_asset.clearance_change? && !can_clear_rights?
 
-          changed_fields = @media_asset.changed.sort
           ActiveRecord::Base.transaction do
             @media_asset.save!
+            # From what was saved, so a field a callback cleared (a withdrawn approval) is listed too.
             AuditLog.record!(
               actor: current_staff_user,
               action: "media_asset.updated",
               target_type: "MediaAsset",
               target_id: @media_asset.id,
-              metadata: classification_metadata(@media_asset).merge(updated_fields: changed_fields),
+              metadata: classification_metadata(@media_asset).merge(updated_fields: @media_asset.saved_field_names),
               request_id: request.request_id
             )
-            if approving
-              AuditLog.record!(actor: current_staff_user, action: "media_asset.supplier_approved",
-                               target_type: "MediaAsset", target_id: @media_asset.id,
-                               metadata: { with_note: @media_asset.supplier_approval_note.present? },
-                               request_id: request.request_id)
-            end
+            @media_asset.audit_supplier_approval_change!(actor: current_staff_user, request_id: request.request_id)
           end
 
           render json: { media_asset: @media_asset.admin_payload }
@@ -165,11 +159,16 @@ module Api
             return render_permission_denied("You don't have access to the media library.")
           end
 
-          waiting = MediaAsset.waiting_for_approval
-          used = MediaSlots::ATTACHMENTS.flat_map do |attachment|
-            attachment.model.constantize.where(attachment.column => waiting.select(:id)).distinct.pluck(attachment.column)
+          waiting_ids = MediaAsset.waiting_for_approval.pluck(:id)
+          return render(json: { waiting: 0, on_records: 0 }) if waiting_ids.empty?
+
+          # One query: every attachment column, limited to the waiting photos, as one UNION.
+          used = MediaSlots::ATTACHMENTS.map do |attachment|
+            model = attachment.model.constantize
+            model.where(attachment.column => waiting_ids).select(model.arel_table[attachment.column].as("media_id")).to_sql
           end
-          render json: { waiting: waiting.count, on_records: used.uniq.size }
+          on_records = ActiveRecord::Base.connection.select_value("SELECT COUNT(DISTINCT media_id) FROM (#{used.join(' UNION ')}) used").to_i
+          render json: { waiting: waiting_ids.size, on_records: on_records }
         end
 
         # Hides a photo from every picker and public page. Refused while anything uses it, so an

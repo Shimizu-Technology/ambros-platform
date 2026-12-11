@@ -503,6 +503,8 @@ export interface AdminMosaicMediaRef {
   serveable_in_current_mode: boolean;
   mosaic_safe?: boolean;
   open_page_safe?: boolean;
+  /** Slice M-Rights: the live site won't show it until it's approved. */
+  waiting_for_approval?: boolean;
 }
 
 export interface AdminHeroMosaicTile {
@@ -1035,6 +1037,8 @@ export interface AdminListThumbMedia {
   url: string | null;
   thumb_url: string | null;
   alt_text: string;
+  /** Slice M-Rights: the live site won't show it until it's approved. */
+  waiting_for_approval?: boolean;
 }
 
 export interface AdminCommunityInitiative {
@@ -1201,6 +1205,8 @@ export interface AdminBrandMediaRef {
   license_status: MediaLicenseStatus;
   usage_scope: MediaUsageScope;
   depicts_alcohol_or_tobacco: boolean;
+  /** Slice M-Rights: the live site won't show it until it's approved. */
+  waiting_for_approval?: boolean;
 }
 
 export interface AdminBrand {

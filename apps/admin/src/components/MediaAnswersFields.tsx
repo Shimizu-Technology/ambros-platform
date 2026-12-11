@@ -143,8 +143,14 @@ export function MediaAnswersFields({
 }: MediaAnswersFieldsProps) {
   const set = <K extends keyof PhotoAnswers>(key: K, value: PhotoAnswers[K]) =>
     onChange({ ...answers, [key]: value });
+  // A rights holder's decision ("We have permission", a recorded supplier approval) stays theirs:
+  // without media.rights the answer can't be chosen, and a saved one can't be left (slice M-Rights).
+  const savedDecision =
+    !canClearRights && savedOwner !== undefined && CLEARING_OWNER_ANSWERS.has(savedOwner);
   const ownerLocked = (value: OwnerAnswer) =>
-    !canClearRights && CLEARING_OWNER_ANSWERS.has(value) && savedOwner !== value;
+    !canClearRights &&
+    ((CLEARING_OWNER_ANSWERS.has(value) && savedOwner !== value) ||
+      (savedDecision && value !== savedOwner));
   // A warning about a question that isn't on screen shows above the questions instead.
   const general = [
     warnings.photo,
@@ -240,24 +246,30 @@ export function MediaAnswersFields({
         name="owner"
         question="Who owns this photo?"
         help={
-          canClearRights
-            ? "Choose “Ambros” for photos our own staff took."
-            : "Choose “Ambros” for photos our own staff took. Only the Owner or a marketing lead can choose “We have permission” or “Supplier photo, approved”. If it's someone else's photo, choose “Not sure” and they'll check it."
+          savedDecision
+            ? "The Owner or a marketing lead decided this. Only they can change who owns this photo."
+            : canClearRights
+              ? "Choose “Ambros” for photos our own staff took."
+              : "Choose “Ambros” for photos our own staff took. Only the Owner or a marketing lead can choose “We have permission” or “Supplier photo, approved”. If it's someone else's photo, choose “Not sure” and they'll check it."
         }
         options={[
-          { value: "ambros", label: "Ambros" },
+          { value: "ambros", label: "Ambros", disabled: ownerLocked("ambros") },
           {
             value: "permission",
             label: "We have permission",
             disabled: ownerLocked("permission"),
           },
-          { value: "supplier", label: "Supplier photo – needs their approval" },
+          {
+            value: "supplier",
+            label: "Supplier photo – needs their approval",
+            disabled: ownerLocked("supplier"),
+          },
           {
             value: "supplier_approved",
             label: "Supplier photo, approved",
             disabled: ownerLocked("supplier_approved"),
           },
-          { value: "not_sure", label: "Not sure" },
+          { value: "not_sure", label: "Not sure", disabled: ownerLocked("not_sure") },
         ]}
         value={answers.owner}
         onChange={(value) => set("owner", value)}
@@ -275,7 +287,7 @@ export function MediaAnswersFields({
           <TextInput
             value={answers.approvalNote}
             maxLength={APPROVAL_NOTE_MAX + 50}
-            disabled={disabled || ownerLocked("supplier_approved")}
+            disabled={disabled || !canClearRights}
             onChange={(event) => set("approvalNote", event.target.value)}
             data-testid="approval-note"
           />

@@ -26,6 +26,14 @@ describe("savedFallback", () => {
     });
   });
 
+  // Slice M-Rights: view-only staff see the waiting badge through the saved photo.
+  it("passes the waiting-for-approval flag through, and is false without one", () => {
+    expect(savedFallback({ ...SUPPLIER, waiting_for_approval: true })).toMatchObject({
+      waiting_for_approval: true,
+    });
+    expect(savedFallback(SUPPLIER)).toMatchObject({ waiting_for_approval: false });
+  });
+
   it("keeps the open-page rule (and the server's verdict) for the homepage slots", () => {
     expect(savedFallback(SUPPLIER)).toMatchObject({
       eligible: false,

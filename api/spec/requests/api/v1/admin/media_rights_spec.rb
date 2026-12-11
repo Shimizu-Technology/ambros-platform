@@ -130,12 +130,83 @@ RSpec.describe "Admin media rights and approval", type: :request do
         .to eq("supplier_approved_at" => nil, "supplier_approved_by_staff_user_id" => nil, "supplier_approval_note" => nil)
     end
 
+    # Neon review: a rights holder's decision can't be undone without media.rights.
+    context "when the supplier's approval is recorded" do
+      let!(:approved) do
+        photo("approved", needs_supplier_clearance: false, supplier_approved_at: 1.day.ago,
+                          supplier_approved_by_staff_user_id: marketing.id, supplier_approval_note: "Synthetic email")
+      end
+
+      it "doesn't let editors without media.rights take it back or reclassify the photo" do
+        [ { supplier_approved: false }, { license_status: "ambros_official" }, { needs_supplier_clearance: true },
+          { supplier_approved: true, supplier_approval_note: "Changed" } ].each do |change|
+          patch "/api/v1/admin/media_assets/#{approved.id}", params: { media_asset: change }, as: :json,
+                                                               headers: staff_headers(site_editor)
+          expect(response).to have_http_status(:forbidden), change.inspect
+          expect(response.parsed_body["code"]).to eq("media_rights_required")
+        end
+        expect(approved.reload.supplier_approved_at).to be_present
+        expect(approved.license_status).to eq("licensed")
+        expect(AuditLog.where(target_id: approved.id.to_s)).to be_empty
+      end
+
+      it "audits taking it back, said outright" do
+        patch "/api/v1/admin/media_assets/#{approved.id}", params: { media_asset: { supplier_approved: false } }, as: :json,
+                                                             headers: staff_headers(marketing)
+        expect(response).to have_http_status(:ok)
+        expect(approved.reload.supplier_approved_at).to be_nil
+        expect(AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_id: approved.id.to_s).count).to eq(1)
+        updated = AuditLog.where(action: "media_asset.updated", target_id: approved.id.to_s).sole
+        expect(updated.metadata_json["updated_fields"])
+          .to include("supplier_approved_at", "supplier_approved_by_staff_user_id", "supplier_approval_note")
+      end
+
+      it "audits taking it back by another answer (back to waiting on the supplier, or another owner)" do
+        patch "/api/v1/admin/media_assets/#{approved.id}", params: { license_status: "ambros_official" }, as: :json,
+                                                             headers: staff_headers(marketing)
+        expect(response).to have_http_status(:ok)
+        expect(approved.reload.supplier_approved_at).to be_nil
+        withdrawn = AuditLog.where(action: "media_asset.supplier_approval_withdrawn", target_id: approved.id.to_s).sole
+        expect(AuditLogPresenter.present([ withdrawn ]).first[:summary]).to include("took back the supplier's approval of the photo")
+        updated = AuditLog.where(action: "media_asset.updated", target_id: approved.id.to_s).sole
+        expect(updated.metadata_json["updated_fields"]).to include("license_status", "supplier_approved_at")
+      end
+    end
+
+    it "doesn't let editors without media.rights move a photo off \"We have permission\"" do
+      permitted = photo("permitted", license_status: "licensed")
+      patch "/api/v1/admin/media_assets/#{permitted.id}", params: { license_status: "ambros_official" }, as: :json,
+                                                            headers: staff_headers(site_editor)
+      expect(response).to have_http_status(:forbidden)
+      expect(permitted.reload.license_status).to eq("licensed")
+    end
+
     it "keeps the approval note short" do
       patch "/api/v1/admin/media_assets/#{crate.id}",
             params: { media_asset: { supplier_approved: true, supplier_approval_note: "x" * 301 } },
             as: :json, headers: staff_headers(marketing)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["message"]).to eq("Keep the approval note under 300 characters.")
+    end
+  end
+
+  # View-only staff see the badge through the saved photo the section's own API returns.
+  describe "the waiting flag on a section's saved photo" do
+    it "is in the brands and islands admin answers" do
+      waiting = photo("brand-logo", license_status: "needs_rights", usage_scope: "open_corporate")
+      category = BrandCategory.find_or_create_by!(slug: "non-alcoholic") do |c|
+        c.name = "Synthetic Non-Alcoholic"
+        c.regulated_category = false
+        c.sort_order = 40
+      end
+      brand = Brand.create!(brand_category: category, slug: "spec-rights-brand", name: "Synthetic Soda", logo_media_asset: waiting)
+      island = Branch.create!(slug: "spec-rights-island", name: "Synthetic Isle", territory_code: "GU", timezone: "Pacific/Guam",
+                              hero_media: waiting)
+
+      get "/api/v1/admin/brands/#{brand.id}", headers: staff_headers(owner)
+      expect(response.parsed_body.dig("brand", "logo_media", "waiting_for_approval")).to be(true)
+      get "/api/v1/admin/branches/#{island.id}", headers: staff_headers(owner)
+      expect(response.parsed_body.dig("branch", "hero_media", "waiting_for_approval")).to be(true)
     end
   end
 
@@ -150,6 +221,12 @@ RSpec.describe "Admin media rights and approval", type: :request do
       get "/api/v1/admin/media_assets/approval_queue", headers: staff_headers(site_editor)
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to eq("waiting" => 2, "on_records" => 1)
+    end
+
+    it "answers with nothing waiting without looking further" do
+      photo("cleared")
+      get "/api/v1/admin/media_assets/approval_queue", headers: staff_headers(site_editor)
+      expect(response.parsed_body).to eq("waiting" => 0, "on_records" => 0)
     end
 
     it "is for people who see the media library" do

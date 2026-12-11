@@ -28,6 +28,8 @@ class MediaAsset < ApplicationRecord
   # Slice M-Rights (PLAN decision 2): trusted editors mark the photos Ambros took itself; only the
   # licenses that rest on someone else's say-so (permission, a supplier's approval) need media.rights.
   RIGHTS_GATED_LICENSE_STATUSES = %w[licensed].freeze
+  # "Supplier photo, approved" (slice M-Rights): set together, carried through a replacement.
+  SUPPLIER_APPROVAL_ATTRIBUTES = %w[supplier_approved_at supplier_approved_by_staff_user_id supplier_approval_note].freeze
   SUPPLIER_APPROVAL_NOTE_MAX = 300
   FOCAL_POINT_FORMAT = HeroMosaicTile::FOCAL_POINT_FORMAT
   ALT_TEXT_MAX = 250
@@ -257,16 +259,28 @@ class MediaAsset < ApplicationRecord
       waiting_for_approval: waiting_for_approval? }
   end
 
-  # True when this change clears the photo for the live site on someone else's say-so: "We have
-  # permission", or a supplier approval (needs_supplier_clearance going from true to false, or an
-  # approval recorded). Only media.rights (and the Owner) may make it. "Ambros owns it" is not one:
-  # trusted editors mark Ambros's own photos themselves (slice M-Rights, PLAN decision 2).
+  # True when this change needs media.rights (the Owner and marketing leads): it clears the photo on
+  # someone else's say-so ("We have permission", or a supplier approval: needs_supplier_clearance
+  # going from true to false, or an approval recorded), or it undoes such a decision (a recorded
+  # approval or "We have permission" changed or taken away). "Ambros owns it" is not one: trusted
+  # editors mark Ambros's own photos themselves (slice M-Rights, PLAN decision 2).
   def clearance_change?
     license_cleared = RIGHTS_GATED_LICENSE_STATUSES.include?(license_status.to_s.strip) && (new_record? || license_status_changed?)
     supplier_cleared = persisted? && needs_supplier_clearance_changed? && needs_supplier_clearance_was == true &&
                        !needs_supplier_clearance?
     approval_recorded = supplier_approved_at.present? && (new_record? || supplier_approved_at_changed?)
-    license_cleared || supplier_cleared || approval_recorded
+    license_cleared || supplier_cleared || approval_recorded || rights_decision_undone?
+  end
+
+  # A rights holder's decision changed: anything about a recorded supplier approval, or a photo
+  # moved off "We have permission".
+  def rights_decision_undone?
+    return false unless persisted?
+
+    approval_touched = supplier_approved_at_was.present? &&
+                       (%w[supplier_approved_at supplier_approval_note license_status needs_supplier_clearance] & changed).any?
+    license_left = RIGHTS_GATED_LICENSE_STATUSES.include?(license_status_was.to_s) && license_status_changed?
+    approval_touched || license_left
   end
 
   # "Supplier photo, approved" (slice M-Rights): the supplier said yes, so the photo is cleared, and
@@ -281,6 +295,27 @@ class MediaAsset < ApplicationRecord
 
   def supplier_approved?
     supplier_approved_at.present?
+  end
+
+  # After a save: audit a supplier approval recorded or withdrawn (explicitly, or because the photo
+  # went back to waiting on the supplier or to another owner).
+  def audit_supplier_approval_change!(actor:, request_id: nil)
+    return unless saved_change_to_supplier_approved_at?
+
+    before, after = saved_change_to_supplier_approved_at
+    action = if after.present? then "media_asset.supplier_approved"
+    elsif before.present? then "media_asset.supplier_approval_withdrawn"
+    end
+    return if action.nil?
+
+    AuditLog.record!(actor: actor, action: action, target_type: "MediaAsset", target_id: id,
+                     metadata: after.present? ? { with_note: supplier_approval_note.present? } : {},
+                     request_id: request_id)
+  end
+
+  # The fields the last save changed, for an audit entry (callbacks included).
+  def saved_field_names
+    (saved_changes.keys - %w[updated_at]).sort
   end
 
   # An approval belongs to "Supplier photo, approved": a photo moved back to waiting on the supplier,

@@ -29,7 +29,7 @@ import type {
   PhotoPickerQuery,
   PhotoPickerResponse,
 } from "../types/admin";
-import { ApiErrorMessage, Button, ChoiceTile, Dialog, InlineStatus } from "../ui";
+import { ApiErrorMessage, Badge, Button, ChoiceTile, Dialog, InlineStatus } from "../ui";
 import { FocalPointArea } from "./FocalPointArea";
 import { useUploadItem, useUploadQueue, useUploadSnapshot } from "./UploadQueueProvider";
 
@@ -668,6 +668,15 @@ export function PhotoPickerDialog({
         )}
       </Dialog>
     </>
+  );
+}
+
+/** Slice M-Rights: a list row's photo isn't approved for the live site yet. */
+export function PhotoWaitingBadge() {
+  return (
+    <span className="inline-flex" data-testid="photo-waiting-badge">
+      <Badge tone="warning">Photo waiting for approval</Badge>
+    </span>
   );
 }
 

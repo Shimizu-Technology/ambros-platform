@@ -20,8 +20,9 @@ class MediaUploadFinalizer
     new(upload, staff_user, request_id).create!(attributes)
   end
 
-  def self.replace!(upload:, staff_user:, attributes:, can_clear_rights:, rights_messages:, request_id: nil)
-    new(upload, staff_user, request_id).replace!(attributes, can_clear_rights: can_clear_rights, rights_messages: rights_messages)
+  def self.replace!(upload:, staff_user:, attributes:, can_clear_rights:, rights_messages:, request_id: nil, approval: nil)
+    new(upload, staff_user, request_id).replace!(attributes, can_clear_rights: can_clear_rights, rights_messages: rights_messages,
+                                                             approval: approval)
   end
 
   def initialize(upload, staff_user, request_id)
@@ -47,6 +48,7 @@ class MediaUploadFinalizer
       AuditLog.record!(actor: @staff_user, action: "media_asset.uploaded", target_type: "MediaAsset",
                        target_id: asset.id, metadata: classification_metadata(asset).merge(slot: @upload.slot),
                        request_id: @request_id)
+      asset.audit_supplier_approval_change!(actor: @staff_user, request_id: @request_id)
       MediaProcessingJob.perform_later(@upload.id)
       asset
     end
@@ -54,7 +56,9 @@ class MediaUploadFinalizer
 
   # Returns the photo (unchanged until the job swaps the file). Raises NotPending, NotReplaceable,
   # RightsRequired, or ActiveRecord::RecordInvalid with the photo, and rolls everything back.
-  def replace!(attributes, can_clear_rights:, rights_messages:)
+  # approval (slice M-Rights): { note: } to record "Supplier photo, approved", :withdraw to take it
+  # back, or nil. It's applied with the new file, like the answers.
+  def replace!(attributes, can_clear_rights:, rights_messages:, approval: nil)
     @upload.with_lock do
       inside_lock_hook&.call(@upload)
       raise NotPending unless @upload.finalizable?
@@ -68,6 +72,11 @@ class MediaUploadFinalizer
 
       answers = attributes.to_h.stringify_keys
       asset.assign_attributes(answers)
+      if approval.is_a?(Hash)
+        asset.record_supplier_approval(@staff_user, approval[:note])
+      elsif approval == :withdraw
+        asset.forget_supplier_approval
+      end
       unless can_clear_rights
         raise RightsRequired, rights_messages.fetch(:clearance) if asset.clearance_change?
         raise RightsRequired, rights_messages.fetch(:replace) if asset.cleared_for_live?
@@ -75,8 +84,10 @@ class MediaUploadFinalizer
       raise ActiveRecord::RecordInvalid, asset unless asset.valid?
 
       changed = asset.changed
+      pending = changed.to_h { |name| [ name, asset.public_send(name) ] }.slice(*MediaAsset::CLASSIFICATION_ATTRIBUTES,
+                                                                                 *MediaAsset::SUPPLIER_APPROVAL_ATTRIBUTES)
       asset.restore_attributes
-      @upload.update!(status: "processing", consumed_at: Time.current, pending_attributes: answers.slice(*changed))
+      @upload.update!(status: "processing", consumed_at: Time.current, pending_attributes: pending)
       AuditLog.record!(actor: @staff_user, action: "media_asset.replace_started", target_type: "MediaAsset",
                        target_id: asset.id, metadata: { media_upload_id: @upload.public_id, updated_fields: changed.sort },
                        request_id: @request_id)

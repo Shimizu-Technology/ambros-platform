@@ -142,9 +142,9 @@ module Api
 
         def finalize_create
           answers = classification_params.to_h
-          # "Supplier photo, approved" at upload (slice M-Rights): the approval is recorded with the photo.
-          approving = supplier_approval_requested?
-          if approving
+          # "Supplier photo, approved" at upload (slice M-Rights): the approval is recorded with the
+          # photo, and audited in the same transaction (MediaUploadFinalizer).
+          if supplier_approval_requested?
             answers.merge!(needs_supplier_clearance: false, license_status: "licensed", supplier_approved_at: Time.current,
                            supplier_approved_by_staff_user_id: current_staff_user.id,
                            supplier_approval_note: supplier_approval_note)
@@ -158,19 +158,17 @@ module Api
 
           asset = MediaUploadFinalizer.create!(upload: @upload, staff_user: current_staff_user,
                                                attributes: answers, request_id: request.request_id)
-          if approving
-            AuditLog.record!(actor: current_staff_user, action: "media_asset.supplier_approved", target_type: "MediaAsset",
-                             target_id: asset.id, metadata: { with_note: asset.supplier_approval_note.present? },
-                             request_id: request.request_id)
-          end
           render_accepted(asset)
         end
 
         # The answers are checked now (rights, slot guard) so staff hear about a problem before the
         # file is processed; the job applies them together with the new file.
         def finalize_replace
+          approval = if supplier_approval_requested? then { note: supplier_approval_note }
+          elsif supplier_approval_withdrawn? then :withdraw
+          end
           asset = MediaUploadFinalizer.replace!(
-            upload: @upload, staff_user: current_staff_user, attributes: classification_params,
+            upload: @upload, staff_user: current_staff_user, attributes: classification_params, approval: approval,
             can_clear_rights: can_clear_rights?, request_id: request.request_id,
             rights_messages: { clearance: MediaAccess::RIGHTS_REQUIRED_MESSAGE, replace: REPLACE_RIGHTS_MESSAGE }
           )

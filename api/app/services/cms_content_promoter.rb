@@ -125,7 +125,11 @@ class CmsContentPromoter
         # photos keep their sizes. Production serves these keys from its own MEDIA_CDN_BASE_URL.
         "kind" => asset.kind,
         "variants" => asset.variants.presence || {},
-        "focal_point" => asset.focal_point
+        "focal_point" => asset.focal_point,
+        # "Supplier photo, approved" (slice M-Rights): when and how. Who recorded it stays behind,
+        # because staff accounts differ between preview and production.
+        "supplier_approved_at" => asset.supplier_approved_at&.iso8601,
+        "supplier_approval_note" => asset.supplier_approval_note
       }
     end
 
