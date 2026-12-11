@@ -205,6 +205,8 @@ RSpec.describe AuditLogPresenter do
                                           "Sam Example marked 3 Rewards pickups as sent to a pickup store that was later deleted" ],
       "reward_redemption.dispatch_undone" => [ "PickupStore", 999_016, { pickup_store_id: 999_016, pickup_count: 1 }, :staff,
                                                "Sam Example marked 1 Rewards pickup as not sent yet to a pickup store that was later deleted" ],
+      "member.lookup" => [ "ConsumerAccount", "none", { method: "phone", found: false }, :staff,
+                           "Sam Example looked up a Rewards member by phone number (no member found)" ],
       "pickup_desk.member_lookup" => [ "PickupStore", 999_016, { method: "phone", has_pending_pickup: true }, :staff,
                                        "Sam Example looked up a Rewards member by phone number at a pickup store that was later deleted" ],
       "careers.job_posting.created" => [ "JobPosting", 999_019, { slug: "warehouse-associate", branch_id: saipan.id, status: "draft" }, :staff,

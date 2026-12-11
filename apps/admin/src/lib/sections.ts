@@ -83,6 +83,12 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
     description:
       "Look up a pickup by its code or the member's phone, check a photo ID, then hand over the prize.",
   },
+  members: {
+    id: "members",
+    label: "Members",
+    description:
+      "Look up one Rewards member by phone number, member code or pickup code to see their points and pickups.",
+  },
   inquiries: {
     id: "inquiries",
     label: "Inquiries",
@@ -144,7 +150,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { label: "Islands & announcements", items: ["branches", "announcements", "contact_desks"] },
   { label: "Current Guam", items: ["this_week", "promotions"] },
-  { label: "Rewards", items: ["rewards_qr", "rewards_shop", "rewards_pickup"] },
+  { label: "Rewards", items: ["rewards_qr", "rewards_shop", "rewards_pickup", "members"] },
   { label: "Inquiries & careers", items: ["inquiries", "careers"] },
   {
     label: "Settings",

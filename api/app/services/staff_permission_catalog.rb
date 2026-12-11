@@ -52,6 +52,10 @@ class StaffPermissionCatalog
     [ "current.rewards_catalog", "current", "Rewards shop items and pickup stores", "global", BOTH, false, "the Rewards shop" ],
     [ "current.qr_batches", "current", "Rewards QR batches", "global", BOTH, false, "Rewards QR batches" ],
     [ "current.redemptions", "current", "Redemption oversight (cancel, no-show)", "global", BOTH, false, "Rewards redemptions" ],
+    # Members (slice M1): look up one member by phone, member code or pickup code, and see their
+    # points and pickups. Lookup only, never a list. Sensitive: it reads one person's history.
+    [ "current.members", "current", "Look up a Rewards member's points and pickups", "global", %w[view], true,
+      "Rewards members' points and pickups" ],
     [ "careers.jobs", "careers", "Job postings", "branch", BOTH, false, "job postings" ],
     [ "careers.templates", "careers", "Application form templates", "branch", BOTH, false, "application templates" ],
     [ "careers.applications", "careers", "Applicants and résumé downloads", "branch", BOTH, true, "applicants and résumés" ],

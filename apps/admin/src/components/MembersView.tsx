@@ -1,0 +1,435 @@
+import { useRef, useState, type FormEvent } from "react";
+import { ExternalLink, Search, UserSearch } from "lucide-react";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import {
+  LOOKUP_HELP,
+  classifyLookup,
+  memberSince,
+  redemptionTimeline,
+  signedPoints,
+} from "../lib/members";
+import { guamTime, statusChip } from "../lib/rewardPickups";
+import type { AdminMember, AdminMemberLedgerRow, AdminMemberRedemption } from "../types/admin";
+import { Badge, Button, EmptyState, Field, InlineStatus, TabRow, TextInput } from "../ui";
+import { ScreenHeader } from "./ScreenHeader";
+
+/**
+ * Members (slice M1, `current.members`). One box: staff type a member's whole phone number, their
+ * member code or a pickup code, and see that one member's points and pickups. There is no list of
+ * members and no partial match. The member shows by a masked code and masked phone; the box is
+ * cleared after each lookup so the number doesn't stay on screen.
+ */
+type Tab = "points" | "history" | "pickups";
+
+interface Loaded {
+  member: AdminMember;
+  ledger: AdminMemberLedgerRow[];
+  ledgerNext: string | null;
+  redemptions: AdminMemberRedemption[];
+  redemptionsNext: string | null;
+}
+
+function message(err: unknown, fallback: string) {
+  return err instanceof AdminApiError ? err.message : fallback;
+}
+
+export function MembersView({
+  api,
+  onOpenPickup,
+}: {
+  api: AdminApiClient;
+  /** Opens the Rewards shop's Pickups tab on this one pickup (only for staff who can see it). */
+  onOpenPickup?: (code: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [tab, setTab] = useState<Tab>("points");
+  const [moreBusy, setMoreBusy] = useState<"ledger" | "redemptions" | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const latest = useRef(0);
+
+  async function lookup(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    setError(null);
+    const input = classifyLookup(text);
+    if (!input) {
+      setFieldError(LOOKUP_HELP);
+      return;
+    }
+    setFieldError(null);
+    const ticket = ++latest.current;
+    setSearching(true);
+    try {
+      const { member } = await api.lookupMember(input);
+      const detail = await api.getMember(member.id);
+      if (ticket !== latest.current) return;
+      setLoaded({
+        member: detail.member,
+        ledger: detail.ledger,
+        ledgerNext: detail.ledger_next,
+        redemptions: detail.redemptions,
+        redemptionsNext: detail.redemptions_next,
+      });
+      setTab("points");
+      setMoreError(null);
+      setText("");
+    } catch (err) {
+      if (ticket !== latest.current) return;
+      setLoaded(null);
+      if (err instanceof AdminApiError && err.status === 404) setNotice(err.message);
+      else if (err instanceof AdminApiError && err.status === 422) setFieldError(err.message);
+      else setError(message(err, "We couldn't look that up. Check your connection and try again."));
+    } finally {
+      if (ticket === latest.current) setSearching(false);
+    }
+  }
+
+  async function showMore(which: "ledger" | "redemptions") {
+    if (!loaded) return;
+    const memberId = loaded.member.id;
+    setMoreBusy(which);
+    setMoreError(null);
+    try {
+      if (which === "ledger" && loaded.ledgerNext) {
+        const page = await api.listMemberLedger(memberId, loaded.ledgerNext);
+        setLoaded((cur) =>
+          cur && cur.member.id === memberId
+            ? { ...cur, ledger: [...cur.ledger, ...page.ledger], ledgerNext: page.ledger_next }
+            : cur,
+        );
+      } else if (which === "redemptions" && loaded.redemptionsNext) {
+        const page = await api.listMemberRedemptions(memberId, loaded.redemptionsNext);
+        setLoaded((cur) =>
+          cur && cur.member.id === memberId
+            ? {
+                ...cur,
+                redemptions: [...cur.redemptions, ...page.redemptions],
+                redemptionsNext: page.redemptions_next,
+              }
+            : cur,
+        );
+      }
+    } catch (err) {
+      setMoreError(
+        err instanceof AdminApiError && err.status === 404
+          ? "This page has timed out. Look the member up again to see more."
+          : message(err, "We couldn't load more. Try again."),
+      );
+    } finally {
+      setMoreBusy(null);
+    }
+  }
+
+  return (
+    <section className="space-y-6" data-testid="members-view">
+      <ScreenHeader section="members" />
+      <form
+        role="search"
+        aria-label="Look up a member"
+        onSubmit={lookup}
+        className="space-y-3 rounded-xl border border-hairline bg-white p-4"
+        noValidate
+      >
+        <Field
+          label="Phone number, member code or pickup code"
+          help="Type the whole number or code. We never show the full phone number."
+          error={fieldError}
+        >
+          <TextInput
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            enterKeyHint="search"
+            data-testid="member-lookup-input"
+          />
+        </Field>
+        <Button
+          type="submit"
+          variant="primary"
+          icon={<Search aria-hidden="true" />}
+          loading={searching}
+          loadingLabel="Looking up…"
+          fullWidthOnMobile
+        >
+          Look up
+        </Button>
+      </form>
+
+      {notice && (
+        <InlineStatus tone="info" data-testid="member-not-found">
+          {notice}
+        </InlineStatus>
+      )}
+      {error && <InlineStatus tone="error">{error}</InlineStatus>}
+
+      {loaded ? (
+        <MemberDetail
+          loaded={loaded}
+          tab={tab}
+          onTab={setTab}
+          onMore={showMore}
+          moreBusy={moreBusy}
+          moreError={moreError}
+          onOpenPickup={onOpenPickup}
+        />
+      ) : (
+        !notice &&
+        !error && (
+          <EmptyState icon={<UserSearch aria-hidden="true" />}>
+            Look up one member at a time. Ask them for their phone number, the member code in their
+            Current Guam app, or a pickup code.
+          </EmptyState>
+        )
+      )}
+    </section>
+  );
+}
+
+function MemberDetail({
+  loaded,
+  tab,
+  onTab,
+  onMore,
+  moreBusy,
+  moreError,
+  onOpenPickup,
+}: {
+  loaded: Loaded;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+  onMore: (which: "ledger" | "redemptions") => void;
+  moreBusy: "ledger" | "redemptions" | null;
+  moreError: string | null;
+  onOpenPickup?: (code: string) => void;
+}) {
+  const { member } = loaded;
+  return (
+    <div className="space-y-4" data-testid="member-detail">
+      <div className="rounded-xl border border-hairline bg-white p-4">
+        <h2 className="break-all font-mono text-xl font-semibold text-neutral-900">
+          {member.member_reference}
+        </h2>
+        <p className="mt-1 text-[15px] text-neutral-700">
+          {[
+            member.phone_masked ? `Phone ${member.phone_masked}` : null,
+            memberSince(member.joined_at),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Badge tone={member.status === "active" ? "success" : "neutral"}>
+            {member.status_label}
+          </Badge>
+          <span className="text-lg font-semibold text-neutral-900" data-testid="member-balance">
+            {member.points_balance} points
+          </span>
+        </div>
+      </div>
+
+      <TabRow
+        label="About this member"
+        items={[
+          { value: "points" as Tab, label: "Points" },
+          { value: "history" as Tab, label: "History" },
+          { value: "pickups" as Tab, label: "Pickups" },
+        ]}
+        value={tab}
+        onSelect={onTab}
+        panelClassName="space-y-3"
+      >
+        {tab === "points" ? (
+          <PointsPanel member={member} />
+        ) : tab === "history" ? (
+          <HistoryPanel
+            rows={loaded.ledger}
+            hasMore={Boolean(loaded.ledgerNext)}
+            busy={moreBusy === "ledger"}
+            error={moreBusy === null ? moreError : null}
+            onMore={() => onMore("ledger")}
+          />
+        ) : (
+          <PickupsPanel
+            rows={loaded.redemptions}
+            hasMore={Boolean(loaded.redemptionsNext)}
+            busy={moreBusy === "redemptions"}
+            error={moreBusy === null ? moreError : null}
+            onMore={() => onMore("redemptions")}
+            onOpenPickup={onOpenPickup}
+          />
+        )}
+      </TabRow>
+    </div>
+  );
+}
+
+function PointsPanel({ member }: { member: AdminMember }) {
+  const lines: [string, string][] = [
+    ["Points now", `${member.points_balance}`],
+    ["Earned from QR cards", member.points_earned ? `+${member.points_earned}` : "0"],
+    ["Spent on prizes and drawings", member.points_spent ? `−${member.points_spent}` : "0"],
+    [
+      "Given back (cancelled, missed or expired pickups)",
+      member.points_returned ? `+${member.points_returned}` : "0",
+    ],
+  ];
+  return (
+    <dl
+      className="divide-y divide-neutral-200 rounded-xl border border-hairline bg-white"
+      data-testid="member-points"
+    >
+      {lines.map(([label, value]) => (
+        <div key={label} className="flex items-center justify-between gap-4 px-4 py-3">
+          <dt className="text-[15px] text-neutral-700">{label}</dt>
+          <dd className="shrink-0 text-[15px] font-semibold tabular-nums text-neutral-900">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function MoreButton({
+  hasMore,
+  busy,
+  error,
+  onMore,
+}: {
+  hasMore: boolean;
+  busy: boolean;
+  error: string | null;
+  onMore: () => void;
+}) {
+  if (!hasMore) return null;
+  return (
+    <div className="space-y-2">
+      <Button onClick={onMore} loading={busy} loadingLabel="Loading…" fullWidthOnMobile>
+        Show more
+      </Button>
+      {error && <InlineStatus tone="error">{error}</InlineStatus>}
+    </div>
+  );
+}
+
+function HistoryPanel({
+  rows,
+  hasMore,
+  busy,
+  error,
+  onMore,
+}: {
+  rows: AdminMemberLedgerRow[];
+  hasMore: boolean;
+  busy: boolean;
+  error: string | null;
+  onMore: () => void;
+}) {
+  if (rows.length === 0) {
+    return <EmptyState>No points yet. Points show here once they scan a QR card.</EmptyState>;
+  }
+  return (
+    <>
+      <ul
+        className="divide-y divide-neutral-200 rounded-xl border border-hairline bg-white"
+        data-testid="member-history"
+      >
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-start gap-3 px-4 py-3">
+            <span
+              className={`w-16 shrink-0 text-right text-[15px] font-semibold tabular-nums ${
+                row.points > 0 ? "text-emerald-800" : "text-neutral-900"
+              }`}
+            >
+              {signedPoints(row.points)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-[15px] text-neutral-900">{row.description}</p>
+              <p className="break-words text-sm text-neutral-600">
+                {[
+                  guamTime(row.created_at),
+                  row.batch_label ? `Card batch: ${row.batch_label}` : null,
+                  row.pickup_code,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <MoreButton hasMore={hasMore} busy={busy} error={error} onMore={onMore} />
+    </>
+  );
+}
+
+function PickupsPanel({
+  rows,
+  hasMore,
+  busy,
+  error,
+  onMore,
+  onOpenPickup,
+}: {
+  rows: AdminMemberRedemption[];
+  hasMore: boolean;
+  busy: boolean;
+  error: string | null;
+  onMore: () => void;
+  onOpenPickup?: (code: string) => void;
+}) {
+  if (rows.length === 0) {
+    return <EmptyState>No pickups or drawing entries yet.</EmptyState>;
+  }
+  return (
+    <>
+      <ul
+        className="divide-y divide-neutral-200 rounded-xl border border-hairline bg-white"
+        data-testid="member-pickups"
+      >
+        {rows.map((r) => {
+          const chip = statusChip(r.status);
+          return (
+            <li key={r.id} className="space-y-2 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="break-words text-[15px] font-semibold text-neutral-900">
+                  {r.item_title}
+                  {r.selected_size ? ` (${r.selected_size})` : ""}
+                  {r.kind === "raffle_entry"
+                    ? ` · ${r.entries} ${r.entries === 1 ? "entry" : "entries"}`
+                    : ""}
+                </span>
+                <Badge tone={chip.tone}>{chip.label}</Badge>
+              </div>
+              <p className="text-sm text-neutral-700">
+                <span className="font-mono">{r.confirmation_code}</span> · {r.points_spent} points
+              </p>
+              <ul className="space-y-0.5 text-sm text-neutral-600">
+                {redemptionTimeline(r).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              {onOpenPickup && (
+                <Button
+                  icon={<ExternalLink aria-hidden="true" />}
+                  onClick={() => onOpenPickup(r.confirmation_code)}
+                  aria-label={`Open pickup ${r.confirmation_code} in Pickups`}
+                >
+                  Open in Pickups
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <MoreButton hasMore={hasMore} busy={busy} error={error} onMore={onMore} />
+    </>
+  );
+}

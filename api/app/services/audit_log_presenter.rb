@@ -181,6 +181,11 @@ class AuditLogPresenter
       "marked #{e.count_words(e.meta["pickup_count"].to_i, "Rewards pickup", "Rewards pickups")} as not sent yet to " \
         "#{e.the("pickup store", quoted: false)}"
     },
+    "member.lookup" => lambda { |e|
+      how = { "phone" => "phone number", "member_code" => "member code", "pickup_code" => "pickup code" }
+      "looked up a Rewards member by #{how.fetch(e.meta["method"].to_s, "an exact code")}" \
+        "#{e.parenthetical(e.meta["found"] ? nil : "no member found")}"
+    },
     "pickup_desk.member_lookup" => lambda { |e|
       how = e.meta["method"] == "reference" ? "member reference" : "phone number"
       "looked up a Rewards member by #{how} at #{e.the("pickup store", quoted: false)}" \

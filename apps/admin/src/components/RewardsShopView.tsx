@@ -19,6 +19,8 @@ interface RewardsShopViewProps {
   canManageCatalog: boolean;
   canViewRedemptions: boolean;
   canManageRedemptions: boolean;
+  /** Opened from a member's page (slice M1): start on Pickups, showing this one pickup. */
+  openPickupCode?: string | null;
 }
 
 type Tab = "items" | "stores" | "pickups" | "pick_list";
@@ -29,7 +31,9 @@ export function RewardsShopView({
   canManageCatalog,
   canViewRedemptions,
   canManageRedemptions,
+  openPickupCode,
 }: RewardsShopViewProps) {
+  const openOnPickup = Boolean(openPickupCode) && canViewRedemptions;
   const canPickList = canManageCatalog || canManageRedemptions;
   const tabs: { id: Tab; label: string }[] = [
     ...(canViewCatalog
@@ -41,7 +45,7 @@ export function RewardsShopView({
     ...(canViewRedemptions ? [{ id: "pickups" as const, label: "Pickups" }] : []),
     ...(canPickList ? [{ id: "pick_list" as const, label: "To send to stores" }] : []),
   ];
-  const [tab, setTab] = useState<Tab>(tabs[0]?.id ?? "items");
+  const [tab, setTab] = useState<Tab>(openOnPickup ? "pickups" : (tabs[0]?.id ?? "items"));
   // The item or store editor's unsaved changes: switching away asks first.
   const [itemsDirty, setItemsDirty] = useState(false);
   const [storesDirty, setStoresDirty] = useState(false);
@@ -50,7 +54,10 @@ export function RewardsShopView({
     filters?: Partial<PickupFilters>;
   } | null>(null);
   // Opening Pickups from an item's counts starts it filtered to that item (a fresh panel each time).
-  const [pickupFilters, setPickupFilters] = useState<Partial<PickupFilters> | undefined>();
+  // From a member's page: every status, so a collected or cancelled pickup shows too.
+  const [pickupFilters, setPickupFilters] = useState<Partial<PickupFilters> | undefined>(() =>
+    openOnPickup ? { status: "", code: openPickupCode ?? "" } : undefined,
+  );
   const [pickupsKey, setPickupsKey] = useState(0);
   const dirty = (tab === "items" && itemsDirty) || (tab === "stores" && storesDirty);
 
