@@ -81,11 +81,19 @@ for (const width of [390, 1280]) {
     const duties = page.getByText("Load trucks.");
     await expect(duties).toBeVisible();
     // One duty per line, as typed in the admin.
-    const lines = await duties.evaluate((el) => {
-      const height = parseFloat(getComputedStyle(el).lineHeight);
-      return Math.round(el.getBoundingClientRect().height / height);
-    });
-    expect(lines).toBe(2);
+    // Count rendered lines from the text's own boxes: line-height can be "normal" (NaN to parse).
+    const lines = () =>
+      duties.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const tops = new Set(
+          Array.from(range.getClientRects())
+            .filter((r) => r.width > 0)
+            .map((r) => Math.round(r.top)),
+        );
+        return tops.size;
+      });
+    await expect.poll(lines).toBe(2);
     await expect(page.getByText("Can lift 50 lb.")).toBeVisible();
     await expect(page.getByTestId("job-pay")).toHaveText(PAY);
     await expect(page.getByTestId("job-closes")).toHaveText("Apply by January 31, 2027");
