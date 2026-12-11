@@ -3,7 +3,11 @@ module Api
     module Admin
       # Current Guam Rewards pickup stores (p2.06, spec §3 pickup_stores), managed with the catalog
       # under `current.rewards_catalog` (view for reads, manage for writes; everyone else 403).
-      # A store with redemptions or staff assignments can't be deleted (422): turn it off instead.
+      # A store with redemptions or staff assignments can't be deleted (422): hide it instead.
+      #
+      # Slice R5: each store carries its waiting pickups and the counter staff assigned to it, from
+      # two grouped queries for the whole list. Staff never type a slug: a new store gets one made
+      # from its name (PickupStore.slug_from_name).
       class PickupStoresController < BaseController
         # A pickup_weekdays value that isn't a flat list of scalars (e.g. [[1]]) would otherwise be
         # dropped by strong params and leave the old schedule in place with a 200.
@@ -13,8 +17,10 @@ module Api
         before_action :set_store, only: %i[update destroy]
 
         def index
+          stores = PickupStore.ordered.to_a
+          usage = self.class.usage_counts(stores.map(&:id))
           render json: {
-            pickup_stores: PickupStore.ordered.map { |store| serialize(store) },
+            pickup_stores: stores.map { |store| serialize(store, usage: usage) },
             pickup_windows: RewardShopPayload.pickup_windows,
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
@@ -33,7 +39,8 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render_validation_error(nil, message: "A store with that slug already exists.", details: { slug: [ "has already been taken" ] })
+          render_validation_error(nil, message: "Another store was saved with this name at the same moment. Save again.",
+                                       details: { name: [ "was just used by another store" ] })
         end
 
         def update
@@ -51,7 +58,8 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render_validation_error(nil, message: "A store with that slug already exists.", details: { slug: [ "has already been taken" ] })
+          render_validation_error(nil, message: "Another store was saved with this name at the same moment. Save again.",
+                                       details: { name: [ "was just used by another store" ] })
         end
 
         # In-use check and delete under the store row lock (PickupStoreRemoval).
@@ -63,7 +71,8 @@ module Api
           when :not_found
             render json: { error: "not_found", code: "pickup_store_not_found", message: "Store not found." }, status: :not_found
           else
-            render_validation_error(nil, message: "This store has pickups or staff assigned. Turn it off instead of deleting it.",
+            render_validation_error(nil, message: "This store has pickups or counter staff, so it can't be deleted. " \
+                                                  "Hide it instead: members stop seeing it, and its history stays.",
                                          details: { base: [ "is in use" ] }, code: "pickup_store_in_use")
           end
         end
@@ -97,10 +106,28 @@ module Api
           attrs
         end
 
-        def serialize(store)
+        # { store_id => { waiting:, pickups:, staff: } }: waiting pickups, every pickup ever booked
+        # there (which keeps it from being deleted), and the active staff assigned to the store.
+        def self.usage_counts(store_ids)
+          pickups = RewardRedemption.where(pickup_store_id: store_ids).group(:pickup_store_id).pluck(
+            :pickup_store_id, Arel.sql("COUNT(*) FILTER (WHERE status = 'pending_pickup')"), Arel.sql("COUNT(*)")
+          ).to_h { |id, waiting, total| [ id, [ waiting, total ] ] }
+          staff = StaffRoleAssignment.joins(:staff_user).where(pickup_store_id: store_ids, staff_users: { deactivated_at: nil })
+                                     .group(:pickup_store_id).distinct.count(:staff_user_id)
+          assigned = StaffRoleAssignment.where(pickup_store_id: store_ids).group(:pickup_store_id).count
+          store_ids.index_with do |id|
+            waiting, total = pickups.fetch(id, [ 0, 0 ])
+            { waiting: waiting, pickups: total, staff: staff.fetch(id, 0), in_use: total.positive? || assigned.fetch(id, 0).positive? }
+          end
+        end
+
+        def serialize(store, usage: nil)
+          usage ||= self.class.usage_counts([ store.id ])
+          counts = usage.fetch(store.id)
           RewardShopPayload.store(store).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
                                                active: store.active, is_sample: store.is_sample,
-                                               updated_at: store.updated_at.iso8601)
+                                               waiting_pickups: counts[:waiting], staff_count: counts[:staff],
+                                               in_use: counts[:in_use], updated_at: store.updated_at.iso8601)
         end
 
         def audit!(action, store, metadata)

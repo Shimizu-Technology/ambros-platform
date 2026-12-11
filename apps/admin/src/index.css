@@ -157,3 +157,20 @@ summary:focus-visible {
 .rt-content code {
   font: inherit;
 }
+
+/* Slice R5: printing the warehouse pick list prints the sheet alone, without the admin around it. */
+@media print {
+  body:has(.pick-list-print) * {
+    visibility: hidden;
+  }
+  .pick-list-print,
+  .pick-list-print * {
+    visibility: visible;
+  }
+  .pick-list-print {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+}

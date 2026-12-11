@@ -1,7 +1,12 @@
 # One of the Guam stores where members collect Rewards shop items (spec §3 pickup_stores). Staff
 # role assignments can be scoped to a store (pickup.fulfill, p2.07).
+#
+# The slug is the store's id in the member app. Staff never type it (slice R5): a new store gets one
+# made from its name ("Tamuning Store" -> "tamuning-store", "-2" and up if taken), and it never
+# changes on a rename, so a member's pickup keeps pointing at the same store.
 class PickupStore < ApplicationRecord
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
+  SLUG_MAX = 60
   WEEKDAYS = (0..6).to_a.freeze
   WEEKDAY_STRING = /\A[0-6]\z/
 
@@ -27,6 +32,24 @@ class PickupStore < ApplicationRecord
   }
   scope :ordered, -> { order(:sort_order, :name, :id) }
 
+  # A free slug made from a name: "Tamuning Store" -> "tamuning-store", then "-2", "-3"... if taken.
+  # Nil when the name has no letters or digits to use (the slug validation then says so).
+  def self.slug_from_name(name, except_id: nil)
+    base = I18n.transliterate(name.to_s).downcase.gsub(/[^a-z0-9]+/, "-").gsub(/\A-+|-+\z/, "")[0, SLUG_MAX]
+    base = base.to_s.sub(/-+\z/, "")
+    return nil if base.empty?
+
+    taken = where("slug = :base OR slug LIKE :like", base: base, like: "#{sanitize_sql_like(base)}-%")
+    taken = taken.where.not(id: except_id) if except_id
+    taken = taken.pluck(:slug).to_set
+    return base unless taken.include?(base)
+
+    (2..).each do |n|
+      candidate = "#{base}-#{n}"
+      return candidate unless taken.include?(candidate)
+    end
+  end
+
   def pickup_on?(date)
     pickup_weekdays.include?(date.wday)
   end
@@ -35,6 +58,7 @@ class PickupStore < ApplicationRecord
 
   def normalize_fields
     self.slug = slug.to_s.strip.downcase.presence
+    self.slug ||= self.class.slug_from_name(name, except_id: id) if new_record?
     self.address = address.to_s.strip.presence
     self.hours_text = hours_text.to_s.strip.presence
     # Read the raw input: the integer-array cast already turned "garbage" into 0 and "1.5" into 1.

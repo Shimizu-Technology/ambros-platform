@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { CheckCircle2, RefreshCw, Search, UserX } from "lucide-react";
+import { CheckCircle2, ImageOff, RefreshCw, Search, Truck, UserX } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   PickupDeskLookup,
@@ -23,6 +23,50 @@ import {
 import { cx } from "../ui/cx";
 import { ScreenHeader } from "./ScreenHeader";
 import { classifySearch, closedSentence, dayWords, shortDay } from "../lib/pickupDesk";
+import { photoSrc, sentBadgeText } from "../lib/rewardPickups";
+
+/**
+ * Slice R5: whether the warehouse has sent this pickup to the store. Shown on waiting pickups only;
+ * members never see it.
+ */
+function SentBadge({ pickup }: { pickup: PickupDeskPickup }) {
+  if (pickup.status !== "pending_pickup") return null;
+  return (
+    <span data-testid="pickup-sent-badge" data-sent={pickup.dispatched_at ? "true" : "false"}>
+      <Badge tone={pickup.dispatched_at ? "success" : "warning"}>
+        {sentBadgeText(pickup.dispatched_at)}
+      </Badge>
+    </span>
+  );
+}
+
+/** The item's photo on the desk card, big enough to match the item on the shelf. */
+function DeskPhoto({ pickup, platformMode }: { pickup: PickupDeskPickup; platformMode?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const src = photoSrc(pickup.item_image, platformMode);
+  const shown = src && src !== failed ? src : null;
+  return (
+    <span
+      className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-[#f2ece2]"
+      data-testid="pickup-photo"
+      data-empty={shown ? undefined : "true"}
+    >
+      {shown ? (
+        <img
+          src={shown}
+          alt={pickup.item_image?.alt ?? pickup.item_title}
+          className="h-full w-full object-contain"
+          onError={() => setFailed(shown)}
+        />
+      ) : (
+        <>
+          <ImageOff className="h-6 w-6 text-neutral-400" aria-hidden="true" />
+          <span className="sr-only">No photo of this item</span>
+        </>
+      )}
+    </span>
+  );
+}
 
 /**
  * Rewards pickup (p2.07): the store counter, on a phone or tablet. Staff find a pickup by its code,
@@ -107,9 +151,19 @@ interface PickupCardProps {
   own: boolean;
   onFulfill: (pickup: PickupDeskPickup) => void;
   onNoShow: (pickup: PickupDeskPickup) => void;
+  platformMode?: string;
 }
 
-function PickupCard({ pickup, storeId, busy, error, own, onFulfill, onNoShow }: PickupCardProps) {
+function PickupCard({
+  pickup,
+  storeId,
+  busy,
+  error,
+  own,
+  onFulfill,
+  onNoShow,
+  platformMode,
+}: PickupCardProps) {
   const [idChecked, setIdChecked] = useState(false);
   const closed = closedSentence(pickup, { own });
   const badge = STATUS_BADGE[pickup.status];
@@ -119,19 +173,28 @@ function PickupCard({ pickup, storeId, busy, error, own, onFulfill, onNoShow }: 
 
   return (
     <Card className="space-y-4 p-4 sm:p-5" data-testid="pickup-card">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-2xl font-bold tracking-wide text-neutral-950 tabular-nums">
-            {pickup.confirmation_code}
-          </p>
+      <div className="flex items-start gap-3">
+        <DeskPhoto pickup={pickup} platformMode={platformMode} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="text-2xl font-bold tracking-wide text-neutral-950 tabular-nums">
+              {pickup.confirmation_code}
+            </p>
+            <Badge tone={badge.tone}>{badge.label}</Badge>
+          </div>
           <p className="mt-1 text-lg font-semibold text-neutral-900">
             {pickup.item_title}
             {pickup.selected_size ? (
               <span className="font-normal text-neutral-700"> · Size {pickup.selected_size}</span>
             ) : null}
           </p>
+          <p className="mt-1 inline-flex items-center gap-1.5">
+            {pickup.status === "pending_pickup" ? (
+              <Truck className="h-4 w-4 text-neutral-500" aria-hidden="true" />
+            ) : null}
+            <SentBadge pickup={pickup} />
+          </p>
         </div>
-        <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px]">
         <dt className="text-neutral-600">Member</dt>
@@ -235,7 +298,12 @@ function PickupRow({ pickup, onOpen }: { pickup: PickupDeskPickup; onOpen: () =>
           {pickup.selected_size ? ` · ${pickup.selected_size}` : ""}
         </span>
       }
-      badges={<Badge tone={badge.tone}>{badge.label}</Badge>}
+      badges={
+        <>
+          <Badge tone={badge.tone}>{badge.label}</Badge>
+          <SentBadge pickup={pickup} />
+        </>
+      }
       meta={
         <span className="tabular-nums">
           {pickup.member_reference} · {dayWords(pickup.pickup_date)} · {pickup.pickup_window_label}
@@ -616,6 +684,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
                   own={ownCollected.has(pickup.id)}
                   onFulfill={(p) => void act(p, "fulfill")}
                   onNoShow={(p) => setConfirm(p)}
+                  platformMode={desk?.platform_mode}
                 />
               ))}
             </div>

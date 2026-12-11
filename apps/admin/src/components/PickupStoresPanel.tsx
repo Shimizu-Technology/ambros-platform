@@ -1,0 +1,456 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { EyeOff, Eye, Pencil, Plus, RefreshCw, Store, Trash2 } from "lucide-react";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import type { AdminPickupStore, AdminPickupStoreInput } from "../types/admin";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  InlineStatus,
+  ListRow,
+  TextInput,
+  Toggle,
+  useUnsavedChangesWarning,
+} from "../ui";
+
+/**
+ * Pickup stores (slice R5, on the UI kit). Members pick one of these, then a day and time. Each
+ * row shows the pickups waiting there and the counter staff assigned to it. The web address is made
+ * from the name on the server, so nobody types it. A store with pickups or staff can only be
+ * hidden, never deleted; the server refuses the delete in plain words either way.
+ */
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const EMPTY_STORE: AdminPickupStoreInput = {
+  name: "",
+  village: "",
+  address: "",
+  hours_text: "",
+  pickup_weekdays: [1, 2, 3, 4, 5, 6],
+  active: true,
+};
+
+function message(err: unknown, fallback: string) {
+  return err instanceof AdminApiError ? err.message : fallback;
+}
+
+function formFor(store: AdminPickupStore | null): AdminPickupStoreInput {
+  if (!store) return EMPTY_STORE;
+  return {
+    name: store.name,
+    village: store.village,
+    address: store.address ?? "",
+    hours_text: store.hours_text ?? "",
+    pickup_weekdays: [...store.pickup_weekdays].sort(),
+    active: store.active,
+  };
+}
+
+/** What gets sent: blank optional text as null. */
+function payloadOf(form: AdminPickupStoreInput): AdminPickupStoreInput {
+  return {
+    ...form,
+    name: form.name.trim(),
+    village: form.village.trim(),
+    address: form.address?.trim() || null,
+    hours_text: form.hours_text?.trim() || null,
+  };
+}
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function PickupStoresPanel({
+  api,
+  canManage,
+  onDirtyChange,
+}: {
+  api: AdminApiClient;
+  canManage: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const [stores, setStores] = useState<AdminPickupStore[] | null>(null);
+  const [serverManage, setServerManage] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++latest.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.listPickupStores();
+      if (id !== latest.current) return;
+      setStores(res.pickup_stores);
+      setServerManage(res.can_manage);
+    } catch (err) {
+      if (id === latest.current) setError(message(err, "We couldn't load the pickup stores."));
+    } finally {
+      if (id === latest.current) setLoading(false);
+    }
+  }, [api]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const manage = canManage && serverManage;
+  const [editingId, setEditingId] = useState<number | "new" | null>(null);
+  const [form, setForm] = useState<AdminPickupStoreInput>(EMPTY_STORE);
+  // What the editor opened with: an edit sends only the fields changed from it, so an untouched
+  // field never overwrites another manager's change.
+  const [opened, setOpened] = useState<AdminPickupStoreInput>(EMPTY_STORE);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<AdminPickupStore | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<AdminPickupStore | "new" | "close" | null>(null);
+
+  const dirty =
+    editingId !== null && JSON.stringify(payloadOf(form)) !== JSON.stringify(payloadOf(opened));
+  useUnsavedChangesWarning(dirty);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  function open(store: AdminPickupStore | "new") {
+    const initial = formFor(store === "new" ? null : store);
+    setEditingId(store === "new" ? "new" : store.id);
+    setForm(initial);
+    setOpened(initial);
+    setFormError(null);
+    setNotice(null);
+  }
+
+  /** Opening another store (or closing) with unsaved changes asks first. */
+  function requestOpen(next: AdminPickupStore | "new" | "close") {
+    if (saving) return;
+    if (dirty) {
+      setPendingEdit(next);
+      return;
+    }
+    if (next === "close") setEditingId(null);
+    else open(next);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || editingId === null) return;
+    if (form.pickup_weekdays.length === 0) {
+      setFormError("Pick at least one pickup day.");
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      const payload = payloadOf(form);
+      if (editingId === "new") {
+        await api.createPickupStore(payload);
+        setNotice(`Added ${payload.name}.`);
+      } else {
+        const base = payloadOf(opened);
+        const changed = Object.fromEntries(
+          Object.entries(payload).filter(
+            ([key, value]) =>
+              JSON.stringify(value) !== JSON.stringify(base[key as keyof AdminPickupStoreInput]),
+          ),
+        ) as Partial<AdminPickupStoreInput>;
+        await api.updatePickupStore(editingId, changed);
+        setNotice(`Saved ${payload.name}.`);
+      }
+      setEditingId(null);
+      await load();
+    } catch (err) {
+      setFormError(message(err, "We couldn't save the store. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setShown(store: AdminPickupStore, active: boolean) {
+    setBusyId(store.id);
+    setRowError(null);
+    setNotice(null);
+    try {
+      await api.updatePickupStore(store.id, { active });
+      setNotice(active ? `${store.name} shows to members again.` : `${store.name} is hidden.`);
+      await load();
+    } catch (err) {
+      setRowError(message(err, "We couldn't change the store. Try again."));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function remove(store: AdminPickupStore) {
+    setBusyId(store.id);
+    setRowError(null);
+    setNotice(null);
+    try {
+      await api.deletePickupStore(store.id);
+      setConfirmDelete(null);
+      setNotice(`Deleted ${store.name}.`);
+      await load();
+    } catch (err) {
+      // In use (pickups or staff): the server says to hide it instead.
+      setConfirmDelete(null);
+      setRowError(message(err, "We couldn't delete the store."));
+      await load();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const toggleDay = (day: number) =>
+    setForm((prev) => ({
+      ...prev,
+      pickup_weekdays: prev.pickup_weekdays.includes(day)
+        ? prev.pickup_weekdays.filter((d) => d !== day)
+        : [...prev.pickup_weekdays, day].sort(),
+    }));
+
+  const editor =
+    manage && editingId !== null ? (
+      <form
+        onSubmit={(e) => void submit(e)}
+        aria-label={editingId === "new" ? "New pickup store" : "Edit pickup store"}
+        className="space-y-5 rounded-xl border border-hairline bg-white p-4 sm:p-5"
+        data-testid="pickup-store-editor"
+      >
+        <fieldset disabled={saving} className="space-y-5" data-testid="store-fields">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Store name" help="Members see this name.">
+              <TextInput
+                required
+                maxLength={120}
+                value={form.name}
+                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+              />
+            </Field>
+            <Field label="Village">
+              <TextInput
+                required
+                maxLength={80}
+                value={form.village}
+                onChange={(e) => setForm((prev) => ({ ...prev, village: e.target.value }))}
+              />
+            </Field>
+            <Field label="Address (optional)">
+              <TextInput
+                maxLength={200}
+                value={form.address ?? ""}
+                onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
+              />
+            </Field>
+            <Field label="Pickup hours (optional)" help="For example: 10 AM – 6 PM">
+              <TextInput
+                maxLength={120}
+                value={form.hours_text ?? ""}
+                onChange={(e) => setForm((prev) => ({ ...prev, hours_text: e.target.value }))}
+              />
+            </Field>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-neutral-800">Pickup days</legend>
+            <div className="flex flex-wrap gap-2">
+              {WEEKDAYS.map((label, day) => (
+                <label
+                  key={label}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 text-[15px] has-[:checked]:border-ink has-[:checked]:bg-neutral-100"
+                >
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5"
+                    checked={form.pickup_weekdays.includes(day)}
+                    onChange={() => toggleDay(day)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span id="store-shown-label" className="text-sm font-semibold text-neutral-800">
+              Members can pick this store
+            </span>
+            <Toggle
+              labelledBy="store-shown-label"
+              checked={form.active}
+              onText="Shown"
+              offText="Hidden"
+              onChange={(next) => setForm((prev) => ({ ...prev, active: next }))}
+            />
+          </div>
+        </fieldset>
+        {formError ? <InlineStatus tone="error">{formError}</InlineStatus> : null}
+        <div className="flex flex-col-reverse gap-2 border-t border-neutral-200 pt-4 sm:flex-row sm:justify-end">
+          <Button disabled={saving} onClick={() => requestOpen("close")} fullWidthOnMobile>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={saving}
+            loadingLabel="Saving…"
+            fullWidthOnMobile
+          >
+            {editingId === "new" ? "Add store" : "Save store"}
+          </Button>
+        </div>
+      </form>
+    ) : null;
+
+  const rows = useMemo(() => stores ?? [], [stores]);
+
+  return (
+    <div className="space-y-4" data-testid="pickup-stores-panel">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-[15px] text-neutral-700">
+          Members pick one of these stores, then a pickup day and time. A store that has had
+          pickups can be hidden but not deleted, so its history stays.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button icon={<RefreshCw className="h-4 w-4" />} onClick={() => void load()}>
+            Refresh
+          </Button>
+          {manage ? (
+            <Button
+              variant="primary"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => requestOpen("new")}
+            >
+              New store
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {editingId === "new" ? editor : null}
+      {notice ? <InlineStatus tone="success">{notice}</InlineStatus> : null}
+      {rowError ? <InlineStatus tone="error">{rowError}</InlineStatus> : null}
+      {error ? (
+        <InlineStatus tone="error" action={<Button onClick={() => void load()}>Try again</Button>}>
+          {error}
+        </InlineStatus>
+      ) : null}
+
+      <div className="overflow-hidden rounded-xl border border-hairline bg-white">
+        {loading && !stores ? (
+          <p className="p-8 text-center text-sm text-neutral-600">Loading stores…</p>
+        ) : rows.length === 0 ? (
+          <EmptyState icon={<Store className="h-6 w-6" />}>No pickup stores yet.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-neutral-200">
+            {rows.map((store) => {
+              const waiting = store.waiting_pickups ?? 0;
+              const staff = store.staff_count ?? 0;
+              const inUse = store.in_use ?? true;
+              return (
+                <ListRow
+                  key={store.id}
+                  data-testid="pickup-store-row"
+                  title={store.name}
+                  badges={
+                    <>
+                      {store.active ? null : <Badge>Hidden</Badge>}
+                      {waiting > 0 ? (
+                        <Badge tone="warning">{plural(waiting, "pickup", "pickups")} waiting</Badge>
+                      ) : null}
+                    </>
+                  }
+                  meta={
+                    <>
+                      <p>
+                        {store.village}
+                        {store.address ? ` · ${store.address}` : ""}
+                      </p>
+                      <p>
+                        {store.pickup_weekdays.map((d) => WEEKDAYS[d]).join(", ")}
+                        {store.hours_text ? ` · ${store.hours_text}` : ""}
+                        {" · "}
+                        <span data-testid="pickup-store-staff">
+                          {staff === 0
+                            ? "No counter staff yet"
+                            : `${plural(staff, "counter staff member", "counter staff members")}`}
+                        </span>
+                      </p>
+                    </>
+                  }
+                  actions={
+                    manage ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          icon={<Pencil className="h-4 w-4" />}
+                          disabled={saving || busyId !== null}
+                          onClick={() => requestOpen(store)}
+                          aria-label={`Edit ${store.name}`}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          icon={
+                            store.active ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />
+                          }
+                          loading={busyId === store.id}
+                          disabled={busyId !== null}
+                          onClick={() => void setShown(store, !store.active)}
+                          aria-label={`${store.active ? "Hide" : "Show"} ${store.name}`}
+                        >
+                          {store.active ? "Hide" : "Show"}
+                        </Button>
+                        {inUse ? null : (
+                          <Button
+                            variant="danger"
+                            icon={<Trash2 className="h-4 w-4" />}
+                            disabled={busyId !== null}
+                            onClick={() => setConfirmDelete(store)}
+                            aria-label={`Delete ${store.name}`}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    ) : undefined
+                  }
+                >
+                  {editingId === store.id ? <div className="px-4 pb-4">{editor}</div> : null}
+                </ListRow>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={`Delete ${confirmDelete?.name ?? "this store"}?`}
+        message="It has no pickups and no staff, so nothing is lost. Members stop seeing it right away."
+        confirmLabel="Delete store"
+        busy={busyId !== null}
+        busyLabel="Deleting…"
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          if (confirmDelete) void remove(confirmDelete);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingEdit !== null}
+        title="Leave without saving?"
+        message="Your changes to this store haven't been saved. If you leave now, they're lost."
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+        onCancel={() => setPendingEdit(null)}
+        onConfirm={() => {
+          const next = pendingEdit;
+          setPendingEdit(null);
+          if (next === "close") setEditingId(null);
+          else if (next) open(next);
+        }}
+      />
+    </div>
+  );
+}

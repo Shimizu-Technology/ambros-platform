@@ -38,12 +38,12 @@ module Api
           payload = { stores: stores.map { |s| store_json(s) }, store_fixed: stores.size == 1,
                       store_id: store&.id, today: guam_today.iso8601 }
           if store
-            now = Time.current
-            payload[:pending] = desk_scope.where(pickup_store_id: store.id, status: "pending_pickup")
-                                          .order(:pickup_date, :pickup_window_ends_at, :id).limit(LIST_LIMIT)
-                                          .map { |r| RewardShopPayload.desk_pickup(r, now: now) }
-            payload[:done_today] = done_today(store).map { |r| RewardShopPayload.desk_pickup(r, now: now) }
+            pending = desk_scope.where(pickup_store_id: store.id, status: "pending_pickup")
+                                .order(:pickup_date, :pickup_window_ends_at, :id).limit(LIST_LIMIT).to_a
+            payload[:pending] = desk_json(pending)
+            payload[:done_today] = desk_json(done_today(store))
           end
+          payload[:platform_mode] = PlatformMode.current.to_s
           render json: payload
         end
 
@@ -56,8 +56,7 @@ module Api
             else
               code_lookup(params[:code].to_s, store)
             end
-          now = Time.current
-          render json: { pickups: pickups.map { |r| RewardShopPayload.desk_pickup(r, now: now) } }
+          render json: { pickups: desk_json(pickups) }
         end
 
         def fulfill
@@ -88,7 +87,7 @@ module Api
 
         def desk_scope
           RewardRedemption.where(kind: "pickup")
-                          .includes(:reward_item, :pickup_store, :consumer_account,
+                          .includes({ reward_item: :media }, :pickup_store, :consumer_account,
                                     :id_checked_by_staff_user, :no_show_by_staff_user)
         end
 
@@ -216,6 +215,12 @@ module Api
         def render_result(result)
           redemption = desk_scope.find(result.redemption.id)
           render json: { pickup: RewardShopPayload.desk_pickup(redemption), replayed: result.replayed }
+        end
+
+        # The desk's rows, with one photo-clearance lookup for the whole list (never one per row).
+        def desk_json(redemptions, now: Time.current)
+          publishable = RewardItem.publishable_media_ids(redemptions.map { |r| r.reward_item.media_id })
+          redemptions.map { |r| RewardShopPayload.desk_pickup(r, now: now, publishable_media_ids: publishable) }
         end
 
         def store_json(store)

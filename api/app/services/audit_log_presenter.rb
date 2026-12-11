@@ -164,6 +164,18 @@ class AuditLogPresenter
       "marked #{e.pickup_words}#{e.reward_item_words} as a no-show" \
         "#{e.meta["before_window_end"] ? " before its pickup time ended" : ""}#{e.parenthetical(e.refund_words)}"
     },
+    # Slice R5: the Pickups list download and the warehouse's "Sent to store" mark.
+    "reward_redemption.exported" => lambda { |e|
+      "downloaded a spreadsheet of #{e.count_words(e.meta["row_count"].to_i, "Rewards order", "Rewards orders")}"
+    },
+    "reward_redemption.dispatched" => lambda { |e|
+      "marked #{e.count_words(e.meta["pickup_count"].to_i, "Rewards pickup", "Rewards pickups")} as sent to " \
+        "#{e.the("pickup store", quoted: false)}"
+    },
+    "reward_redemption.dispatch_undone" => lambda { |e|
+      "marked #{e.count_words(e.meta["pickup_count"].to_i, "Rewards pickup", "Rewards pickups")} as not sent yet to " \
+        "#{e.the("pickup store", quoted: false)}"
+    },
     "pickup_desk.member_lookup" => lambda { |e|
       how = e.meta["method"] == "reference" ? "member reference" : "phone number"
       "looked up a Rewards member by #{how} at #{e.the("pickup store", quoted: false)}" \
