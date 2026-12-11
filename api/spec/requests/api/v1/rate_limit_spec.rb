@@ -52,93 +52,92 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
     expect(response).to have_http_status(:too_many_requests)
   end
 
-  it "keeps non-public reads (staff and rewards APIs) on the baseline" do
+  it "keeps non-public reads outside the admin API (Rewards) on the baseline" do
     stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 2)
 
     2.times do
-      get "/api/v1/admin/branches", headers: office_ip
+      get "/api/v1/rewards/me", headers: office_ip
       expect(response).not_to have_http_status(:too_many_requests)
     end
 
-    get "/api/v1/admin/branches", headers: office_ip
+    get "/api/v1/rewards/me", headers: office_ip
     expect(response).to have_http_status(:too_many_requests)
   end
 
-  # Slice M-Q1: a 20-photo batch from a shared office IP must not use up everyone's budget.
-  describe "signed-in admin calls" do
+  # Slice M-Q1: a 20-photo batch from a shared office IP must not use up everyone's budget. The
+  # admin API gets one wider per-IP budget; nothing in an unverified token picks the bucket.
+  describe "the admin API" do
     before { configure_test_clerk_jwks! }
 
-    let(:first_staff) { staff_with_roles!("owner") }
-    let(:second_staff) { staff_with_roles!("ambros-site-editor") }
+    let(:staff) { staff_with_roles!("owner") }
 
-    def admin_get(token)
-      get "/api/v1/admin/media_uploads", params: { ids: SecureRandom.uuid }, headers: office_ip.merge(auth_headers(token))
+    def admin_get(headers = {})
+      get "/api/v1/admin/media_uploads", params: { ids: SecureRandom.uuid }, headers: office_ip.merge(headers)
     end
 
-    def session_token(user, sid, iat: Time.current.to_i)
-      build_staff_jwt(sub: user.clerk_user_id, mfa: true, iat: iat, extra: { "sid" => sid })
-    end
-
-    it "counts each staff session on its own budget, not the office IP's baseline" do
+    it "has its own wider per-IP budget instead of the baseline" do
       stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 2)
-      stub_const("Rack::Attack::ADMIN_SESSION_THROTTLE_LIMIT", 3)
-      first = session_token(first_staff, "sess_synthetic_first")
-      second = session_token(second_staff, "sess_synthetic_second")
+      stub_const("Rack::Attack::ADMIN_THROTTLE_LIMIT", 4)
 
-      3.times do
-        admin_get(first)
+      4.times do
+        admin_get(staff_headers(staff))
         expect(response).to have_http_status(:ok)
       end
-      admin_get(first)
-      expect(response).to have_http_status(:too_many_requests)
-
-      # Someone else at the same office IP still has their whole budget.
-      3.times do
-        admin_get(second)
-        expect(response).to have_http_status(:ok)
-      end
-    end
-
-    it "keeps one budget for a session across the tokens Clerk re-issues every minute" do
-      stub_const("Rack::Attack::ADMIN_SESSION_THROTTLE_LIMIT", 2)
-
-      admin_get(session_token(first_staff, "sess_synthetic_first", iat: 2.minutes.ago.to_i))
-      admin_get(session_token(first_staff, "sess_synthetic_first", iat: 1.minute.ago.to_i))
-      expect(response).to have_http_status(:ok)
-
-      admin_get(session_token(first_staff, "sess_synthetic_first"))
+      admin_get(staff_headers(staff))
       expect(response).to have_http_status(:too_many_requests)
     end
 
-    it "keys by a hash, never the token or session id itself" do
-      token = session_token(first_staff, "sess_synthetic_first")
-      key = Rack::Attack.admin_session_key(token)
-
-      expect(key).to match(/\A\h{64}\z/)
-      expect(key).not_to include("sess_synthetic_first")
-      expect(Rack::Attack.admin_session_key("not-a-jwt")).to match(/\A\h{64}\z/)
-      expect(Rack::Attack.admin_session_key("not-a-jwt")).not_to eq(Rack::Attack.admin_session_key("another-token"))
+    it "defaults to 1500 calls per 5 minutes per IP, enough for a 20-photo batch beside other staff" do
+      expect(Rack::Attack::ADMIN_THROTTLE_LIMIT).to eq(1500)
     end
 
-    it "still caps everything one IP sends, including made-up tokens" do
-      stub_const("Rack::Attack::ADMIN_IP_THROTTLE_LIMIT", 3)
+    it "can't be sidestepped with a different token on each call" do
+      stub_const("Rack::Attack::ADMIN_THROTTLE_LIMIT", 3)
+      tokens = Array.new(4) do |n|
+        build_staff_jwt(sub: staff.clerk_user_id, mfa: true, extra: { "sid" => "sess_synthetic_#{n}" })
+      end
+
+      tokens.first(3).each do |token|
+        admin_get(auth_headers(token))
+        expect(response).to have_http_status(:ok)
+      end
+      admin_get(auth_headers(tokens.last))
+      expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it "refuses an IP for a while after too many tokens that don't verify" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 3)
 
       3.times do |n|
-        admin_get("made-up-token-#{n}")
+        admin_get(auth_headers("made-up-token-#{n}"))
         expect(response).to have_http_status(:unauthorized)
       end
-      admin_get("made-up-token-final")
+      # Banned now, even with a real token, until the ban runs out.
+      admin_get(auth_headers("made-up-token-final"))
       expect(response).to have_http_status(:too_many_requests)
+      admin_get(staff_headers(staff))
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["message"]).to include("Too many sign-in attempts")
+
+      # Another IP is unaffected, and public pages still answer the banned one.
+      get "/api/v1/admin/media_uploads", params: { ids: SecureRandom.uuid },
+                                         headers: { "REMOTE_ADDR" => "203.0.113.78" }.merge(staff_headers(staff))
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/public/announcements", headers: office_ip
+      expect(response).to have_http_status(:ok)
     end
 
-    it "leaves public endpoints on their per-IP limits, whatever token is sent" do
-      stub_const("Rack::Attack::PUBLIC_READ_THROTTLE_LIMIT", 2)
-      token = session_token(first_staff, "sess_synthetic_first")
+    it "doesn't count good sign-ins toward the ban" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 2)
 
-      2.times { get "/api/v1/public/announcements", headers: office_ip.merge(auth_headers(token)) }
-      expect(response).to have_http_status(:ok)
-      get "/api/v1/public/announcements", headers: office_ip.merge(auth_headers(token))
-      expect(response).to have_http_status(:too_many_requests)
+      5.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    it "keeps the Send a test throttle on Who gets emails" do
+      expect(Rack::Attack.throttles.keys).to include("admin/notification_test/ip", "admin/ip")
     end
   end
 

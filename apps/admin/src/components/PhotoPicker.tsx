@@ -28,7 +28,7 @@ import type {
 } from "../types/admin";
 import { ApiErrorMessage, Button, ChoiceTile, Dialog, InlineStatus } from "../ui";
 import { FocalPointArea } from "./FocalPointArea";
-import { useUploadItem, useUploadQueue } from "./UploadQueueProvider";
+import { useUploadItem, useUploadQueue, useUploadSnapshot } from "./UploadQueueProvider";
 
 /**
  * Where the photo is for, so the upload dialog can fill in the site question and skip it (slice
@@ -48,6 +48,13 @@ function uploadPresetFor(
   if (EITHER_SITE_SLOTS.has(slot)) return { answers, siteDecided: false };
   answers.site = CURRENT_GUAM_SLOTS.has(slot) ? "current" : "ambros";
   return { answers, siteDecided: true };
+}
+
+/** The spot a photo is for, as text: a change of slot, island or brand is a different spot. */
+function spotKey(slot: MediaSlotKey, target: PhotoPickerTarget): string {
+  return [slot, target.branchId ?? "", target.brandId ?? "", target.brandCategoryId ?? ""].join(
+    "|",
+  );
 }
 
 /** "It shows alcohol." from the API's reasons, joined for one sentence. */
@@ -83,9 +90,9 @@ export interface PhotoPickerDialogProps extends PhotoPickerTarget {
   /** Each list that loads, so the field learns what this person may do (set the focus point). */
   onLoaded?: (answer: PhotoPickerResponse) => void;
   /**
-   * A new photo's answers are in and it's uploading (slice M-Q1): the field takes over, waits for
-   * it and fills it in, and the picker closes. Without it, the picker stays open and chooses the
-   * photo itself once it's ready.
+   * "Upload a new photo" was pressed (slice M-Q1): the field takes over at once, waits for the
+   * photo and fills it in, and the picker closes, so the questions are the only sheet on screen.
+   * Without it, the picker stays open and chooses the photo itself once it's ready.
    */
   onUploadStarted?: (batchId: string) => void;
   /** Where focus goes back on close (Safari never focuses a clicked button). */
@@ -131,9 +138,17 @@ export function PhotoPickerDialog({
   const uploads = useUploadQueue();
   // A new photo this picker is waiting for (when no field took it over), and the session it
   // started in.
-  const [pendingUpload, setPendingUpload] = useState<{ batchId: string; session: number } | null>(
-    null,
-  );
+  const [pendingUpload, setPendingUpload] = useState<{
+    batchId: string;
+    session: number;
+    spot: string;
+  } | null>(null);
+  const onUploadStartedRef = useRef(onUploadStarted);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onUploadStartedRef.current = onUploadStarted;
+    onCloseRef.current = onClose;
+  });
   const pendingItem = useUploadItem(uploads?.queue, pendingUpload?.batchId ?? null);
   // A new photo that isn't used here: it didn't fit, or staff chose "Save to Photos only".
   const [uploadNote, setUploadNote] = useState<{
@@ -157,6 +172,10 @@ export function PhotoPickerDialog({
     () => ({ branchId, brandId, brandCategoryId }),
     [branchId, brandId, brandCategoryId],
   );
+  const spotRef = useRef(spotKey(slot, target));
+  useEffect(() => {
+    spotRef.current = spotKey(slot, target);
+  });
 
   async function load(includeId?: number | null) {
     const ticket = ++ticketRef.current;
@@ -261,7 +280,11 @@ export function PhotoPickerDialog({
     setUploadNote(null);
     setUncheckedUpload(null);
     const session = sessionRef.current;
+    // The spot the photo is for, as it is now: a photo finishing after the spot changed isn't
+    // put in the new one.
+    const spot = spotKey(slot, target);
     let batchId = "";
+    const handOff = onUploadStartedRef.current;
     batchId = uploads.openUploader({
       access: uploadAccess,
       presetSlot: { key: slot, label: data?.label ?? label, branchId, brandId, brandCategoryId },
@@ -269,11 +292,16 @@ export function PhotoPickerDialog({
       siteDecided: uploadPreset.siteDecided,
       multiple: false,
       label: data?.label ?? label,
-      onAnswered: () => {
-        if (onUploadStarted) onUploadStarted(batchId);
-        else if (session === sessionRef.current) setPendingUpload({ batchId, session });
-      },
+      onAnswered: handOff
+        ? undefined
+        : () => {
+            if (session === sessionRef.current) setPendingUpload({ batchId, session, spot });
+          },
+      // Answering later: the picker steps aside so the tray at the bottom can be reached.
+      onAnswerLater: handOff ? undefined : () => onCloseRef.current(),
     });
+    // The field takes over now; the picker closes and the questions are the only sheet.
+    handOff?.(batchId);
   }
 
   // Waiting here for the new photo (no field took it over): once it's ready, it's checked against
@@ -281,9 +309,10 @@ export function PhotoPickerDialog({
   // photo was chosen, is left in Photos for the tray to offer.
   useEffect(() => {
     if (!uploads || !pendingUpload) return undefined;
-    const { batchId, session } = pendingUpload;
+    const { batchId, session, spot } = pendingUpload;
     return uploads.queue.watch(batchId, (item, photo) => {
-      if (session !== sessionRef.current) return false;
+      // The picker closed, another photo was chosen, or the spot changed meanwhile.
+      if (session !== sessionRef.current || spot !== spotRef.current) return false;
       setPendingUpload(null);
       // Staff chose "Save to Photos only": never put it here, even if it would fit now.
       if (item.keepInPhotos) {
@@ -644,10 +673,16 @@ export function PhotoPicker({
   // A new photo uploading for this field (slice M-Q1), and the value the field had when it
   // started: it's filled in only if that's still the value when the photo is ready.
   const uploads = useUploadQueue();
-  const [pending, setPending] = useState<{ batchId: string; valueAtStart: number | null } | null>(
-    null,
-  );
-  const pendingItem = useUploadItem(uploads?.queue, pending?.batchId ?? null);
+  const [pending, setPending] = useState<{
+    batchId: string;
+    valueAtStart: number | null;
+    recordId: string;
+    ruleKey: string;
+  } | null>(null);
+  const uploadSnapshot = useUploadSnapshot(uploads?.queue);
+  const pendingItem = pending
+    ? (uploadSnapshot.items.find((item) => item.batchId === pending.batchId) ?? null)
+    : null;
   const pendingActive = pendingItem !== null && !isFinished(pendingItem.status);
   const [newPhotoNote, setNewPhotoNote] = useState<{
     alt: string;
@@ -662,6 +697,14 @@ export function PhotoPicker({
   const valueRef = useRef(value);
   useEffect(() => {
     valueRef.current = value;
+  });
+  // The field as it is now, for work that finishes later (a new photo's check, its fill-in): an
+  // answer about an older slot, rule or record never lands on this one.
+  const latestRef = useRef({
+    slot,
+    target: { branchId, brandId, brandCategoryId },
+    ruleKey: "",
+    recordId: "",
   });
   // Leaving the form (it closes, another record opens) drops every answer still out, so an old
   // check can never clear the photo of the form that's open now.
@@ -699,6 +742,9 @@ export function PhotoPicker({
   // longer fits.
   const ruleKey = `${slot}|${brandCategoryId ?? ""}`;
   const recordId = `${recordKey ?? ""}|${branchId ?? ""}|${brandId ?? ""}`;
+  useEffect(() => {
+    latestRef.current = { slot, target, ruleKey, recordId };
+  });
   const seenRef = useRef<{ rule: string; record: string; value: number | null } | null>(null);
   // Bumped whenever the photo or record changes: a focus-point save for the old one never lands.
   const focalTicketRef = useRef(0);
@@ -800,9 +846,16 @@ export function PhotoPicker({
   // upload started. Otherwise it stays in Photos and the tray says so.
   useEffect(() => {
     if (!uploads || !pending) return undefined;
-    const { batchId, valueAtStart } = pending;
+    const { batchId, valueAtStart, recordId: startRecord, ruleKey: startRule } = pending;
     return uploads.queue.watch(batchId, (item, photo) => {
-      if (valueRef.current !== valueAtStart) {
+      // The field holds another photo, another record, or a different rule now (an event switched
+      // from 21+ to all ages): the photo stays in Photos and the tray offers it there.
+      const now = latestRef.current;
+      if (
+        valueRef.current !== valueAtStart ||
+        now.recordId !== startRecord ||
+        now.ruleKey !== startRule
+      ) {
         setPending(null);
         return false;
       }
@@ -818,17 +871,20 @@ export function PhotoPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploads, pending]);
 
-  // A new photo stopped in the tray: the field stops waiting for it.
+  // A new photo stopped in the tray, or questions closed before any photo was chosen: the field
+  // stops waiting for it.
+  const pendingBatchGone = pending ? !uploadSnapshot.batches[pending.batchId] : false;
   useEffect(() => {
-    if (pending && (pendingItem === null || pendingItem.status === "stopped")) setPending(null);
-  }, [pending, pendingItem]);
+    if (pending && (pendingBatchGone || pendingItem?.status === "stopped")) setPending(null);
+  }, [pending, pendingItem, pendingBatchGone]);
 
   async function checkNewPhoto(id: number, alt: string) {
     const ticket = ++newPhotoTicketRef.current;
     setNewPhotoNote(null);
     setNewPhotoCheck({ state: "checking" });
     try {
-      const answer = await api.getPhotoPicker(query(slot, target, id));
+      const { slot: nowSlot, target: nowTarget } = latestRef.current;
+      const answer = await api.getPhotoPicker(query(nowSlot, nowTarget, id));
       if (ticket !== newPhotoTicketRef.current) return;
       setNewPhotoCheck(null);
       setManage(answer.access.manage_library);
@@ -847,7 +903,13 @@ export function PhotoPicker({
 
   function uploadStarted(batchId: string) {
     dropPending();
-    setPending({ batchId, valueAtStart: valueRef.current });
+    const now = latestRef.current;
+    setPending({
+      batchId,
+      valueAtStart: valueRef.current,
+      recordId: now.recordId,
+      ruleKey: now.ruleKey,
+    });
     setOpen(false);
   }
 
@@ -857,14 +919,15 @@ export function PhotoPicker({
     dropPending();
     ruleCheckPendingRef.current = false;
     setRuleCheck("idle");
-    seenRef.current = { rule: ruleKey, record: recordId, value: option.id };
+    const now = latestRef.current;
+    seenRef.current = { rule: now.ruleKey, record: now.recordId, value: option.id };
     resetFocal();
     setCurrent(option);
     setFocal(option.focal_point);
     setPreviewError(false);
     setCleared(null);
     setOpen(false);
-    onChange(option.id, option);
+    onChangeRef.current(option.id, option);
   }
 
   function remove() {
@@ -1032,9 +1095,11 @@ export function PhotoPicker({
           data-status={pendingItem.status}
         >
           <span className="min-w-0 flex-1 basis-56">
-            {pendingItem.answered
-              ? "Your new photo is uploading. It's filled in here when it's ready, and Save waits until then."
-              : "Your new photo is waiting for its answers."}
+            {!pendingItem.answered
+              ? "Your new photo is waiting for its answers."
+              : onCheckingChange
+                ? "Your new photo is uploading. It's filled in here when it's ready, and Save waits until then."
+                : "Your new photo is uploading. It's filled in here when it's ready."}
           </span>
           {!pendingItem.answered && uploads && (
             <Button variant="secondary" onClick={() => uploads.reopen(pendingItem.batchId)}>

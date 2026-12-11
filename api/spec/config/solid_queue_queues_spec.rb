@@ -54,10 +54,16 @@ RSpec.describe "Solid Queue queues" do
     end
   end
 
+  it "sends mail queued with deliver_later on the general worker" do
+    expect(ActionMailer::Base.deliver_later_queue_name.to_s).to eq("default")
+  end
+
   it "gives every job class and recurring task exactly one worker" do
     Rails.application.eager_load!
     queues = ApplicationJob.descendants.map { |job| job.new.queue_name }
     queues << SolidQueue::RecurringJob.new.queue_name
+    # Mail sent later (deliver_later) too.
+    queues << ActionMailer::Base.deliver_later_queue_name.to_s
     scheduler = production_processes.find { |process| process.kind == :scheduler }
     queues += scheduler.attributes[:recurring_tasks].map(&:queue_name).compact
 

@@ -293,9 +293,56 @@ describe("MediaUploadDialog: several photos at once (slice M-Q1)", () => {
     expect(within(dialog).queryByRole("button", { name: "Upload 2 photos" })).toBeNull();
     fireEvent.click(within(dialog).getByTestId("upload-keep-in-photos"));
     await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
-    for (const call of api.finalizeMediaUpload.mock.calls) {
-      expect(call[2]).toEqual({ keepInPhotos: true });
-    }
+    // Only the photo that can't go here is kept in Photos; the other goes to its spot.
+    const byKeep = api.finalizeMediaUpload.mock.calls.map((call) => call[2].keepInPhotos).sort();
+    expect(byKeep).toEqual([false, true]);
+  });
+
+  it("replaces only the photo that can't go here with “Choose a different photo”", async () => {
+    const api = makeApi();
+    const dialog = open(api, { access: SPOT, multiple: true });
+    choose(dialog, ["pier-1.jpg", "pier-2.jpg"]);
+    answerAll(dialog);
+    fireEvent.change(within(dialog).getByLabelText("What's in these photos?"), {
+      target: { value: "Synthetic pier at noon" },
+    });
+    fireEvent.click(
+      within(within(dialog).getAllByTestId("upload-photo")[1]!).getByRole("button", {
+        name: "Different answers",
+      }),
+    );
+    answer(dialog, "Are there people in the photo?", "Yes");
+    answer(dialog, "Could anyone in it be under 21?", "Yes");
+    await within(dialog).findByTestId("answer-warning-minors");
+    fireEvent.click(within(dialog).getByTestId("upload-choose-different"));
+    choose(dialog, ["pier-3.jpg"]);
+    const names = within(dialog)
+      .getAllByTestId("upload-photo")
+      .map((tile) => tile.textContent ?? "");
+    expect(names.some((name) => name.includes("pier-1.jpg"))).toBe(true);
+    expect(names.some((name) => name.includes("pier-2.jpg"))).toBe(false);
+    expect(names.some((name) => name.includes("pier-3.jpg"))).toBe(true);
+  });
+
+  it("rejoins the shared answers when a photo's own were opened but never changed", async () => {
+    const api = makeApi();
+    const dialog = open(api, { access: LIBRARY, multiple: true });
+    choose(dialog, ["dock-1.jpg", "dock-2.jpg"]);
+    const tile = () => within(dialog).getAllByTestId("upload-photo")[1]!;
+    fireEvent.click(within(tile()).getByRole("button", { name: "Different answers" }));
+    fireEvent.click(within(tile()).getByRole("button", { name: "Own answers" }));
+    expect(within(tile()).getByRole("button", { name: "Different answers" })).toBeTruthy();
+    // Shared answers given afterwards reach both photos.
+    answerAll(dialog);
+    fireEvent.change(within(dialog).getByLabelText("What's in these photos?"), {
+      target: { value: "Synthetic crates at the dock" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload 2 photos" }));
+    await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
+    expect(finalizedAlts(api)).toEqual([
+      "Synthetic crates at the dock",
+      "Synthetic crates at the dock",
+    ]);
   });
 
   it("takes one photo at a time for a single spot, the new one in the old one's place", async () => {

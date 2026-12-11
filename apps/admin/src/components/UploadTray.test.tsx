@@ -105,6 +105,20 @@ describe("UploadTray (slice M-Q1)", () => {
     expect(traySummary([item({ status: "ready" }), item({ key: "b", status: "ready" })])).toBe(
       "2 photos ready",
     );
+    // Everything still going is only waiting for answers: say that, not "Uploading 0 of 3".
+    expect(
+      traySummary([
+        item({ key: "a", status: "sent", answered: false }),
+        item({ key: "b", status: "sent", answered: false }),
+        item({ key: "c", status: "sent", answered: false }),
+      ]),
+    ).toBe("3 photos waiting for your answers");
+    expect(
+      traySummary([
+        item({ key: "a", status: "sent", answered: false }),
+        item({ key: "b", status: "ready" }),
+      ]),
+    ).toBe("1 photo waiting for your answers · 1 done");
   });
 
   it("is a labelled region with a polite summary, and shows the percent beside a progress bar", () => {
@@ -268,5 +282,87 @@ describe("UploadQueueProvider: leaving the page (slice M-Q1)", () => {
     });
     stored();
     expect(leave().defaultPrevented).toBe(false);
+  });
+});
+
+describe("UploadQueueProvider: another person signs in mid-upload (slice M-Q1 review)", () => {
+  function signedInApi() {
+    let releaseStorage: () => void = () => {};
+    const api = {
+      startMediaUpload: vi.fn(async () => ({
+        media_upload: {
+          id: "up-1",
+          purpose: "create",
+          status: "pending",
+          refusal_reason: null,
+          media_asset_id: null,
+        },
+        upload: { url: "https://storage.example.test/", fields: {} },
+      })),
+      sendFileToStorage: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseStorage = resolve;
+          }),
+      ),
+      finalizeMediaUpload: vi.fn(),
+      getMediaUploads: vi.fn(),
+      checkMediaUpload: vi.fn(async () => ({ slot: "", conflicts: [] })),
+    };
+    return { api: api as unknown as AdminApiClient & typeof api, release: () => releaseStorage() };
+  }
+
+  it("ends the first person's uploads: nothing of theirs is sent with the second person's sign-in", async () => {
+    const first = signedInApi();
+    const second = signedInApi();
+    let context: ReturnType<typeof useUploadQueue> = null;
+    function Grab() {
+      context = useUploadQueue();
+      return null;
+    }
+    // As the shell does: the tray is keyed by the signed-in staff member.
+    function Shell({ staffId, api }: { staffId: number; api: AdminApiClient }) {
+      return (
+        <UploadQueueProvider
+          key={staffId}
+          api={api}
+          onOpenPhoto={vi.fn()}
+          pollMs={1}
+          maxPollMs={1}
+          prepare={async (file, contentType) => ({ file, contentType, shrunk: false })}
+        >
+          <Grab />
+        </UploadQueueProvider>
+      );
+    }
+    const view = render(<Shell staffId={1} api={first.api} />);
+    act(() => {
+      const access = {
+        view_library: true,
+        manage_library: true,
+        clear_rights: true,
+        can_upload: true,
+        upload_slots: [],
+        places: [],
+      };
+      const batch = context!.openUploader({ access, multiple: true });
+      const { added } = context!.queue.addFiles(batch, [
+        new File(["x"], "first-person.jpg", { type: "image/jpeg" }),
+      ]);
+      context!.queue.answer(batch, {
+        [added[0]!]: { attributes: { alt_text: "Synthetic" }, keepInPhotos: false },
+      });
+    });
+    await vi.waitFor(() => expect(first.api.sendFileToStorage).toHaveBeenCalled());
+    expect(screen.getByTestId("upload-tray")).toBeTruthy();
+
+    // Signed out, and someone else signed in.
+    view.rerender(<Shell staffId={2} api={second.api} />);
+    expect(screen.queryByTestId("upload-tray")).toBeNull();
+    expect(context!.queue.getSnapshot().items).toEqual([]);
+    first.release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(first.api.finalizeMediaUpload).not.toHaveBeenCalled();
+    for (const fn of Object.values(second.api)) expect(fn).not.toHaveBeenCalled();
   });
 });

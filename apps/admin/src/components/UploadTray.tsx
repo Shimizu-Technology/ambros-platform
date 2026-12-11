@@ -45,6 +45,21 @@ export function traySummary(items: UploadItem[]): string {
   ).length;
   const waitingAnswers = items.filter((item) => !item.answered && !isFinished(item.status)).length;
   const parts: string[] = [];
+  const unfinished = items.filter((item) => !isFinished(item.status));
+  // Everything still going is only waiting for its answers: say that, not "Uploading 0 of 3".
+  if (
+    unfinished.length > 0 &&
+    unfinished.every((item) => item.status === "sent" && !item.answered)
+  ) {
+    parts.push(
+      unfinished.length === 1
+        ? "1 photo waiting for your answers"
+        : `${unfinished.length} photos waiting for your answers`,
+    );
+    if (finished > 0) parts.push(`${finished} done`);
+    if (problems > 0) parts.push(problems === 1 ? "1 needs a look" : `${problems} need a look`);
+    return parts.join(" · ");
+  }
   if (finished < total) parts.push(`Uploading ${finished} of ${total} done`);
   else if (ready > 0) parts.push(ready === 1 ? "1 photo ready" : `${ready} photos ready`);
   else parts.push(total === 1 ? "1 upload finished" : `${total} uploads finished`);

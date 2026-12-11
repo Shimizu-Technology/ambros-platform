@@ -40,6 +40,8 @@ import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 interface CommunityEventsViewProps {
   api: AdminApiClient;
@@ -198,6 +200,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
   const [saving, setSaving] = useState(false);
   // True while the event photo is checked against a changed 21+ setting: Save waits for it.
   const [eventPhotoChecking, setEventPhotoChecking] = useState(false);
+  // The initiative's photo: Save waits while a new one uploads or is checked (slice M-Q1).
+  const initiativePhotoHold = usePhotoSaveHold();
 
   const [statusMessage, setStatusMessage] = useState<{
     kind: "success" | "error";
@@ -444,6 +448,8 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
 
   async function handleSaveInitiative(event: FormEvent) {
     event.preventDefault();
+    // A new photo still uploading (or being checked): Save waits for it.
+    if (initiativePhotoHold.holding) return;
     setSaving(true);
     setStatusMessage(null);
 
@@ -764,6 +770,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           help="Optional. No alcohol or tobacco, nobody under 21."
           value={initiativeForm.media_id}
           recordKey={initiativeForm.id ?? "new"}
+          onCheckingChange={initiativePhotoHold.track("photo")}
           onChange={(id) => setInitiativeForm((prev) => ({ ...prev, media_id: id }))}
           testId="initiative-photo"
           altHint={nameHint(initiativeForm.title)}
@@ -786,9 +793,10 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
           >
             Cancel
           </button>
+          <PhotoSaveHoldNote holding={initiativePhotoHold.holding} />
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || initiativePhotoHold.holding}
             className="rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
           >
             {saving ? "Saving..." : "Save Initiative"}

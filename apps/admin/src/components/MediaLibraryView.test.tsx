@@ -447,10 +447,9 @@ describe("MediaLibraryView", () => {
     );
   });
 
-  it("shows the API's plain message when finishing is refused, and Retry reuses the stored file", async () => {
+  it("shows the API's plain refusal with no Retry, which couldn't help", async () => {
     const api = makeApi(OWNER_ACCESS, []);
     api.finalizeMediaUpload.mockRejectedValueOnce(rightsError());
-    api.getMediaUpload.mockResolvedValue(READY);
     renderView(api);
     const dialog = await openUpload();
     chooseFile();
@@ -460,13 +459,35 @@ describe("MediaLibraryView", () => {
     expect(row.textContent).toContain(
       "Only the Owner or a marketing lead can mark a photo as cleared for the live site.",
     );
+    expect(within(row).queryByRole("button", { name: "Retry" })).toBeNull();
+    // A refusal never sends the photo again.
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Retry after connection trouble, and Retry reuses the stored file", async () => {
+    const api = makeApi(OWNER_ACCESS, []);
+    api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 0,
+        error: "unavailable",
+        code: "api_unreachable",
+        message: "You appear to be offline. Check your connection and try again.",
+      }),
+    );
+    api.getMediaUpload.mockResolvedValue(READY);
+    renderView(api);
+    const dialog = await openUpload();
+    chooseFile();
+    answerAll(dialog, "Ambros");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
+    const row = await rowStatus("failed");
+    expect(row.textContent).toContain("You appear to be offline.");
     fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
     await rowStatus("ready");
     expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2);
     expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
     expect(api.sendFileToStorage).toHaveBeenCalledTimes(1);
   });
-
   it("asks staff outside the library where the photo goes, and sends it there once chosen", async () => {
     const api = makeApi(ISLAND_ACCESS, []);
     renderView(api);

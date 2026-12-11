@@ -433,4 +433,93 @@ describe("UploadQueue (slice M-Q1)", () => {
     queue.dropBatchIfEmpty(batch);
     expect(queue.getSnapshot().batches).toEqual({});
   });
+
+  it("ends everything on dispose: requests stop, nothing finishes, and the tray is empty", async () => {
+    const { api, held } = makeApi({ holdStorage: true });
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(Object.create(URL), {
+        createObjectURL: vi.fn(() => "blob:synthetic"),
+        revokeObjectURL: revoke,
+      }),
+    );
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file("a.jpg")]);
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    const watcher = vi.fn(() => true);
+    queue.watch(batch, watcher);
+
+    queue.dispose();
+    expect(held[0]!.signal?.aborted).toBe(true);
+    expect(revoke).toHaveBeenCalledWith("blob:synthetic");
+    expect(queue.getSnapshot()).toEqual({ items: [], batches: {}, notices: [] });
+    held[0]!.resolve();
+    await tick(10);
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+    expect(watcher).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps each photo on the sign-in it started with, and never sends again after a 401 or 403", async () => {
+    const first = makeApi();
+    const second = makeApi();
+    first.api.finalizeMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 403,
+        error: "forbidden",
+        code: "media_upload_not_found",
+        message: "That upload doesn't exist.",
+      }),
+    );
+    const queue = makeQueue(first.api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("sent"));
+    queue.setApi(second.api);
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("failed"));
+    expect(itemsOf(queue)[0]!.retryable).toBe(false);
+    expect(first.api.startMediaUpload).toHaveBeenCalledTimes(1);
+    for (const fn of Object.values(second.api)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("frees the browser's preview once the server's thumbnail is there", async () => {
+    const { api, statuses } = makeApi();
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(Object.create(URL), {
+        createObjectURL: vi.fn(() => "blob:preview"),
+        revokeObjectURL: revoke,
+      }),
+    );
+    api.getMediaUploads.mockImplementation(async (ids: string[]) => ({
+      media_uploads: ids.map((id) => ({
+        media_upload: {
+          id,
+          purpose: "create" as const,
+          status: statuses.get(id) ?? "processing",
+          refusal_reason: null,
+          media_asset_id: 101,
+        },
+        media_asset: { ...photo(101), thumb_url: "https://media.example.test/101-thumb.webp" },
+      })),
+    }));
+    const queue = makeQueue(api);
+    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+    const { added } = queue.addFiles(batch, [file()]);
+    expect(itemsOf(queue)[0]!.previewUrl).toBe("blob:preview");
+    queue.answer(batch, { [added[0]!]: ANSWERS });
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+    expect(revoke).not.toHaveBeenCalled();
+    statuses.set("up-1", "ready");
+    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("ready"));
+    expect(revoke).toHaveBeenCalledWith("blob:preview");
+    expect(itemsOf(queue)[0]!.previewUrl).toBeNull();
+    vi.unstubAllGlobals();
+  });
 });

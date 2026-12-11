@@ -1526,3 +1526,165 @@ describe("PhotoPicker field: a new photo on its way (slice M-Q1)", () => {
     await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
   });
 });
+
+describe("PhotoPicker field: the record or rule changes mid-upload (slice M-Q1 review)", () => {
+  function slowApi() {
+    const api = makeApi(
+      vi.fn(async (query: PhotoPickerQuery) =>
+        pickerResponse(
+          query.includeId === 50
+            ? [pickerOption(50, { alt_text: "Synthetic new crew photo" }), HARBOR]
+            : [HARBOR],
+          query.slot,
+        ),
+      ),
+    );
+    const state = { ready: false };
+    api.getMediaUpload.mockImplementation(async () => ({
+      media_upload: {
+        id: "up-1",
+        purpose: "create",
+        status: state.ready ? "ready" : "processing",
+        refusal_reason: null,
+        media_asset_id: 50,
+      },
+      media_asset: libraryPhoto(50, "Synthetic new crew photo"),
+    }));
+    return { api, state };
+  }
+
+  function answerUpload(upload: HTMLElement) {
+    fireEvent.change(
+      within(upload).getByLabelText("Describe the photo for people who can't see it"),
+      { target: { value: "Synthetic new crew photo" } },
+    );
+    const maybe = (question: string, option: string) => {
+      if (within(upload).queryByRole("radiogroup", { name: question })) {
+        answer(question, option, upload);
+      }
+    };
+    maybe("Which website is this photo for?", "Ambros");
+    maybe("Is this an old photo for the history pages?", "No");
+    answer("Does this photo show alcohol?", "No", upload);
+    answer("Does it show tobacco or vaping?", "No", upload);
+    answer("Are there people in the photo?", "No people", upload);
+    answer("Who owns this photo?", "Not sure", upload);
+  }
+
+  it("doesn't fill an event's photo after it switched from 21+ to all ages", async () => {
+    const { api, state } = slowApi();
+    const onChange = vi.fn();
+    function EventForm() {
+      const [adults, setAdults] = useState(true);
+      const [value, setValue] = useState<number | null>(null);
+      return (
+        <>
+          <PhotoPicker
+            api={api}
+            slot={adults ? "event_21" : "event"}
+            label="Event photo"
+            value={value}
+            recordKey="new"
+            onChange={(id) => {
+              setValue(id);
+              onChange(id);
+            }}
+          />
+          <button type="button" onClick={() => setAdults(false)}>
+            All ages
+          </button>
+        </>
+      );
+    }
+    render(<EventForm />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["synthetic"], "tasting.jpg", { type: "image/jpeg" })] },
+    });
+    answerUpload(upload);
+    fireEvent.click(within(upload).getByRole("button", { name: "Upload photo" }));
+    await screen.findByTestId("photo-picker-pending");
+    fireEvent.click(screen.getByRole("button", { name: "All ages" }));
+    state.ready = true;
+    expect((await screen.findByTestId("upload-tray-notice")).textContent).toContain(
+      "Your photo is ready.",
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("photo-picker-current").textContent).toBe("No photo");
+  });
+
+  it("doesn't put brand A's photo, answered later, on brand B", async () => {
+    const { api, state } = slowApi();
+    const onChange = vi.fn();
+    function BrandForm() {
+      const [brandId, setBrandId] = useState(1);
+      const [values, setValues] = useState<Record<number, number | null>>({ 1: null, 2: null });
+      return (
+        <>
+          <PhotoPicker
+            api={api}
+            slot="brand"
+            brandId={brandId}
+            label="Logo"
+            value={values[brandId] ?? null}
+            onChange={(id) => {
+              setValues((current) => ({ ...current, [brandId]: id }));
+              onChange(brandId, id);
+            }}
+          />
+          <button type="button" onClick={() => setBrandId(2)}>
+            Open brand B
+          </button>
+        </>
+      );
+    }
+    render(<BrandForm />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    const upload = await screen.findByTestId("media-upload-dialog");
+    fireEvent.change(within(upload).getByTestId("photo-file-input"), {
+      target: { files: [new File(["synthetic"], "logo.jpg", { type: "image/jpeg" })] },
+    });
+    fireEvent.click(within(upload).getByRole("button", { name: "Answer later" }));
+    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
+    // Brand B opens in the same form; then the questions are answered from the tray.
+    fireEvent.click(screen.getByRole("button", { name: "Open brand B" }));
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-pending")).toBeNull());
+    fireEvent.click(
+      await within(screen.getByTestId("upload-tray")).findByRole("button", {
+        name: "Answer questions",
+      }),
+    );
+    const again = await screen.findByTestId("media-upload-dialog");
+    answerUpload(again);
+    fireEvent.click(within(again).getByRole("button", { name: "Upload photo" }));
+    await waitFor(() => expect(screen.queryByTestId("media-upload-dialog")).toBeNull());
+    state.ready = true;
+    expect((await screen.findByTestId("upload-tray-notice")).textContent).toContain(
+      "Your photo is ready.",
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("photo-picker-current").textContent).toBe("No photo");
+  });
+
+  it("closes the picker as soon as a new photo is asked for, so the questions are the only sheet", async () => {
+    const { api } = slowApi();
+    render(<Harness api={api} />);
+    await openPicker();
+    fireEvent.click(screen.getByTestId("photo-picker-upload"));
+    await screen.findByTestId("media-upload-dialog");
+    await waitFor(() => expect(screen.queryByTestId("photo-picker-dialog")).toBeNull());
+    fireEvent.change(
+      within(screen.getByTestId("media-upload-dialog")).getByTestId("photo-file-input"),
+      { target: { files: [new File(["synthetic"], "crew.jpg", { type: "image/jpeg" })] } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Answer later" }));
+    // The field asks for the answers too, and its button works with nothing over it.
+    const pending = await screen.findByTestId("photo-picker-pending");
+    expect(pending.textContent).toContain("waiting for its answers");
+    fireEvent.click(within(pending).getByRole("button", { name: "Answer questions" }));
+    expect(await screen.findByTestId("media-upload-dialog")).toBeTruthy();
+  });
+});

@@ -267,6 +267,142 @@ for (const width of WIDTHS) {
       expect(size).toEqual({ width: 2400, height: 1600 });
     });
 
+    test("answering later from a picker: the picker steps aside and the tray can be reached", async ({
+      page,
+    }) => {
+      await open(page, width, "branches");
+      const crest = page.getByTestId("island-crest");
+      await crest.getByRole("button", { name: /Choose photo|Change photo/ }).click();
+      const picker = page.getByTestId("photo-picker-dialog");
+      await picker.getByTestId("photo-picker-grid").waitFor();
+      await picker.getByTestId("photo-picker-upload").click();
+      const dialog = page.getByTestId("media-upload-dialog");
+      // The questions are the only sheet on screen.
+      await expect(picker).toBeHidden();
+      await dialog.getByTestId("photo-file-input").setInputFiles(png("crest.png"));
+      await dialog.getByRole("button", { name: "Answer later" }).click();
+      await expect(dialog).toBeHidden();
+      const tray = page.getByTestId("upload-tray");
+      await expect(tray.getByTestId("upload-tray-summary")).toHaveText(
+        "1 photo waiting for your answers",
+        { timeout: 15_000 },
+      );
+      await expect(crest.getByTestId("island-crest-pending")).toContainText(
+        "waiting for its answers",
+      );
+      // A real click on the tray: nothing covers it.
+      await tray.getByRole("button", { name: "Answer questions" }).click();
+      await expect(dialog).toBeVisible();
+      await answer(dialog, "Are there people in the photo?", "No people");
+      await answer(dialog, "Does this photo show alcohol?", "No");
+      await answer(dialog, "Does it show tobacco or vaping?", "No");
+      await answer(dialog, "Is this an old photo for the history pages?", "No");
+      await answer(dialog, "Who owns this photo?", "Ambros");
+      await dialog
+        .getByLabel("Describe the photo for people who can't see it")
+        .fill("Synthetic crest on white");
+      await dialog.getByRole("button", { name: "Upload photo" }).click();
+      await expect(crest.getByTestId("island-crest-current")).toHaveText(
+        "Synthetic crest on white",
+        { timeout: 15_000 },
+      );
+    });
+
+    test("a portrait phone photo is turned upright by its EXIF tag before it's shrunk", async ({
+      page,
+    }) => {
+      await open(page, width, "media");
+      await page.getByTestId("photo-grid").waitFor();
+      // A 3600 × 2400 JPEG whose EXIF says "turn 90° clockwise": it shows as 2400 × 3600.
+      const jpeg = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 3600;
+        canvas.height = 2400;
+        const context = canvas.getContext("2d")!;
+        const gradient = context.createLinearGradient(0, 0, 3600, 2400);
+        gradient.addColorStop(0, "#1d4e89");
+        gradient.addColorStop(1, "#f4a259");
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 3600, 2400);
+        let seed = 11;
+        const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        for (let i = 0; i < 4000; i++) {
+          context.fillStyle = `hsl(${Math.floor(rand() * 360)}, 60%, 50%)`;
+          context.beginPath();
+          context.arc(rand() * 3600, rand() * 2400, 4 + rand() * 30, 0, Math.PI * 2);
+          context.fill();
+        }
+        const blob = await new Promise<Blob>((resolve) =>
+          canvas.toBlob((b) => resolve(b!), "image/jpeg", 0.95),
+        );
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        // APP1 Exif: big-endian TIFF, one IFD entry, Orientation (0x0112) = 6.
+        const app1 = [
+          0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x4d, 0x4d, 0x00, 0x2a, 0x00,
+          0x00, 0x00, 0x08, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06,
+          0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        return [...bytes.slice(0, 2), ...app1, ...bytes.slice(2)];
+      });
+      await page.getByRole("button", { name: "Add photos" }).click();
+      await page
+        .getByTestId("media-upload-dialog")
+        .getByTestId("photo-file-input")
+        .setInputFiles({
+          name: "IMG_PORTRAIT.jpeg",
+          mimeType: "image/jpeg",
+          buffer: Buffer.from(jpeg),
+        });
+      await expect
+        .poll(() => page.evaluate(() => window.__ambrosHarness!.lastStoredImageSize ?? null), {
+          timeout: 15_000,
+        })
+        .toEqual({ width: 1600, height: 2400 });
+    });
+
+    test("a transparent PNG over 2400px stays a PNG, and stays transparent", async ({ page }) => {
+      await open(page, width, "media");
+      await page.getByTestId("photo-grid").waitFor();
+      const png4800 = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 4800;
+        canvas.height = 1200;
+        const context = canvas.getContext("2d")!;
+        // A logo on a see-through background.
+        let seed = 5;
+        const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        for (let i = 0; i < 3000; i++) {
+          context.fillStyle = `hsla(${Math.floor(rand() * 360)}, 70%, 45%, 0.9)`;
+          context.beginPath();
+          context.arc(600 + rand() * 3600, 200 + rand() * 800, 4 + rand() * 24, 0, Math.PI * 2);
+          context.fill();
+        }
+        const blob = await new Promise<Blob>((resolve) =>
+          canvas.toBlob((b) => resolve(b!), "image/png"),
+        );
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      await page.getByRole("button", { name: "Add photos" }).click();
+      await page
+        .getByTestId("media-upload-dialog")
+        .getByTestId("photo-file-input")
+        .setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: Buffer.from(png4800) });
+      await expect
+        .poll(async () => (await mediaRequests(page)).some((r) => r.kind === "storage"), {
+          timeout: 15_000,
+        })
+        .toBe(true);
+      const sent = await mediaRequests(page);
+      expect(sent.find((r) => r.kind === "start")!.body).toMatchObject({
+        contentType: "image/png",
+        filename: "logo.png",
+      });
+      await expect
+        .poll(() => page.evaluate(() => window.__ambrosHarness!.lastStoredImageSize ?? null))
+        .toEqual({ width: 2400, height: 600 });
+      expect(await page.evaluate(() => window.__ambrosHarness!.lastStoredCornerAlpha)).toBe(0);
+    });
+
     test("leaving the page while a photo is still on its way asks first", async ({ page }) => {
       await open(page, width, "media");
       await page.getByTestId("photo-grid").waitFor();

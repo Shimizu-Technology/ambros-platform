@@ -1,0 +1,56 @@
+require "rails_helper"
+
+# Slice M-Q1 review: a token naming a key the API doesn't have makes it fetch Clerk's key set again,
+# but never more than once a minute, so made-up `kid`s can't turn every request into an outbound call.
+RSpec.describe ClerkStaffJwtVerifier do
+  let(:jwks_url) { "https://clerk.example.test/.well-known/jwks.json" }
+  let(:fetches) { [] }
+  let(:other_key) { OpenSSL::PKey::RSA.generate(2048) }
+
+  before do
+    described_class.custom_jwks_loader = nil
+    described_class.reset_cache!
+    body = { keys: [ JWT::JWK.new(ClerkJwtHelper.rsa_key, kid: ClerkJwtHelper::TEST_KID).export ] }.to_json
+    response = Net::HTTPOK.new("1.1", "200", "OK")
+    allow(response).to receive(:body).and_return(body)
+    allow_any_instance_of(Net::HTTP).to receive(:get) do
+      fetches << Time.current
+      response
+    end
+  end
+
+  after { described_class.reset_cache! }
+
+  def verify(token)
+    described_class.verify(token, issuer: ClerkJwtHelper::TEST_ISSUER, audience: nil, jwks_url: jwks_url, allowed_origins: nil)
+  end
+
+  def unknown_kid_token
+    build_staff_jwt(sub: "user_synthetic", signing_key: other_key, kid: "kid-made-up")
+  end
+
+  it "verifies a real token with one fetch of the key set" do
+    expect(verify(build_staff_jwt(sub: "user_synthetic")).subject).to eq("user_synthetic")
+    expect(fetches.size).to eq(1)
+  end
+
+  it "doesn't fetch again for made-up key ids within a minute of the last fetch" do
+    verify(build_staff_jwt(sub: "user_synthetic"))
+
+    5.times do
+      expect { verify(unknown_kid_token) }.to raise_error(described_class::VerificationError)
+    end
+
+    expect(fetches.size).to eq(1)
+  end
+
+  it "fetches again for an unknown key once a minute has passed (Clerk may have rotated keys)" do
+    verify(build_staff_jwt(sub: "user_synthetic"))
+
+    travel 61.seconds do
+      expect { verify(unknown_kid_token) }.to raise_error(described_class::VerificationError)
+    end
+
+    expect(fetches.size).to eq(2)
+  end
+end

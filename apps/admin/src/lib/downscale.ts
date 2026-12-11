@@ -46,6 +46,11 @@ function dropWorker() {
   worker = null;
 }
 
+/** Ends the shrinking worker (the upload tray was closed down); a later photo starts a new one. */
+export function disposeShrinkWorker() {
+  dropWorker();
+}
+
 function inWorker(file: File, contentType: string, timeoutMs: number): Promise<Outcome> {
   return new Promise((resolve, reject) => {
     let current: Worker;

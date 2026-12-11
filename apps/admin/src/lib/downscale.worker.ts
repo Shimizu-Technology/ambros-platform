@@ -25,9 +25,10 @@ const scope = self as unknown as {
 scope.onmessage = async (event: MessageEvent<ShrinkRequest>) => {
   const { id, file, contentType } = event.data;
   const reply = (message: ShrinkResponse) => scope.postMessage(message);
+  let bitmap: ImageBitmap | null = null;
   try {
     // The photo as it should look: turned by its EXIF orientation, like the phone shows it.
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const plan = shrinkPlan({
       contentType,
       size: file.size,
@@ -35,7 +36,6 @@ scope.onmessage = async (event: MessageEvent<ShrinkRequest>) => {
       height: bitmap.height,
     });
     if (plan.action === "keep") {
-      bitmap.close();
       reply({ id, keep: true });
       return;
     }
@@ -51,6 +51,7 @@ scope.onmessage = async (event: MessageEvent<ShrinkRequest>) => {
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, plan.width, plan.height);
     bitmap.close();
+    bitmap = null;
     const blob = await canvas.convertToBlob(
       plan.type === "image/jpeg"
         ? { type: plan.type, quality: SHRINK_JPEG_QUALITY }
@@ -59,5 +60,8 @@ scope.onmessage = async (event: MessageEvent<ShrinkRequest>) => {
     reply({ id, blob, type: plan.type });
   } catch (error) {
     reply({ id, error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    // The decoded photo is the biggest thing in memory: freed on every path.
+    bitmap?.close();
   }
 };

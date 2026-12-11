@@ -519,6 +519,13 @@ export function createMediaMock({
             width: bitmap.width,
             height: bitmap.height,
           };
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const context = canvas.getContext("2d");
+          context?.drawImage(bitmap, 0, 0);
+          window.__ambrosHarness.lastStoredCornerAlpha =
+            context?.getImageData(0, 0, 1, 1).data[3] ?? null;
         }
         bitmap.close();
       } catch {

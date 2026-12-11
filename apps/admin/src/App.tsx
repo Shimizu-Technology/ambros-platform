@@ -389,7 +389,7 @@ export function AdminShell({
   return (
     <UnsavedRegistryContext.Provider value={registry}>
       {/* Above the screens, so photos keep uploading while staff move between sections. */}
-      <UploadQueueProvider api={api} onOpenPhoto={openPhoto}>
+      <UploadQueueProvider key={me.staff_user.id} api={api} onOpenPhoto={openPhoto}>
         <AdminLayout
           me={me}
           activeSection={shownSection}

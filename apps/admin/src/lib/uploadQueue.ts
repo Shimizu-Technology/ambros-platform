@@ -1,5 +1,5 @@
 import { AdminApiError, UPLOAD_ABORTED_CODE, type AdminApiClient } from "./api";
-import { prepareUpload, type PrepareUpload } from "./downscale";
+import { disposeShrinkWorker, prepareUpload, type PrepareUpload } from "./downscale";
 import { checkPhotoFile, conflictsFromDetails, nextPollDelay } from "./mediaAnswers";
 import type { LibraryPhoto, MediaAnswersInput, MediaUploadPollResponse } from "../types/admin";
 
@@ -107,7 +107,10 @@ export interface UploadQueueSnapshot {
 export type UploadWatcher = (item: UploadItem, photo: LibraryPhoto) => boolean;
 
 interface ItemRecord extends UploadItem {
-  file: File;
+  /** The signed-in session's client the photo started with: it never moves to another one. */
+  api: AdminApiClient;
+  /** The photo as chosen, until the server has it (then dropped, to free memory). */
+  file: File | null;
   contentType: string;
   /** The file to send once shrunk (or the original), and its type. */
   sendFile: File | null;
@@ -157,6 +160,10 @@ const ACTIVE: ReadonlySet<UploadItemStatus> = new Set([
 ]);
 const FINISHED: ReadonlySet<UploadItemStatus> = new Set(["ready", "conflict", "failed", "stopped"]);
 
+function revoke(url: string | null) {
+  if (url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+}
+
 export function isFinished(status: UploadItemStatus): boolean {
   return FINISHED.has(status);
 }
@@ -175,6 +182,16 @@ export function canStop(status: UploadItemStatus): boolean {
 
 function plainMessage(error: unknown, fallback: string): string {
   return error instanceof AdminApiError && error.message ? error.message : fallback;
+}
+
+/**
+ * Trying the same request again can help: the connection, the server, a slow sign-in. A refusal
+ * (no permission, answers that don't fit, a file that's gone) says why and offers no Retry.
+ */
+function transient(error: unknown): boolean {
+  if (!(error instanceof AdminApiError)) return true;
+  const status = error.status;
+  return status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
 }
 
 export interface UploadQueueOptions {
@@ -205,6 +222,8 @@ export class UploadQueue {
   private paused = false;
   private pollDelay: number;
   private counter = 0;
+  /** Bumped by dispose(): work started before it never touches the queue again. */
+  private generation = 0;
 
   constructor(api: AdminApiClient, options: UploadQueueOptions = {}) {
     this.api = api;
@@ -216,9 +235,40 @@ export class UploadQueue {
     this.pollDelay = this.pollMs;
   }
 
-  /** The signed-in session's client (it's replaced when the session changes). */
+  /**
+   * The signed-in session's client, for photos chosen from now on (one already on its way keeps
+   * the client it started with). A different person signing in gets a new queue (the shell keys
+   * the tray by staff member), and dispose() ends this one.
+   */
   setApi(api: AdminApiClient) {
     this.api = api;
+  }
+
+  /**
+   * Ends every upload (signing out, or another person signing in): stops each request, frees each
+   * preview and the shrinking worker, and forgets every photo, batch, note and form waiting on
+   * one. Work already in flight sees the new generation and stops.
+   */
+  dispose() {
+    this.generation += 1;
+    for (const item of this.items) {
+      item.controller?.abort();
+      item.controller = null;
+      revoke(item.previewUrl);
+      item.file = null;
+      item.sendFile = null;
+    }
+    this.items = [];
+    this.batches.clear();
+    this.notices = [];
+    this.watchers.clear();
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    this.polling = false;
+    this.shrinking = false;
+    this.pollDelay = this.pollMs;
+    disposeShrinkWorker();
+    this.emit();
   }
 
   subscribe = (listener: () => void) => {
@@ -271,8 +321,14 @@ export class UploadQueue {
     return this.batches.get(item.batchId);
   }
 
-  private live(item: ItemRecord): boolean {
-    return this.items.includes(item);
+  private live(item: ItemRecord, generation = this.generation): boolean {
+    return generation === this.generation && this.items.includes(item);
+  }
+
+  /** The photo reached the server, or won't be sent again: its bytes aren't needed any more. */
+  private release(item: ItemRecord) {
+    item.file = null;
+    item.sendFile = null;
   }
 
   // ---- Batches ---------------------------------------------------------------------------------
@@ -360,6 +416,7 @@ export class UploadQueue {
         keepInPhotos: false,
         photo: null,
         claimed: false,
+        api: this.api,
         file,
         contentType: checked.contentType,
         sendFile: null,
@@ -406,9 +463,8 @@ export class UploadQueue {
     item.controller?.abort();
     item.controller = null;
     this.items = this.items.filter((i) => i !== item);
-    if (item.previewUrl && typeof URL.revokeObjectURL === "function") {
-      URL.revokeObjectURL(item.previewUrl);
-    }
+    revoke(item.previewUrl);
+    this.release(item);
     this.emit();
     this.pump();
     const batch = this.batches.get(item.batchId);
@@ -429,6 +485,7 @@ export class UploadQueue {
       void this.finalize(item);
       return;
     }
+    if (!item.file && !item.sendFile) return;
     this.update(item, { status: "waiting", message: null, progress: 0, uploadId: null });
     this.pump();
   }
@@ -442,9 +499,16 @@ export class UploadQueue {
     if (item.uploadId && this.storedStillTaken(item)) {
       this.update(item, { status: "sent" });
       void this.finalize(item);
-    } else {
+    } else if (item.file || item.sendFile) {
       this.update(item, { status: "waiting", uploadId: null, progress: 0 });
       this.pump();
+    } else {
+      this.update(item, {
+        status: "failed",
+        message: "This upload expired. Upload the photo again.",
+        retryable: false,
+      });
+      this.settle(item);
     }
   }
 
@@ -473,9 +537,8 @@ export class UploadQueue {
   clearFinished() {
     const finished = this.items.filter((item) => FINISHED.has(item.status));
     for (const item of finished) {
-      if (item.previewUrl && typeof URL.revokeObjectURL === "function") {
-        URL.revokeObjectURL(item.previewUrl);
-      }
+      revoke(item.previewUrl);
+      this.release(item);
     }
     this.items = this.items.filter((item) => !FINISHED.has(item.status));
     this.notices = [];
@@ -509,7 +572,9 @@ export class UploadQueue {
   private pump() {
     // One photo is shrunk at a time: opening a 12 MP photo takes real memory on a phone.
     if (!this.shrinking) {
-      const next = this.items.find((item) => item.status === "waiting" && !item.sendFile);
+      const next = this.items.find(
+        (item) => item.status === "waiting" && !item.sendFile && item.file,
+      );
       if (next) void this.shrink(next);
     }
     let sending = this.items.filter((item) => item.status === "sending").length;
@@ -523,14 +588,18 @@ export class UploadQueue {
   }
 
   private async shrink(item: ItemRecord) {
+    const original = item.file;
+    if (!original) return;
+    const generation = this.generation;
     this.shrinking = true;
     this.update(item, { status: "shrinking" });
     let prepared: { file: File; contentType: string };
     try {
-      prepared = await this.prepare(item.file, item.contentType);
+      prepared = await this.prepare(original, item.contentType);
     } catch {
-      prepared = { file: item.file, contentType: item.contentType };
+      prepared = { file: original, contentType: item.contentType };
     }
+    if (generation !== this.generation) return;
     this.shrinking = false;
     if (this.live(item)) {
       item.sendFile = prepared.file;
@@ -547,13 +616,15 @@ export class UploadQueue {
     const file = item.sendFile;
     if (!batch || !target || !file) return;
     const version = batch.version;
+    const generation = this.generation;
+    const api = item.api;
     const controller = new AbortController();
     item.controller = controller;
     this.update(item, { status: "sending", progress: 0, message: null });
-    // Still this photo's send: not stopped, removed or moved to another spot since.
-    const current = () => this.live(item) && item.controller === controller;
+    // Still this photo's send: not stopped, removed, moved to another spot or signed out since.
+    const current = () => this.live(item, generation) && item.controller === controller;
     try {
-      const started = await this.api.startMediaUpload(
+      const started = await api.startMediaUpload(
         {
           purpose: target.purpose,
           filename: file.name,
@@ -569,7 +640,7 @@ export class UploadQueue {
       );
       if (!current()) return;
       let shown = 0;
-      await this.api.sendFileToStorage(
+      await api.sendFileToStorage(
         started.upload,
         file,
         (fraction) => {
@@ -614,7 +685,7 @@ export class UploadQueue {
       });
       this.settle(item);
     } finally {
-      this.pump();
+      if (generation === this.generation) this.pump();
     }
   }
 
@@ -639,16 +710,18 @@ export class UploadQueue {
       return;
     }
     const answers = item.answers;
+    const generation = this.generation;
     this.update(item, { status: "finishing", message: null });
     try {
-      const answer = await this.api.finalizeMediaUpload(item.uploadId, answers.attributes, {
+      const answer = await item.api.finalizeMediaUpload(item.uploadId, answers.attributes, {
         keepInPhotos: answers.keepInPhotos,
       });
-      if (!this.live(item)) return;
+      if (!this.live(item, generation)) return;
+      this.release(item);
       this.update(item, { status: "processing", photo: answer.media_asset });
       this.startPolling(true);
     } catch (error) {
-      if (!this.live(item)) return;
+      if (!this.live(item, generation)) return;
       if (error instanceof AdminApiError && error.code === "slot_conflict") {
         const sentences = conflictsFromDetails(error.details).map((c) => c.message);
         this.update(item, {
@@ -659,18 +732,28 @@ export class UploadQueue {
         this.settle(item);
         return;
       }
-      if (error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code)) {
-        if (item.resends < MAX_RESENDS) {
+      // The stored file is gone: send it again, but only for that reason. A sign-in or permission
+      // refusal (401, 403) never sends the photo again.
+      if (
+        error instanceof AdminApiError &&
+        STALE_UPLOAD_CODES.has(error.code) &&
+        error.status !== 401 &&
+        error.status !== 403
+      ) {
+        if (item.resends < MAX_RESENDS && (item.file || item.sendFile)) {
           item.resends += 1;
           this.update(item, { status: "waiting", uploadId: null, progress: 0 });
           this.pump();
           return;
         }
       }
+      const retryable =
+        transient(error) && !(error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code));
+      if (!retryable) this.release(item);
       this.update(item, {
         status: "failed",
         message: plainMessage(error, "The photo's answers didn't send. Try again."),
-        retryable: !(error instanceof AdminApiError && STALE_UPLOAD_CODES.has(error.code)),
+        retryable,
       });
       this.settle(item);
     }
@@ -700,23 +783,29 @@ export class UploadQueue {
   }
 
   private async poll() {
-    const waiting = this.items.filter((item) => item.status === "processing" && item.uploadId);
+    const generation = this.generation;
+    // Only this session's photos are asked about, with this session's client.
+    const waiting = this.items.filter(
+      (item) => item.status === "processing" && item.uploadId && item.api === this.api,
+    );
     if (waiting.length === 0) return;
+    const api = this.api;
     this.polling = true;
     try {
       for (let start = 0; start < waiting.length; start += STATUS_BATCH) {
         const chunk = waiting.slice(start, start + STATUS_BATCH);
         let rows: MediaUploadPollResponse[];
         try {
-          rows = (await this.api.getMediaUploads(chunk.map((item) => item.uploadId!)))
-            .media_uploads;
+          rows = (await api.getMediaUploads(chunk.map((item) => item.uploadId!))).media_uploads;
         } catch (error) {
+          if (generation !== this.generation) return;
           if (error instanceof AdminApiError && FINAL_POLL_STATUSES.has(error.status)) {
             for (const item of chunk) this.lose(item, plainMessage(error, LOST_MESSAGE));
           }
           // Connection trouble: ask again next time, a little later.
           continue;
         }
+        if (generation !== this.generation) return;
         const byId = new Map(
           (Array.isArray(rows) ? rows : [])
             .filter((row) => row?.media_upload?.id)
@@ -733,14 +822,16 @@ export class UploadQueue {
         }
       }
     } finally {
-      this.polling = false;
+      if (generation === this.generation) this.polling = false;
     }
+    if (generation !== this.generation) return;
     this.pollDelay = nextPollDelay(this.pollDelay, this.maxPollMs);
     if (this.items.some((item) => item.status === "processing")) this.startPolling(false);
   }
 
   private lose(item: ItemRecord, message: string) {
     if (!this.live(item) || item.status !== "processing") return;
+    this.release(item);
     this.update(item, { status: "failed", message, retryable: false });
     this.settle(item);
   }
@@ -749,6 +840,12 @@ export class UploadQueue {
     const status = row.media_upload.status;
     if (status === "ready") {
       const photo = row.media_asset;
+      this.release(item);
+      // The server's thumbnail takes over from the browser's preview of the original.
+      if (photo?.thumb_url && item.previewUrl) {
+        revoke(item.previewUrl);
+        item.previewUrl = null;
+      }
       this.update(item, { status: "ready", photo, message: null });
       if (photo) {
         const watchers = [...(this.watchers.get(item.batchId) ?? [])];
@@ -773,6 +870,7 @@ export class UploadQueue {
       return;
     }
     if (status === "refused" || status === "expired") {
+      this.release(item);
       this.update(item, {
         status: "failed",
         photo: row.media_asset,

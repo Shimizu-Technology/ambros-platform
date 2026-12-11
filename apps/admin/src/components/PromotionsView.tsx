@@ -28,6 +28,8 @@ import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
 import { ScreenHeader } from "./ScreenHeader";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 
 interface PromotionsViewProps {
   api: AdminApiClient;
@@ -229,9 +231,13 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
     setFormError(null);
   }
 
+  // The promotion's photo: Save waits while a new one uploads or is checked (slice M-Q1).
+  const photoHold = usePhotoSaveHold();
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !writable) return;
+    // A new photo still uploading (or being checked): Save waits for it.
+    if (saving || !writable || photoHold.holding) return;
     setFormError(null);
     setNotice(null);
     if (form.brandIds.length === 0) {
@@ -443,6 +449,8 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                   ogImageApproved: id === prev.heroMediaId ? prev.ogImageApproved : false,
                 }))
               }
+              recordKey={editingId ?? "new"}
+              onCheckingChange={photoHold.track("hero")}
               testId="promotion-hero"
               altHint={nameHint(form.title)}
             />
@@ -530,9 +538,10 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                   Cancel
                 </button>
               ) : null}
+              <PhotoSaveHoldNote holding={photoHold.holding} />
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || photoHold.holding}
                 className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white active:scale-[0.97] disabled:opacity-60"
                 style={{ backgroundColor: "var(--ambros-crimson)" }}
               >

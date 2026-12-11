@@ -77,7 +77,8 @@ export interface UploadQueueProviderProps {
  * Background photo uploads for the whole admin (slice M-Q1). It sits above the screens, so photos
  * keep uploading while staff move between sections, and draws the one upload tray and the one
  * "Add photos" dialog. A page reload or closing the tab ends the uploads, so the browser asks
- * first while photos are still on their way.
+ * first while photos are still on their way. The shell keys it by the signed-in staff member, and
+ * it ends every upload when it goes away.
  */
 export function UploadQueueProvider({
   api,
@@ -92,10 +93,11 @@ export function UploadQueueProvider({
   useEffect(() => {
     queue.setApi(api);
   }, [api, queue]);
-  // Status checks stop when the admin shell goes away (signing out), and start again with it.
+  // Signing out (or another person signing in) ends every upload: the tray goes with the session
+  // that started it, so nothing of one person's ever goes up under another's sign-in.
   useEffect(() => {
     queue.resume();
-    return () => queue.pause();
+    return () => queue.dispose();
   }, [queue]);
 
   // Each batch's request (where its photos go, how the questions start), for the dialog.

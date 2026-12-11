@@ -16,6 +16,9 @@ class ClerkStaffJwtVerifier
 
   MFA_AMR_VALUES = %w[mfa].freeze
   JWKS_CACHE_TTL = 300
+  # A token naming a key we don't have asks for a fresh key set, but not more than once a
+  # minute: otherwise anyone could make the API call Clerk on every request with a made-up `kid`.
+  JWKS_MIN_REFRESH_INTERVAL = 60
   ALLOWED_ALGORITHMS = %w[RS256].freeze
 
   @mutex = Mutex.new
@@ -96,7 +99,8 @@ class ClerkStaffJwtVerifier
 
     def load_remote_jwks(jwks_url, force_refresh: false)
       @mutex.synchronize do
-        cache_valid = !force_refresh && @cached_jwks && @cached_at && (Time.current - @cached_at) < JWKS_CACHE_TTL
+        age = @cached_jwks && @cached_at ? Time.current - @cached_at : nil
+        cache_valid = age && age < JWKS_CACHE_TTL && (!force_refresh || age < JWKS_MIN_REFRESH_INTERVAL)
         return @cached_jwks if cache_valid
 
         uri = URI.parse(jwks_url)

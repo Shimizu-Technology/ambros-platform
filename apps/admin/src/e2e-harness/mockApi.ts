@@ -253,6 +253,8 @@ export interface HarnessHooks {
   mediaRequests: MediaRequest[];
   /** The pixel size of the last photo sent to storage (e2e/admin-upload-queue.spec.ts). */
   lastStoredImageSize?: { width: number; height: number };
+  /** The alpha of the last stored photo's top-left pixel (0 is see-through). */
+  lastStoredCornerAlpha?: number | null;
 }
 
 declare global {

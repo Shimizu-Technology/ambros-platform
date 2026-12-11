@@ -38,6 +38,8 @@ module Api
                                           message: "Your staff account has been deactivated.")
           end
         rescue ClerkStaffJwtVerifier::VerificationError => e
+          # Counted per IP; too many and Rack::Attack refuses the IP for a while (slice M-Q1).
+          Rack::Attack.admin_auth_failure!(request.ip) unless e.is_a?(ClerkStaffJwtVerifier::ConfigurationError)
           render_auth_error(:unauthorized, error: "unauthorized", code: "invalid_staff_token", message: e.message)
         end
 

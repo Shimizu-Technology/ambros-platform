@@ -65,6 +65,8 @@ export interface UploadRequest {
   label?: string;
   /** The answers are in and the dialog is closing (a picker closes itself and waits). */
   onAnswered?: (batchId: string) => void;
+  /** Closed with photos still waiting for answers ("Answer later"): the tray asks for them. */
+  onAnswerLater?: (batchId: string) => void;
 }
 
 /** Where a request's photos go, when that's known before the dialog opens. */
@@ -155,6 +157,8 @@ export function MediaUploadDialog({
   const submitRef = useRef<AbortController | null>(null);
   // Bumped each time photos are chosen: answers checked for other photos are never handed on.
   const choiceRef = useRef(0);
+  // The photos the next choice replaces ("Choose a different photo" with several photos).
+  const replaceRef = useRef<string[]>([]);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -281,10 +285,14 @@ export function MediaUploadDialog({
     choiceRef.current += 1;
     const picked = multiple ? files : files.slice(0, 1);
     // One photo: a new choice that can be used takes the old one's place (it's stopped and
-    // taken off); one that can't leaves the old one as it was.
-    if (!multiple) {
-      const usable = picked.some((file) => !("error" in checkPhotoFile(file)));
-      if (usable) items.forEach((item) => queue.remove(item.key));
+    // taken off); one that can't leaves the old one as it was. Several: "Choose a different
+    // photo" replaces only the photos that can't go here.
+    const usable = picked.some((file) => !("error" in checkPhotoFile(file)));
+    const replacing = replaceRef.current;
+    replaceRef.current = [];
+    if (usable) {
+      const gone = multiple ? replacing : items.map((item) => item.key);
+      gone.forEach((key) => removeItem(key));
     }
     const { errors: problems } = queue.addFiles(batchId, picked);
     setFileError(problems.length > 0 ? problems.join(" ") : null);
@@ -304,6 +312,20 @@ export function MediaUploadDialog({
     event.preventDefault();
     setDragging(false);
     choose(Array.from(event.dataTransfer.files ?? []));
+  }
+
+  /** Back to the shared answers; a photo whose own answers were never changed rejoins them. */
+  function backToShared(key: string) {
+    const own = overrides[key];
+    if (own && JSON.stringify(own) === JSON.stringify(answers)) {
+      setOverrides((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    }
+    setEditing("batch");
+    setErrors({});
   }
 
   function editOwn(key: string) {
@@ -412,7 +434,8 @@ export function MediaUploadDialog({
         attributes: replacing
           ? changedAttributes(replacing, set, access.clear_rights)
           : attributesFromAnswers(set, access.clear_rights),
-        keepInPhotos,
+        // "Save to Photos only" is for the photos that can't go here; the rest go as answered.
+        keepInPhotos: keepInPhotos && (checkTarget === null || itemBlocked(item.key)),
       };
     }
     queue.answer(batchId, handed);
@@ -424,6 +447,7 @@ export function MediaUploadDialog({
     submitRef.current?.abort();
     submitRef.current = null;
     setSubmitting(false);
+    if (items.length > 0) request.onAnswerLater?.(batchId);
     onClose();
   }
 
@@ -455,7 +479,13 @@ export function MediaUploadDialog({
           )}
           <Button
             variant="primary"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => {
+              // The photos that can't go here are the ones a new choice replaces.
+              replaceRef.current = items
+                .filter((item) => itemBlocked(item.key))
+                .map((item) => item.key);
+              inputRef.current?.click();
+            }}
             data-testid="upload-choose-different"
             fullWidthOnMobile
           >
@@ -627,7 +657,7 @@ export function MediaUploadDialog({
                         variant={own ? "primary" : "secondary"}
 
                         onClick={() =>
-                          editing === item.key ? setEditing("batch") : editOwn(item.key)
+                          editing === item.key ? backToShared(item.key) : editOwn(item.key)
                         }
                         aria-pressed={editing === item.key}
                         data-testid="upload-photo-own"
