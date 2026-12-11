@@ -1,0 +1,4 @@
+# False positives: an idempotency key literal in a test file, replaced in a later commit
+# (see api/spec/services/reward_drawing_draw_spec.rb). Not a secret.
+adb493bc71cf1e231b74aa2402882d469d08bcac:api/spec/services/reward_drawing_draw_spec.rb:generic-api-key:185
+adb493bc71cf1e231b74aa2402882d469d08bcac:api/spec/services/reward_drawing_draw_spec.rb:generic-api-key:190
