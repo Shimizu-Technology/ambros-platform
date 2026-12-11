@@ -159,6 +159,7 @@ function dropDeepLinkParam() {
   const url = new URL(window.location.href);
   url.searchParams.delete("inquiry");
   window.history.replaceState(window.history.state, "", url);
+  window.dispatchEvent(new Event(URL_REPLACED_EVENT));
 }
 
 function staffCanViewAllBranches(me?: Pick<AdminMeResponse, "permissions">): boolean | null {
@@ -322,19 +323,23 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
         setInquiries((prev) => [inquiry, ...prev.filter((item) => item.id !== inquiry.id)]);
         show(inquiry);
       })
-      .catch(() =>
+      .catch(() => {
+        if (ticket !== requestId.current) return;
         setDeepLinkError(
           "That inquiry couldn't be opened. It may have been removed, or it's for an island you don't look after.",
-        ),
-      );
+        );
+      });
   }, [api, loading, inquiries, filterKey]);
 
   function replaceInquiry(updated: AdminInquiry) {
-    if (kept.current.key !== filterKey) kept.current = { key: filterKey, rows: [] };
     const index = inquiries.findIndex((item) => item.id === updated.id);
+    // A save that lands after the list moved on (another topic, tab or search) isn't pinned into
+    // a list it isn't part of.
+    if (index === -1) return;
+    if (kept.current.key !== filterKey) kept.current = { key: filterKey, rows: [] };
     kept.current.rows = [
       ...kept.current.rows.filter((row) => row.inquiry.id !== updated.id),
-      { inquiry: updated, index: Math.max(0, index) },
+      { inquiry: updated, index },
     ];
     setInquiries((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   }
@@ -342,7 +347,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
   const latest = useRef({ replace: replaceInquiry, load: loadInquiries });
   latest.current = { replace: replaceInquiry, load: loadInquiries };
   // Unsaved choices and note text per inquiry, so closing a row and opening it again keeps them.
-  const drafts = useRef(new Map<number, { draft: Draft; noteText: string }>());
+  const drafts = useRef(new Map<number, { draft?: Draft; noteText?: string }>());
 
   function submitSearch(event: FormEvent) {
     event.preventDefault();
@@ -637,7 +642,7 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
           </Field>
         </div>
 
-        {(filters.kind === "" || filters.kind === "sponsorship") && (
+        {teamOnlyApplies(filters.kind) && (
           <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-neutral-900">
             <input
               type="checkbox"

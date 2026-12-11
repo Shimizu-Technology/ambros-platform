@@ -153,7 +153,12 @@ function buildMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
 
   return {
     getMe: vi.fn().mockResolvedValue(defaultMe),
-    listInquiries: vi.fn().mockImplementation(async () => listResponse({ inquiries: rows })),
+    // As the API: a topic filter only returns that topic.
+    listInquiries: vi.fn().mockImplementation(async (filters?: { kind?: string }) =>
+      listResponse({
+        inquiries: rows.filter((row) => !filters?.kind || row.kind === filters.kind),
+      }),
+    ),
     getInquiry: vi.fn().mockResolvedValue({ inquiry: SAMPLE_INQUIRIES[0]! }),
     updateInquiry: vi.fn().mockImplementation(async (id, payload) => {
       const target = rows.find((item) => item.id === id) ?? rows[0]!;
@@ -607,6 +612,84 @@ describe("InquiriesView (slice I1)", () => {
     expect(box.value).toBe("");
   });
 
+  it("doesn't pin a row into another topic when its note finishes saving after the switch", async () => {
+    let finishNote: () => void = () => {};
+    const base = buildMockApi();
+    const api = buildMockApi({
+      listInquiries: base.listInquiries,
+      addInquiryNote: vi.fn().mockImplementation(
+        (id: number, body: string) =>
+          new Promise((resolve) => {
+            finishNote = () => resolve(base.addInquiryNote(id, body));
+          }),
+      ),
+    });
+    render(<InquiriesView api={api} me={{ staff_user: ME }} />);
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-102"));
+    const panel = await screen.findByTestId("inquiry-detail-panel-102");
+    fireEvent.change(within(panel).getByLabelText("Add a note"), {
+      target: { value: "Late note" },
+    });
+    fireEvent.click(within(panel).getByTestId("inquiry-add-note-102"));
+
+    fireEvent.change(selectIn("Topic"), { target: { value: "sponsorship" } });
+    await waitFor(() => expect(screen.queryByTestId("inquiry-row-102")).toBeNull());
+    expect(screen.getByTestId("inquiry-row-101")).toBeTruthy();
+
+    finishNote();
+    await waitFor(() => expect(api.addInquiryNote).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByTestId("inquiry-row-102")).toBeNull();
+  });
+
+  it("keeps a note-only draft without old choices, so reopening shows who has it now", async () => {
+    let teammateAssigned = false;
+    const listInquiries = vi.fn().mockImplementation(async () =>
+      listResponse({
+        inquiries: teammateAssigned
+          ? [
+              {
+                ...SAMPLE_INQUIRIES[0]!,
+                status: "assigned",
+                assigned_to_staff_user_id: 2,
+                assigned_to_staff_user_name: "Synthetic Marketing Lead",
+              },
+              SAMPLE_INQUIRIES[1]!,
+            ]
+          : SAMPLE_INQUIRIES,
+      }),
+    );
+    render(<InquiriesView api={buildMockApi({ listInquiries })} me={{ staff_user: ME }} />);
+    fireEvent.click(await screen.findByTestId("inquiry-toggle-101"));
+    let panel = await screen.findByTestId("inquiry-detail-panel-101");
+    fireEvent.change(within(panel).getByLabelText("Add a note"), {
+      target: { value: "Only a note" },
+    });
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+
+    // A teammate gives it to someone; the list reloads.
+    teammateAssigned = true;
+    fireEvent.change(selectIn("Order"), { target: { value: "newest" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("inquiry-row-101").textContent).toContain(
+        "With Synthetic Marketing Lead",
+      ),
+    );
+
+    fireEvent.click(screen.getByTestId("inquiry-toggle-101"));
+    panel = await screen.findByTestId("inquiry-detail-panel-101");
+    expect((within(panel).getByLabelText("Who has it") as HTMLSelectElement).value).toBe("2");
+    expect((within(panel).getByLabelText("Where it stands") as HTMLSelectElement).value).toBe(
+      "assigned",
+    );
+    expect((within(panel).getByTestId("inquiry-save-btn-101") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect((within(panel).getByLabelText("Add a note") as HTMLTextAreaElement).value).toBe(
+      "Only a note",
+    );
+  });
+
   it("keeps unsaved choices and note text when a row is closed and opened again", async () => {
     render(<InquiriesView api={buildMockApi()} me={{ staff_user: ME }} />);
     fireEvent.click(await screen.findByTestId("inquiry-toggle-101"));
@@ -681,7 +764,7 @@ describe("InquiriesView (slice I1)", () => {
     window.history.replaceState(null, "", "/?inq_kind=general&inq_team_only=true");
     const api = buildMockApi();
     render(<InquiriesView api={api} />);
-    await screen.findByTestId("inquiry-row-101");
+    await screen.findByTestId("inquiries-empty-state");
     expect(api.listInquiries).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "general", individual_team_only: false }),
     );

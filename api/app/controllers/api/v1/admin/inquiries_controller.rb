@@ -326,14 +326,18 @@ module Api
 
         # Called under the inquiry's row lock. Returns whether the email was queued.
         def queue_assignee_alert(inquiry)
+          # One statement, only on rows still queued: a row a job has meanwhile committed as
+          # delivered is never overwritten.
           NotificationDelivery.where(alert_kind: "inquiry_assigned", subject_id: inquiry.id, status: "queued")
-                              .find_each { |older| older.mark_skipped!("superseded") }
-          # A savepoint, so a failed insert (queue_for! never raises) can't poison the save around it.
-          delivery = ActiveRecord::Base.transaction(requires_new: true) do
-            NotificationDelivery.queue_for!("inquiry_assigned", inquiry,
-                                            target_staff_user_id: inquiry.assigned_to_staff_user_id)
-          end
-          delivery.present? && delivery.persisted? && delivery.reload.status == "queued"
+                              .update_all(status: "skipped", error_code: "superseded", last_error: nil,
+                                          updated_at: Time.current)
+          # queue_for! never raises and uses its own savepoints, so a database error there can't
+          # abort this save. "Queued" is read back from the stored row.
+          delivery = NotificationDelivery.queue_for!("inquiry_assigned", inquiry,
+                                                     target_staff_user_id: inquiry.assigned_to_staff_user_id)
+          return false if delivery.nil?
+
+          NotificationDelivery.where(id: delivery.id, status: "queued").exists?
         end
 
         # Status follows the assignee when the request doesn't say the status (the server rule, so

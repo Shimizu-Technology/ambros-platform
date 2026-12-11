@@ -1200,7 +1200,7 @@ export interface AdminInquiryNote {
   id: number;
   body: string;
   /** "imported": moved from the old single notes box. */
-  source: "staff" | "imported";
+  source: "staff" | "imported" | "legacy_tab";
   author_staff_user_id: number | null;
   author_name: string | null;
   created_at: string;

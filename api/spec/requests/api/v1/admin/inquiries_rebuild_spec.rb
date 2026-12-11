@@ -614,6 +614,49 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
       expect(delivery.reload).to have_attributes(status: "skipped", error_code: "superseded")
     end
 
+    # A real PostgreSQL error (not a stubbed raise) aborts the statement's transaction; the
+    # savepoints in queue_for! must keep the save around it alive.
+    def fail_in_postgres
+      ActiveRecord::Base.connection.execute("SELECT 1 / 0")
+    end
+
+    it "still saves the hand-over when recording the email hits a database error" do
+      allow(NotificationDelivery).to receive(:create!).and_wrap_original do |original, *args, **kwargs|
+        fail_in_postgres
+        original.call(*args, **kwargs)
+      end
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["assignee_alert_queued"]).to be(false)
+      expect(inquiry.reload).to have_attributes(status: "assigned", assigned_to_staff_user_id: guam_desk.id)
+      expect(NotificationDelivery.where(alert_kind: "inquiry_assigned", subject_id: inquiry.id)).to be_empty
+      expect(AuditLog.where(action: "inquiry.updated", target_id: inquiry.id.to_s).count).to eq(1)
+    end
+
+    it "still saves the hand-over when queueing the job hits a database error, and marks the email failed" do
+      allow(StaffAlertJob).to receive(:perform_later) { fail_in_postgres }
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["assignee_alert_queued"]).to be(false)
+      expect(inquiry.reload).to have_attributes(status: "assigned", assigned_to_staff_user_id: guam_desk.id)
+      expect(NotificationDelivery.where(alert_kind: "inquiry_assigned", subject_id: inquiry.id).pluck(:status, :error_code))
+        .to eq([ [ "failed", "queue_failed" ] ])
+    end
+
+    it "never overwrites an older email a job has already delivered" do
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: guam_desk.id })
+      first = NotificationDelivery.where(alert_kind: "inquiry_assigned").order(:id).last
+      first.update_columns(status: "delivered", delivered_at: Time.current)
+      patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: desk_c.id })
+      expect(first.reload.status).to eq("delivered")
+
+      skipped = NotificationDelivery.create!(alert_kind: "inquiry_assigned", subject_type: "Inquiry",
+                                             subject_id: inquiry.id, status: "skipped", error_code: "superseded")
+      skipped.mark_failed!("provider_rejected")
+      skipped.note_retry!("provider_unavailable")
+      expect(skipped.reload).to have_attributes(status: "skipped", error_code: "superseded")
+    end
+
     it "says the email was queued only when it was" do
       patch_inquiry(owner, inquiry, { assigned_to_staff_user_id: owner.id })
       expect(response.parsed_body["assignee_alert_queued"]).to be(false)

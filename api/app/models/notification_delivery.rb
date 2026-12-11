@@ -58,29 +58,46 @@ class NotificationDelivery < ApplicationRecord
   # was saved but couldn't be queued is marked failed ("queue_failed") for the Owner's Overview;
   # if even that write fails (the database is down), the error is only logged.
   #
+  # Each step runs in its own savepoint (transaction requires_new) and a failure rolls back only
+  # that savepoint, so a database error here never leaves a caller's transaction aborted (the
+  # inquiry update queues this under the inquiry's row lock and must still commit). Returns the
+  # delivery, or nil when the row couldn't be written.
+  #
   # target_staff_user_id: for inquiry_assigned, the person the inquiry was given to.
   def self.queue_for!(alert_kind, record, target_staff_user_id: nil)
-    delivery = create!(
-      alert_kind: alert_kind,
-      subject_type: SUBJECT_TYPES.fetch(alert_kind),
-      subject_id: record.id,
-      reference: record.public_reference,
-      branch_id: record.branch_id,
-      target_staff_user_id: target_staff_user_id
-    )
-    begin
-      StaffAlertJob.perform_later(delivery.id)
+    delivery = nil
+    transaction(requires_new: true) do
+      delivery = create!(
+        alert_kind: alert_kind,
+        subject_type: SUBJECT_TYPES.fetch(alert_kind),
+        subject_id: record.id,
+        reference: record.public_reference,
+        branch_id: record.branch_id,
+        target_staff_user_id: target_staff_user_id
+      )
     rescue StandardError => e
       log_queue_error(alert_kind, record, e)
-      begin
-        delivery.mark_failed!("queue_failed", e.class.name)
-      rescue StandardError => mark_error
-        log_queue_error(alert_kind, record, mark_error)
-      end
+      delivery = nil
+      raise ActiveRecord::Rollback
     end
-    delivery
-  rescue StandardError => e
-    log_queue_error(alert_kind, record, e)
+    return nil if delivery.nil?
+
+    queue_error = nil
+    transaction(requires_new: true) do
+      StaffAlertJob.perform_later(delivery.id)
+    rescue StandardError => e
+      queue_error = e
+      log_queue_error(alert_kind, record, e)
+      raise ActiveRecord::Rollback
+    end
+    return delivery if queue_error.nil?
+
+    transaction(requires_new: true) do
+      delivery.mark_failed!("queue_failed", queue_error.class.name)
+    rescue StandardError => e
+      log_queue_error(alert_kind, record, e)
+      raise ActiveRecord::Rollback
+    end
     delivery
   end
 
@@ -105,7 +122,7 @@ class NotificationDelivery < ApplicationRecord
 
   # A row already recorded as delivered never goes back to failed (a duplicate job run can't undo it).
   def mark_failed!(error_code, detail = nil)
-    return if status == "delivered"
+    return if status == "delivered" || status == "skipped"
 
     update!(status: "failed", error_code: error_code, last_error: detail.to_s.first(200).presence)
   end
@@ -119,7 +136,7 @@ class NotificationDelivery < ApplicationRecord
 
   # Between retries: still queued, but the screen can show the last error.
   def note_retry!(error_code, detail = nil)
-    return if status == "delivered"
+    return if status == "delivered" || status == "skipped"
 
     update!(error_code: error_code, last_error: detail.to_s.first(200).presence)
   end

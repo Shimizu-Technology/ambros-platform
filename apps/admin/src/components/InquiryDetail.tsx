@@ -60,7 +60,7 @@ export interface InquiryDetailProps {
    * Unsaved choices and note text per inquiry, kept by the list so closing and reopening a row
    * doesn't throw them away.
    */
-  drafts?: Map<number, { draft: Draft; noteText: string }>;
+  drafts?: Map<number, { draft?: Draft; noteText?: string }>;
 }
 
 /**
@@ -108,7 +108,13 @@ export function InquiryDetail({
   // Remember unsaved choices and note text for this inquiry until they're saved.
   useEffect(() => {
     if (!drafts) return;
-    if (dirty || noteText.trim()) drafts.set(id, { draft, noteText });
+    // Each kept only while it has something unsaved: a note-only draft doesn't hold on to old
+    // choices, so reopening shows who has it now.
+    const kept = {
+      ...(dirty ? { draft } : {}),
+      ...(noteText.trim() ? { noteText } : {}),
+    };
+    if (kept.draft || kept.noteText) drafts.set(id, kept);
     else drafts.delete(id);
   }, [drafts, id, draft, noteText, dirty]);
   const canTakeIt =
