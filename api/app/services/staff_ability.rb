@@ -162,6 +162,8 @@ class StaffAbility
     [ "dashboard", ->(a) { a.active? } ],
     [ "staff", ->(a) { a.owner? } ],
     [ "roles", ->(a) { a.owner? } ],
+    # "Who gets emails" (slice N1a): alert recipients, Owner-only like Staff and Roles.
+    [ "notifications", ->(a) { a.owner? } ],
     [ "homepage", ->(a) { a.can_any?("ambros.homepage", :view) } ],
     [ "site_settings", ->(a) { a.can_any?("admin.site_settings", :view) } ],
     [ "audit_logs", ->(a) { a.can_any?("admin.audit_logs", :view) } ],

@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { canAny } from "../lib/permissions";
 import { canOpen, targetFor } from "../lib/sections";
-import { Card, EmptyState } from "../ui";
+import { Button, Card, EmptyState, InlineStatus } from "../ui";
 import type { AdminMeResponse, AdminSectionId, OverviewCountKey } from "../types/admin";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -200,6 +200,13 @@ const SETTINGS_TASKS: Task[] = [
     hint: "Each role is a checklist of what people can see and change.",
   },
   {
+    section: "notifications",
+    title: "Choose who gets emails",
+    viewTitle: "Choose who gets emails",
+    hint: "Who is emailed about new inquiries and job applications.",
+    count: { key: "failed_alerts", words: (n) => `${n} didn't send` },
+  },
+  {
     section: "site_settings",
     title: "Edit the legal pages",
     viewTitle: "Read the legal pages",
@@ -265,6 +272,7 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
   const tasks = tasksFor(me, TASKS);
   const settings = tasksFor(me, SETTINGS_TASKS);
   const roles = roleSummary(me);
+  const failedAlerts = counts.failed_alerts ?? 0;
 
   function tile(task: Task) {
     const canChange = !task.manageKeys || task.manageKeys.some((key) => canAny(me, key, "manage"));
@@ -316,6 +324,18 @@ export function SectionOverviewView({ me, api, onNavigate }: SectionOverviewView
         You&apos;re signed in as {me.staff_user.full_name}
         {roles ? ` (${roles})` : ""}.
       </p>
+
+      {failedAlerts > 0 && canOpen(me, "notifications") && (
+        <InlineStatus
+          tone="warning"
+          data-testid="failed-alerts-warning"
+          action={<Button onClick={() => onNavigate("notifications")}>See what happened</Button>}
+        >
+          {failedAlerts === 1
+            ? "1 alert email didn't go out this week, so someone may not know about a new inquiry or job application."
+            : `${failedAlerts} alert emails didn't go out this week, so some people may not know about new inquiries or job applications.`}
+        </InlineStatus>
+      )}
 
       {tasks.length === 0 && settings.length === 0 ? (
         <Card>

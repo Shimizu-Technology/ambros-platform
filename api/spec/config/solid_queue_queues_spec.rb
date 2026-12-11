@@ -45,6 +45,15 @@ RSpec.describe "Solid Queue queues" do
     expect(workers_for("default").first).to include(threads: 6)
   end
 
+  it "runs staff alert emails and their delivery records on the general worker, never the photo one" do
+    [ StaffAlertJob, RecordStaffAlertDeliveryJob ].each do |job|
+      queue = job.new.queue_name
+      workers = workers_for(queue)
+      expect(workers.size).to eq(1), "#{job} (queue #{queue.inspect}) has #{workers.size} workers"
+      expect(Array(workers.first[:queues])).not_to include("media")
+    end
+  end
+
   it "gives every job class and recurring task exactly one worker" do
     Rails.application.eager_load!
     queues = ApplicationJob.descendants.map { |job| job.new.queue_name }

@@ -1,52 +1,22 @@
+# The "new website inquiry" staff alert: its words and link (slice N1a), plus the shared sandbox
+# rules every transactional email reads (preview_sandbox_mode?, resolve_sandbox_email).
+#
+# Who gets it and how it is sent live in NotificationRecipient and StaffAlertEmail; the send runs
+# in StaffAlertJob with retries. In production there is no fallback to a Shimizu address: an
+# inquiry nobody is set up to get is recorded as failed and shown on the Owner's Overview.
+#
+# No customer details go in the email (no name, contact details or message): only the reference,
+# the topic, the team, the island and a link that opens the inquiry in the staff admin.
 class InquiryNotificationService
   class ConfigurationError < StandardError; end
 
-  Result = Data.define(:delivered, :sandbox_rerouted, :to, :from, :subject, :status, :message_id)
-
+  # The sandbox inbox for preview and EMAIL_DELIVERY_MODE=sandbox. Never used in live production.
   DEFAULT_SANDBOX_EMAIL = "admin@shimizu-technology.com".freeze
   SANDBOX_ALLOWED_DOMAIN = "shimizu-technology.com".freeze
   DEFAULT_FROM_EMAIL = "noreply@shimizu-technology.com".freeze
   DEFAULT_ADMIN_APP_URL = "https://admin-ambros.shimizu-technology.com".freeze
 
   class << self
-    attr_accessor :custom_sender
-
-    def deliver(inquiry, env: ENV)
-      envelope = build_envelope(inquiry, env: env)
-
-      if custom_sender.respond_to?(:call)
-        sender_result = custom_sender.call(envelope)
-        return Result.new(
-          delivered: sender_result.is_a?(Hash) ? sender_result.fetch(:delivered, true) : true,
-          sandbox_rerouted: envelope[:sandbox_rerouted],
-          to: envelope[:to],
-          from: envelope[:from],
-          subject: envelope[:subject],
-          status: sender_result.is_a?(Hash) ? sender_result[:status].to_s.presence || "delivered" : "delivered",
-          message_id: sender_result.is_a?(Hash) ? sender_result[:id] : nil
-        )
-      end
-
-      api_key = env["RESEND_API_KEY"].to_s.strip
-      if api_key.empty?
-        Rails.logger.info(
-          "[InquiryNotificationService] Skipping Resend dispatch (RESEND_API_KEY unset) " \
-          "reference=#{inquiry.public_reference} sandbox=#{envelope[:sandbox_rerouted]}"
-        )
-        return Result.new(
-          delivered: false,
-          sandbox_rerouted: envelope[:sandbox_rerouted],
-          to: envelope[:to],
-          from: envelope[:from],
-          subject: envelope[:subject],
-          status: "skipped_unconfigured",
-          message_id: nil
-        )
-      end
-
-      dispatch_via_resend(envelope: envelope, api_key: api_key, reference: inquiry.public_reference)
-    end
-
     def preview_sandbox_mode?(env: ENV)
       mode = PlatformMode.current(env: env)
       email_mode = env["EMAIL_DELIVERY_MODE"].to_s.strip
@@ -66,76 +36,61 @@ class InquiryNotificationService
       candidate
     end
 
-    def build_envelope(inquiry, env: ENV)
-      sandbox = preview_sandbox_mode?(env: env)
+    def admin_url(env: ENV)
+      (env["ADMIN_APP_URL"].to_s.strip.presence || DEFAULT_ADMIN_APP_URL).chomp("/")
+    end
+
+    # The deep link the email (and the Owner's problem list) opens.
+    def inquiry_url(inquiry, env: ENV)
+      "#{admin_url(env: env)}/?section=inquiries&inquiry=#{inquiry.id}"
+    end
+
+    # { subject:, lines: } in plain words. StaffAlertEmail adds the test-site notes.
+    def content(inquiry, env: ENV)
       branch = inquiry.branch
-      intended_to = intended_production_recipient(inquiry, env: env)
-      recipient = sandbox ? resolve_sandbox_email(env: env) : resolve_live_recipient(intended_to)
-
-      from_email = env["RESEND_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL
-      base_subject = "New #{inquiry.kind_label} Inquiry (#{inquiry.public_reference}) — #{branch.name}"
-      subject = sandbox ? "[PREVIEW SANDBOX] #{base_subject}" : base_subject
-
-      admin_url = env["ADMIN_APP_URL"].to_s.strip.presence || DEFAULT_ADMIN_APP_URL
-
       lines = [
-        sandbox ? "PREVIEW SANDBOX ALERT — Rerouted from live Ambros routing." : "New Ambros Inc. Inquiry Received",
+        "A customer sent a message from the Ambros website.",
         "",
-        "Reference: #{inquiry.public_reference}",
-        "Door: #{inquiry.kind_label} (#{inquiry.kind})",
-        "Routed Team: #{inquiry.assigned_team_label} (#{inquiry.assigned_team})",
-        "Oceania Branch: #{branch.name} (#{branch.slug})"
+        "What it's about: #{inquiry.kind_label}",
+        "Team: #{inquiry.assigned_team_label}",
+        "Island: #{branch.name}",
+        "Reference: #{inquiry.public_reference}"
       ]
-
       if inquiry.kind == "bulk_event"
-        lines << "21+ Attestation Confirmed: #{inquiry.attested_21_plus? ? 'Yes' : 'No'}"
+        lines << "They confirmed the guests are 21 or older: #{inquiry.attested_21_plus? ? 'Yes' : 'No'}"
       end
-
       if inquiry.kind == "sponsorship"
-        scope_label = inquiry.is_individual_team_request? ? "Individual Team Request (Flagged)" : "League / Major Community Event"
-        lines << "Sponsorship Scope: #{scope_label}"
+        lines << if inquiry.is_individual_team_request?
+          "Sponsorship for: one sports team (not a league or big event)"
+        else
+          "Sponsorship for: a league or big community event"
+        end
       end
-
-      if sandbox && intended_to.present?
-        lines << "Intended Production Recipient: #{intended_to}"
-      end
-
-      lines << ""
-      lines << "Review encrypted contact details and update status in Ambros Staff Admin:"
-      lines << admin_url
+      lines.push(
+        "",
+        "Open this inquiry:",
+        inquiry_url(inquiry, env: env),
+        "",
+        "To keep the customer's details private, their name, email, phone and message aren't in this email. " \
+        "Open the link and sign in to see them."
+      )
 
       {
-        from: from_email,
-        to: [ recipient ],
-        subject: subject,
-        text: lines.join("\n"),
-        sandbox_rerouted: sandbox
+        subject: "New website inquiry for #{inquiry.assigned_team_label}, #{branch.name} (#{inquiry.public_reference})",
+        lines: lines
       }
     end
 
     private
 
-    def intended_production_recipient(inquiry, env:)
-      team_env_key = "INQUIRY_ALERT_EMAIL_#{inquiry.assigned_team.to_s.upcase}"
-      env[team_env_key].to_s.strip.presence ||
-        inquiry.branch&.contact_email.to_s.strip.presence ||
-        env["INQUIRY_DEFAULT_ALERT_EMAIL"].to_s.strip.presence
-    end
-
-    def resolve_live_recipient(intended_to)
-      recipient = intended_to.to_s.strip.presence || DEFAULT_SANDBOX_EMAIL
-      validate_safe_recipient!(recipient)
-      recipient
-    end
-
     def validate_safe_recipient!(address)
       unless PlatformMode::SIMPLE_EMAIL_REGEX.match?(address)
-        raise ConfigurationError, "Inquiry notification recipient is not a valid email address."
+        raise ConfigurationError, "Notification recipient is not a valid email address."
       end
 
       domain = address.split("@", 2).last.to_s.downcase
       if PlatformMode::PERSONAL_EMAIL_DOMAINS.include?(domain)
-        raise ConfigurationError, "Inquiry notification recipient must not use a personal/consumer email domain (#{domain})."
+        raise ConfigurationError, "Notification recipient must not use a personal/consumer email domain (#{domain})."
       end
     end
 
@@ -145,30 +100,6 @@ class InquiryNotificationService
 
       raise ConfigurationError,
             "Preview sandbox recipient must use the @#{SANDBOX_ALLOWED_DOMAIN} domain (got #{domain})."
-    end
-
-    def dispatch_via_resend(envelope:, api_key:, reference:)
-      response = ResendEmailClient.post(envelope: envelope, api_key: api_key)
-
-      if response.status == "network_error"
-        Rails.logger.warn(
-          "[InquiryNotificationService] Unable to reach Resend for reference=#{reference}: #{response.error_class}"
-        )
-      elsif !response.delivered
-        Rails.logger.warn(
-          "[InquiryNotificationService] Resend rejected alert for reference=#{reference} #{response.status}"
-        )
-      end
-
-      Result.new(
-        delivered: response.delivered,
-        sandbox_rerouted: envelope[:sandbox_rerouted],
-        to: envelope[:to],
-        from: envelope[:from],
-        subject: envelope[:subject],
-        status: response.status,
-        message_id: response.message_id
-      )
     end
   end
 end

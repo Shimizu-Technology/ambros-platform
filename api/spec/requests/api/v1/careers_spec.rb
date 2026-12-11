@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
+  include ActiveJob::TestHelper
+
   before do
     configure_test_clerk_jwks!
   end
@@ -227,7 +229,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
 
     it "submits an encrypted application, snapshots prompts immutably, hashes IP, sets 12-month retention, and alerts HR without PII" do
       sent_alerts = []
-      CareersNotificationService.delivery_adapter = ->(payload) { sent_alerts << payload }
+      StaffAlertEmail.custom_sender = ->(payload) { sent_alerts << payload }
       allow(PlatformMode).to receive(:current).and_return("preview")
 
       post "/api/v1/public/jobs/#{guam_open_job.slug}/applications",
@@ -271,8 +273,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(raw_row["answers_json"]).not_to include("Valid Guam Chauffeur")
 
       # Verify HR alert has zero applicant PII
+      perform_enqueued_jobs
       expect(sent_alerts.length).to eq(1)
-      expect(sent_alerts.first[:to]).to eq("admin@shimizu-technology.com")
+      expect(sent_alerts.first[:to]).to eq([ "admin@shimizu-technology.com" ])
       expect(sent_alerts.first[:text]).to include(app.public_reference)
       expect(sent_alerts.first[:text]).not_to include("Jordan Cruz Synthetic")
       expect(sent_alerts.first[:text]).not_to include("jordan-applicant@example.test")

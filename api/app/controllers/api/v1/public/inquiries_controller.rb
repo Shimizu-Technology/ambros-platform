@@ -60,7 +60,8 @@ module Api
 
           inquiry.save!
 
-          deliver_notification_safely(inquiry)
+          # The staff alert goes out from StaffAlertJob, with retries (slice N1a).
+          NotificationDelivery.queue_for!("new_inquiry", inquiry)
 
           preview_mode = InquiryNotificationService.preview_sandbox_mode?
           confirmation_message = build_confirmation_message(inquiry, preview_mode: preview_mode)
@@ -189,15 +190,6 @@ module Api
           end
 
           [ details, nil ]
-        end
-
-        def deliver_notification_safely(inquiry)
-          InquiryNotificationService.deliver(inquiry)
-        rescue StandardError => e
-          Rails.logger.error(
-            "[Public::InquiriesController] Notification delivery error " \
-            "for reference=#{inquiry.public_reference}: #{e.class}: #{e.message}"
-          )
         end
 
         def build_confirmation_message(inquiry, preview_mode:)

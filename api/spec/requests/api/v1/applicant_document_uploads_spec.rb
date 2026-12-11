@@ -72,7 +72,7 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
     configure_test_clerk_jwks!
     PrivateDocumentStorage.adapter = storage
     TurnstileVerifier.custom_verifier = ->(token:, remote_ip:) { TurnstileVerifier::Result.new(success: true) }
-    CareersNotificationService.delivery_adapter = ->(_payload) { { status: :sandbox, id: "mock" } }
+    StaffAlertEmail.custom_sender = ->(_payload) { { status: "delivered", id: "mock" } }
   end
 
   def auth_headers_for(staff, mfa_verified: true)
