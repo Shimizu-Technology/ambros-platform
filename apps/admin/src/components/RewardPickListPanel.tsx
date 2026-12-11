@@ -76,6 +76,8 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
   const [onlyToSend, setOnlyToSend] = useState(true);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
   const [data, setData] = useState<AdminPickListResponse | null>(null);
+  // The store choices from the last good answer: a failed reload never empties the Store menu.
+  const [storeChoices, setStoreChoices] = useState<AdminPickListResponse["store_choices"]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
@@ -89,7 +91,10 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
     setError(null);
     try {
       const res = await api.getPickList({ from, to: to || from, storeId });
-      if (id === latest.current) setData(res);
+      if (id === latest.current) {
+        setData(res);
+        setStoreChoices(res.store_choices);
+      }
     } catch (err) {
       if (id === latest.current) {
         setData(null);
@@ -103,6 +108,9 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
   useEffect(() => {
     void load();
   }, [load]);
+  // The newest load (current dates and store), for a save that finishes after they changed.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
 
   // The sheet is stamped with the time it was printed, also when printing from the browser menu.
   useEffect(() => {
@@ -145,7 +153,7 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
       );
     } finally {
       setBusyKey(null);
-      await load();
+      await latestLoad.current();
     }
   }
 
@@ -279,10 +287,10 @@ export function RewardPickListPanel({ api }: { api: AdminApiClient }) {
               value={storeId ?? ""}
               onChange={(e) => setStoreId(e.target.value ? Number(e.target.value) : null)}
             >
-              {(data?.store_choices.length ?? 0) > 1 || storeId === null ? (
+              {storeChoices.length > 1 || storeId === null ? (
                 <option value="">All stores</option>
               ) : null}
-              {(data?.store_choices ?? []).map((s) => (
+              {storeChoices.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

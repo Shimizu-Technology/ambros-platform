@@ -39,8 +39,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render_validation_error(nil, message: "Another store was saved with this name at the same moment. Save again.",
-                                       details: { name: [ "was just used by another store" ] })
+          render_duplicate_slug
         end
 
         def update
@@ -58,8 +57,7 @@ module Api
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
-          render_validation_error(nil, message: "Another store was saved with this name at the same moment. Save again.",
-                                       details: { name: [ "was just used by another store" ] })
+          render_duplicate_slug
         end
 
         # In-use check and delete under the store row lock (PickupStoreRemoval).
@@ -134,6 +132,23 @@ module Api
                                                active: store.active, is_sample: store.is_sample,
                                                waiting_pickups: counts[:waiting], staff_count: counts[:staff],
                                                in_use: counts[:in_use], updated_at: store.updated_at.iso8601)
+        end
+
+        # A web address another store already has (two saves racing past the uniqueness check). A
+        # slug staff typed (older clients) keeps the error on the slug; otherwise it is about the
+        # name the address was made from, since the screen never shows the slug.
+        def render_duplicate_slug
+          if store_source.key?(:slug)
+            render_validation_error(nil, message: "Another store already uses that web address. Pick a different one.",
+                                         details: { slug: [ "is already used by another store" ] })
+          else
+            render_validation_error(nil, message: "Another store was saved with this name at the same moment. Save again.",
+                                         details: { name: [ "was just used by another store" ] })
+          end
+        end
+
+        def store_source
+          params[:pickup_store].is_a?(ActionController::Parameters) ? params[:pickup_store] : params
         end
 
         def audit!(action, store, metadata)

@@ -193,6 +193,8 @@ export function PickupStoresPanel({
     try {
       await api.deletePickupStore(store.id);
       setConfirmDelete(null);
+      // The store is gone: an editor still open for it closes (its changes have nowhere to go).
+      if (editingId === store.id) setEditingId(null);
       setNotice(`Deleted ${store.name}.`);
       await load();
     } catch (err) {

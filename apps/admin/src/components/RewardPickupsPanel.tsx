@@ -162,8 +162,10 @@ export function RewardPickupsPanel({
   }, [load, filters]);
 
   async function loadMore() {
-    if (!data?.next_cursor || loadingMore) return;
+    // Never while the first page is reloading: its cursor would belong to the old answer.
+    if (!data?.next_cursor || loadingMore || loading) return;
     const id = latest.current;
+    setRowError(null);
     setLoadingMore(true);
     try {
       const res = await api.listRewardRedemptions({
@@ -484,6 +486,7 @@ export function RewardPickupsPanel({
           <Button
             loading={loadingMore}
             loadingLabel="Loading…"
+            disabled={loading}
             onClick={() => void loadMore()}
             fullWidthOnMobile
           >

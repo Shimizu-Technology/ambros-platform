@@ -537,6 +537,19 @@ describe("RewardsShopView", () => {
     await waitFor(() => expect(api.updatePickupStore).toHaveBeenCalledWith(5, { active: false }));
   });
 
+  it("closes a store's editor once that store is deleted", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    fireEvent.click(screen.getByRole("button", { name: "Pickup stores" }));
+    const stores = await screen.findByTestId("pickup-stores-panel");
+    fireEvent.click(await within(stores).findByRole("button", { name: "Edit Synthetic Store" }));
+    expect(within(stores).getByTestId("pickup-store-editor")).toBeTruthy();
+    fireEvent.click(within(stores).getByRole("button", { name: "Delete Synthetic Store" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete store" }));
+    await within(stores).findByText("Deleted Synthetic Store.");
+    expect(within(stores).queryByTestId("pickup-store-editor")).toBeNull();
+  });
+
   it("asks before leaving a store with unsaved changes", async () => {
     const api = makeApi(true);
     renderView(api, true);

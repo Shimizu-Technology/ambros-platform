@@ -170,6 +170,23 @@ describe("Pickups list (slice R5)", () => {
     expect(within(panel).queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
+  it("holds Show more while the first page reloads", async () => {
+    const api = pickupsApi();
+    render(<RewardPickupsPanel api={api} canManage={false} />);
+    const panel = await screen.findByTestId("reward-redemptions-panel");
+    const more = await within(panel).findByRole("button", { name: "Show more" });
+    expect((more as HTMLButtonElement).disabled).toBe(false);
+    (api.listRewardRedemptions as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      new Promise(() => {}),
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(
+        (within(panel).getByRole("button", { name: "Show more" }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    );
+  });
+
   it("asks for a whole member code before searching, and downloads the filtered list", async () => {
     const api = pickupsApi();
     render(<RewardPickupsPanel api={api} canManage={false} />);
@@ -411,6 +428,23 @@ describe("To send to stores (slice R5)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Print" }));
     expect(print).toHaveBeenCalledTimes(1);
     print.mockRestore();
+  });
+
+  it("keeps the store menu when a reload fails", async () => {
+    const api = {
+      getPickList: vi.fn().mockResolvedValueOnce(pickList()).mockRejectedValue(new Error("down")),
+      markPickListSent: vi.fn(),
+    } as unknown as AdminApiClient;
+    render(<RewardPickListPanel api={api} />);
+    await screen.findByTestId("pick-list-store");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("We couldn't load the pick list.");
+    const options = within(screen.getByLabelText("Store")).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "All stores",
+      "Synthetic Store A",
+      "Synthetic Store B",
+    ]);
   });
 
   it("says plainly when nothing needs to go out", async () => {

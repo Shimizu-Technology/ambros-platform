@@ -424,6 +424,24 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(response.parsed_body["details"].keys).to eq([ "name" ])
     end
 
+    it "keeps a clash with a typed web address on that field, in plain words" do
+      post "/api/v1/admin/pickup_stores", params: { pickup_store: { slug: store_a.slug, name: "Another Store", village: "Agat",
+                                                                    pickup_weekdays: [ 1 ] } }.to_json, headers: h(marketer)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["message"]).to eq("Web address is already used by another store")
+      expect(response.parsed_body["details"].keys).to eq([ "slug" ])
+
+      # Two saves racing past the check: the database's refusal says the same, on the same field.
+      allow_any_instance_of(PickupStore).to receive(:save!).and_raise(ActiveRecord::RecordNotUnique)
+      post "/api/v1/admin/pickup_stores", params: { pickup_store: { slug: "spec-wgw-free", name: "Another Store", village: "Agat",
+                                                                    pickup_weekdays: [ 1 ] } }.to_json, headers: h(marketer)
+      expect(response.parsed_body).to include("message" => "Another store already uses that web address. Pick a different one.")
+      expect(response.parsed_body["details"].keys).to eq([ "slug" ])
+      post "/api/v1/admin/pickup_stores", params: { pickup_store: { name: "Another Store", village: "Agat",
+                                                                    pickup_weekdays: [ 1 ] } }.to_json, headers: h(marketer)
+      expect(response.parsed_body["details"].keys).to eq([ "name" ])
+    end
+
     it "refuses to delete a store in use with a plain message, and hiding it works" do
       book!(member!(70), store: store_b)
       delete "/api/v1/admin/pickup_stores/#{store_b.id}", headers: h(marketer)

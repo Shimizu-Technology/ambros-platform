@@ -16,7 +16,8 @@ class PickupStore < ApplicationRecord
   before_validation :normalize_fields
 
   # Staff never type the slug: when the name is blank, only the name's own error shows.
-  validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }, unless: -> { name.blank? && new_record? }
+  validates :slug, presence: true, uniqueness: { message: "is already used by another store" },
+                   format: { with: SLUG_FORMAT }, unless: -> { name.blank? && new_record? }
   validates :name, presence: true, length: { maximum: 120 }
   validates :village, presence: true, length: { maximum: 80 }
   validates :address, length: { maximum: 200 }, allow_nil: true
@@ -56,6 +57,11 @@ class PickupStore < ApplicationRecord
       candidate = "#{base}-#{n}"
       return candidate unless taken.include?(candidate)
     end
+  end
+
+  # Staff call the slug the store's web address (it's the store's id in the member app).
+  def self.human_attribute_name(attribute, options = {})
+    attribute.to_s == "slug" ? "Web address" : super
   end
 
   def pickup_on?(date)
