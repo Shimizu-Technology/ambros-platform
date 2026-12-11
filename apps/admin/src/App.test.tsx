@@ -1048,6 +1048,9 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     deletePickupStore: vi.fn(),
     listRewardRedemptions: vi.fn().mockResolvedValue({ reward_redemptions: [], can_manage: true }),
     cancelRewardRedemption: vi.fn(),
+    exportRewardRedemptions: vi.fn(),
+    getPickList: vi.fn(),
+    markPickListSent: vi.fn(),
     getPickupDesk: vi.fn().mockResolvedValue({
       stores: [{ id: 1, name: "Synthetic Store", village: "Tamuning", active: true }],
       store_fixed: true,

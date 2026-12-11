@@ -702,6 +702,7 @@ export function createHarnessApi(): AdminApiClient {
   const desk = createPickupDeskMock({
     staffName: me.staff_user.full_name,
     storeIds: pickupOnly ? [1] : "all",
+    bigPickList: params.get("picklist") === "big",
     requests: hooks.pickupRequests,
   });
   const staffList = (): StaffUsersListResponse => ({

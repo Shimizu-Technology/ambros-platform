@@ -7,6 +7,7 @@ require "securerandom"
 #                            one refund ledger entry and stock_qty + 1, only while
 #                            status = 'pending_pickup'.
 #   RewardPickupDesk         the store counter (p2.07): hand-over after a 21+ ID check, and no-show.
+#   RewardPickList           the warehouse's "To send to stores" list and its "Sent to store" mark.
 # A pickup is held until expires_at = the end of its pickup window + 7 days (CHECK in the DB).
 # Never stores ID numbers or ID images.
 class RewardRedemption < ApplicationRecord
@@ -33,6 +34,9 @@ class RewardRedemption < ApplicationRecord
   belongs_to :id_checked_by_staff_user, class_name: "StaffUser", optional: true
   belongs_to :cancelled_by_staff_user, class_name: "StaffUser", optional: true
   belongs_to :no_show_by_staff_user, class_name: "StaffUser", optional: true
+  # The warehouse's "Sent to store" mark (slice R5, RewardPickList): internal only. Members never
+  # see it, and it never changes the pickup's status.
+  belongs_to :dispatched_by, class_name: "StaffUser", optional: true
   belongs_to :refunded_ledger_entry, class_name: "RewardLedgerEntry", optional: true
   has_many :reward_ledger_entries, dependent: :restrict_with_exception
 
