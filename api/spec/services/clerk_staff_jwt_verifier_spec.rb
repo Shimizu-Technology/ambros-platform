@@ -71,4 +71,44 @@ RSpec.describe ClerkStaffJwtVerifier do
     expect { verify(build_staff_jwt(sub: "user_synthetic")) }
       .to raise_error(described_class::JwksUnavailableError)
   end
+
+  describe "a Clerk outage" do
+    def fail_fetches_with(response_or_error)
+      allow_any_instance_of(Net::HTTP).to receive(:get) do
+        fetches << Time.current
+        raise response_or_error if response_or_error.is_a?(Class) || response_or_error.is_a?(Exception)
+
+        response_or_error
+      end
+    end
+
+    it "keeps the last good keys for up to an hour, so real tokens still verify" do
+      verify(build_staff_jwt(sub: "user_synthetic"))
+      fail_fetches_with(Net::HTTPBadGateway.new("1.1", "502", "Bad Gateway"))
+
+      travel 10.minutes do
+        expect(verify(build_staff_jwt(sub: "user_synthetic")).subject).to eq("user_synthetic")
+      end
+      travel 61.minutes do
+        expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+          .to raise_error(described_class::JwksUnavailableError)
+      end
+    end
+
+    it "tries Clerk once, then fails fast for 30 seconds instead of each request waiting on it" do
+      fail_fetches_with(Timeout::Error)
+
+      3.times do
+        expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+          .to raise_error(described_class::JwksUnavailableError)
+      end
+      expect(fetches.size).to eq(1)
+
+      travel 31.seconds do
+        expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+          .to raise_error(described_class::JwksUnavailableError)
+      end
+      expect(fetches.size).to eq(2)
+    end
+  end
 end

@@ -355,10 +355,11 @@ describe("UploadQueue (slice M-Q1)", () => {
         message: "",
       }),
     );
-    await vi.waitFor(() => expect(itemsOf(queue)[1]!.paused).toBe(true));
+    await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
     expect(itemsOf(queue)[1]!.status).toBe("processing");
 
     // Access taken away (403): asking again can't help.
+    queue.tryAgain();
     api.getMediaUploads.mockRejectedValue(
       new AdminApiError({
         status: 403,
@@ -478,7 +479,7 @@ describe("UploadQueue (slice M-Q1)", () => {
     queue.dispose();
     expect(held[0]!.signal?.aborted).toBe(true);
     expect(revoke).toHaveBeenCalledWith("blob:synthetic");
-    expect(queue.getSnapshot()).toEqual({ items: [], batches: {}, notices: [] });
+    expect(queue.getSnapshot()).toEqual({ items: [], batches: {}, notices: [], held: null });
     held[0]!.resolve();
     await tick(10);
     expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
@@ -546,63 +547,6 @@ describe("UploadQueue (slice M-Q1)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sends one request, not thirty, when the sign-in has run out, and carries on once it works", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const { api } = makeApi();
-      const expired = new AdminApiError({
-        status: 401,
-        error: "unauthorized",
-        code: "invalid_staff_token",
-        message: "Staff session token has expired",
-      });
-      const working = api.startMediaUpload.getMockImplementation()!;
-      api.startMediaUpload.mockImplementation(async () => {
-        throw expired;
-      });
-      const queue = makeQueue(api);
-      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
-      const files = Array.from({ length: 30 }, (_, n) => file(`photo-${n}.jpg`));
-      queue.addFiles(batch, files);
-      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.paused)).toBe(true));
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
-      expect(itemsOf(queue).every((i) => i.status === "waiting")).toBe(true);
-      expect(itemsOf(queue)[0]!.message).toBe("Sign in again to keep uploading.");
-
-      // Signed in again: the next try works, and the rest carry on.
-      api.startMediaUpload.mockImplementation(working);
-      await vi.advanceTimersByTimeAsync(15_000);
-      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
-      expect(itemsOf(queue).some((i) => i.paused)).toBe(false);
-      expect(api.startMediaUpload).toHaveBeenCalledTimes(31);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds answers on a 401 at finalize and sends them once Retry works", async () => {
-    const { api } = makeApi();
-    api.finalizeMediaUpload.mockRejectedValueOnce(
-      new AdminApiError({
-        status: 401,
-        error: "unauthorized",
-        code: "invalid_staff_token",
-        message: "",
-      }),
-    );
-    const queue = makeQueue(api);
-    const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
-    const { added } = queue.addFiles(batch, [file()]);
-    queue.answer(batch, { [added[0]!]: ANSWERS });
-    await vi.waitFor(() => expect(itemsOf(queue)[0]!.paused).toBe(true));
-    expect(itemsOf(queue)[0]!.status).toBe("sent");
-    queue.retry(added[0]!);
-    await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
-    expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
-    expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2);
-  });
-
   it("asks about each photo with the client of the sign-in it started with", async () => {
     const first = makeApi();
     const second = makeApi();
@@ -646,6 +590,147 @@ describe("UploadQueue (slice M-Q1)", () => {
     expect(itemsOf(queue)[0]).toMatchObject({
       retryable: false,
       message: "Photos can be up to 25 MB.",
+    });
+  });
+
+  describe("holding the whole queue (an expired sign-in, or sign-ins that can't be checked)", () => {
+    const expired = () =>
+      new AdminApiError({
+        status: 401,
+        error: "unauthorized",
+        code: "invalid_staff_token",
+        message: "Staff session token has expired",
+      });
+    const busy = () =>
+      new AdminApiError({
+        status: 503,
+        error: "unavailable",
+        code: "staff_auth_unavailable",
+        message: "We can't check sign-ins right now. Try again in a minute.",
+      });
+
+    it("sends one request, not thirty, on an expired sign-in, and carries on once it works", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { api } = makeApi();
+        const working = api.startMediaUpload.getMockImplementation()!;
+        api.startMediaUpload.mockImplementation(async () => {
+          throw expired();
+        });
+        const queue = makeQueue(api);
+        const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+        queue.addFiles(
+          batch,
+          Array.from({ length: 30 }, (_, n) => file(`photo-${n}.jpg`)),
+        );
+        await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+        expect(itemsOf(queue).every((i) => i.status === "waiting")).toBe(true);
+
+        // Signed in again: the timer's try works, and the rest carry on.
+        api.startMediaUpload.mockImplementation(working);
+        await vi.advanceTimersByTimeAsync(15_000);
+        await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+        expect(queue.getSnapshot().held).toBeNull();
+        expect(api.startMediaUpload).toHaveBeenCalledTimes(31);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("holds mid-batch on a 401, then finishes every photo left, answered sent ones too", async () => {
+      const { api, statuses } = makeApi();
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const { added } = queue.addFiles(batch, [
+        file("1.jpg"),
+        file("2.jpg"),
+        file("3.jpg"),
+        file("4.jpg"),
+      ]);
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      // The first answer goes in and is refused for an expired sign-in: the queue holds.
+      api.finalizeMediaUpload.mockRejectedValueOnce(expired());
+      queue.answer(batch, Object.fromEntries(added.map((key) => [key, ANSWERS])));
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      expect(itemsOf(queue).filter((i) => i.status === "sent").length).toBeGreaterThan(0);
+      queue.tryAgain();
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).every((i) => i.status === "processing")).toBe(true),
+      );
+      ["up-1", "up-2", "up-3", "up-4"].forEach((id) => statuses.set(id, "ready"));
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "ready")).toBe(true));
+      expect(api.startMediaUpload).toHaveBeenCalledTimes(4);
+    });
+
+    it("finalizes more than three stored photos, three at a time", async () => {
+      const { api } = makeApi();
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const names = Array.from({ length: 7 }, (_, n) => file(`p${n}.jpg`));
+      const { added } = queue.addFiles(batch, names);
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      queue.answer(batch, Object.fromEntries(added.map((key) => [key, ANSWERS])));
+      await vi.waitFor(() =>
+        expect(itemsOf(queue).every((i) => i.status === "processing")).toBe(true),
+      );
+      expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(7);
+    });
+
+    it("stops asking about photos while held, and asks again after", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { api, statuses } = makeApi();
+        const queue = makeQueue(api);
+        const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+        const { added } = queue.addFiles(batch, [file()]);
+        queue.answer(batch, { [added[0]!]: ANSWERS });
+        await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("processing"));
+        api.getMediaUploads.mockRejectedValueOnce(expired());
+        await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+        const calls = api.getMediaUploads.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(api.getMediaUploads.mock.calls.length).toBe(calls);
+        statuses.set("up-1", "ready");
+        await vi.advanceTimersByTimeAsync(6_000);
+        await vi.waitFor(() => expect(itemsOf(queue)[0]!.status).toBe("ready"));
+        expect(queue.getSnapshot().held).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("holds on a sign-in service outage (503) and recovers", async () => {
+      const { api } = makeApi();
+      api.startMediaUpload.mockRejectedValueOnce(busy());
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      queue.addFiles(batch, [file("1.jpg"), file("2.jpg")]);
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("service_busy"));
+      expect(itemsOf(queue).every((i) => i.status === "waiting")).toBe(true);
+      queue.tryAgain();
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      expect(queue.getSnapshot().held).toBeNull();
+    });
+
+    it("lets Stop and Retry work while held; photos added meanwhile wait", async () => {
+      const { api } = makeApi();
+      api.startMediaUpload.mockRejectedValueOnce(expired());
+      const queue = makeQueue(api);
+      const batch = queue.createBatch({ label: "Photos", target: { purpose: "create" } });
+      const { added } = queue.addFiles(batch, [file("1.jpg"), file("2.jpg")]);
+      await vi.waitFor(() => expect(queue.getSnapshot().held).toBe("sign_in"));
+      queue.stop(added[1]!);
+      expect(itemsOf(queue)[1]!.status).toBe("stopped");
+      const late = queue.addFiles(batch, [file("3.jpg")]).added[0]!;
+      await tick(10);
+      expect(api.startMediaUpload).toHaveBeenCalledTimes(1);
+      expect(itemsOf(queue).find((i) => i.key === late)!.status).toBe("waiting");
+      // Retry on the stopped one: it goes back in line, and it's a try again for the queue.
+      queue.retry(added[1]!);
+      await vi.waitFor(() => expect(itemsOf(queue).every((i) => i.status === "sent")).toBe(true));
+      expect(queue.getSnapshot().held).toBeNull();
     });
   });
 });

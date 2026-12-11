@@ -101,4 +101,20 @@ describe("prepareUpload (slice M-Q1)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("sends the original when the photo can't be handed to the worker", async () => {
+    class ThrowingWorker extends EventTarget {
+      postMessage() {
+        throw new Error("DataCloneError");
+      }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", ThrowingWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const { disposeShrinkWorker } = await import("./downscale");
+    const file = new File(["synthetic"], "a.jpg", { type: "image/jpeg" });
+    const prepared = await prepareUpload(file, "image/jpeg", 50);
+    expect(prepared.file).toBe(file);
+    disposeShrinkWorker();
+  });
 });

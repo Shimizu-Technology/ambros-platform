@@ -307,8 +307,8 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
       lastLoadedAt.current = Date.now();
       try {
         const res = await api.getPickupDesk(id);
-        signedOut.current = false;
         if (seq !== loadSeq.current) return;
+        signedOut.current = false;
         setDeskError(null);
         deskRef.current = res;
         setDesk(res);
@@ -351,8 +351,10 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
         }
         if (res.store_id !== null) setStoreId(res.store_id);
       } catch (err) {
-        if (err instanceof AdminApiError && err.status === 401) signedOut.current = true;
+        // Only the latest load speaks for the sign-in: an older one's 401 doesn't stop the
+        // refresh after a newer load worked.
         if (seq !== loadSeq.current) return;
+        if (err instanceof AdminApiError && err.status === 401) signedOut.current = true;
         setDeskError(errorText(err, "Couldn't load today's pickups."));
       }
     },

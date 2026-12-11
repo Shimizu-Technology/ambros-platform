@@ -27,7 +27,6 @@ function item(overrides: Partial<UploadItem> = {}): UploadItem {
     keepInPhotos: false,
     photo: null,
     claimed: false,
-    paused: false,
     ...overrides,
   };
 }
@@ -41,11 +40,16 @@ function fakeQueue() {
   vi.spyOn(queue, "remove").mockImplementation(() => {});
   vi.spyOn(queue, "clearFinished").mockImplementation(() => {});
   vi.spyOn(queue, "dismissNotice").mockImplementation(() => {});
+  vi.spyOn(queue, "tryAgain").mockImplementation(() => {});
   return queue;
 }
 
-function snapshot(items: UploadItem[], notices: UploadQueueSnapshot["notices"] = []) {
-  return { items, batches: {}, notices };
+function snapshot(
+  items: UploadItem[],
+  notices: UploadQueueSnapshot["notices"] = [],
+  held: UploadQueueSnapshot["held"] = null,
+) {
+  return { items, batches: {}, notices, held };
 }
 
 function renderTray(
@@ -87,9 +91,6 @@ describe("UploadTray (slice M-Q1)", () => {
     expect(uploadStatusText(item({ status: "failed" }))).toBe("Didn't upload");
     expect(uploadStatusText(item({ status: "failed", retryable: false }))).toBe("Couldn't be used");
     expect(uploadStatusText(item({ status: "stopped" }))).toBe("Stopped");
-    expect(uploadStatusText(item({ status: "sending", paused: true }))).toBe(
-      "Sign in again to keep uploading",
-    );
   });
 
   it("sums the batch up in one line that never changes with the percent", () => {
@@ -210,6 +211,23 @@ describe("UploadTray (slice M-Q1)", () => {
     fireEvent.click(within(note).getByRole("button", { name: "Open in Photos" }));
     expect(queue.dismissNotice).toHaveBeenCalledWith("n1");
     expect(onOpenPhoto).toHaveBeenCalledWith(42);
+  });
+
+  it("shows one banner while the queue waits, with Try again, and no percent", () => {
+    const { queue } = renderTray(
+      snapshot([item({ status: "sending", progress: 0.42 })], [], "sign_in"),
+    );
+    const banner = screen.getByTestId("upload-tray-held");
+    expect(banner.textContent).toContain("Sign in again to keep uploading");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByTestId("upload-row-status").textContent).not.toContain("42");
+    fireEvent.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(queue.tryAgain).toHaveBeenCalled();
+    cleanup();
+    renderTray(snapshot([item({ status: "sent" })], [], "service_busy"));
+    expect(screen.getByTestId("upload-tray-held").textContent).toContain(
+      "The sign-in service is busy; we'll try again",
+    );
   });
 
   it("isn't there at all when nothing is uploading", () => {

@@ -150,7 +150,10 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
         expect(response).to have_http_status(:service_unavailable)
         expect(response.parsed_body["code"]).to eq("staff_auth_unavailable")
       end
-      expect(Rack::Attack.cache.store.read("#{Rack::Attack.cache.prefix}:admin_auth_failures:203.0.113.77")).to be_nil
+      # Not counted: with a limit of 1, a first made-up token is still only "not signed in".
+      allow(ClerkStaffJwtVerifier).to receive(:verify).and_call_original
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
     end
 
     it "doesn't count good sign-ins" do

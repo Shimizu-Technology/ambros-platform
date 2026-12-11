@@ -23,11 +23,19 @@ class ClerkStaffJwtVerifier
   # A token naming a key we don't have asks for a fresh key set, but not more than once a
   # minute: otherwise anyone could make the API call Clerk on every request with a made-up `kid`.
   JWKS_MIN_REFRESH_INTERVAL = 60
+  # During a Clerk outage the last good key set keeps working for up to an hour (keys rotate
+  # rarely), and after a failed fetch nobody tries again for 30 seconds: requests meanwhile
+  # don't each wait on a blocking call to a service that's down.
+  JWKS_STALE_MAX = 3600
+  JWKS_FAILURE_COOLDOWN = 30
+  FETCH_ERRORS = [ JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET,
+                   Errno::EHOSTUNREACH, OpenSSL::SSL::SSLError, EOFError, JwksUnavailableError ].freeze
   ALLOWED_ALGORITHMS = %w[RS256].freeze
 
   @mutex = Mutex.new
   @cached_jwks = nil
   @cached_at = nil
+  @failed_at = nil
   @custom_jwks_loader = nil
 
   class << self
@@ -37,6 +45,7 @@ class ClerkStaffJwtVerifier
       @mutex.synchronize do
         @cached_jwks = nil
         @cached_at = nil
+        @failed_at = nil
       end
     end
 
@@ -107,24 +116,43 @@ class ClerkStaffJwtVerifier
         cache_valid = age && age < JWKS_CACHE_TTL && (!force_refresh || age < JWKS_MIN_REFRESH_INTERVAL)
         return @cached_jwks if cache_valid
 
-        uri = URI.parse(jwks_url)
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = (uri.scheme == "https")
-        http.open_timeout = 3
-        http.read_timeout = 5
+        # A fetch just failed: fail fast (or keep the last good keys) instead of calling again.
+        if @failed_at && Time.current - @failed_at < JWKS_FAILURE_COOLDOWN
+          return @cached_jwks if stale_keys_usable?
 
-        response = http.get(uri.request_uri)
-        unless response.is_a?(Net::HTTPSuccess)
-          raise JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP #{response.code})"
+          raise JwksUnavailableError, "Clerk JWKS unavailable (cooling down after a failed fetch)"
         end
 
-        @cached_jwks = JWT::JWK::Set.new(JSON.parse(response.body))
+        begin
+          fetched = fetch_remote_jwks(jwks_url)
+        rescue *FETCH_ERRORS => e
+          @failed_at = Time.current
+          return @cached_jwks if stale_keys_usable?
+
+          raise e.is_a?(JwksUnavailableError) ? e : JwksUnavailableError.new("Unable to verify Clerk JWKS: #{e.message}")
+        end
+        @failed_at = nil
+        @cached_jwks = fetched
         @cached_at = Time.current
         @cached_jwks
       end
-    rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET,
-           Errno::EHOSTUNREACH, OpenSSL::SSL::SSLError, EOFError => e
-      raise JwksUnavailableError, "Unable to verify Clerk JWKS: #{e.message}"
+    end
+
+    def stale_keys_usable?
+      @cached_jwks && @cached_at && (Time.current - @cached_at) < JWKS_STALE_MAX
+    end
+
+    def fetch_remote_jwks(jwks_url)
+      uri = URI.parse(jwks_url)
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = (uri.scheme == "https")
+      http.open_timeout = 3
+      http.read_timeout = 5
+
+      response = http.get(uri.request_uri)
+      raise JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP #{response.code})" unless response.is_a?(Net::HTTPSuccess)
+
+      JWT::JWK::Set.new(JSON.parse(response.body))
     end
 
     def validate_lane!(payload)

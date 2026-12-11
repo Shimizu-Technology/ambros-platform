@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, ImageOff, X } from "lucide-react";
 import {
   canStop,
   isFinished,
+  HOLD_TEXT,
   type UploadItem,
   type UploadQueue,
   type UploadQueueSnapshot,
@@ -12,7 +13,6 @@ import { cx } from "../ui/cx";
 
 /** One photo's state in plain words (the percent is shown beside it, never announced). */
 export function uploadStatusText(item: UploadItem): string {
-  if (item.paused && !isFinished(item.status)) return "Sign in again to keep uploading";
   switch (item.status) {
     case "waiting":
       return "Waiting";
@@ -93,7 +93,7 @@ export interface UploadTrayProps {
  */
 export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }: UploadTrayProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const { items, notices } = snapshot;
+  const { items, notices, held } = snapshot;
   if (items.length === 0 && notices.length === 0) return null;
   const busy = items.some((item) => !isFinished(item.status));
   // "Answer questions" once per batch, on its first photo still waiting for answers.
@@ -140,6 +140,23 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
           />
         )}
       </div>
+
+      {held && (
+        <div
+          role="status"
+          data-testid="upload-tray-held"
+          className="flex flex-wrap items-center gap-2 border-t border-amber-200 bg-amber-50 px-4 py-2 text-[15px] text-amber-950"
+        >
+          <span className="min-w-0 flex-1 basis-40">{HOLD_TEXT[held]}</span>
+          <Button
+            variant="secondary"
+            onClick={() => queue.tryAgain()}
+            data-testid="upload-tray-try-again"
+          >
+            Try again
+          </Button>
+        </div>
+      )}
 
       {!collapsed && (
         <div className="max-h-[45vh] overflow-y-auto overscroll-contain border-t border-hairline sm:max-h-[60vh]">
@@ -216,14 +233,12 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
                       data-testid="upload-row-status"
                     >
                       {uploadStatusText(item)}
-                      {item.status === "sending" && (
+                      {item.status === "sending" && !held && (
                         <span aria-hidden="true"> {Math.round(item.progress * 100)}%</span>
                       )}
-                      {item.message && item.status !== "stopped" && !item.paused
-                        ? `: ${item.message}`
-                        : ""}
+                      {item.message && item.status !== "stopped" ? `: ${item.message}` : ""}
                     </p>
-                    {item.status === "sending" && (
+                    {item.status === "sending" && !held && (
                       <div
                         role="progressbar"
                         aria-label={`Sending ${item.name}`}
@@ -258,8 +273,7 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
                         </Button>
                       )}
                       {((item.status === "failed" && item.retryable) ||
-                        item.status === "stopped" ||
-                        (item.paused && !isFinished(item.status))) && (
+                        item.status === "stopped") && (
                         <Button
                           variant="secondary"
                           onClick={() => queue.retry(item.key)}

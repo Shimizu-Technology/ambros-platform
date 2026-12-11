@@ -114,7 +114,13 @@ function inWorker(file: File, contentType: string, timeoutMs: number): Promise<O
     current.addEventListener("message", onMessage);
     current.addEventListener("error", onError);
     const request: ShrinkRequest = { id, file, contentType };
-    current.postMessage(request);
+    try {
+      current.postMessage(request);
+    } catch (error) {
+      // The photo couldn't even be handed over: nothing is left waiting, and it goes as chosen.
+      cleanup();
+      reject(error);
+    }
   });
 }
 

@@ -74,9 +74,19 @@ export interface UploadItem {
   photo: LibraryPhoto | null;
   /** The form that started it took the finished photo (so no "ready" note is needed). */
   claimed: boolean;
-  /** Held because the sign-in ran out: it carries on once a request works again. */
-  paused: boolean;
 }
+
+/**
+ * Why the whole queue is waiting, if it is: the sign-in ran out (401), or Clerk can't be reached
+ * to check sign-ins (503 `staff_auth_unavailable`). One banner says so for every photo.
+ */
+export type UploadHold = "sign_in" | "service_busy";
+
+/** The tray's one banner while the queue is held. */
+export const HOLD_TEXT: Record<UploadHold, string> = {
+  sign_in: "Sign in again to keep uploading",
+  service_busy: "The sign-in service is busy; we'll try again",
+};
 
 export interface UploadBatch {
   id: string;
@@ -100,6 +110,8 @@ export interface UploadQueueSnapshot {
   items: UploadItem[];
   batches: Record<string, UploadBatch>;
   notices: UploadNotice[];
+  /** The queue is waiting (nothing new starts) until a try again works. */
+  held: UploadHold | null;
 }
 
 /**
@@ -148,10 +160,17 @@ const MIN_ANSWER_WINDOW_MS = 5 * 60_000;
 /** Times a photo is sent again on its own (the stored file expired or went missing). */
 const MAX_RESENDS = 2;
 
-export const SIGN_IN_AGAIN_MESSAGE = "Sign in again to keep uploading.";
-/** After a 401, the first try again waits this long, then twice as long each time (up to 2 min). */
-const AUTH_PROBE_MS = 15_000;
-const AUTH_PROBE_MAX_MS = 120_000;
+/** After a hold, the first try again waits this long, then twice as long each time (up to 2 min). */
+export const HOLD_RETRY_MS = 15_000;
+const HOLD_RETRY_MAX_MS = 120_000;
+
+/** The hold a refusal means, if any: an expired sign-in, or sign-ins that can't be checked. */
+function holdFor(error: unknown): UploadHold | null {
+  if (!(error instanceof AdminApiError)) return null;
+  if (error.status === 401) return "sign_in";
+  if (error.status === 503 && error.code === "staff_auth_unavailable") return "service_busy";
+  return null;
+}
 
 export const STOPPED_MESSAGE = "Stopped. Nothing was saved.";
 export const SEND_FAILED_MESSAGE =
@@ -222,23 +241,26 @@ export class UploadQueue {
   private notices: UploadNotice[] = [];
   private watchers = new Map<string, Set<UploadWatcher>>();
   private listeners = new Set<() => void>();
-  private snapshot: UploadQueueSnapshot = { items: [], batches: {}, notices: [] };
+  private snapshot: UploadQueueSnapshot = { items: [], batches: {}, notices: [], held: null };
   private shrinking = false;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private polling = false;
-  private paused = false;
   private pollDelay: number;
   private counter = 0;
   /** Bumped by dispose(): work started before it never touches the queue again. */
   private generation = 0;
   /**
-   * Whether the sign-in works (a circuit breaker for 401s). Until a request has worked, and again
-   * after a 401, one request goes at a time, so a batch on an expired sign-in sends one doomed
-   * request, not thirty. "blocked" sends nothing until the next try (or Retry).
+   * The queue's one hold (see UploadHold): while it's set, nothing new starts and nothing is
+   * polled; requests already out finish or fail as usual. One timer (or "Try again") clears it.
    */
-  private auth: "unknown" | "ok" | "blocked" = "unknown";
-  private authProbeTimer: ReturnType<typeof setTimeout> | null = null;
-  private authProbeMs = AUTH_PROBE_MS;
+  private held: UploadHold | null = null;
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  private holdMs = HOLD_RETRY_MS;
+  /**
+   * A request has worked since the queue started or last came out of a hold. Until then one
+   * request goes at a time, so a batch on an expired sign-in sends one doomed request, not thirty.
+   */
+  private trusted = false;
 
   constructor(api: AdminApiClient, options: UploadQueueOptions = {}) {
     this.api = api;
@@ -279,10 +301,11 @@ export class UploadQueue {
     this.watchers.clear();
     if (this.pollTimer !== null) clearTimeout(this.pollTimer);
     this.pollTimer = null;
-    if (this.authProbeTimer !== null) clearTimeout(this.authProbeTimer);
-    this.authProbeTimer = null;
-    this.auth = "unknown";
-    this.authProbeMs = AUTH_PROBE_MS;
+    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.held = null;
+    this.holdMs = HOLD_RETRY_MS;
+    this.trusted = false;
     this.polling = false;
     this.shrinking = false;
     this.pollDelay = this.pollMs;
@@ -324,10 +347,10 @@ export class UploadQueue {
         keepInPhotos: item.keepInPhotos,
         photo: item.photo,
         claimed: item.claimed,
-        paused: item.paused,
       })),
       batches,
       notices: [...this.notices],
+      held: this.held,
     };
     this.listeners.forEach((listener) => listener());
   }
@@ -436,7 +459,6 @@ export class UploadQueue {
         keepInPhotos: false,
         photo: null,
         claimed: false,
-        paused: false,
         api: this.api,
         file,
         contentType: checked.contentType,
@@ -492,29 +514,31 @@ export class UploadQueue {
     if (batch && batch.answered) this.checkBatchDone(batch);
   }
 
-  /** Tries a failed or stopped photo again: its answers again, or the whole send. */
+  /**
+   * Tries a photo again: a failed or stopped one (its answers again, or the whole send), or one the
+   * server is getting ready (asks about it now). It works whatever the hold, and it's also a "try
+   * again" for the hold itself.
+   */
   retry(key: string) {
     const item = this.items.find((i) => i.key === key);
-    if (item?.paused && this.auth === "blocked") {
-      this.auth = "unknown";
-      this.pump();
+    if (!item) return;
+    if (item.status === "processing") {
+      this.tryAgain();
+      this.startPolling(true);
       return;
     }
-    if (!item || !((item.status === "failed" && item.retryable) || item.status === "stopped")) {
-      return;
-    }
+    if (!((item.status === "failed" && item.retryable) || item.status === "stopped")) return;
     const batch = this.batchOf(item);
     if (batch) batch.noticed = false;
     item.resends = 0;
-    // Staff signed in again and pressed Retry: one request tries the sign-in.
-    if (this.auth === "blocked") this.auth = "unknown";
     if (item.uploadId && this.storedStillTaken(item)) {
       this.update(item, { status: "sent", message: null, progress: 1 });
-      void this.finalize(item);
+    } else if (item.file || item.sendFile) {
+      this.update(item, { status: "waiting", message: null, progress: 0, uploadId: null });
+    } else {
       return;
     }
-    if (!item.file && !item.sendFile) return;
-    this.update(item, { status: "waiting", message: null, progress: 0, uploadId: null });
+    this.tryAgain();
     this.pump();
   }
 
@@ -526,7 +550,7 @@ export class UploadQueue {
     this.update(item, { keepInPhotos: true, message: null });
     if (item.uploadId && this.storedStillTaken(item)) {
       this.update(item, { status: "sent" });
-      void this.finalize(item);
+      this.pump();
     } else if (item.file || item.sendFile) {
       this.update(item, { status: "waiting", uploadId: null, progress: 0 });
       this.pump();
@@ -554,9 +578,6 @@ export class UploadQueue {
       item.keepInPhotos = given.keepInPhotos;
     }
     this.emit();
-    for (const item of this.items) {
-      if (item.batchId === batchId && item.status === "sent") void this.finalize(item);
-    }
     this.pump();
     this.checkBatchDone(batch);
   }
@@ -605,16 +626,17 @@ export class UploadQueue {
       );
       if (next) void this.shrink(next);
     }
-    if (this.auth === "blocked") return;
-    // Until the sign-in is known to work, one request at a time.
-    const limit = this.auth === "ok" ? this.sendAtOnce : 1;
+    // Held: nothing new starts (photos added meanwhile wait under the tray's banner).
+    if (this.held) return;
+    // Until a request has worked (at the start, and after a hold), one at a time.
+    const limit = this.trusted ? this.sendAtOnce : 1;
     let inFlight = this.items.filter(
       (item) => item.status === "sending" || item.status === "finishing",
     ).length;
-    // Answers waiting on a held sign-in go first: the file is already stored.
+    // Answers first: their photos are already stored.
     for (const item of this.items) {
       if (inFlight >= limit) return;
-      if (item.status !== "sent" || !item.answers || !item.paused) continue;
+      if (item.status !== "sent" || !item.answers) continue;
       inFlight += 1;
       void this.finalize(item);
     }
@@ -627,48 +649,43 @@ export class UploadQueue {
     }
   }
 
-  /** A request worked: the sign-in is fine, and anything held carries on. */
-  private authWorked() {
-    if (this.authProbeTimer !== null) clearTimeout(this.authProbeTimer);
-    this.authProbeTimer = null;
-    this.authProbeMs = AUTH_PROBE_MS;
-    const was = this.auth;
-    this.auth = "ok";
-    let changed = false;
-    for (const item of this.items) {
-      if (!item.paused) continue;
-      item.paused = false;
-      if (item.message === SIGN_IN_AGAIN_MESSAGE) item.message = null;
-      changed = true;
-    }
-    if (changed) this.emit();
-    if (was !== "ok") this.pump();
+  /** A request worked: the sign-in is fine, and the normal number go at once again. */
+  private worked() {
+    this.holdMs = HOLD_RETRY_MS;
+    if (this.trusted) return;
+    this.trusted = true;
+    this.pump();
   }
 
   /**
-   * The sign-in ran out (401): this photo goes back to where it was, every photo still to send is
-   * held with "Sign in again to keep uploading", and nothing more is sent until a try works.
+   * Holds the whole queue (an expired sign-in, or sign-ins that can't be checked): nothing new
+   * starts and nothing is polled until the hold's timer, or "Try again", clears it.
    */
-  private authFailed(item: ItemRecord, back: "waiting" | "sent" | "processing") {
-    this.auth = "blocked";
-    item.status = back;
-    item.progress = back === "waiting" ? 0 : item.progress;
-    for (const other of this.items) {
-      if (isFinished(other.status) || other.paused) continue;
-      other.paused = true;
-      if (other.status !== "processing") other.message = SIGN_IN_AGAIN_MESSAGE;
+  private hold(kind: UploadHold) {
+    this.held = kind;
+    this.trusted = false;
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    if (this.holdTimer === null) {
+      const wait = this.holdMs;
+      this.holdMs = Math.min(this.holdMs * 2, HOLD_RETRY_MAX_MS);
+      this.holdTimer = setTimeout(() => {
+        this.holdTimer = null;
+        this.tryAgain();
+      }, wait);
     }
     this.emit();
-    if (this.authProbeTimer === null) {
-      this.authProbeTimer = setTimeout(() => {
-        this.authProbeTimer = null;
-        if (this.auth !== "blocked") return;
-        // One request tries again (a fresh token may be there by now).
-        this.auth = "unknown";
-        this.authProbeMs = Math.min(this.authProbeMs * 2, AUTH_PROBE_MAX_MS);
-        this.pump();
-      }, this.authProbeMs);
-    }
+  }
+
+  /** Clears the hold (its timer, or "Try again"): one request goes, then the rest once it works. */
+  tryAgain() {
+    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    if (!this.held) return;
+    this.held = null;
+    this.emit();
+    this.pump();
+    this.startPolling(true);
   }
 
   private async shrink(item: ItemRecord) {
@@ -723,7 +740,7 @@ export class UploadQueue {
         controller.signal,
       );
       if (!current()) return;
-      this.authWorked();
+      this.worked();
       let shown = 0;
       await api.sendFileToStorage(
         started.upload,
@@ -751,8 +768,8 @@ export class UploadQueue {
         expiresAt: left === null ? null : this.now() + left,
         sentFor: version,
       });
+      // Its answers, if they're in, go from the pump (finally, below).
       this.update(item, { status: "sent", progress: 1 });
-      if (item.answers) void this.finalize(item);
     } catch (error) {
       if (!current()) return;
       item.controller = null;
@@ -762,8 +779,11 @@ export class UploadQueue {
       ) {
         return;
       }
-      if (error instanceof AdminApiError && error.status === 401) {
-        this.authFailed(item, "waiting");
+      const held = holdFor(error);
+      if (held) {
+        // Back where it was: it goes again once the hold clears.
+        this.update(item, { status: "waiting", progress: 0, uploadId: null, message: null });
+        this.hold(held);
         return;
       }
       // A refusal (no permission, a file the API won't take) says why and offers no Retry.
@@ -782,12 +802,7 @@ export class UploadQueue {
   }
 
   private async finalize(item: ItemRecord) {
-    if (item.status !== "sent" || !item.answers || !item.uploadId) return;
-    // The sign-in is out: the answers wait with the photo until a request works again.
-    if (this.auth === "blocked") {
-      if (!item.paused) this.update(item, { paused: true, message: SIGN_IN_AGAIN_MESSAGE });
-      return;
-    }
+    if (item.status !== "sent" || !item.answers || !item.uploadId || this.held) return;
     if (!this.storedStillTaken(item)) {
       // The stored file's time is up, or it was sent for another spot: send it again (a few
       // times at most, so nothing can loop).
@@ -803,7 +818,8 @@ export class UploadQueue {
       }
       item.resends += 1;
       this.update(item, { status: "waiting", uploadId: null, progress: 0 });
-      this.pump();
+      // Next turn: the pump runs again once this call returns, outside its own loop.
+      queueMicrotask(() => this.pump());
       return;
     }
     const answers = item.answers;
@@ -815,13 +831,16 @@ export class UploadQueue {
       });
       if (!this.live(item, generation)) return;
       this.release(item);
-      this.update(item, { status: "processing", photo: answer.media_asset, paused: false });
-      this.authWorked();
+      this.update(item, { status: "processing", photo: answer.media_asset });
+      this.worked();
       this.startPolling(true);
     } catch (error) {
       if (!this.live(item, generation)) return;
-      if (error instanceof AdminApiError && error.status === 401) {
-        this.authFailed(item, "sent");
+      const held = holdFor(error);
+      if (held) {
+        // Its answers go again once the hold clears; the stored file is still good.
+        this.update(item, { status: "sent", message: null });
+        this.hold(held);
         return;
       }
       if (error instanceof AdminApiError && error.code === "slot_conflict") {
@@ -845,7 +864,6 @@ export class UploadQueue {
         if (item.resends < MAX_RESENDS && (item.file || item.sendFile)) {
           item.resends += 1;
           this.update(item, { status: "waiting", uploadId: null, progress: 0 });
-          this.pump();
           return;
         }
       }
@@ -858,26 +876,22 @@ export class UploadQueue {
         retryable,
       });
       this.settle(item);
+    } finally {
+      if (generation === this.generation) this.pump();
     }
   }
 
   // ---- Status --------------------------------------------------------------------------------
 
-  /** Stops asking the server (the tray left the page); `resume` picks up where it left off. */
-  pause() {
-    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
-    this.pollTimer = null;
-    this.paused = true;
-  }
-
+  /** Starts asking about photos the server is getting ready (the tray came on screen). */
   resume() {
-    this.paused = false;
     if (this.items.some((item) => item.status === "processing")) this.startPolling(true);
   }
 
   private startPolling(fresh: boolean) {
     if (fresh) this.pollDelay = this.pollMs;
-    if (this.paused || this.pollTimer !== null || this.polling) return;
+    if (this.held || this.pollTimer !== null || this.polling) return;
+    if (!this.items.some((item) => item.status === "processing")) return;
     this.pollTimer = setTimeout(() => {
       this.pollTimer = null;
       void this.poll();
@@ -901,10 +915,11 @@ export class UploadQueue {
             rows = (await api.getMediaUploads(chunk.map((item) => item.uploadId!))).media_uploads;
           } catch (error) {
             if (generation !== this.generation) return;
-            if (error instanceof AdminApiError && error.status === 401) {
-              // The server still has these photos: hold them until the sign-in works again.
-              this.authFailed(chunk[0]!, "processing");
-              continue;
+            const held = holdFor(error);
+            if (held) {
+              // The server still has these photos: the queue waits until a try again works.
+              this.hold(held);
+              return;
             }
             if (error instanceof AdminApiError && FINAL_POLL_STATUSES.has(error.status)) {
               for (const item of chunk) this.lose(item, plainMessage(error, LOST_MESSAGE));
@@ -913,7 +928,7 @@ export class UploadQueue {
             continue;
           }
           if (generation !== this.generation) return;
-          this.authWorked();
+          this.worked();
           const byId = new Map(
             (Array.isArray(rows) ? rows : [])
               .filter((row) => row?.media_upload?.id)
@@ -934,9 +949,9 @@ export class UploadQueue {
       if (generation === this.generation) this.polling = false;
     }
     if (generation !== this.generation) return;
-    this.pollDelay =
-      this.auth === "blocked" ? this.maxPollMs : nextPollDelay(this.pollDelay, this.maxPollMs);
-    if (this.items.some((item) => item.status === "processing")) this.startPolling(false);
+    if (this.held) return;
+    this.pollDelay = nextPollDelay(this.pollDelay, this.maxPollMs);
+    this.startPolling(false);
   }
 
   private lose(item: ItemRecord, message: string) {

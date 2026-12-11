@@ -35,7 +35,7 @@ export function useUploadQueue(): UploadQueueContextValue | null {
   return useContext(UploadQueueContext);
 }
 
-const EMPTY: UploadQueueSnapshot = { items: [], batches: {}, notices: [] };
+const EMPTY: UploadQueueSnapshot = { items: [], batches: {}, notices: [], held: null };
 const noQueue = () => () => {};
 const emptySnapshot = () => EMPTY;
 
