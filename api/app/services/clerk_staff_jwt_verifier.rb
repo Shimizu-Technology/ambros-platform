@@ -29,7 +29,8 @@ class ClerkStaffJwtVerifier
   JWKS_STALE_MAX = 1800
   JWKS_FAILURE_COOLDOWN = 30
   FETCH_ERRORS = [ JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED, Errno::ECONNRESET,
-                   Errno::EHOSTUNREACH, OpenSSL::SSL::SSLError, EOFError, JwksUnavailableError ].freeze
+                   Errno::EHOSTUNREACH, Errno::ENETUNREACH, OpenSSL::SSL::SSLError, EOFError,
+                   JwksUnavailableError ].freeze
   ALLOWED_ALGORITHMS = %w[RS256].freeze
 
   @mutex = Mutex.new
@@ -117,8 +118,11 @@ class ClerkStaffJwtVerifier
         return @cached_jwks if cache_valid
 
         # A fetch just failed: fail fast (or keep the last good keys) instead of calling again.
+        # A refresh for a key we don't have can't be answered by the old keys: that token may be
+        # a real one signed with a rotated key, so it's "can't check right now" (503), never a
+        # failed sign-in.
         if @failed_at && Time.current - @failed_at < JWKS_FAILURE_COOLDOWN
-          return @cached_jwks if stale_keys_usable?
+          return @cached_jwks if stale_keys_usable? && !force_refresh
 
           raise JwksUnavailableError, "Clerk JWKS unavailable (cooling down after a failed fetch)"
         end
@@ -127,7 +131,7 @@ class ClerkStaffJwtVerifier
           fetched = fetch_remote_jwks(jwks_url)
         rescue *FETCH_ERRORS => e
           @failed_at = Time.current
-          return @cached_jwks if stale_keys_usable?
+          return @cached_jwks if stale_keys_usable? && !force_refresh
 
           raise e.is_a?(JwksUnavailableError) ? e : JwksUnavailableError.new("Unable to verify Clerk JWKS: #{e.message}")
         end

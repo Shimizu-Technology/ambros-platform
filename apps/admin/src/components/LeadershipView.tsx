@@ -261,7 +261,7 @@ export function LeadershipView({ api, me }: LeadershipViewProps) {
             </p>
           ) : null}
         </div>
-        <PhotoSaveHoldNote holding={photoHold.holding} />
+        <PhotoSaveHoldNote reason={photoHold.reason} />
         <Button
           type="submit"
           variant="primary"

@@ -538,7 +538,7 @@ export function PromotionsView({ api, canManage }: PromotionsViewProps) {
                   Cancel
                 </button>
               ) : null}
-              <PhotoSaveHoldNote holding={photoHold.holding} />
+              <PhotoSaveHoldNote reason={photoHold.reason} />
               <button
                 type="submit"
                 disabled={saving || photoHold.holding}

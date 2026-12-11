@@ -407,7 +407,7 @@ function SiteSettingsViewBody({ api, canEdit = true }: SiteSettingsViewProps) {
       {canEdit && (
         // Action bar + reserved-height status slot below so buttons never shift (UI-07)
         <div className="space-y-3">
-          <PhotoSaveHoldNote holding={photoHold.holding} />
+          <PhotoSaveHoldNote reason={photoHold.reason} />
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"

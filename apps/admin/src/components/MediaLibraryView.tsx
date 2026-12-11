@@ -54,6 +54,8 @@ export interface MediaLibraryViewProps {
   searchDelayMs?: number;
   /** A photo to open, from the upload tray's "Open in Photos" (null: just the screen). */
   openPhotoRequest?: { id: number | null; nonce: number } | null;
+  /** The request was acted on: the shell forgets it, so it isn't acted on again later. */
+  onPhotoRequestHandled?: () => void;
 }
 
 function FilterSwitch({
@@ -100,6 +102,7 @@ export function MediaLibraryView({
   onNavigate,
   searchDelayMs = 300,
   openPhotoRequest = null,
+  onPhotoRequestHandled,
 }: MediaLibraryViewProps) {
   const [words, setWords] = useState("");
   const [q, setQ] = useState("");
@@ -118,7 +121,9 @@ export function MediaLibraryView({
   const [toast, setToast] = useState<{ message: string; nonce: number } | null>(null);
 
   const [openId, setOpenId] = useState<number | null>(initialPhotoId);
-  const [detailReload, setDetailReload] = useState(0);
+  // A photo just made ready (or refused) by the tray: the open panel refreshes its picture
+  // and status, never the answers being edited.
+  const [detailImageRefresh, setDetailImageRefresh] = useState(0);
   const uploads = useUploadQueue();
   const uploadSnapshot = useUploadSnapshot(uploads?.queue);
   const requestRef = useRef(0);
@@ -182,20 +187,24 @@ export function MediaLibraryView({
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const filtered =
     q !== "" || status !== "current" || place !== "" || showsAlcohol || waitingOnSupplier || mine;
-  // The tray's "Open in Photos" (this screen may already be on view).
+  // The tray's "Open in Photos" (this screen may already be on view): acted on once.
   const requestNonce = openPhotoRequest?.nonce ?? null;
+  const handledRef = useRef(onPhotoRequestHandled);
+  handledRef.current = onPhotoRequestHandled;
   useEffect(() => {
+    if (requestNonce === null) return;
     if (openPhotoRequest?.id) setOpenId(openPhotoRequest.id);
+    handledRef.current?.();
     // Each request once, by its nonce.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestNonce]);
 
-  // Photos uploading in the tray: the list follows each one the server takes or finishes, and the
-  // detail panel reloads when it shows a photo that just changed (never another one, so edits to
-  // it aren't wiped).
+  // Photos uploading in the tray, followed per upload (not per photo: a replacement keeps the
+  // photo's id): the list refreshes on each change, and the open panel refreshes its picture and
+  // status when its photo is made ready or refused.
   const uploadStates = uploadSnapshot.items
     .filter((item) => item.photo)
-    .map((item) => `${item.photo!.id}:${item.status}`)
+    .map((item) => `${item.key}:${item.photo!.id}:${item.status}`)
     .join(",");
   const seenUploads = useRef(uploadStates);
   const openIdRef = useRef(openId);
@@ -208,9 +217,14 @@ export function MediaLibraryView({
     const changed = uploadStates.split(",").filter((entry) => entry && !before.has(entry));
     if (changed.length === 0) return;
     void load();
-    if (changed.some((entry) => entry === `${openIdRef.current}:ready`)) {
-      setDetailReload((n) => n + 1);
-    }
+    const touchesOpen = changed.some((entry) => {
+      const [, photoId, status] = entry.split(":");
+      return (
+        Number(photoId) === openIdRef.current &&
+        (status === "ready" || status === "failed" || status === "conflict")
+      );
+    });
+    if (touchesOpen) setDetailImageRefresh((n) => n + 1);
   }, [uploadStates, load]);
 
   function addPhotos() {
@@ -434,7 +448,7 @@ export function MediaLibraryView({
             me={me}
             photoId={openId}
             access={access}
-            reloadKey={detailReload}
+            imageRefreshKey={detailImageRefresh}
             onClose={() => setOpenId(null)}
             onChanged={(message) => {
               say(message);

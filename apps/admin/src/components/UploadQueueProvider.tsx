@@ -63,8 +63,11 @@ export const LEAVE_WHILE_UPLOADING =
 
 export interface UploadQueueProviderProps {
   api: AdminApiClient;
-  /** Opens a photo in Photos (or the Photos screen when null). */
-  onOpenPhoto: (photoId: number | null) => void;
+  /**
+   * Opens a photo in Photos (or the Photos screen when null); `then` runs only if the move to
+   * Photos goes ahead (staff may choose to stay on unsaved changes).
+   */
+  onOpenPhoto: (photoId: number | null, then?: () => void) => void;
   children?: ReactNode;
   /** Tests make these fast, or skip the shrinking. */
   pollMs?: number;
@@ -109,11 +112,16 @@ export function UploadQueueProvider({
   const dialogRef = useRef<string | null>(null);
   dialogRef.current = dialogBatch;
 
-  const show = useCallback((batchId: string) => {
-    setShownBatch(batchId);
-    setDialogBatch(batchId);
-    setOpenCount((count) => count + 1);
-  }, []);
+  const show = useCallback(
+    (batchId: string) => {
+      // The dialog owns its batch while it's open, even with no photos in it yet.
+      queue.setOpenBatch(batchId);
+      setShownBatch(batchId);
+      setDialogBatch(batchId);
+      setOpenCount((count) => count + 1);
+    },
+    [queue],
+  );
 
   const openUploader = useCallback(
     (request: UploadRequest) => {
@@ -136,7 +144,9 @@ export function UploadQueueProvider({
   const closeDialog = useCallback(() => {
     const batchId = dialogRef.current;
     setDialogBatch(null);
-    // A dialog closed before any photo was chosen leaves nothing behind.
+    // A dialog closed before any photo was chosen leaves nothing behind (nor does any other
+    // batch left with no photos).
+    queue.setOpenBatch(null);
     if (batchId) queue.dropBatchIfEmpty(batchId);
   }, [queue]);
 

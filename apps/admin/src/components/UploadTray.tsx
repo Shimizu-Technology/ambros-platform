@@ -33,6 +33,8 @@ export function uploadStatusText(item: UploadItem): string {
       return item.retryable ? "Didn't upload" : "Couldn't be used";
     case "stopped":
       return "Stopped";
+    case "unknown":
+      return "We couldn't check this photo";
   }
 }
 
@@ -76,8 +78,8 @@ export function traySummary(items: UploadItem[]): string {
 export interface UploadTrayProps {
   queue: UploadQueue;
   snapshot: UploadQueueSnapshot;
-  /** Opens a photo in Photos (or the Photos screen when null). */
-  onOpenPhoto: (photoId: number | null) => void;
+  /** Opens a photo in Photos (or the Photos screen when null); `then` runs once it does. */
+  onOpenPhoto: (photoId: number | null, then?: () => void) => void;
   /** Opens the questions again for photos still waiting for their answers. */
   onAnswer: (batchId: string) => void;
   /** Whether the questions can still be opened for this batch. */
@@ -170,10 +172,10 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
               <span className="min-w-0 flex-1 basis-40">{notice.text}</span>
               <Button
                 variant="secondary"
-                onClick={() => {
-                  queue.dismissNotice(notice.id);
-                  onOpenPhoto(notice.photoId);
-                }}
+                onClick={() =>
+                  // The note goes only if Photos actually opens (staff may stay on unsaved work).
+                  onOpenPhoto(notice.photoId, () => queue.dismissNotice(notice.id))
+                }
                 data-testid="upload-tray-open-photos"
               >
                 Open in Photos
@@ -203,6 +205,9 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
                 >
                   {thumb ? (
                     <img
+                      // A new picture is a new element, so a preview that failed to load never
+                      // hides the server's thumbnail that replaces it.
+                      key={thumb}
                       src={thumb}
                       alt=""
                       className="mt-1 h-11 w-11 shrink-0 rounded-sm bg-neutral-100 object-cover"
@@ -273,7 +278,8 @@ export function UploadTray({ queue, snapshot, onOpenPhoto, onAnswer, canAnswer }
                         </Button>
                       )}
                       {((item.status === "failed" && item.retryable) ||
-                        item.status === "stopped") && (
+                        item.status === "stopped" ||
+                        item.status === "unknown") && (
                         <Button
                           variant="secondary"
                           onClick={() => queue.retry(item.key)}

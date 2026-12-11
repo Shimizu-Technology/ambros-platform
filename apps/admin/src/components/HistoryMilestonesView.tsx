@@ -289,7 +289,7 @@ function MilestoneEditorForm({
           >
             Cancel
           </button>
-          <PhotoSaveHoldNote holding={photoHold.holding} />
+          <PhotoSaveHoldNote reason={photoHold.reason} />
           <button
             type="submit"
             disabled={saving || waiting || photoHold.holding}

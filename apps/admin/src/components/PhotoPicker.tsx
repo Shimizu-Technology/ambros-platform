@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import type { PhotoAnswers } from "../lib/mediaAnswers";
-import { isFinished } from "../lib/uploadQueue";
+import type { PhotoHoldReason } from "../lib/photoSaveHold";
+import { isFinished, type UploadItem } from "../lib/uploadQueue";
 import type {
   MediaLibraryAccess,
   MediaSlotKey,
@@ -49,6 +50,41 @@ function uploadPresetFor(
   if (EITHER_SITE_SLOTS.has(slot)) return { answers, siteDecided: false };
   answers.site = CURRENT_GUAM_SLOTS.has(slot) ? "current" : "ambros";
   return { answers, siteDecided: true };
+}
+
+/** How long a new photo's check against the spot may take before it offers "Check again". */
+export const NEW_PHOTO_CHECK_TIMEOUT_MS = 15_000;
+
+/** The answer, or a rejection once `ms` have gone by. */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** What went wrong with a new photo, and what can be done about it, in plain words. */
+function newPhotoFailureText(item: UploadItem): string {
+  const why = item.message ? `: ${item.message}` : ".";
+  if (item.status === "conflict") {
+    return `Your new photo can't go here${why} You can save it to Photos only from the uploads box at the bottom of the screen.`;
+  }
+  if (item.status === "unknown") {
+    return "We couldn't check your new photo. Retry it in the uploads box at the bottom of the screen.";
+  }
+  if (item.retryable) {
+    return `Your new photo didn't upload${why} Retry it in the uploads box at the bottom of the screen.`;
+  }
+  return `Your new photo couldn't be used${why} Choose another file.`;
 }
 
 /** The spot a photo is for, as text: a change of slot, island or brand is a different spot. */
@@ -255,7 +291,7 @@ export function PhotoPickerDialog({
   }
 
   /** Checks a new photo against this spot: chosen if it fits, explained if not. */
-  async function checkUpload(id: number, alt: string) {
+  async function checkUpload(id: number, alt: string, uploadKey?: string) {
     const session = sessionRef.current;
     setCheckingUpload(true);
     setUncheckedUpload(null);
@@ -265,6 +301,7 @@ export function PhotoPickerDialog({
     if (!next) {
       // No answer is not a "no": keep the photo so the check can run again.
       setUncheckedUpload({ id, alt });
+      if (uploadKey) uploads?.queue.unclaim(uploadKey);
       return;
     }
     const option = next.options.find((o) => o.id === id) ?? null;
@@ -273,6 +310,8 @@ export function PhotoPickerDialog({
       return;
     }
     setUploadNote({ alt, reasons: option?.reasons ?? [] });
+    // Not used here: the tray offers it in Photos.
+    if (uploadKey) uploads?.queue.unclaim(uploadKey);
   }
 
   /** Opens the upload questions for this slot; the photo uploads in the tray. */
@@ -300,6 +339,8 @@ export function PhotoPickerDialog({
           },
       // Answering later: the picker steps aside so the tray at the bottom can be reached.
       onAnswerLater: handOff ? undefined : () => onCloseRef.current(),
+      // Keyboard focus goes back to the field's button when the questions close.
+      returnFocusRef,
     });
     // The field takes over now; the picker closes and the questions are the only sheet.
     handOff?.(batchId);
@@ -315,12 +356,13 @@ export function PhotoPickerDialog({
       // The picker closed, another photo was chosen, or the spot changed meanwhile.
       if (session !== sessionRef.current || spot !== spotRef.current) return false;
       setPendingUpload(null);
-      // Staff chose "Save to Photos only": never put it here, even if it would fit now.
+      // Staff chose "Save to Photos only": never put it here, even if it would fit now (and the
+      // tray offers it in Photos).
       if (item.keepInPhotos) {
         setUploadNote({ alt: photo.alt_text, reasons: [], keptInPhotos: true });
-        return true;
+        return false;
       }
-      void checkUpload(photo.id, photo.alt_text);
+      void checkUpload(photo.id, photo.alt_text, item.key);
       return true;
     });
     // checkUpload reads the latest list through refs and state setters.
@@ -413,12 +455,14 @@ export function PhotoPickerDialog({
             Your new photo is uploading. It's chosen here when it's ready.
           </p>
         )}
-        {pendingItem && (pendingItem.status === "failed" || pendingItem.status === "conflict") && (
-          <InlineStatus tone="error" data-testid="photo-picker-upload-failed">
-            Your new photo didn't upload{pendingItem.message ? `: ${pendingItem.message}` : "."} The
-            uploads box at the bottom of the screen can try again.
-          </InlineStatus>
-        )}
+        {pendingItem &&
+          (pendingItem.status === "failed" ||
+            pendingItem.status === "conflict" ||
+            pendingItem.status === "unknown") && (
+            <InlineStatus tone="error" data-testid="photo-picker-upload-failed">
+              {newPhotoFailureText(pendingItem)}
+            </InlineStatus>
+          )}
         {checkingUpload && (
           <p
             className="text-[15px] text-neutral-600"
@@ -614,7 +658,7 @@ export interface PhotoPickerProps extends PhotoPickerTarget {
    * True while a photo is being checked against a changed rule (or that check failed), so the
    * form can hold Save until it knows whether the photo still fits.
    */
-  onCheckingChange?: (checking: boolean) => void;
+  onCheckingChange?: (checking: boolean, reason?: PhotoHoldReason) => void;
   /**
    * Which record the form is editing (an event's id, or "new"). Islands and brands are told apart
    * by `branchId` and `brandId` already. A new record is never a rule change: only the slot or the
@@ -691,7 +735,9 @@ export function PhotoPicker({
     keptInPhotos?: boolean;
   } | null>(null);
   const [newPhotoCheck, setNewPhotoCheck] = useState<
-    { state: "checking" } | { state: "failed"; id: number; alt: string } | null
+    | { state: "checking"; uploadKey?: string }
+    | { state: "failed"; id: number; alt: string; uploadKey?: string }
+    | null
   >(null);
   // Bumped whenever the field's photo changes another way: a new photo's late check never lands.
   const newPhotoTicketRef = useRef(0);
@@ -725,13 +771,22 @@ export function PhotoPicker({
     [],
   );
   // Save waits while the photo is checked against a new rule, and while a new photo uploads.
-  const holdSave = ruleCheck !== "idle" || pendingActive || newPhotoCheck?.state === "checking";
+  const holdReason: PhotoHoldReason | null =
+    pendingActive && pendingItem && !pendingItem.answered
+      ? "answers"
+      : pendingActive
+        ? "uploading"
+        : ruleCheck !== "idle" || newPhotoCheck?.state === "checking"
+          ? "checking"
+          : null;
+  const holdSave = holdReason !== null;
   // Told in the same commit as the change: the form's Save is let go in the render that shows the
   // new photo, never one frame later (a passive effect left Save held for a moment after the
   // photo filled in, which CI caught).
   useLayoutEffect(() => {
-    onCheckingRef.current?.(holdSave);
-  }, [holdSave]);
+    if (holdReason) onCheckingRef.current?.(true, holdReason);
+    else onCheckingRef.current?.(false);
+  }, [holdSave, holdReason]);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -867,11 +922,13 @@ export function PhotoPicker({
         return false;
       }
       setPending(null);
+      // Kept in Photos only: not added here, so the tray offers it in Photos.
       if (item.keepInPhotos) {
         setNewPhotoNote({ alt: photo.alt_text, reasons: [], keptInPhotos: true });
-        return true;
+        return false;
       }
-      void checkNewPhoto(photo.id, photo.alt_text);
+      // Taken for now; given back to the tray if the check turns it down.
+      void checkNewPhoto(photo.id, photo.alt_text, item.key);
       return true;
     });
     // checkNewPhoto reads the latest props through refs and state setters.
@@ -885,15 +942,23 @@ export function PhotoPicker({
     if (pending && (pendingBatchGone || pendingItem?.status === "stopped")) setPending(null);
   }, [pending, pendingItem, pendingBatchGone]);
 
-  async function checkNewPhoto(id: number, alt: string) {
+  async function checkNewPhoto(id: number, alt: string, uploadKey?: string) {
     const ticket = ++newPhotoTicketRef.current;
     setNewPhotoNote(null);
-    setNewPhotoCheck({ state: "checking" });
+    setNewPhotoCheck({ state: "checking", uploadKey });
+    // Turned down (or not checked): the tray offers the photo in Photos instead.
+    const giveBack = () => {
+      if (uploadKey) uploads?.queue.unclaim(uploadKey);
+    };
     // The field as the check starts: the photo goes in only if it's still the same afterwards.
     const before = latestRef.current;
     const valueBefore = valueRef.current;
     try {
-      const answer = await api.getPhotoPicker(query(before.slot, before.target, id));
+      // A check that never answers doesn't hold Save forever: it becomes "Check again".
+      const answer = await withDeadline(
+        api.getPhotoPicker(query(before.slot, before.target, id)),
+        NEW_PHOTO_CHECK_TIMEOUT_MS,
+      );
       if (ticket !== newPhotoTicketRef.current) return;
       const after = latestRef.current;
       if (
@@ -902,6 +967,7 @@ export function PhotoPicker({
         valueRef.current !== valueBefore
       ) {
         setNewPhotoCheck(null);
+        giveBack();
         return;
       }
       setNewPhotoCheck(null);
@@ -912,10 +978,13 @@ export function PhotoPicker({
         return;
       }
       setNewPhotoNote({ alt, reasons: option?.reasons ?? [] });
+      giveBack();
     } catch {
       if (ticket !== newPhotoTicketRef.current) return;
-      // No answer is not a "no": keep the photo so the check can run again.
-      setNewPhotoCheck({ state: "failed", id, alt });
+      // No answer is not a "no": keep the photo so the check can run again (the tray offers it
+      // in Photos meanwhile).
+      setNewPhotoCheck({ state: "failed", id, alt, uploadKey });
+      giveBack();
     }
   }
 
@@ -1126,13 +1195,14 @@ export function PhotoPicker({
           )}
         </div>
       )}
-      {pendingItem && (pendingItem.status === "failed" || pendingItem.status === "conflict") && (
-        <InlineStatus tone="error" data-testid={`${testId}-upload-failed`}>
-          Your new photo didn't upload
-          {pendingItem.message ? `: ${pendingItem.message}` : "."} The uploads box at the bottom of
-          the screen can try again.
-        </InlineStatus>
-      )}
+      {pendingItem &&
+        (pendingItem.status === "failed" ||
+          pendingItem.status === "conflict" ||
+          pendingItem.status === "unknown") && (
+          <InlineStatus tone="error" data-testid={`${testId}-upload-failed`}>
+            {newPhotoFailureText(pendingItem)}
+          </InlineStatus>
+        )}
       {newPhotoCheck?.state === "checking" && (
         <p
           className="text-sm text-neutral-600"
@@ -1149,7 +1219,9 @@ export function PhotoPicker({
           action={
             <Button
               variant="secondary"
-              onClick={() => void checkNewPhoto(newPhotoCheck.id, newPhotoCheck.alt)}
+              onClick={() =>
+                void checkNewPhoto(newPhotoCheck.id, newPhotoCheck.alt, newPhotoCheck.uploadKey)
+              }
             >
               Check again
             </Button>

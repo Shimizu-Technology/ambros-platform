@@ -159,11 +159,23 @@ export function AdminShell({
   const askingRef = useRef(false);
   askingRef.current = pendingLeave !== null;
 
+  // "Open in Photos" waiting on the move to Photos (which may ask about unsaved changes first):
+  // the request and what the tray does on success happen only once the move goes ahead.
+  const pendingPhoto = useRef<{ id: number | null; then?: () => void } | null>(null);
+
   const showSection = useCallback((nextSection: AdminSectionId) => {
+    const photo = pendingPhoto.current;
+    pendingPhoto.current = null;
     setActiveSection(nextSection);
     setSectionSelectTick((tick) => tick + 1);
     syncSectionToUrl(nextSection, true);
     if (typeof window !== "undefined") shownUrl.current = window.location.href;
+    if (photo) {
+      setPhotoRequest({ id: photo.id, nonce: Date.now() });
+      photo.then?.();
+      // The photo's own panel opens and takes focus: the screen doesn't pull it away.
+      if (photo.id !== null) return;
+    }
     // A new screen starts at its top, with keyboard and screen-reader focus on its content.
     if (typeof window !== "undefined") {
       window.requestAnimationFrame?.(() => {
@@ -195,6 +207,7 @@ export function AdminShell({
       showSection(next.section);
       return;
     }
+    pendingPhoto.current = null;
     // A Back/Forward: the address is already where it went; only the screen follows.
     forgetScrollPosition();
     shownUrl.current = window.location.href;
@@ -204,6 +217,8 @@ export function AdminShell({
   const stay = () => {
     const next = pendingLeave;
     setPendingLeave(null);
+    // Staying: an "Open in Photos" that was waiting on the move is dropped.
+    pendingPhoto.current = null;
     // After a Back/Forward, the address returns to this screen as a new entry (the entries
     // forward of it are dropped, as after any new navigation).
     if (next?.kind === "pop") {
@@ -216,8 +231,9 @@ export function AdminShell({
   };
 
   const openPhoto = useCallback(
-    (id: number | null) => {
-      setPhotoRequest({ id, nonce: Date.now() });
+    (id: number | null, then?: () => void) => {
+      if (askingRef.current) return;
+      pendingPhoto.current = { id, then };
       handleSelectSection("media");
     },
     [handleSelectSection],
@@ -453,6 +469,7 @@ export function AdminShell({
               me={me}
               onNavigate={handleSelectSection}
               openPhotoRequest={photoRequest}
+              onPhotoRequestHandled={() => setPhotoRequest(null)}
             />
           ) : activeSection === "careers" && me.permitted_sections.includes("careers") ? (
             <CareersView api={api} me={me} initialTab="postings" resetNonce={sectionSelectTick} />

@@ -209,8 +209,11 @@ describe("UploadTray (slice M-Q1)", () => {
     const note = screen.getByTestId("upload-tray-notice");
     expect(note.textContent).toContain("Your photo is ready.");
     fireEvent.click(within(note).getByRole("button", { name: "Open in Photos" }));
+    // The note goes only once Photos actually opens (staff may stay on unsaved changes).
+    expect(queue.dismissNotice).not.toHaveBeenCalled();
+    expect(onOpenPhoto).toHaveBeenCalledWith(42, expect.any(Function));
+    onOpenPhoto.mock.calls[0]![1]();
     expect(queue.dismissNotice).toHaveBeenCalledWith("n1");
-    expect(onOpenPhoto).toHaveBeenCalledWith(42);
   });
 
   it("shows one banner while the queue waits, with Try again, and no percent", () => {
@@ -310,6 +313,7 @@ describe("UploadQueueProvider: leaving the page (slice M-Q1)", () => {
 describe("UploadQueueProvider: another person signs in mid-upload (slice M-Q1 review)", () => {
   function signedInApi() {
     let releaseStorage: () => void = () => {};
+    const signals: (AbortSignal | undefined)[] = [];
     const api = {
       startMediaUpload: vi.fn(async () => ({
         media_upload: {
@@ -322,16 +326,21 @@ describe("UploadQueueProvider: another person signs in mid-upload (slice M-Q1 re
         upload: { url: "https://storage.example.test/", fields: {} },
       })),
       sendFileToStorage: vi.fn(
-        () =>
+        (_target: unknown, _file: File, _progress: unknown, signal?: AbortSignal) =>
           new Promise<void>((resolve) => {
             releaseStorage = resolve;
+            signals.push(signal);
           }),
       ),
       finalizeMediaUpload: vi.fn(),
       getMediaUploads: vi.fn(),
       checkMediaUpload: vi.fn(async () => ({ slot: "", conflicts: [] })),
     };
-    return { api: api as unknown as AdminApiClient & typeof api, release: () => releaseStorage() };
+    return {
+      api: api as unknown as AdminApiClient & typeof api,
+      release: () => releaseStorage(),
+      signals,
+    };
   }
 
   it("ends the first person's uploads: nothing of theirs is sent with the second person's sign-in", async () => {
@@ -380,6 +389,8 @@ describe("UploadQueueProvider: another person signs in mid-upload (slice M-Q1 re
 
     // Signed out, and someone else signed in.
     view.rerender(<Shell staffId={2} api={second.api} />);
+    // The first person's send was stopped, not just forgotten.
+    expect(first.signals[0]?.aborted).toBe(true);
     expect(screen.queryByTestId("upload-tray")).toBeNull();
     expect(context!.queue.getSnapshot().items).toEqual([]);
     first.release();

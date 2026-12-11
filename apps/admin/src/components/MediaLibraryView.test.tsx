@@ -844,7 +844,7 @@ describe("MediaLibraryView upload tray (slice M-Q1)", () => {
     expect(screen.getByText("Another section")).toBeTruthy();
     await rowStatus("ready");
     fireEvent.click(screen.getByRole("button", { name: "Open in Photos" }));
-    expect(onOpenPhoto).toHaveBeenCalledWith(50);
+    expect(onOpenPhoto).toHaveBeenCalledWith(50, expect.any(Function));
   });
 
   it("falls back to a note when the browser can't preview the photo (iPhone HEIC)", async () => {
@@ -861,6 +861,48 @@ describe("MediaLibraryView upload tray (slice M-Q1)", () => {
     fireEvent.error(photos.querySelector("img")!);
     expect(within(dialog).getByText("Preview will appear after upload.")).toBeTruthy();
     expect(photos.querySelector("img")).toBeNull();
+  });
+
+  it("refreshes the open photo's picture when its replacement is ready, keeping unsaved edits", async () => {
+    let ready = false;
+    const api = makeApi(OWNER_ACCESS, [photo(1)]);
+    const replaced = photo(1, { thumb_url: "https://media.example.test/1-new-thumb.webp" });
+    api.getMediaUpload.mockImplementation(async () => ({
+      media_upload: {
+        id: "up-1",
+        purpose: "replace",
+        status: ready ? "ready" : "processing",
+        refusal_reason: null,
+        media_asset_id: 1,
+      },
+      media_asset: ready ? replaced : photo(1),
+    }));
+    renderView(api);
+    fireEvent.click(await screen.findByTestId("photo-tile"));
+    const panel = await screen.findByTestId("media-detail-dialog");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Replace photo" }));
+    const dialog = await screen.findByTestId("media-upload-dialog");
+    chooseFile("new-dock.jpg");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace photo" }));
+    await rowStatus("processing");
+    const alt = (await within(panel).findByLabelText(
+      "Describe the photo for people who can't see it",
+    )) as HTMLTextAreaElement;
+    fireEvent.change(alt, { target: { value: "Synthetic edit in progress" } });
+    api.getLibraryPhoto.mockResolvedValue(detail(replaced));
+    const loads = api.getLibraryPhoto.mock.calls.length;
+    ready = true;
+    await rowStatus("ready");
+    await waitFor(() => expect(api.getLibraryPhoto.mock.calls.length).toBeGreaterThan(loads));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The answers being edited are untouched.
+    expect(
+      (
+        within(panel).getByLabelText(
+          "Describe the photo for people who can't see it",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Synthetic edit in progress");
   });
 
   it("doesn't reload (and wipe edits in) another photo's panel when an upload finishes", async () => {

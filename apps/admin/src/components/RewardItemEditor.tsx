@@ -555,7 +555,7 @@ export function RewardItemEditor({
             </Button>
           ) : null}
         </div>
-        <PhotoSaveHoldNote holding={photoHold.holding} />
+        <PhotoSaveHoldNote reason={photoHold.reason} />
         <div className="flex gap-2">
           <Button disabled={saving} onClick={onCancel}>
             Cancel

@@ -110,5 +110,23 @@ RSpec.describe ClerkStaffJwtVerifier do
       end
       expect(fetches.size).to eq(2)
     end
+
+    it "says a token signed with a rotated key can't be checked (503), not that it's bad, when the refresh fails" do
+      verify(build_staff_jwt(sub: "user_synthetic"))
+      rotated = build_staff_jwt(sub: "user_synthetic", signing_key: other_key, kid: "kid-rotated")
+      fail_fetches_with(Net::HTTPBadGateway.new("1.1", "502", "Bad Gateway"))
+
+      travel 61.seconds do
+        expect { verify(rotated) }.to raise_error(described_class::JwksUnavailableError)
+        # Real tokens with the old key still work from the kept keys.
+        expect(verify(build_staff_jwt(sub: "user_synthetic")).subject).to eq("user_synthetic")
+      end
+    end
+
+    it "treats a network that can't be reached as an outage" do
+      fail_fetches_with(Errno::ENETUNREACH)
+      expect { verify(build_staff_jwt(sub: "user_synthetic")) }
+        .to raise_error(described_class::JwksUnavailableError)
+    end
   end
 end

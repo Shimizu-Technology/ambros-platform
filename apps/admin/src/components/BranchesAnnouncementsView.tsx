@@ -810,7 +810,7 @@ function BranchesAnnouncementsViewBody({
                     )}
                   </div>
 
-                  <PhotoSaveHoldNote holding={branchPhotoHold.holding} />
+                  <PhotoSaveHoldNote reason={branchPhotoHold.reason} />
                   <button
                     type="submit"
                     disabled={savingBranch || branchPhotoHold.holding}

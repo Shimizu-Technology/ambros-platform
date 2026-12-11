@@ -263,8 +263,10 @@ for (const width of WIDTHS) {
       expect(start.body).toMatchObject({ contentType: "image/jpeg", filename: "IMG_8791.jpg" });
       expect(storage.body.size).toBeLessThan(original.length);
       expect(storage.body.size).toBe(start.body.byteSize);
-      const size = await page.evaluate(() => window.__ambrosHarness!.lastStoredImageSize);
-      expect(size).toEqual({ width: 2400, height: 1600 });
+      // The harness measures the stored picture after the send: wait for it.
+      await expect
+        .poll(() => page.evaluate(() => window.__ambrosHarness!.lastStoredImageSize ?? null))
+        .toEqual({ width: 2400, height: 1600 });
     });
 
     test("answering later from a picker: the picker steps aside and the tray can be reached", async ({

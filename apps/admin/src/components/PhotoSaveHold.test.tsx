@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdminApiClient } from "../lib/api";
-import { PHOTO_SAVE_HOLD_REASON, usePhotoSaveHold } from "../lib/photoSaveHold";
+import { PHOTO_SAVE_HOLD_TEXT, usePhotoSaveHold } from "../lib/photoSaveHold";
 import { fakeGetPhotoPicker, pickerOption, pickerResponse } from "../test/photoPicker";
 import type { LibraryPhoto, PhotoPickerQuery } from "../types/admin";
 import { scrollLockCount, unlockScroll } from "../ui";
@@ -125,10 +125,10 @@ describe("usePhotoSaveHold (slice M-Q1 review)", () => {
     const hold = usePhotoSaveHold();
     return (
       <>
-        <button type="button" onClick={() => hold.track("logo")(true)}>
+        <button type="button" onClick={() => hold.track("logo")(true, "checking")}>
           Logo busy
         </button>
-        <button type="button" onClick={() => hold.track("hero")(true)}>
+        <button type="button" onClick={() => hold.track("hero")(true, "answers")}>
           Hero busy
         </button>
         <button type="button" onClick={() => hold.track("logo")(false)}>
@@ -137,7 +137,7 @@ describe("usePhotoSaveHold (slice M-Q1 review)", () => {
         <button type="button" onClick={() => hold.track("hero")(false)}>
           Hero done
         </button>
-        <PhotoSaveHoldNote holding={hold.holding} />
+        <PhotoSaveHoldNote reason={hold.reason} />
         <button type="submit" disabled={hold.holding}>
           Save
         </button>
@@ -145,15 +145,17 @@ describe("usePhotoSaveHold (slice M-Q1 review)", () => {
     );
   }
 
-  it("holds Save while any photo field is busy, with the plain reason", () => {
+  it("holds Save while any photo field is busy, and names the reason that matters most", () => {
     render(<Form />);
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     expect(screen.queryByTestId("photo-save-hold")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Logo busy" }));
+    expect(screen.getByTestId("photo-save-hold").textContent).toBe(PHOTO_SAVE_HOLD_TEXT.checking);
     fireEvent.click(screen.getByRole("button", { name: "Hero busy" }));
     expect(save.disabled).toBe(true);
-    expect(screen.getByTestId("photo-save-hold").textContent).toBe(PHOTO_SAVE_HOLD_REASON);
+    // Waiting for answers is what staff can do something about first.
+    expect(screen.getByTestId("photo-save-hold").textContent).toBe(PHOTO_SAVE_HOLD_TEXT.answers);
     fireEvent.click(screen.getByRole("button", { name: "Logo done" }));
     expect(save.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Hero done" }));
@@ -193,7 +195,7 @@ describe("forms wait for a new photo before Save (slice M-Q1 review)", () => {
       name: /^(Publish|Save)$/,
     })) as HTMLButtonElement;
     await waitFor(() => expect(publish.disabled).toBe(true));
-    expect(screen.getByTestId("photo-save-hold").textContent).toBe(PHOTO_SAVE_HOLD_REASON);
+    expect(screen.getByTestId("photo-save-hold").textContent).toBe(PHOTO_SAVE_HOLD_TEXT.uploading);
     expect(within(field).getByTestId("promotion-hero-pending").textContent).toContain(
       "Save waits until then",
     );

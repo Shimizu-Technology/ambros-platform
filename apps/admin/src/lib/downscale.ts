@@ -158,9 +158,16 @@ async function openOnPage(file: File): Promise<{
   };
 }
 
-async function onPage(file: File, contentType: string): Promise<Outcome> {
+async function onPage(
+  file: File,
+  contentType: string,
+  stillWanted: () => boolean,
+): Promise<Outcome> {
   const opened = await openOnPage(file);
   try {
+    // The decode came back after the deadline: the original has gone already, so nothing is
+    // encoded (and the decoded photo is freed below).
+    if (!stillWanted()) throw new Error("timeout");
     const plan = shrinkPlan({
       contentType,
       size: file.size,
@@ -180,6 +187,7 @@ async function onPage(file: File, contentType: string): Promise<Outcome> {
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
     context.drawImage(opened.source, 0, 0, plan.width, plan.height);
+    if (!stillWanted()) throw new Error("timeout");
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(
         resolve,
@@ -194,9 +202,16 @@ async function onPage(file: File, contentType: string): Promise<Outcome> {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  onTimeout?: () => void,
+): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("timeout")), timeoutMs);
+    const timer = window.setTimeout(() => {
+      onTimeout?.();
+      reject(new Error("timeout"));
+    }, timeoutMs);
     promise.then(
       (value) => {
         window.clearTimeout(timer);
@@ -220,11 +235,14 @@ export async function prepareUpload(
 ): Promise<PreparedUpload> {
   const original: PreparedUpload = { file, contentType, shrunk: false };
   if (!shouldTryShrink(contentType)) return original;
+  // One deadline for the whole try, worker and page fallback together.
+  const deadline = Date.now() + timeoutMs;
+  const left = () => deadline - Date.now();
   let outcome: Outcome | null = null;
   try {
     if (workerSupported()) {
       try {
-        outcome = await inWorker(file, contentType, timeoutMs);
+        outcome = await inWorker(file, contentType, left());
       } catch (error) {
         // Too slow (the page would be no faster), or the tray closed down: send it as chosen.
         // Anything else: try on the page once.
@@ -238,7 +256,15 @@ export async function prepareUpload(
       }
     }
     if (!outcome && typeof document !== "undefined") {
-      outcome = await withTimeout(onPage(file, contentType), timeoutMs);
+      if (left() <= 0) return original;
+      let wanted = true;
+      outcome = await withTimeout(
+        onPage(file, contentType, () => wanted && left() > 0),
+        left(),
+        () => {
+          wanted = false;
+        },
+      );
     }
   } catch {
     return original;

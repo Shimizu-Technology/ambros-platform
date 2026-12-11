@@ -156,6 +156,19 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
 
+    it "answers 503, not counted, for a token with a rotated key while Clerk is down" do
+      stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 1)
+      allow(ClerkStaffJwtVerifier).to receive(:verify)
+        .and_raise(ClerkStaffJwtVerifier::JwksUnavailableError, "Unable to fetch Clerk JWKS (HTTP 502)")
+      2.times do
+        admin_get(staff_headers(staff))
+        expect(response).to have_http_status(:service_unavailable)
+      end
+      allow(ClerkStaffJwtVerifier).to receive(:verify).and_call_original
+      admin_get(auth_headers("made-up-token"))
+      expect(response).to have_http_status(:unauthorized)
+    end
+
     it "doesn't count good sign-ins" do
       stub_const("Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT", 2)
 

@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type RefObject,
+} from "react";
 import { ImageOff, ImagePlus, TriangleAlert, X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import {
@@ -33,6 +41,8 @@ import { MediaAnswersFields } from "./MediaAnswersFields";
 
 export const PHOTO_CHANGED_MESSAGE =
   "You chose a different photo while the answers were checked, so nothing was finished. Check the answers, then press Upload again.";
+export const DESTINATION_CHANGED_MESSAGE =
+  "You changed where the photo goes while the answers were checked, so nothing was finished. Check the answers, then press Upload again.";
 export const CHECK_FAILED_NOTE =
   "We couldn't check these answers against this spot just now. They're checked again when you upload.";
 
@@ -67,6 +77,8 @@ export interface UploadRequest {
   onAnswered?: (batchId: string) => void;
   /** Closed with photos still waiting for answers ("Answer later"): the tray asks for them. */
   onAnswerLater?: (batchId: string) => void;
+  /** Where keyboard focus goes when the questions close (the photo field's button). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /** Where a request's photos go, when that's known before the dialog opens. */
@@ -139,10 +151,18 @@ export function MediaUploadDialog({
   const [editing, setEditing] = useState<string>("batch");
   const [errors, setErrors] = useState<AnswerErrors>({});
   const [fileError, setFileError] = useState<string | null>(null);
+  // A batch opened again (from the tray) starts from the spot it already has, so its stored
+  // photos aren't sent again for a blank one.
+  const storedTarget = queue.getSnapshot().batches[batchId]?.target ?? null;
   const [slotKey, setSlotKey] = useState(() =>
-    access.upload_slots.length === 1 ? access.upload_slots[0]!.key : "",
+    storedTarget?.slot
+      ? storedTarget.slot
+      : access.upload_slots.length === 1
+        ? access.upload_slots[0]!.key
+        : "",
   );
   const [branchId, setBranchId] = useState<number | null>(() => {
+    if (storedTarget?.slot) return storedTarget.branchId ?? null;
     const only = access.upload_slots.length === 1 ? access.upload_slots[0]! : null;
     return only?.branches?.length === 1 ? only.branches[0]!.id : null;
   });
@@ -192,6 +212,10 @@ export function MediaUploadDialog({
       : null
     : null;
   const chosenTargetKey = JSON.stringify(chosenTarget);
+  // Where the photos go, as it is now (read after the last check, which takes a moment).
+  const destinationKey = JSON.stringify(checkTarget);
+  const destinationRef = useRef(destinationKey);
+  destinationRef.current = destinationKey;
   useEffect(() => {
     if (needsSlot) queue.setBatchTarget(batchId, chosenTarget);
     // chosenTargetKey is chosenTarget as text.
@@ -201,7 +225,11 @@ export function MediaUploadDialog({
   // A photo taken off the list loses its own answers; the form goes back to the shared ones.
   const itemKeys = items.map((item) => item.key).join(",");
   useEffect(() => {
-    if (editing !== "batch" && !items.some((item) => item.key === editing)) setEditing("batch");
+    if (editing !== "batch" && !items.some((item) => item.key === editing)) {
+      // The one photo left has its own answers: those are the ones to show (and edit).
+      const left = items.length === 1 && overrides[items[0]!.key] ? items[0]!.key : "batch";
+      setEditing(left);
+    }
     // itemKeys names the photos on the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemKeys, editing]);
@@ -270,9 +298,10 @@ export function MediaUploadDialog({
   const shownConflicts = conflictsOf(shownKey);
   const itemBlocked = (key: string) =>
     conflictsOf(checkKeyOf(checkInputFor(answersFor(key)))).length > 0;
+  // Blocked by the answers photos actually use (with no photo yet, by the answers on screen).
   const blocked =
     checkTarget !== null &&
-    (shownConflicts.length > 0 || items.some((item) => itemBlocked(item.key)));
+    (items.length === 0 ? shownConflicts.length > 0 : items.some((item) => itemBlocked(item.key)));
   const checkFailed = [...neededInputs.keys()].some((key) => checked[key] === "failed");
   const allChecked = [...neededInputs.keys()].every((key) => Array.isArray(checked[key]));
   const spotCheck = neededInputs.size === 0 ? "none" : allChecked ? "done" : "pending";
@@ -291,7 +320,21 @@ export function MediaUploadDialog({
     const replacing = replaceRef.current;
     replaceRef.current = [];
     if (usable) {
-      const gone = multiple ? replacing : items.map((item) => item.key);
+      // One photo: everything of this batch not already with the server goes, including a
+      // failed or stopped earlier choice the tray still lists (it could be retried into a second
+      // replacement otherwise).
+      const gone = multiple
+        ? replacing
+        : queue
+            .getSnapshot()
+            .items.filter(
+              (item) =>
+                item.batchId === batchId &&
+                item.status !== "finishing" &&
+                item.status !== "processing" &&
+                item.status !== "ready",
+            )
+            .map((item) => item.key);
       gone.forEach((key) => removeItem(key));
     }
     const { errors: problems } = queue.addFiles(batchId, picked);
@@ -311,6 +354,8 @@ export function MediaUploadDialog({
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
+    // Dropped photos are added, never in place of the ones that can't go here.
+    replaceRef.current = [];
     choose(Array.from(event.dataTransfer.files ?? []));
   }
 
@@ -375,6 +420,7 @@ export function MediaUploadDialog({
 
     setNotice(null);
     const choice = choiceRef.current;
+    const destination = destinationRef.current;
     // Ask once more before anything is finished, so an answer the last check hasn't seen yet
     // can't slip through. No answer from the check isn't a "no": finalize checks again.
     if (!keepInPhotos && neededInputs.size > 0) {
@@ -408,6 +454,12 @@ export function MediaUploadDialog({
         if (now !== items.map((item) => item.key).join(",")) setNotice(PHOTO_CHANGED_MESSAGE);
         return;
       }
+      // Where the photos go changed (or was cleared) meanwhile: the answers were checked for
+      // the old spot, so nothing is finished.
+      if (destinationRef.current !== destination) {
+        setNotice(DESTINATION_CHANGED_MESSAGE);
+        return;
+      }
       const next = { ...checked };
       for (const [key, conflicts] of results) if (conflicts) next[key] = conflicts;
       setChecked(next);
@@ -427,8 +479,23 @@ export function MediaUploadDialog({
       }
     }
 
+    // The photos still waiting in this batch now (one may have been stopped or removed in the
+    // tray meanwhile): a batch with none left is never marked answered.
+    const still = new Set(
+      queue
+        .getSnapshot()
+        .items.filter(
+          (item) => item.batchId === batchId && !item.answered && !isFinished(item.status),
+        )
+        .map((item) => item.key),
+    );
+    const handing = items.filter((item) => still.has(item.key));
+    if (handing.length === 0) {
+      setFileError(multiple ? "Choose at least one photo first." : "Choose a photo first.");
+      return;
+    }
     const handed: Record<string, UploadAnswers> = {};
-    for (const item of items) {
+    for (const item of handing) {
       const set = answersFor(item.key);
       handed[item.key] = {
         attributes: replacing
@@ -459,6 +526,8 @@ export function MediaUploadDialog({
       : "Upload photo";
   const editingItem = editing === "batch" ? null : (items.find((i) => i.key === editing) ?? null);
   const shared = multiple && items.length > 1 && editing === "batch";
+  // The scope line shows with several photos, or with one left that has its own answers.
+  const showScope = multiple && (items.length > 1 || editing !== "batch");
 
   const footer = (
     <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -523,6 +592,7 @@ export function MediaUploadDialog({
       }
       onSubmit={blocked ? undefined : () => void submit()}
       footer={footer}
+      returnFocusRef={request.returnFocusRef}
       data-testid="media-upload-dialog"
     >
       <div
@@ -563,7 +633,10 @@ export function MediaUploadDialog({
         <Button
           variant="secondary"
           icon={<ImagePlus className="h-4 w-4" aria-hidden="true" />}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => {
+            replaceRef.current = [];
+            inputRef.current?.click();
+          }}
         >
           {multiple
             ? items.length > 0
@@ -724,7 +797,7 @@ export function MediaUploadDialog({
         </div>
       )}
 
-      {multiple && items.length > 1 && (
+      {showScope && (
         <div className="flex flex-wrap items-center gap-2" data-testid="upload-answers-scope">
           <p className="min-w-0 flex-1 basis-48 text-[15px] font-semibold text-neutral-900">
             {editingItem

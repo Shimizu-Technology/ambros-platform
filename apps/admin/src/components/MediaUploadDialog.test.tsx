@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { AdminApiClient } from "../lib/api";
-import type { MediaLibraryAccess, MediaUploadCheckInput } from "../types/admin";
+import { AdminApiError, type AdminApiClient } from "../lib/api";
+import type { LibraryPhoto, MediaLibraryAccess, MediaUploadCheckInput } from "../types/admin";
 import { scrollLockCount, unlockScroll } from "../ui";
 import type { UploadRequest } from "./MediaUploadDialog";
 import { UploadQueueProvider, useUploadQueue } from "./UploadQueueProvider";
@@ -99,7 +99,21 @@ function open(api: AdminApiClient, request: UploadRequest) {
   act(() => {
     context!.openUploader(request);
   });
+  lastQueue = context!.queue;
   return screen.getByTestId("media-upload-dialog");
+}
+
+/** The queue behind the last dialog opened. */
+let lastQueue: NonNullable<ReturnType<typeof useUploadQueue>>["queue"] | null = null;
+
+/** Each finalized upload's description, by the file it was sent for. */
+function altsByFile(api: AdminApiClient & Mocks): Record<string, string> {
+  const ids = new Map(
+    api.startMediaUpload.mock.calls.map((call, index) => [`up-${index + 1}`, call[0].filename]),
+  );
+  return Object.fromEntries(
+    api.finalizeMediaUpload.mock.calls.map((call) => [ids.get(call[0]), call[1].alt_text]),
+  );
 }
 
 function choose(dialog: HTMLElement, names: string[]) {
@@ -184,10 +198,11 @@ describe("MediaUploadDialog: several photos at once (slice M-Q1)", () => {
     ).toBe("Synthetic crates at the dock");
     fireEvent.click(within(dialog).getByRole("button", { name: "Upload 2 photos" }));
     await waitFor(() => expect(api.finalizeMediaUpload).toHaveBeenCalledTimes(2));
-    expect(finalizedAlts(api)).toEqual([
-      "Synthetic crates at the dock",
-      "Synthetic forklift at the dock",
-    ]);
+    // Each photo's own upload carries its own description.
+    expect(altsByFile(api)).toEqual({
+      "dock-1.jpg": "Synthetic crates at the dock",
+      "dock-2.jpg": "Synthetic forklift at the dock",
+    });
   });
 
   it("drops a photo's own answers with “Use the shared answers”", async () => {
@@ -365,5 +380,179 @@ describe("MediaUploadDialog: several photos at once (slice M-Q1)", () => {
     expect(
       within(dialog).getByLabelText("Describe the photo for people who can't see it"),
     ).toBeTruthy();
+  });
+
+  it("finishes nothing when the island changes while the answers are checked", async () => {
+    const api = makeApi();
+    const twoIslands: MediaLibraryAccess = {
+      ...SPOT,
+      upload_slots: [
+        {
+          key: "island_hero",
+          label: "Island main photo",
+          branches: [
+            { id: 1, name: "Guam" },
+            { id: 2, name: "Saipan" },
+          ],
+        },
+      ],
+    };
+    const dialog = open(api, { access: twoIslands });
+    fireEvent.change(within(dialog).getByLabelText("Which island?"), { target: { value: "1" } });
+    choose(dialog, ["pier.jpg"]);
+    answerAll(dialog);
+    fireEvent.change(
+      within(dialog).getByLabelText("Describe the photo for people who can't see it"),
+      { target: { value: "Synthetic pier at noon" } },
+    );
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalled());
+    let answerCheck: () => void = () => {};
+    api.checkMediaUpload.mockImplementationOnce(
+      (input: MediaUploadCheckInput) =>
+        new Promise((resolve) => {
+          answerCheck = () => resolve({ slot: input.slot, conflicts: [] });
+        }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
+    await within(dialog).findByRole("button", { name: /Checking/ });
+    fireEvent.change(within(dialog).getByLabelText("Which island?"), { target: { value: "2" } });
+    answerCheck();
+    expect(
+      await within(dialog).findByText(
+        /You changed where the photo goes while the answers were checked/,
+      ),
+    ).toBeTruthy();
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("replacing a photo, a new choice also clears an earlier one that failed (no second replacement)", async () => {
+    const api = makeApi();
+    api.startMediaUpload.mockRejectedValueOnce(
+      new AdminApiError({
+        status: 0,
+        error: "upload_failed",
+        code: "api_unreachable",
+        message: "Offline.",
+      }),
+    );
+    const replacing = {
+      id: 7,
+      alt_text: "Synthetic old dock",
+      credit: null,
+      usage_scope: "open_corporate",
+      license_status: "ambros_official",
+      depicts_alcohol_or_tobacco: false,
+      needs_supplier_clearance: false,
+      shows_minors: false,
+    } as unknown as LibraryPhoto;
+    const dialog = open(api, { access: LIBRARY, replacing });
+    choose(dialog, ["first.jpg"]);
+    await waitFor(() =>
+      expect(lastQueue!.getSnapshot().items.map((i) => i.status)).toEqual(["failed"]),
+    );
+    choose(dialog, ["second.jpg"]);
+    await waitFor(() =>
+      expect(lastQueue!.getSnapshot().items.map((i) => i.name)).toEqual(["second.jpg"]),
+    );
+  });
+
+  it("keeps the one photo left showing its own answers, ready to edit", async () => {
+    const api = makeApi();
+    const dialog = open(api, { access: LIBRARY, multiple: true });
+    choose(dialog, ["dock-1.jpg", "dock-2.jpg"]);
+    answerAll(dialog);
+    fireEvent.change(within(dialog).getByLabelText("What's in these photos?"), {
+      target: { value: "Synthetic crates at the dock" },
+    });
+    fireEvent.click(
+      within(within(dialog).getAllByTestId("upload-photo")[1]!).getByRole("button", {
+        name: "Different answers",
+      }),
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText("Describe the photo for people who can't see it"),
+      { target: { value: "Synthetic forklift at the dock" } },
+    );
+    // The other photo goes: the one left keeps its own answers on screen.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Take off dock-1.jpg" }));
+    await waitFor(() => expect(within(dialog).getAllByTestId("upload-photo")).toHaveLength(1));
+    expect(within(dialog).getByTestId("upload-answers-scope").textContent).toContain(
+      "Answers for dock-2.jpg only",
+    );
+    expect(
+      (
+        within(dialog).getByLabelText(
+          "Describe the photo for people who can't see it",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Synthetic forklift at the dock");
+    expect(within(dialog).getByRole("button", { name: "Use the shared answers" })).toBeTruthy();
+  });
+
+  it("never marks a batch answered when its photos went while the answers were checked", async () => {
+    const api = makeApi();
+    const dialog = open(api, {
+      access: LIBRARY,
+      presetSlot: { key: "island_hero", label: "Island main photo", branchId: 1 },
+      presetAnswers: { site: "ambros" },
+      siteDecided: true,
+    });
+    choose(dialog, ["pier.jpg"]);
+    answerAll(dialog, { site: false });
+    fireEvent.change(
+      within(dialog).getByLabelText("Describe the photo for people who can't see it"),
+      { target: { value: "Synthetic pier at noon" } },
+    );
+    await waitFor(() => expect(api.checkMediaUpload).toHaveBeenCalled());
+    let answerCheck: () => void = () => {};
+    api.checkMediaUpload.mockImplementationOnce(
+      (input: MediaUploadCheckInput) =>
+        new Promise((resolve) => {
+          answerCheck = () => resolve({ slot: input.slot, conflicts: [] });
+        }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Upload photo" }));
+    await within(dialog).findByRole("button", { name: /Checking/ });
+    // Stopped in the tray meanwhile.
+    act(() => lastQueue!.stop(lastQueue!.getSnapshot().items[0]!.key));
+    answerCheck();
+    expect(await within(dialog).findByText("Choose a photo first.")).toBeTruthy();
+    const batches = Object.values(lastQueue!.getSnapshot().batches);
+    expect(batches.every((batch) => !batch.answered)).toBe(true);
+    expect(api.finalizeMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it("blocks Upload only for answers photos actually use", async () => {
+    const api = makeApi();
+    const dialog = open(api, { access: SPOT, multiple: true });
+    choose(dialog, ["pier-1.jpg", "pier-2.jpg"]);
+    // Both photos get their own answers (no people); the shared ones then say "under 21".
+    for (const index of [0, 1]) {
+      fireEvent.click(
+        within(within(dialog).getAllByTestId("upload-photo")[index]!).getByRole("button", {
+          name: "Different answers",
+        }),
+      );
+      answerAll(dialog);
+      fireEvent.change(
+        within(dialog).getByLabelText("Describe the photo for people who can't see it"),
+        { target: { value: `Synthetic pier ${index + 1}` } },
+      );
+      fireEvent.click(
+        within(within(dialog).getAllByTestId("upload-photo")[index]!).getByRole("button", {
+          name: "Own answers",
+        }),
+      );
+    }
+    answer(dialog, "Are there people in the photo?", "Yes");
+    answer(dialog, "Could anyone in it be under 21?", "Yes");
+    await waitFor(() =>
+      expect(within(dialog).getByTestId("upload-answers").getAttribute("data-spot-check")).toBe(
+        "done",
+      ),
+    );
+    // No photo uses the shared answers, so they don't block.
+    expect(within(dialog).queryByTestId("upload-slot-conflict")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Upload 2 photos" })).toBeTruthy();
   });
 });

@@ -34,7 +34,9 @@ export type UploadItemStatus =
   | "ready"
   | "conflict"
   | "failed"
-  | "stopped";
+  | "stopped"
+  /** The server kept not answering about it: it may well be fine (Retry asks again). */
+  | "unknown";
 
 /** Where a batch's photos go: the same for every photo in it. */
 export interface UploadTarget {
@@ -138,6 +140,8 @@ interface ItemRecord extends UploadItem {
   controller: AbortController | null;
   /** Times the API said the stored file was gone and it was sent again. */
   resends: number;
+  /** Status checks about it that failed in a row. */
+  pollFailures: number;
 }
 
 interface BatchRecord extends UploadBatch {
@@ -184,7 +188,16 @@ const ACTIVE: ReadonlySet<UploadItemStatus> = new Set([
   "sent",
   "finishing",
 ]);
-const FINISHED: ReadonlySet<UploadItemStatus> = new Set(["ready", "conflict", "failed", "stopped"]);
+const FINISHED: ReadonlySet<UploadItemStatus> = new Set([
+  "ready",
+  "conflict",
+  "failed",
+  "stopped",
+  "unknown",
+]);
+/** Status checks that fail in a row before a photo shows as "we couldn't check". */
+export const MAX_POLL_FAILURES = 5;
+export const UNKNOWN_MESSAGE = "We couldn't check this photo. It may be fine: Retry asks again.";
 
 /** Whether a request the pump just called has started (read after the call, which changes it). */
 function startedAs(item: { status: UploadItemStatus }, status: UploadItemStatus): boolean {
@@ -266,6 +279,13 @@ export class UploadQueue {
    * request goes at a time, so a batch on an expired sign-in sends one doomed request, not thirty.
    */
   private trusted = false;
+  /**
+   * Bumped by every hold: a request that started before the latest hold and then works says
+   * nothing about the sign-in now, so it can't lift the hold, its backoff or the one-at-a-time start.
+   */
+  private holdEpoch = 0;
+  /** The batch whose questions are on screen (its dialog still owns it, even with no photos). */
+  private openBatch: string | null = null;
 
   constructor(api: AdminApiClient, options: UploadQueueOptions = {}) {
     this.api = api;
@@ -301,6 +321,7 @@ export class UploadQueue {
       item.sendFile = null;
     }
     this.items = [];
+    this.openBatch = null;
     this.batches.clear();
     this.notices = [];
     this.watchers.clear();
@@ -386,6 +407,25 @@ export class UploadQueue {
     this.batches.set(id, { id, label, target, answered: false, version: 0, noticed: false });
     this.emit();
     return id;
+  }
+
+  /** The batch whose dialog is on screen (null when none): it isn't pruned while it's empty. */
+  setOpenBatch(batchId: string | null) {
+    this.openBatch = batchId;
+    if (batchId === null) this.pruneBatches();
+  }
+
+  /** Forgets batches with no photos left that no open dialog owns. */
+  private pruneBatches() {
+    let changed = false;
+    for (const batch of [...this.batches.values()]) {
+      if (batch.id === this.openBatch) continue;
+      if (this.items.some((item) => item.batchId === batch.id)) continue;
+      this.batches.delete(batch.id);
+      this.watchers.delete(batch.id);
+      changed = true;
+    }
+    if (changed) this.emit();
   }
 
   /** Forgets a batch with no photos left (a dialog closed before any photo was chosen). */
@@ -475,6 +515,7 @@ export class UploadQueue {
         answers: null,
         controller: null,
         resends: 0,
+        pollFailures: 0,
       });
       added.push(key);
     }
@@ -515,6 +556,7 @@ export class UploadQueue {
     revoke(item.previewUrl);
     this.release(item);
     this.emit();
+    this.pruneBatches();
     this.clearHoldIfIdle();
     this.pump();
     const batch = this.batches.get(item.batchId);
@@ -529,6 +571,9 @@ export class UploadQueue {
   retry(key: string) {
     const item = this.items.find((i) => i.key === key);
     if (!item) return;
+    if (item.status === "unknown") {
+      this.update(item, { status: "processing", message: null, pollFailures: 0 });
+    }
     if (item.status === "processing") {
       this.tryAgain();
       // Ask now, not at the next tick.
@@ -595,6 +640,20 @@ export class UploadQueue {
     this.checkBatchDone(batch);
   }
 
+  /**
+   * The form that took a photo turned it down after all (it didn't fit, or couldn't be checked):
+   * the tray offers it in Photos like any other.
+   */
+  unclaim(key: string) {
+    const item = this.items.find((i) => i.key === key);
+    if (!item || !item.claimed) return;
+    item.claimed = false;
+    const batch = this.batchOf(item);
+    if (batch) batch.noticed = false;
+    this.emit();
+    this.settle(item);
+  }
+
   /** Takes every finished photo off the list, and the notes with them. */
   clearFinished() {
     const finished = this.items.filter((item) => FINISHED.has(item.status));
@@ -604,13 +663,8 @@ export class UploadQueue {
     }
     this.items = this.items.filter((item) => !FINISHED.has(item.status));
     this.notices = [];
-    for (const batch of [...this.batches.values()]) {
-      if (!this.items.some((item) => item.batchId === batch.id) && batch.answered) {
-        this.batches.delete(batch.id);
-        this.watchers.delete(batch.id);
-      }
-    }
     this.emit();
+    this.pruneBatches();
     this.clearHoldIfIdle();
   }
 
@@ -673,10 +727,10 @@ export class UploadQueue {
   }
 
   /** A request worked: the sign-in is fine, and the normal number go at once again. */
-  private worked() {
-    // A request that started before the hold and worked says nothing about the sign-in now: the
-    // hold, its backoff and the one-at-a-time start all stay.
-    if (this.held) return;
+  private worked(epoch: number) {
+    // A request that started before the hold (or before a later one) and worked says nothing
+    // about the sign-in now: the hold, its backoff and the one-at-a-time start all stay.
+    if (this.held || epoch !== this.holdEpoch) return;
     this.holdMs = HOLD_RETRY_MS;
     if (this.trusted) return;
     this.trusted = true;
@@ -690,6 +744,7 @@ export class UploadQueue {
   private hold(kind: UploadHold) {
     this.held = kind;
     this.trusted = false;
+    this.holdEpoch += 1;
     if (this.pollTimer !== null) clearTimeout(this.pollTimer);
     this.pollTimer = null;
     if (this.holdTimer === null) {
@@ -759,6 +814,7 @@ export class UploadQueue {
     const version = batch.version;
     const generation = this.generation;
     const api = item.api;
+    const epoch = this.holdEpoch;
     const controller = new AbortController();
     item.controller = controller;
     this.update(item, { status: "sending", progress: 0, message: null });
@@ -780,7 +836,7 @@ export class UploadQueue {
         controller.signal,
       );
       if (!current()) return;
-      this.worked();
+      this.worked(epoch);
       let shown = 0;
       await api.sendFileToStorage(
         started.upload,
@@ -863,8 +919,33 @@ export class UploadQueue {
       this.pumpSoon();
       return;
     }
+    // One replacement at a time for a photo: a second one waiting for the same photo is refused,
+    // so a photo is never replaced twice over.
+    const replacing = this.batchOf(item)?.target?.mediaAssetId;
+    if (
+      replacing !== undefined &&
+      this.items.some(
+        (other) =>
+          other !== item &&
+          this.batchOf(other)?.target?.mediaAssetId === replacing &&
+          (other.status === "finishing" ||
+            other.status === "processing" ||
+            other.status === "ready"),
+      )
+    ) {
+      this.release(item);
+      this.update(item, {
+        status: "failed",
+        message: "This photo is already being replaced. Wait for that one, then try again.",
+        retryable: false,
+      });
+      this.settle(item);
+      this.pumpSoon();
+      return;
+    }
     const answers = item.answers;
     const generation = this.generation;
+    const epoch = this.holdEpoch;
     this.update(item, { status: "finishing", message: null });
     try {
       const answer = await item.api.finalizeMediaUpload(item.uploadId, answers.attributes, {
@@ -872,8 +953,8 @@ export class UploadQueue {
       });
       if (!this.live(item, generation)) return;
       this.release(item);
-      this.update(item, { status: "processing", photo: answer.media_asset });
-      this.worked();
+      this.update(item, { status: "processing", photo: answer.media_asset, pollFailures: 0 });
+      this.worked(epoch);
       this.startPolling(true);
     } catch (error) {
       if (!this.live(item, generation)) return;
@@ -893,6 +974,37 @@ export class UploadQueue {
         });
         this.settle(item);
         return;
+      }
+      // "Already finished": the answers may well have gone through and only the answer to them
+      // was lost (a dropped connection, then Retry). Ask the server about this upload first and
+      // take its photo, rather than sending the file again and making a second photo.
+      if (error instanceof AdminApiError && error.code === "upload_not_pending") {
+        const row = await this.lookUp(item);
+        if (!this.live(item, generation)) return;
+        const status = row?.media_upload.status;
+        if (row && status !== "pending" && status !== "expired") {
+          this.release(item);
+          this.update(item, {
+            status: "processing",
+            photo: row.media_asset ?? item.photo,
+            message: null,
+            pollFailures: 0,
+          });
+          this.apply(item, row);
+          this.startPolling(true);
+          return;
+        }
+        if (!row) {
+          // No answer about it: sending it again could make a second photo, so it waits for Retry.
+          this.update(item, {
+            status: "failed",
+            message: "We couldn't check whether this photo went through. Try again in a minute.",
+            retryable: true,
+          });
+          this.settle(item);
+          return;
+        }
+        // Truly expired, with no photo made: it's sent again below.
       }
       // The stored file is gone: send it again, but only for that reason. A sign-in or permission
       // refusal (401, 403) never sends the photo again.
@@ -941,6 +1053,7 @@ export class UploadQueue {
 
   private async poll() {
     const generation = this.generation;
+    const epoch = this.holdEpoch;
     const waiting = this.items.filter((item) => item.status === "processing" && item.uploadId);
     if (waiting.length === 0) return;
     // Each photo is asked about with the client of the sign-in it started with.
@@ -966,12 +1079,23 @@ export class UploadQueue {
             }
             if (error instanceof AdminApiError && FINAL_POLL_STATUSES.has(error.status)) {
               for (const item of chunk) this.lose(item, plainMessage(error, LOST_MESSAGE));
+              continue;
             }
-            // Connection trouble: ask again next time, a little later.
+            // Connection trouble: ask again next time, a little later, but not forever: after a
+            // few misses in a row the photo shows as "we couldn't check", and forms stop waiting.
+            for (const item of chunk) {
+              if (!this.live(item) || item.status !== "processing") continue;
+              item.pollFailures += 1;
+              if (item.pollFailures >= MAX_POLL_FAILURES) {
+                this.update(item, { status: "unknown", message: UNKNOWN_MESSAGE, retryable: true });
+                this.settle(item);
+              }
+            }
             continue;
           }
           if (generation !== this.generation) return;
-          this.worked();
+          this.worked(epoch);
+          for (const item of chunk) item.pollFailures = 0;
           const byId = new Map(
             (Array.isArray(rows) ? rows : [])
               .filter((row) => row?.media_upload?.id)
@@ -995,6 +1119,20 @@ export class UploadQueue {
     if (this.held) return;
     this.pollDelay = nextPollDelay(this.pollDelay, this.maxPollMs);
     this.startPolling(false);
+  }
+
+  /** This photo's upload as the server has it now, or null when it can't say. */
+  private async lookUp(item: ItemRecord): Promise<MediaUploadPollResponse | null> {
+    if (!item.uploadId) return null;
+    try {
+      const rows = (await item.api.getMediaUploads([item.uploadId])).media_uploads;
+      return (
+        (Array.isArray(rows) ? rows : []).find((row) => row?.media_upload?.id === item.uploadId) ??
+        null
+      );
+    } catch {
+      return null;
+    }
   }
 
   private lose(item: ItemRecord, message: string) {

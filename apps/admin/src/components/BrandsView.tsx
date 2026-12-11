@@ -31,6 +31,7 @@ import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
 import { PhotoPicker } from "./PhotoPicker";
+import { usePhotoSaveHold } from "../lib/photoSaveHold";
 import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 import { ScreenHeader } from "./ScreenHeader";
 
@@ -210,10 +211,10 @@ function BrandEditorForm({
   const categoryId = form.brand_category_id ? Number(form.brand_category_id) : null;
   // Save waits while either photo is checked against a new kind (or that check failed), so an
   // incompatible photo is never sent.
-  const [checking, setChecking] = useState<Record<string, boolean>>({});
-  const photosChecking = Object.values(checking).some(Boolean);
-  const setFieldChecking = (field: string) => (busy: boolean) =>
-    setChecking((prev) => (prev[field] === busy ? prev : { ...prev, [field]: busy }));
+  // (And while a new photo uploads for either field, slice M-Q1.)
+  const photoHold = usePhotoSaveHold();
+  const photosChecking = photoHold.holding;
+  const setFieldChecking = photoHold.track;
 
   function toggleTerritory(slug: string) {
     setForm((prev) => {
@@ -529,7 +530,7 @@ function BrandEditorForm({
         >
           Cancel
         </button>
-        <PhotoSaveHoldNote holding={photosChecking} />
+        <PhotoSaveHoldNote reason={photoHold.reason} />
         <button
           type="submit"
           disabled={saving || photosChecking}
