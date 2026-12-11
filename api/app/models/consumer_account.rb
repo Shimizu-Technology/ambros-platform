@@ -48,6 +48,18 @@ class ConsumerAccount < ApplicationRecord
     age_verified_at.present? && !closed?
   end
 
+  # "CGR-•••••3XQ": enough for staff to tell members apart, never the phone or email.
+  def self.mask_reference(reference)
+    reference = reference.to_s
+    return "•••" if reference.length < 4
+
+    "#{reference[0, 4]}•••••#{reference[-3..]}"
+  end
+
+  def masked_reference
+    self.class.mask_reference(public_reference)
+  end
+
   def masked_phone
     ConsumerPhone.masked(phone_e164)
   end

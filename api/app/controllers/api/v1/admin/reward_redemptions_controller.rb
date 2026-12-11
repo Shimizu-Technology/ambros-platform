@@ -44,8 +44,7 @@ module Api
           search = RewardRedemptionSearch.new(params, staff_id: current_staff_user.id)
           first_page = params[:cursor].blank?
           # Every page of a member-code search is a lookup: logged and counted against the budget.
-          member_lookup!(search)
-          rows, next_cursor = search.page
+          rows, next_cursor = member_lookup(search) { search.page }
           publishable = RewardItem.publishable_media_ids(rows.map { |r| r.reward_item.media_id })
           payload = {
             reward_redemptions: rows.map { |r| RewardShopPayload.staff_redemption(r, publishable_media_ids: publishable) },
@@ -69,10 +68,11 @@ module Api
           search = RewardRedemptionSearch.new(params, staff_id: current_staff_user.id)
           # A member-code export is a lookup too: logged and counted even if it then finds nothing
           # or is too big.
-          member_lookup!(search)
           # One query: one row past the limit says the export is too big, with no separate count.
-          rows = search.scope.includes(:reward_item, :pickup_store, :consumer_account)
-                       .order(created_at: :desc, id: :desc).limit(EXPORT_LIMIT + 1).to_a
+          rows = member_lookup(search) do
+            search.scope.includes(:reward_item, :pickup_store, :consumer_account)
+                  .order(created_at: :desc, id: :desc).limit(EXPORT_LIMIT + 1).to_a
+          end
           if rows.size > EXPORT_LIMIT
             return render json: {
               error: "validation_failed", code: "export_too_large",
@@ -107,21 +107,29 @@ module Api
                                         message: "You don't have access to Rewards redemptions.")
         end
 
-        # Member-code searches and exports share the pickup desk's budget, counted from the
-        # activity log (each one writes the entry that counts it).
-        def throttle_member_lookups!
-          recent = AuditLog.where(actor_staff_user_id: current_staff_user.id, action: PickupDeskController::MEMBER_LOOKUP_ACTIONS)
-                           .where(created_at: PickupDeskController::MEMBER_LOOKUP_WINDOW.ago..).count
-          raise RewardRedemptionError.new(:lookup_limited) if recent >= PickupDeskController::MEMBER_LOOKUPS_PER_WINDOW
-        end
+        # A member-code search or download is a member lookup: it spends the one budget the pickup
+        # desk and the Members screen share (AdminMemberLookupThrottle), and its query runs under
+        # that per-staff lock with the activity log entry, which never holds the code itself.
+        def member_lookup(search, &block)
+          return yield unless search.filters[:member]
 
-        # Who searched by a member code: never the code itself, only that one was used.
-        def member_lookup!(search)
-          return unless search.filters[:member]
+          # A refused page (an out-of-date cursor) still counts: the lookup was asked for.
+          refused = nil
+          result = AdminMemberLookupThrottle.lookup!(staff_user: current_staff_user, action: MEMBER_LOOKUP_ACTION,
+                                                     target_type: "RewardRedemption", request_id: request.request_id) do
+            rows = begin
+              block.call
+            rescue RewardRedemptionSearch::Invalid => e
+              refused = e
+              nil
+            end
+            [ rows, "search", { by_member_code: true } ]
+          end
+          raise refused if refused
 
-          throttle_member_lookups!
-          AuditLog.record!(actor: current_staff_user, action: MEMBER_LOOKUP_ACTION, target_type: "RewardRedemption",
-                           target_id: "search", metadata: { by_member_code: true }, request_id: request.request_id)
+          result
+        rescue AdminMemberLookupThrottle::Limited
+          raise RewardRedemptionError.new(:lookup_limited)
         end
 
         # The export is a read, like the list: `view` is enough (it is masked and audited).

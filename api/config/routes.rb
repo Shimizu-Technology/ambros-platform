@@ -163,6 +163,14 @@ Rails.application.routes.draw do
         get "reward_pick_list", to: "reward_pick_list#show"
         post "reward_pick_list/sent", to: "reward_pick_list#sent", as: :reward_pick_list_sent
 
+        # Members (slice M1, current.members): an exact lookup, then that member's page. The id is
+        # a short-lived signed token, never the account id.
+        post "members/lookup", to: "members#lookup", as: :members_lookup
+        get "members/:id", to: "members#show", as: :member, constraints: { id: %r{[^/]+} }, format: false
+        get "members/:id/ledger", to: "members#ledger", as: :member_ledger, constraints: { id: %r{[^/]+} }, format: false
+        get "members/:id/redemptions", to: "members#redemptions", as: :member_redemptions,
+                                       constraints: { id: %r{[^/]+} }, format: false
+
         # The Rewards pickup desk (p2.07, pickup.fulfill, store-scoped).
         get "pickup_desk", to: "pickup_desk#show"
         post "pickup_desk/lookup", to: "pickup_desk#lookup"

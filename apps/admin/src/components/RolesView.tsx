@@ -71,6 +71,7 @@ const SECTION_LABELS: Record<string, string> = {
   promotions: "Promotions",
   rewards_qr: "QR Batches",
   rewards_pickup: "Rewards Pickup",
+  members: "Members",
 };
 
 const SCOPE_TYPE_NOTE: Record<string, string> = {

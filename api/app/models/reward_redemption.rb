@@ -85,9 +85,6 @@ class RewardRedemption < ApplicationRecord
 
   # "CGR-•••••3XQ": enough for staff to tell members apart, never the phone or email.
   def masked_member_reference
-    reference = consumer_account&.public_reference.to_s
-    return "•••" if reference.length < 4
-
-    "#{reference[0, 4]}•••••#{reference[-3..]}"
+    ConsumerAccount.mask_reference(consumer_account&.public_reference)
   end
 end

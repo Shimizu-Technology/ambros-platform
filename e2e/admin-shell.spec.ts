@@ -22,6 +22,7 @@ const SCREENS: [section: string, name: string][] = [
   ["rewards_qr", "QR cards"],
   ["rewards_shop", "Rewards shop"],
   ["rewards_pickup", "Rewards pickup"],
+  ["members", "Members"],
   ["inquiries", "Inquiries"],
   ["careers", "Careers"],
   ["applications", "Careers"],

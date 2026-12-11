@@ -48,6 +48,9 @@ Rails.application.config.filter_parameters += [
   :upload_token,
   # Rewards QR claim tokens (the claim body's "code" is already covered by the code pattern above).
   :qr_code,
+  # Members lookup (slice M1): the member code and pickup code typed into the lookup box.
+  :member_code,
+  :pickup_code,
   :qr_token,
   :claim_code,
   :upload_tokens,

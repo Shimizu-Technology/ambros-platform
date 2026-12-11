@@ -75,6 +75,13 @@ RSpec.describe "Admin activity log", type: :request do
       expect(actions(fetch(area: "rewards"))).to eq([ "consumer.account_closed" ])
     end
 
+    it "files a Members lookup (slice M1) under Rewards, not System" do
+      entry!("member.lookup", by: owner, at: guam.local(2019, 3, 11, 9))
+      expect(AuditLogVocabulary.area_for("member.lookup").key).to eq("rewards")
+      expect(actions(fetch(area: "rewards"))).to contain_exactly("consumer.account_closed", "member.lookup")
+      expect(actions(fetch(area: "system"))).not_to include("member.lookup")
+    end
+
     it "puts actions with no known area under System" do
       entry!("mystery.thing", by: owner, at: guam.local(2019, 3, 10, 9))
       expect(actions(fetch(area: "system"))).to contain_exactly("cms.seed_bundle_loaded", "mystery.thing")
