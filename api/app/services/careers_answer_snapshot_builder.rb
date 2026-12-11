@@ -29,6 +29,8 @@ class CareersAnswerSnapshotBuilder
       raw_value = @raw_answers[key]
 
       normalized_value, field_error = coerce_and_validate(field: field, raw_value: raw_value, required: required && @enforce_required)
+      # A box HR didn't tick on a scanned paper form is no answer, not "No".
+      normalized_value = nil if field_type == "checkbox" && !@enforce_required && !present_raw?(raw_value)
       if field_error
         errors["answers.#{key}"] = [ field_error ]
       else

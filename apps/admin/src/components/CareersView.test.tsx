@@ -1499,6 +1499,91 @@ describe("Slices C4 and C5: printing blank applications and paper applications",
     );
   });
 
+  it("drops the first job's questions as soon as another job is picked, so nothing is sent under the old one", async () => {
+    const jobs = [
+      {
+        id: 11,
+        title: "Synthetic First Job",
+        status: "open",
+        branch_id: 1,
+        branch_name: "Guam Headquarters",
+      },
+      {
+        id: 12,
+        title: "Synthetic Second Job",
+        status: "open",
+        branch_id: 1,
+        branch_name: "Guam Headquarters",
+      },
+    ];
+    let finishSecond: (value: unknown) => void = () => undefined;
+    const getPaperApplicationForm = vi.fn().mockImplementation((jobId: number) =>
+      jobId === 11
+        ? Promise.resolve({
+            job: {
+              id: 11,
+              title: "Synthetic First Job",
+              branch_id: 1,
+              branch_name: "Guam Headquarters",
+            },
+            fields: [
+              {
+                key: "first_only",
+                label: "First job question",
+                field_type: "text",
+                required: false,
+              },
+            ],
+            privacy_notice_version: "2026-12-v2",
+          })
+        : new Promise((resolve) => {
+            finishSecond = resolve;
+          }),
+    );
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [],
+        jobs,
+        meta: { page: 1, per_page: 25, total_count: 0, total_pages: 1, search: null },
+      }),
+      getPaperApplicationForm,
+      createPaperApplication: vi.fn(),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+
+    fireEvent.click(await screen.findByTestId("add-paper-application"));
+    const jobPicker = await screen.findByLabelText("Job they applied for");
+    fireEvent.change(jobPicker, { target: { value: "11" } });
+    await screen.findByLabelText("First job question");
+    fireEvent.change(screen.getByLabelText("Full name"), {
+      target: { value: "Synthetic Walk In" },
+    });
+
+    fireEvent.change(jobPicker, { target: { value: "12" } });
+    // Job 12 is still loading: job 11's questions are gone and nothing can be sent.
+    expect(screen.queryByLabelText("First job question")).toBeNull();
+    expect(screen.queryByLabelText("Full name")).toBeNull();
+    expect((screen.getByTestId("paper-application-submit") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(api.createPaperApplication).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishSecond({
+        job: {
+          id: 12,
+          title: "Synthetic Second Job",
+          branch_id: 1,
+          branch_name: "Guam Headquarters",
+        },
+        fields: [],
+        privacy_notice_version: "2026-12-v2",
+      });
+    });
+    expect(await screen.findByLabelText("Full name")).toBeTruthy();
+    expect(screen.queryByLabelText("First job question")).toBeNull();
+  });
+
   it("doesn't offer paper applications to someone who can only look at applications", async () => {
     const me = buildMe("hr_manager");
     const viewOnly: AdminMeResponse = {

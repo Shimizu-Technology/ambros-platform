@@ -92,7 +92,12 @@ function AnswerInput({
             onChange={(e) => onChange(e.target.checked)}
             className="h-5 w-5 accent-[#e22526]"
           />
-          <span>{field.label}</span>
+          <span>
+            {label}
+            {field.help_text && (
+              <span className="block text-sm text-neutral-600">{field.help_text}</span>
+            )}
+          </span>
         </label>
       );
     case "textarea":
@@ -146,23 +151,23 @@ export function PaperApplicationForm({ api, jobs, onAdded, onCancel }: Props) {
     name !== "" ||
     email !== "" ||
     phone !== "" ||
+    address !== "" ||
     scans.length > 0 ||
     Object.keys(answers).length > 0;
   useUnsavedChangesWarning(dirty && !saving);
 
   useEffect(() => {
-    if (jobId === "") {
-      setForm(null);
-      return;
-    }
-    let live = true;
+    // A new job: the old job's questions and answers go at once, so nothing can be sent under it.
+    setForm(null);
+    setAnswers({});
     setFormError(null);
+    if (jobId === "") return;
+    let live = true;
     api
       .getPaperApplicationForm(jobId)
       .then((res) => {
         if (!live) return;
         setForm(res);
-        setAnswers({});
         setNoticeVersion(res.privacy_notice_version);
       })
       .catch((err: unknown) => {
@@ -183,7 +188,7 @@ export function PaperApplicationForm({ api, jobs, onAdded, onCancel }: Props) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!form) return;
+    if (!form || form.job.id !== jobId) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -379,7 +384,7 @@ export function PaperApplicationForm({ api, jobs, onAdded, onCancel }: Props) {
               variant="primary"
               loading={saving}
               loadingLabel={scans.length > 0 ? "Uploading the scan…" : "Adding…"}
-              disabled={!form || !signed}
+              disabled={!form || form.job.id !== jobId || !signed}
               data-testid="paper-application-submit"
               fullWidthOnMobile
             >

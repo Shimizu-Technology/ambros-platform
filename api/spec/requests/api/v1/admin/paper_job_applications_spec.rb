@@ -42,14 +42,20 @@ RSpec.describe "Admin paper job applications", type: :request do
 
   after { PrivateDocumentStorage.adapter = nil }
 
-  def staff_headers(role, branch: nil)
+  # role: a legacy role name, or role_slug: one of today's roles (e.g. "read-only").
+  def staff_headers(role = nil, branch: nil, role_slug: nil)
+    name = role || role_slug
     user = StaffUser.create!(
-      email: "#{role}-#{SecureRandom.hex(4)}@example.test",
-      full_name: "Synthetic #{role.titleize}",
-      clerk_user_id: "user_#{role}_#{SecureRandom.hex(4)}",
+      email: "#{name}-#{SecureRandom.hex(4)}@example.test",
+      full_name: "Synthetic #{name.titleize}",
+      clerk_user_id: "user_#{name.parameterize(separator: '_')}_#{SecureRandom.hex(4)}",
       mfa_verified_at: Time.current
     )
-    LegacyStaffRoles.assign!(user, role, branch: branch)
+    if role_slug
+      LegacyStaffRoles.assign_role!(user, role_slug, branch: branch)
+    else
+      LegacyStaffRoles.assign!(user, role, branch: branch)
+    end
     [ auth_headers(build_staff_jwt(sub: user.clerk_user_id, email: user.email, mfa: true)), user ]
   end
 
@@ -199,6 +205,37 @@ RSpec.describe "Admin paper job applications", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    it "refuses a Word file uploaded through the public apply page, even for the same job" do
+      docx = "PK\x03\x04synthetic".b
+      post "/api/v1/public/jobs/#{guam_job.slug}/upload_tokens",
+           params: { filename: "resume.docx", content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                     byte_size: docx.bytesize },
+           as: :json
+      expect(response).to have_http_status(:created)
+      storage.put_object(key: response.parsed_body.dig("upload", "fields", "key"), body: docx)
+      public_token = response.parsed_body["upload_token"]
+
+      expect { walk_in(scan_upload_tokens: [ public_token ]) }.not_to change(JobApplication, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("file_type_not_allowed")
+      expect(JobApplicationDocument.count).to eq(0)
+    end
+
+    it "leaves no application, document or copied scan behind when the audit can't be written" do
+      token = upload_scan
+      allow(AuditLog).to receive(:record!).and_raise(ActiveRecord::RecordInvalid.new(AuditLog.new))
+
+      begin
+        walk_in(scan_upload_tokens: [ token ])
+      rescue ActiveRecord::RecordInvalid
+        nil # raised or shown as an error page, depending on the test app's exception setting
+      end
+      expect(JobApplication.count).to eq(1) # only the online application
+      expect(JobApplicationDocument.count).to eq(0)
+      expect(storage.objects.keys.grep(%r{\Aresumes/})).to be_empty
+      expect(PendingUpload.find_by_raw_token(token).status).to eq("pending")
+    end
+
     it "can't attach a scan uploaded for another job" do
       other = upload_scan(job: guam_draft_job)
       expect { walk_in(scan_upload_tokens: [ other ]) }.not_to change(JobApplication, :count)
@@ -224,6 +261,27 @@ RSpec.describe "Admin paper job applications", type: :request do
     end
   end
 
+  describe "retention" do
+    it "deletes an expired paper application and its scan like an online one, and keeps one on legal hold" do
+      walk_in(answers: {}, scan_upload_tokens: [ upload_scan ])
+      expired = JobApplication.find(response.parsed_body.dig("job_application", "id"))
+      walk_in(answers: {}, scan_upload_tokens: [ upload_scan ], applicant_full_name: "Held Synthetic")
+      held = JobApplication.find(response.parsed_body.dig("job_application", "id"))
+      held.update!(legal_hold_at: Time.current, legal_hold_reason: "Synthetic charge")
+      expired_key = expired.job_application_documents.sole.storage_key
+      held_key = held.job_application_documents.sole.storage_key
+
+      travel_to(13.months.from_now) { CareersRetentionPurgeJob.perform_now }
+
+      expect(JobApplication.exists?(expired.id)).to be(false)
+      expect(storage.head_object(key: expired_key)).to be_nil
+      expect(JobApplication.find(held.id).source).to eq("paper")
+      expect(storage.head_object(key: held_key)).not_to be_nil
+      purge_log = AuditLog.where(action: "careers.retention_purge").order(:id).last
+      expect(purge_log.metadata_json.to_json).not_to include("Walk In", "Held Synthetic", "walkin@")
+    end
+  end
+
   describe "Print blank applications" do
     it "downloads the printable form for any job on the person's islands, drafts too" do
       [ guam_job, guam_draft_job ].each do |job|
@@ -240,6 +298,21 @@ RSpec.describe "Admin paper job applications", type: :request do
 
       get "/api/v1/admin/job_postings/#{guam_job.id}/application_pdf"
       expect(response).to have_http_status(:unauthorized)
+    end
+
+    it "is a read: view-only staff print their island's forms, and staff without job access can't" do
+      read_only_headers, = staff_headers(role_slug: "read-only", branch: guam)
+      get "/api/v1/admin/job_postings/#{guam_job.id}/application_pdf", headers: read_only_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/pdf")
+      expect(response.headers["Cache-Control"]).to include("no-store")
+
+      get "/api/v1/admin/job_postings/#{saipan_job.id}/application_pdf", headers: read_only_headers
+      expect(response).to have_http_status(:not_found)
+
+      marketing_headers, = staff_headers("marketing")
+      get "/api/v1/admin/job_postings/#{guam_job.id}/application_pdf", headers: marketing_headers
+      expect(response).to have_http_status(:forbidden)
     end
   end
 end

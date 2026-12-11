@@ -45,16 +45,23 @@ class ApplicantDocumentAttacher
   # Locks run parent before child, the same order as a job delete (the job's row, then its
   # pending uploads): a FOR KEY SHARE on the job first, so a delete either finishes before this
   # (and the job is gone: job_not_open) or waits for the application and then refuses.
-  def self.save_with_documents!(application:, job:, raw_tokens:)
+  #
+  # allowed_content_types narrows what may be attached (a paper scan: PDF or photo, slice C5).
+  # A block runs inside the same transaction once the application and its documents are saved (it
+  # gets the documents), so its writes (an audit) commit or roll back with them, and a failure in
+  # it deletes the copied files too. Storage reads happen before the transaction opens.
+  def self.save_with_documents!(application:, job:, raw_tokens:, allowed_content_types: nil)
     if raw_tokens.empty?
       ActiveRecord::Base.transaction do
         lock_job_for_submit!(job)
         application.save!
+        yield [] if block_given?
       end
       return []
     end
 
-    verified_uploads = verify_all_pending_uploads!(raw_tokens: raw_tokens, job: job)
+    verified_uploads = verify_all_pending_uploads!(raw_tokens: raw_tokens, job: job,
+                                                   allowed_content_types: allowed_content_types)
     copied_keys = []
     incoming_keys_to_clean = []
     created_documents = []
@@ -113,6 +120,8 @@ class ApplicantDocumentAttacher
           )
           incoming_keys_to_clean << locked.incoming_object_key
         end
+
+        yield created_documents if block_given?
       end
     rescue PrivateDocumentStorage::PreconditionFailedError
       copied_keys.each do |dest_key|
@@ -146,10 +155,13 @@ class ApplicantDocumentAttacher
     raise AttachmentError.new("job_not_open", "This job is no longer accepting applications.")
   end
 
-  def self.verify_all_pending_uploads!(raw_tokens:, job:)
+  def self.verify_all_pending_uploads!(raw_tokens:, job:, allowed_content_types: nil)
     raw_tokens.map do |raw_token|
       pending = PendingUpload.find_by_raw_token(raw_token)
       validate_claimable!(pending, job: job)
+      if allowed_content_types && !allowed_content_types.include?(pending.declared_content_type)
+        raise AttachmentError.new("file_type_not_allowed", "This kind of file can't be attached here.")
+      end
 
       head = PrivateDocumentStorage.head_object(key: pending.incoming_object_key)
       if head.nil?
@@ -187,6 +199,9 @@ class ApplicantDocumentAttacher
       unless verification.valid?
         reject_upload!(pending)
         raise AttachmentError.new(verification.error_code, verification.error_message)
+      end
+      if allowed_content_types && !allowed_content_types.include?(verification.content_type)
+        raise AttachmentError.new("file_type_not_allowed", "This kind of file can't be attached here.")
       end
 
       VerifiedUpload.new(

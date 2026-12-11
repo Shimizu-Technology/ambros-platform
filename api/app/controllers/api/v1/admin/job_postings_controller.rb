@@ -162,6 +162,8 @@ module Api
             notice_version: site_setting.applicant_notice_version
           )
           response.headers["X-Content-Type-Options"] = "nosniff"
+          # A draft's title and questions aren't public yet.
+          response.headers["Cache-Control"] = "no-store"
           send_data pdf, filename: "ambros-application-#{posting.slug}.pdf", type: "application/pdf", disposition: "attachment"
         end
 
@@ -211,6 +213,11 @@ module Api
         end
 
         private
+
+        # Printing a blank form changes nothing: view access to the job's island is enough.
+        def read_action?
+          %w[index show application_pdf].include?(action_name)
+        end
 
         # Raised when the job moved to another form between reading its form and locking its row.
         class FormMoved < StandardError; end

@@ -415,7 +415,7 @@ class CareersApplicationPdfBuilder
     sanitized = str.to_s.dup.force_encoding(Encoding::UTF_8).scrub(" ").gsub(/[‘’“”–—·]/, TYPOGRAPHY)
     I18n.transliterate(sanitized, replacement: " ")
         .encode("ASCII", invalid: :replace, undef: :replace, replace: " ")
-        .gsub(/[\r\n\t]+/, " ")
+        .gsub(/[[:cntrl:]]+/, " ") # tabs, line breaks, NUL, ESC, DEL: never raw bytes in the PDF
   end
 
   def escape_pdf_text(str)

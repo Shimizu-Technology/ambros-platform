@@ -111,9 +111,11 @@ module Api
                           status: :unprocessable_content
           end
 
-          documents = []
-          ActiveRecord::Base.transaction do
-            documents = ApplicantDocumentAttacher.save_with_documents!(application: application, job: @job, raw_tokens: raw_tokens)
+          # No outer transaction: storage work stays outside it, and the audit is written in the
+          # attacher's own transaction, so a failed audit removes the rows and the copied scans.
+          documents = ApplicantDocumentAttacher.save_with_documents!(
+            application: application, job: @job, raw_tokens: raw_tokens, allowed_content_types: SCAN_CONTENT_TYPES
+          ) do |attached|
             AuditLog.record!(
               actor: current_staff_user,
               action: "careers.application.paper_added",
@@ -124,8 +126,9 @@ module Api
                 branch_id: application.branch_id,
                 job_posting_id: @job.id,
                 privacy_notice_version: application.privacy_notice_version,
-                answers_typed: snapshot.snapshot.count { |entry| !entry["answer"].nil? && entry["answer"] != "" },
-                scans_attached: documents.size
+                # A checkbox left unticked (false) isn't something HR typed in.
+                answers_typed: snapshot.snapshot.count { |entry| ![ nil, "", false ].include?(entry["answer"]) },
+                scans_attached: attached.size
               },
               request_id: request.request_id
             )
