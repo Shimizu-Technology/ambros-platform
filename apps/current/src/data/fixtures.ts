@@ -465,6 +465,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       { id: "outdoor", label: "Outdoor" },
       { id: "holiday", label: "Holiday" },
       { id: "raffle", label: "Raffles" },
+      { id: "all", label: "All" },
     ],
   };
 

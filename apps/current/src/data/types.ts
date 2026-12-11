@@ -56,7 +56,11 @@ export interface CurrentEvent {
   link: { type: EventLinkType; label: string; url?: string };
 }
 
-export type ItemCategory = "hats" | "shirts" | "outdoor" | "holiday" | "raffle" | "drop";
+/**
+ * The item's shop category: the slug of a category staff manage in the admin (slice C1-Shop).
+ * "raffle" is the built-in Prize drawings category; "drop" marks a drop's own draw (fixtures).
+ */
+export type ItemCategory = string;
 
 export interface RewardItem {
   id: string;
@@ -160,8 +164,12 @@ export interface PromotionsPayload {
   pastDrops: PastDrop[];
 }
 
+/**
+ * A "Shop all" row, in the order the API sends: "new" (items marked New) first, the categories
+ * staff show, then "all" (every item, including those in a hidden category).
+ */
 export interface CatalogCategory {
-  id: "new" | "hats" | "shirts" | "outdoor" | "holiday" | "raffle";
+  id: string;
   label: string;
 }
 

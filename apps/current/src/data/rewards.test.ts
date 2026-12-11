@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { RewardsApiError, type RewardsApi } from "../lib/rewardsApi";
+import { itemsInCategory } from "../lib/shop";
+import rewardsSource from "./rewards.ts?raw";
 import {
   catalogFromApi,
   createShopClients,
@@ -40,7 +42,8 @@ function catalog(items: ApiCatalogItem[]): ApiCatalog {
     categories: [
       { id: "new", label: "New this week" },
       { id: "hats", label: "Hats" },
-      { id: "bogus", label: "Nope" },
+      { id: "beach-gear", label: "Beach Gear" },
+      { id: "all", label: "All" },
     ],
     stores: [
       {
@@ -82,7 +85,7 @@ describe("catalogFromApi", () => {
     );
     expect(out.catalog.ladderIds).toEqual(["towel", "tee"]);
     expect(out.catalog.raffleIds).toEqual(["canopy"]);
-    expect(out.catalog.categories.map((c) => c.id)).toEqual(["new", "hats"]);
+    expect(out.catalog.categories.map((c) => c.id)).toEqual(["new", "hats", "beach-gear", "all"]);
     const tee = out.catalog.items.find((i) => i.id === "tee")!;
     expect(tee).toMatchObject({
       hasSizes: true,
@@ -141,6 +144,49 @@ describe("catalogFromApi", () => {
       officialRulesUrl: null,
       entriesOpen: false,
     });
+  });
+
+  it("keeps the API's category rows in its order, each once, and drops only broken ones", () => {
+    const body = catalog([]);
+    body.categories = [
+      { id: "new", label: "New this week" },
+      { id: "drinkware", label: "Drinkware" },
+      { id: "hats", label: "Hats" },
+      { id: "drinkware", label: "Drinkware again" },
+      { id: "", label: "Empty" },
+      { id: "x", label: 3 as unknown as string },
+      { id: "all", label: "All" },
+    ];
+    expect(catalogFromApi(body, MEDIA).catalog.categories).toEqual([
+      { id: "new", label: "New this week" },
+      { id: "drinkware", label: "Drinkware" },
+      { id: "hats", label: "Hats" },
+      { id: "all", label: "All" },
+    ]);
+  });
+
+  it("never relabels a category it doesn't know: the item shows under All only", () => {
+    const out = catalogFromApi(
+      catalog([
+        row({ id: "mug", category: "drinkware-hidden", also_in: ["beach-gear", "gone"] }),
+        row({ id: "towel", category: "beach-gear" }),
+      ]),
+      MEDIA,
+    );
+    const mug = out.catalog.items.find((i) => i.id === "mug")!;
+    expect(mug.category).toBe("drinkware-hidden");
+    expect(mug.alsoIn).toEqual(["beach-gear", "gone"]);
+    const items = out.catalog.items;
+    expect(itemsInCategory(items, "hats").map((i) => i.id)).toEqual([]);
+    expect(itemsInCategory(items, "beach-gear").map((i) => i.id)).toEqual(["mug", "towel"]);
+    expect(itemsInCategory(items, "all").map((i) => i.id)).toEqual(["mug", "towel"]);
+  });
+
+  it("has no category list of its own, and no fallback to Hats", () => {
+    expect(rewardsSource).not.toMatch(/ITEM_CATEGORIES|SHOP_CATEGORIES/);
+    expect(rewardsSource).not.toMatch(
+      /["']hats["']|["']shirts["']|["']outdoor["']|["']holiday["']/,
+    );
   });
 
   it("keeps an image URL only when it's on the media origin", () => {
