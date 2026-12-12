@@ -162,6 +162,14 @@ describe("live events client", () => {
     ).toMatchObject({ type: "hafagolf", label: "Register on HafaGolf" });
   });
 
+  it("carries the end time so a finished event drops off, and leaves out a missing one", () => {
+    const ev = eventFromApi(row(), BASE);
+    expect(ev.endsAt).toBe(new Date(guamTime(2026, 12, 11, 21)).toISOString());
+    expect(filterEvents([ev], "all", guamTime(2026, 12, 11, 20))).toHaveLength(1);
+    expect(filterEvents([ev], "all", guamTime(2026, 12, 11, 22))).toHaveLength(0);
+    expect(eventFromApi(row({ ends_at: null }), BASE).endsAt).toBeUndefined();
+  });
+
   it("labels a one-day range, else just the start", () => {
     expect(timeRangeLabel(guamTime(2026, 12, 11, 19), guamTime(2026, 12, 11, 22))).toBe(
       "7 PM – 10 PM",

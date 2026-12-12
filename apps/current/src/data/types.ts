@@ -32,6 +32,8 @@ export interface CurrentEvent {
   id: string;
   title: string;
   startsAt: string;
+  /** When it ends, if known. A finished event drops off the list. */
+  endsAt?: string;
   /** Human time range, e.g. "7–10 PM". */
   timeLabel: string;
   venue: string;

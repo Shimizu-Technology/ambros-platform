@@ -113,7 +113,7 @@ export function EventsScreen() {
           groups.map((g) => (
             <section className="daygrp" key={g.day}>
               <h2 className="k">
-                {guamDaysBetween(now, g.day) === 0 ? "Tonight · " : ""}
+                {guamDaysBetween(now, g.day) === 0 ? "Today · " : ""}
                 {dayLong(g.day + 12 * 3600 * 1000)}
               </h2>
               <ul className="evs">

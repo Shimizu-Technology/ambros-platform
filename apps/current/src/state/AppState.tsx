@@ -139,6 +139,8 @@ interface AppStateValue {
   reload: () => void;
   /** True when any screen shows fixture data (drives the demo-data label). */
   demoData: boolean;
+  /** What shows fixture data, for the label: "events", "drops", "scans", "the shop". */
+  demoParts: string[];
   session: Session;
   isMember: boolean;
   /** Live members: the ledger balance (`/me`, then each claim). Demo member: fixture points. */
@@ -588,23 +590,26 @@ export function AppStateProvider({
   );
 
   const value = useMemo<AppStateValue>(() => {
-    const demoData = [
-      clients.events,
-      clients.promotions,
-      clients.catalog,
-      clients.scan,
-      clients.pickup,
-    ].some((c) => c.source === "demo");
+    const scanClient =
+      demoScan &&
+      session.status === "member" &&
+      session.kind === "demo" &&
+      clients.scan.source === "live"
+        ? demoScan
+        : clients.scan;
+    // The demo drop (hero, countdown) is a fixture even when promotions are live; production
+    // never has one.
+    const demoParts = [
+      clients.events.source === "demo" ? "events" : null,
+      clients.promotions.source === "demo" || data.promotions.drops.length > 0 ? "drops" : null,
+      scanClient.source === "demo" ? "scans" : null,
+      clients.catalog.source === "demo" || clients.pickup.source === "demo" ? "the shop" : null,
+    ].filter((part): part is string => part !== null);
+    const demoData = demoParts.length > 0;
     return {
       restoring,
       clients,
-      scanClient:
-        demoScan &&
-        session.status === "member" &&
-        session.kind === "demo" &&
-        clients.scan.source === "live"
-          ? demoScan
-          : clients.scan,
+      scanClient,
       // The demo member books locally when the shop is live (never on the ledger).
       pickupClient:
         session.status === "member" && session.kind === "demo" && clients.pickup.source === "live"
@@ -679,6 +684,7 @@ export function AppStateProvider({
         setAttempt((n) => n + 1);
       },
       demoData,
+      demoParts,
       session,
       isMember: session.status === "member",
       points,

@@ -229,8 +229,9 @@ export async function fetchLivePromotions(
 
 /**
  * Live promotions with an API base. Drops stay demo-only (preview/dev) until p2.06; production
- * has none. Without an API base, the demo fixtures (never in production: vite.config.ts refuses
- * to build production without one).
+ * has none. The invented past drops ("Gone") never mix with live data, even on preview. Without
+ * an API base, the demo fixtures (never in production: vite.config.ts refuses to build
+ * production without one).
  */
 export function createPromotionsClient(
   fixtures: PromotionsPayload,
@@ -254,7 +255,7 @@ export function createPromotionsClient(
       const demoDrops = __PLATFORM_MODE__ !== "production";
       return {
         drops: demoDrops ? structuredClone(fixtures.drops) : [],
-        pastDrops: demoDrops ? structuredClone(fixtures.pastDrops) : [],
+        pastDrops: [],
         promotions,
       };
     },
