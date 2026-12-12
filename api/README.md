@@ -10,7 +10,9 @@ Rails 8.1 JSON API backed by PostgreSQL 16.
    bundle install
    bundle exec rails db:prepare
    bundle exec rails db:seed
+   RAILS_ENV=test bundle exec rails db:prepare   # creates, loads and seeds the test database
    ```
+   Specs that read seeded rows (the four islands, `guam-hq` and others) fail with "needs the seeded …: run RAILS_ENV=test bin/rails db:seed" on an unseeded test database instead of skipping. On an existing test database, `RAILS_ENV=test bin/rails db:seed` adds the seed rows; CI builds it with `db:prepare`, which seeds a fresh database.
 3. Run tests and linting:
    ```bash
    bundle exec rspec

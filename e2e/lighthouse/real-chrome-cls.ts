@@ -18,12 +18,25 @@ import { startMockApi } from "./mock-api.ts";
 // Runs after `pnpm test:lighthouse`, reusing its builds (pointed at the synthetic API) and its
 // throwaway certificate. Usage: node --experimental-strip-types e2e/lighthouse/real-chrome-cls.ts [loads]
 
-const LOADS = Number(process.argv[2] || 10);
+/** Loads per case: a positive whole number (0, -1 or "abc" would check nothing and pass). */
+function parseLoads(value: string | undefined): number {
+  if (value === undefined) return 10;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new Error(`loads must be a positive whole number (got "${value}")`);
+  }
+  return n;
+}
+const LOADS = parseLoads(process.argv[2]);
 const LIMIT = 0.1;
 const MOCK_PORT = Number(process.env.LH_MOCK_PORT || 6402);
 const PORT = Number(process.env.LH_CURRENT_PORT || 6411);
 const REFRESH_KEY = "cg_rewards_refresh_v1";
-const dir = path.join(process.cwd(), process.env.LH_OUT || "lighthouse-results", "tls");
+// Same resolution as run.ts, so an absolute or relative LH_OUT finds the same certificate.
+const dir = path.join(
+  path.resolve(process.cwd(), process.env.LH_OUT || "lighthouse-results"),
+  "tls",
+);
 const tls = {
   key: fs.readFileSync(path.join(dir, "key.pem"), "utf8"),
   cert: fs.readFileSync(path.join(dir, "cert.pem"), "utf8"),
@@ -31,8 +44,33 @@ const tls = {
 
 const PHONE = { width: 412, height: 823 };
 const DESKTOP = { width: 1350, height: 940 };
-const CASES = [
+/**
+ * `promotions` overrides the feed (served late, so the Drop shows its placeholder first):
+ * "empty" answers no promotions, "error" a 500. Both end on "Next drop soon".
+ */
+type Case = {
+  name: string;
+  route: string;
+  member: boolean;
+  viewport: { width: number; height: number };
+  promotions?: "empty" | "error";
+};
+const CASES: Case[] = [
   { name: "Drop, member, phone", route: "/", member: true, viewport: PHONE },
+  {
+    name: "Drop, promotions empty (late), phone",
+    route: "/",
+    member: false,
+    viewport: PHONE,
+    promotions: "empty",
+  },
+  {
+    name: "Drop, promotions error (late), desktop",
+    route: "/",
+    member: false,
+    viewport: DESKTOP,
+    promotions: "error",
+  },
   { name: "Drop, member, desktop", route: "/", member: true, viewport: DESKTOP },
   { name: "Drop, cold, phone", route: "/", member: false, viewport: PHONE },
   {
@@ -81,6 +119,19 @@ async function main() {
       for (let i = 0; i < LOADS; i += 1) {
         const context = await browser.newContext({ viewport: c.viewport });
         const page = await context.newPage();
+        if (c.promotions) {
+          const kind = c.promotions;
+          await page.route("**/api/v1/public/promotions", async (route) => {
+            await new Promise((r) => setTimeout(r, 400));
+            await (kind === "empty"
+              ? route.fulfill({
+                  status: 200,
+                  contentType: "application/json",
+                  body: '{"promotions":[]}',
+                })
+              : route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+          });
+        }
         await page.addInitScript(
           ({ member, key }) => {
             if (member) window.sessionStorage.setItem(key, "cgr_synthetic");

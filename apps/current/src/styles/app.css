@@ -2130,12 +2130,20 @@ body[data-view="scan"] .tab[aria-current="page"] {
   border-radius: 4px;
   background: var(--sunlit);
 }
-/* The Drop's hero placeholder while promotions load (p3.02). It takes a screen, without the
-   bar's top margin: as an 18 px bar, the real hero replaced it and pushed everything under it
-   down a full hero's height, a whole-page layout shift (CLS about 1.0) on slow feeds. */
+/* The Drop's top slot holds a screen in every state (p3.02): the placeholder while promotions
+   load, and "Next drop soon" when they come back empty or fail, like the live hero it stands in
+   for. As an 18 px bar, the placeholder made the arriving hero push everything under it down a
+   hero's height (CLS about 1.0 on slow feeds); a short empty state would shift it back up. */
+.screen-drop > .rew:first-child {
+  min-height: 100svh;
+}
 .screen-drop > .sk:first-child {
   margin-top: 0;
-  min-height: 100svh;
+}
+.screen-drop > .rew:first-child:not(.sk) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .sk-h {
   height: 48px;

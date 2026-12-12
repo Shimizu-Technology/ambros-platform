@@ -83,24 +83,47 @@ function skipCondition(lines, index, column) {
   return null;
 }
 
+/**
+ * Blanks out each `test.skip(<approved condition>` in `code`, so only that call is exempt and
+ * anything else on the line (say a `test.only` after it) is still checked.
+ */
+function withoutApprovedSkips(code, lines, index, offset) {
+  const re = /(?<![.\w])test\.skip\s*\(/g;
+  let out = code;
+  let match;
+  while ((match = re.exec(code)) !== null) {
+    const condition = skipCondition(lines, index, offset + match.index + match[0].length);
+    if (condition && CI_SAFE_CONDITIONS.has(condition.replace(/\s+/g, ""))) {
+      out =
+        out.slice(0, match.index) +
+        " ".repeat(match[0].length) +
+        out.slice(match.index + match[0].length);
+    }
+  }
+  return out;
+}
+
 export function scanFile(relPath, source, allowed = ALLOWED) {
   const isRuby = relPath.endsWith(".rb");
   const patterns = isRuby ? RSPEC_PATTERNS : JS_PATTERNS;
   const lines = source.split(/\r?\n/);
   const findings = [];
-  lines.forEach((line, index) => {
-    if (isRuby && /^\s*#/.test(line)) return;
-    if (!isRuby && /^\s*(\/\/|\*)/.test(line)) return;
-    const code = isRuby ? line : line.replace(/\/\*.*?\*\//g, "");
-    if (!patterns.some((p) => p.test(code))) return;
-    if (allowed[relPath]?.[line.trim()]) return;
-    const pwSkip = code.match(/(?<![.\w])test\.skip\s*\(/);
-    if (!isRuby && pwSkip) {
-      const condition = skipCondition(lines, index, line.indexOf(pwSkip[0]) + pwSkip[0].length);
-      if (condition && CI_SAFE_CONDITIONS.has(condition.replace(/\s+/g, ""))) return;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (isRuby && /^\s*#/.test(line)) continue;
+    if (!isRuby && /^\s*(\/\/|\*)/.test(line)) continue;
+    if (allowed[relPath]?.[line.trim()]) continue;
+    let code = isRuby ? line : line.replace(/\/\*.*?\*\//g, "");
+    if (!isRuby) {
+      code = withoutApprovedSkips(code, lines, index, 0);
+      // A chain split over lines (`it` then `.only(...)` on the next) is checked as one line.
+      for (let next = index + 1; next < lines.length && /^\s*\./.test(lines[next]); next += 1) {
+        code += lines[next].trim().replace(/\/\*.*?\*\//g, "");
+      }
     }
-    findings.push(`${relPath}:${index + 1}: ${line.trim()}`);
-  });
+    if (patterns.some((p) => p.test(code)))
+      findings.push(`${relPath}:${index + 1}: ${line.trim()}`);
+  }
   return findings;
 }
 
@@ -143,6 +166,10 @@ function selfCheck() {
     ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV && browserName === "webkit", "x");'],
     ["e2e/a.spec.mjs", 'test.only("x", async () => {});'],
     ["packages/x/scripts/a.test.mjs", 'it.skip("x", () => {});'],
+    ["apps/x/src/a.test.tsx", 'it\n  .only("x", () => {});'],
+    ["e2e/a.spec.ts", 'test.describe\n  .skip("x", () => {});'],
+    ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV, "Hermetic."); test.only("x", async () => {});'],
+    ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV, "Hermetic."); test.skip("x", async () => {});'],
   ];
   const good = [
     ["api/spec/a_spec.rb", "  pending = PendingUpload.first"],
@@ -161,6 +188,11 @@ function selfCheck() {
     ["apps/x/src/a.test.tsx", "  const rows = list.filter((r) => r.skipped);"],
     ["apps/x/src/a.test.tsx", '  await page.keyboard.press("Tab");'],
     ["apps/x/src/a.test.tsx", '  it.each([1, 2])("x %i", (n) => expect(n).toBeTruthy());'],
+    [
+      "apps/x/src/a.test.tsx",
+      "  const rows = list\n    .filter((r) => r.ok)\n    .map((r) => r.id);",
+    ],
+    ["e2e/a.spec.ts", '  await page\n    .getByRole("button")\n    .click();'],
   ];
   const errors = [];
   for (const [file, src] of bad) {
