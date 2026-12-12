@@ -8,6 +8,7 @@ import { demoClaimCode, TYPED_CODE_MAX_LENGTH } from "../data/claims";
 import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { prefersReducedMotion, tapHaptic } from "../lib/motion";
+import { pickupWhereLine } from "../lib/pickup";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
@@ -328,7 +329,7 @@ export function ScanScreen() {
           : `Redeem it ${dropWhenLong(Date.parse(drop.drop.startsAt))}.`;
     } else if (result.crossed) {
       say = `You can get the ${result.crossed.shortName}`;
-      sub = "Pick it up at one of 7 stores.";
+      sub = pickupWhereLine(app.data.stores.length);
     } else if (result.goal) {
       const g = goalCopy(result.balance, rungs, { dropLeadId, dropVoice: true });
       say = g.say;

@@ -78,13 +78,21 @@ function useTurnstile(key: "form" | "signin" | null) {
   };
 }
 
-export function JoinFlow({ pending }: { pending: JoinPending }) {
+export function JoinFlow({
+  pending,
+  startAt = "form",
+}: {
+  pending: JoinPending;
+  /** "signin" opens on the returning-member step (the header's and Rewards' Sign in). */
+  startAt?: "form" | "signin";
+}) {
   const { rewardsApi, setLiveMember, requestNotify, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const sessionEnded = pending?.type === "scan" && pending.sessionEnded === true;
-  const [step, setStep] = useState<Step>(sessionEnded ? "signin" : "form");
+  const firstStep = sessionEnded ? "signin" : startAt;
+  const [step, setStep] = useState<Step>(firstStep);
   // Joined from Notify me (slice N3): the save after sign-in, so "We'll tell you" shows only once
   // it's really saved. A failure keeps the member signed in and offers another try.
   const [notifySave, setNotifySave] = useState<"saving" | "saved" | "failed" | null>(null);
@@ -97,7 +105,7 @@ export function JoinFlow({ pending }: { pending: JoinPending }) {
   const [email, setEmail] = useState("");
   const [emailOptIn, setEmailOptIn] = useState(false);
   /** Where the code step came from, so Change and a Turnstile-gated resend go back there. */
-  const [origin, setOrigin] = useState<"form" | "signin">(sessionEnded ? "signin" : "form");
+  const [origin, setOrigin] = useState<"form" | "signin">(firstStep);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");

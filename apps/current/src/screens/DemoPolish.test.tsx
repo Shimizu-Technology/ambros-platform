@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -80,5 +80,31 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(typeCode.className).toContain("btn");
     // The demo shutter stays on preview, where claims are demo claims.
     expect(screen.getByTestId("scan-shutter")).toBeTruthy();
+  });
+});
+
+describe("Sign in for returning members (B-15)", () => {
+  function renderAt(path: string) {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App clients={createFixtureClients()} rewardsApi={rewardsApi} />
+      </MemoryRouter>,
+    );
+  }
+
+  it("puts Sign in beside Join in the signed-out header, opening the sign-in step", async () => {
+    renderAt("/");
+    const header = await screen.findByRole("banner");
+    expect(within(header).getByRole("button", { name: "Join" })).toBeTruthy();
+    fireEvent.click(within(header).getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByTestId("join-signin")).toBeTruthy();
+    expect(screen.queryByTestId("join-form")).toBeNull();
+  });
+
+  it("gives the Rewards pitch a sign-in path too", async () => {
+    renderAt("/rewards");
+    const pitch = await screen.findByTestId("rewards-pitch");
+    fireEvent.click(within(pitch).getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByTestId("join-signin")).toBeTruthy();
   });
 });

@@ -245,6 +245,17 @@ body[data-view="drop"] .top {
 .hd-r {
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+/* Returning members: a quiet text button beside Join, in the header's own colour. */
+.hd-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 600;
+  font-size: 15px;
+  color: inherit;
 }
 .ptschip {
   display: inline-flex;
@@ -536,6 +547,11 @@ main {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   margin-top: 18px;
+}
+.slim-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 .slim-n {
   font: 600 34px/1 var(--fl);

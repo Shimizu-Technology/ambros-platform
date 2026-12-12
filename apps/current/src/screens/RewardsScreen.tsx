@@ -4,7 +4,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
 import { ScreenState } from "../components/ScreenState";
-import { Footer, useOpenJoin } from "../components/Shell";
+import { Footer, useOpenJoin, useOpenSignIn } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
@@ -22,6 +22,7 @@ function PointsHeader() {
   const app = useAppState();
   const { goal } = useDrop();
   const openJoin = useOpenJoin();
+  const openSignIn = useOpenSignIn();
   // The CGR- code store staff can look a member up by. Read it out at the counter or on a call.
   const memberCode =
     app.session.status === "member" && app.session.kind === "live"
@@ -33,9 +34,14 @@ function PointsHeader() {
         <p className="slim-t">
           <b>Join to start earning.</b> 1 twelve-pack = 10 pts.
         </p>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
-          Join, it’s free
-        </button>
+        <div className="slim-acts">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
+            Join, it’s free
+          </button>
+          <button type="button" className="linkbtn" onClick={openSignIn}>
+            Sign in
+          </button>
+        </div>
       </div>
     );
   }
@@ -278,7 +284,7 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
           <span className="rc-n">
             <b className="num">{item.points}</b> pts
           </span>
-          <span className="rc-name">{raffle ? "One raffle entry" : item.name}</span>
+          <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
         </span>
       </button>
     </li>
@@ -344,7 +350,7 @@ export function RewardsScreen() {
         <section className="rs" aria-labelledby="h-dr">
           <div className="sh-row">
             <h2 className="sh" id="h-dr">
-              Raffles
+              Prize drawings
             </h2>
           </div>
           <ul className="draws">

@@ -88,7 +88,8 @@ export function AnnouncementBanner({
     >
       <div className="wrap notice-in">
         <p className="notice-text">
-          <span className="notice-kicker">{kicker}</span> <strong>{announcementTitleSentence(primary.title)}</strong>{" "}
+          <span className="notice-kicker">{kicker}</span>{" "}
+          <strong>{announcementTitleSentence(primary.title)}</strong>{" "}
           <span className="notice-body">{primary.body}</span>
         </p>
         {/* The link sits outside the clamped text so a long notice never clips or hides it. */}

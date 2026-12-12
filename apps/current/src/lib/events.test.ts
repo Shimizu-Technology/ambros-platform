@@ -1,12 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentEvent } from "../data/types";
-import {
-  eventDayLabel,
-  filterEvents,
-  filterWindow,
-  parseFilter,
-  type EventFilter,
-} from "./events";
+import { eventDayLabel, filterEvents, filterWindow, parseFilter, type EventFilter } from "./events";
 import { guamTime } from "./time";
 
 // Tonight and This Weekend are Guam calendar days (Pacific/Guam, UTC+10, no daylight saving).

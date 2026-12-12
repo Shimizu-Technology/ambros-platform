@@ -144,7 +144,9 @@ describe("live promotions client", () => {
   it("never mixes the invented past drops into live data, even on preview", async () => {
     const withPast: PromotionsPayload = {
       ...fixtures,
-      pastDrops: [{ number: "03", itemId: "bad-day-hat", endedAt: "2026-11-09T00:00:00Z", note: "" }],
+      pastDrops: [
+        { number: "03", itemId: "bad-day-hat", endedAt: "2026-11-09T00:00:00Z", note: "" },
+      ],
     };
     const client = createPromotionsClient(withPast, "https://api.test", ok({ promotions: [] }));
     expect((await client.getPromotions()).pastDrops).toEqual([]);

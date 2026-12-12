@@ -183,7 +183,7 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   invalid_pickup_window: "Pick one of the pickup times.",
   invalid_entries: "Enter between 1 and 10 entries.",
   not_pending: "This pickup was already cancelled, expired or picked up.",
-  not_cancellable: "Raffle entries can’t be cancelled.",
+  not_cancellable: "Drawing entries can’t be cancelled.",
   not_found: "We couldn’t find that. Refresh and try again.",
   session_changed: "You signed in or out while that was sending. Nothing changed; try again.",
   price_changed:

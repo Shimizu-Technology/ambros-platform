@@ -9,6 +9,10 @@ export interface PickupDay {
   long: string;
 }
 
+/** "Pick it up at one of 7 stores." from the stores staff list; "a store" when there's one or none. */
+export const pickupWhereLine = (storeCount: number) =>
+  `Pick it up at ${storeCount > 1 ? `one of ${storeCount} stores` : "a store"}.`;
+
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const storeDaysLabel = (store: PickupStore) =>
   store.weekdays.map((n) => WEEKDAY_NAMES[n]).join(", ");

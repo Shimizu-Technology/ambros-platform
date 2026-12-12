@@ -28,9 +28,16 @@ export function useOpenJoin() {
     sheet.open(<JoinFlow pending={pending ?? null} />, "Join Rewards");
 }
 
+/** Opens the same sheet on its returning-member step. */
+export function useOpenSignIn() {
+  const sheet = useSheet();
+  return () => sheet.open(<JoinFlow pending={null} startAt="signin" />, "Sign in");
+}
+
 function HeaderRight() {
   const { isMember, points } = useAppState();
   const openJoin = useOpenJoin();
+  const openSignIn = useOpenSignIn();
   if (isMember) {
     return (
       // The name starts with the visible "200 pts" (WCAG 2.5.3 label in name), so voice control
@@ -41,9 +48,14 @@ function HeaderRight() {
     );
   }
   return (
-    <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
-      Join
-    </button>
+    <>
+      <button type="button" className="hd-signin" onClick={openSignIn}>
+        Sign in
+      </button>
+      <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
+        Join
+      </button>
+    </>
   );
 }
 
