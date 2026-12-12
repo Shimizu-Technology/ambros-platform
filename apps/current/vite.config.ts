@@ -108,7 +108,7 @@ function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
 
 // Spec v9 §4.0b: Current Guam has no site-wide age gate. Browsing is open on every route and the
 // 21+ check happens once, on the server, at Rewards Join. No gate plugin, no gate scripts.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env: Record<string, string | undefined> = {
     ...loadEnv(mode, APP_ROOT, ""),
     ...process.env,
@@ -131,6 +131,20 @@ export default defineConfig(({ mode }) => {
   if (platformMode !== "preview" && platformMode !== "production") {
     throw new Error(`PLATFORM_MODE must be "preview" or "production" (got "${platformMode}").`);
   }
+
+  // Demo content (fixture drops, events and catalog, the drop-state strip, Member view, ?as= and
+  // ?drop=, the simulated scan) is its own switch, compiled in as __DEMO_CONTENT__. It is off for
+  // every build unless VITE_DEMO_CONTENT=true (the e2e suite), and on for the dev server and
+  // Vitest. The preview site builds with it off: production content on preview infrastructure.
+  const demoRaw = (env.VITE_DEMO_CONTENT ?? "").trim().toLowerCase();
+  if (demoRaw && demoRaw !== "true" && demoRaw !== "false") {
+    throw new Error(`VITE_DEMO_CONTENT must be "true" or "false" (got "${demoRaw}").`);
+  }
+  if (platformMode === "production" && demoRaw === "true") {
+    throw new Error("VITE_DEMO_CONTENT=true is not allowed with PLATFORM_MODE=production.");
+  }
+  const demoContent =
+    platformMode !== "production" && (demoRaw ? demoRaw === "true" : command === "serve");
 
   // Production builds must point at the production media CDN, never the preview bucket.
   if (mode !== "test" && platformMode === "production") {
@@ -169,6 +183,7 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       __PLATFORM_MODE__: JSON.stringify(platformMode),
+      __DEMO_CONTENT__: JSON.stringify(demoContent),
       // Trimmed here so a blank DSN folds away and the Sentry chunk isn't emitted (src/errorTracking.ts).
       "import.meta.env.VITE_SENTRY_DSN": JSON.stringify((env.VITE_SENTRY_DSN ?? "").trim()),
     },

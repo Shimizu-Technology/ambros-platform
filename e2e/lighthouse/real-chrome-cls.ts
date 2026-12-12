@@ -48,9 +48,9 @@ const DESKTOP = { width: 1350, height: 940 };
 /**
  * `slowPromotions` holds the promotions feed back 400 ms, so the Drop paints its hero
  * placeholder first and then swaps in the hero: the path of the whole-page shift fixed in p3.02.
- * Preview builds always add the demo drops (src/data/promotions.ts) and turn a failed feed into
- * an empty one, so these runs end on the demo hero; the "Next drop soon" empty state isn't
- * reached here and isn't covered by this check.
+ * The builds have no demo content (VITE_DEMO_CONTENT unset, like the preview site), so the hero is
+ * the mock API's running promotion. `emptyPromotions` answers the slow feed with no promotions,
+ * so the placeholder swaps to the "Next drop soon" empty state instead.
  */
 type Case = {
   name: string;
@@ -58,6 +58,7 @@ type Case = {
   member: boolean;
   viewport: { width: number; height: number };
   slowPromotions?: boolean;
+  emptyPromotions?: boolean;
 };
 const CASES: Case[] = [
   { name: "Drop, member, phone", route: "/", member: true, viewport: PHONE },
@@ -77,6 +78,14 @@ const CASES: Case[] = [
     member: true,
     viewport: DESKTOP,
     slowPromotions: true,
+  },
+  {
+    name: "Drop, slow and empty promotions feed, phone",
+    route: "/",
+    member: false,
+    viewport: PHONE,
+    slowPromotions: true,
+    emptyPromotions: true,
   },
   { name: "Drop, member, desktop", route: "/", member: true, viewport: DESKTOP },
   { name: "Drop, cold, phone", route: "/", member: false, viewport: PHONE },
@@ -129,7 +138,12 @@ async function main() {
         if (c.slowPromotions) {
           await page.route("**/api/v1/public/promotions", async (route) => {
             await new Promise((r) => setTimeout(r, 400));
-            await route.continue();
+            if (c.emptyPromotions) {
+              await route.fulfill({
+                json: { promotions: [] },
+                headers: { "Access-Control-Allow-Origin": "*" },
+              });
+            } else await route.continue();
           });
         }
         await page.addInitScript(

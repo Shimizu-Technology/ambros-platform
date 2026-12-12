@@ -1,6 +1,7 @@
 /**
  * One small client interface per domain. Each is live when the build has an API base and falls
- * back to the demo fixtures (`source: "demo"`) without one:
+ * back to the demo fixtures (`source: "demo"`) without one. Only demo-content builds
+ * (`__DEMO_CONTENT__`: dev, e2e) carry fixtures; the preview and production builds get none:
  *   EventsClient     → GET /api/v1/public/current_events (p2.02), in data/events.ts
  *   PromotionsClient → GET /api/v1/public/promotions (p2.03), in data/promotions.ts; drops stay
  *                      demo in preview and dev builds
@@ -11,7 +12,7 @@
 import { createScanClient, type ScanClient } from "./claims";
 import { createEventsClient, type EventsClient } from "./events";
 import { createPromotionsClient, type PromotionsClient } from "./promotions";
-import { buildDemoFixtures, PICKUP_WINDOWS } from "./fixtures";
+import { buildDemoFixtures, PICKUP_WINDOWS, type DemoFixtures } from "./fixtures";
 import { createShopClients, type CatalogClient, type PickupClient } from "./rewards";
 
 export type { EventsClient, PromotionsClient, CatalogClient, PickupClient };
@@ -26,8 +27,15 @@ export interface DataClients {
   pickup: PickupClient;
 }
 
+const NO_FIXTURES: DemoFixtures = {
+  events: [],
+  promotions: { drops: [], pastDrops: [], promotions: [] },
+  catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
+  stores: [],
+};
+
 export function createFixtureClients(now: number = Date.now()): DataClients {
-  const fx = buildDemoFixtures(now);
+  const fx = __DEMO_CONTENT__ ? buildDemoFixtures(now) : NO_FIXTURES;
   const shop = createShopClients({
     catalog: fx.catalog,
     stores: fx.stores,

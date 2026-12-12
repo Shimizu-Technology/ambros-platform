@@ -20,8 +20,9 @@ function trimSlash(value: string): string {
 /**
  * The platform mode is fixed at build time (`__PLATFORM_MODE__`, from PLATFORM_MODE in
  * vite.config.ts). It is the single source of truth: nothing reads VITE_PLATFORM_MODE at runtime.
- * Demo-only UI is written as `__PLATFORM_MODE__ !== "production" ? … : null` at each use site so a
- * production build compiles it out (checked by scripts/check-current-production.mjs).
+ * Demo content and controls are a separate switch, `__DEMO_CONTENT__`, written as
+ * `__DEMO_CONTENT__ ? … : null` at each use site so the preview and production builds compile
+ * them out (checked by scripts/check-current-preview.mjs and check-current-production.mjs).
  */
 export function getPlatformMode(): string {
   return typeof __PLATFORM_MODE__ === "string" && __PLATFORM_MODE__.trim()
@@ -50,12 +51,12 @@ export function getTurnstileSiteKey(): string {
   return typeof key === "string" ? key.trim() : "";
 }
 
-/** Preview links can open a state directly: `?drop=live|over|before` and `?as=member` (demo only). */
+/** Demo-content builds can open a state directly: `?drop=live|over|before` and `?as=member`. */
 export function readDemoParams(search: string): {
   drop: "before" | "live" | "over" | null;
   member: boolean;
 } {
-  if (__PLATFORM_MODE__ === "production") return { drop: null, member: false };
+  if (!__DEMO_CONTENT__) return { drop: null, member: false };
   const params = new URLSearchParams(search);
   const drop = params.get("drop");
   return {

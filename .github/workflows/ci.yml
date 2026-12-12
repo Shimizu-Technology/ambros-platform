@@ -177,6 +177,9 @@ jobs:
       - name: Verify a PLATFORM_MODE=production Current Guam build (no sandbox banner or demo controls, CSP present)
         run: pnpm check:current-production
 
+      - name: Verify the Current Guam preview site build (production content, preview infrastructure)
+        run: pnpm check:current-preview
+
       - name: Verify Ambros CSP (exact inline-script hashes) & no age gate
         run: pnpm check:ambros-csp
 

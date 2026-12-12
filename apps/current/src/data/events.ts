@@ -154,13 +154,13 @@ export function createLiveEventsClient(
   };
 }
 
-/** Live with an API base; otherwise the demo fixtures outside production, or a calm error there. */
+/** Live with an API base; otherwise the demo fixtures in a demo-content build, or a calm error. */
 export function createEventsClient(
   fixtures: CurrentEvent[],
   baseUrl: string = getApiBaseUrl(),
 ): EventsClient {
   if (baseUrl) return createLiveEventsClient(baseUrl);
-  if (__PLATFORM_MODE__ !== "production") {
+  if (__DEMO_CONTENT__) {
     return { source: "demo", listEvents: () => Promise.resolve(structuredClone(fixtures)) };
   }
   return { source: "live", listEvents: () => Promise.reject(new Error("events unavailable")) };

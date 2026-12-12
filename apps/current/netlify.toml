@@ -9,6 +9,9 @@
   # The single source of the platform mode (compiled in as __PLATFORM_MODE__). Don't set
   # VITE_PLATFORM_MODE: the build fails if it disagrees.
   PLATFORM_MODE = "preview"
+  # Preview infrastructure, production content: no fixture drops or events and no demo controls.
+  # Only the e2e suite and the dev server turn this on (`pnpm check:current-preview`).
+  VITE_DEMO_CONTENT = "false"
   SITE_INDEXABLE = "false"
   SITE_URL = "https://current.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"

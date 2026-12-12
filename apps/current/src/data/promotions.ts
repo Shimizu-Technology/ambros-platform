@@ -3,9 +3,10 @@
  * multi-brand promotions staff published in the admin, each with its official rules, the free
  * entry (SASE/AMOE) instructions and its social card.
  *
- * Drops (`kind: drop`, a promotion with reward items attached) need the rewards catalog, which
- * ships with p2.06. Until then preview and dev builds keep the demo drop and past drops; a
- * production build has none, so the Drop hero falls back to the latest live promotion.
+ * Drops (`kind: drop`, a promotion with reward items attached) have no API record yet. Only
+ * demo-content builds (dev, e2e: `__DEMO_CONTENT__`) add the fixture drop and past drops; the
+ * preview and production builds have none, so the Drop hero shows the latest live promotion, or
+ * "Next drop soon" when there is none.
  *
  * The promotions feed never holds up the Drop tab: if it is slow or fails, the tab shows no
  * promo rows (UX-02) instead of an error, as with the events feed.
@@ -228,9 +229,9 @@ export async function fetchLivePromotions(
 }
 
 /**
- * Live promotions with an API base. Drops stay demo-only (preview/dev) until p2.06; production
- * has none. Without an API base, the demo fixtures (never in production: vite.config.ts refuses
- * to build production without one).
+ * Live promotions with an API base. Drops are demo content only (`__DEMO_CONTENT__`). Without an
+ * API base, the fixtures passed in (empty unless demo content; vite.config.ts refuses to build
+ * production without one).
  */
 export function createPromotionsClient(
   fixtures: PromotionsPayload,
@@ -251,10 +252,9 @@ export function createPromotionsClient(
     source: "live",
     async getPromotions() {
       const promotions = await fetchLivePromotions(baseUrl, fetchImpl);
-      const demoDrops = __PLATFORM_MODE__ !== "production";
       return {
-        drops: demoDrops ? structuredClone(fixtures.drops) : [],
-        pastDrops: demoDrops ? structuredClone(fixtures.pastDrops) : [],
+        drops: __DEMO_CONTENT__ ? structuredClone(fixtures.drops) : [],
+        pastDrops: __DEMO_CONTENT__ ? structuredClone(fixtures.pastDrops) : [],
         promotions,
       };
     },
