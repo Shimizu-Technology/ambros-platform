@@ -7,6 +7,7 @@ import { RewardCategoriesPanel } from "./RewardCategoriesPanel";
 import { RewardPickupsPanel, type PickupFilters } from "./RewardPickupsPanel";
 import { RewardPickListPanel } from "./RewardPickListPanel";
 import { RewardDrawingsPanel } from "./RewardDrawingsPanel";
+import { RewardRulesPanel } from "./RewardRulesPanel";
 import { ConfirmDialog } from "../ui";
 
 /**
@@ -15,6 +16,7 @@ import { ConfirmDialog } from "../ui";
  * controls; the API checks every request either way. Slice R5 adds "To send to stores", the
  * warehouse pick list, for the Rewards team (manage on either key). Slice D1 adds Drawings: each
  * prize drawing's entries, the draw, the winners and "Call off and refund" (current.redemptions).
+ * Slice TB-dash adds Daily limit: the most points a member can use in one day (catalog view/manage).
  */
 interface RewardsShopViewProps {
   api: AdminApiClient;
@@ -26,12 +28,13 @@ interface RewardsShopViewProps {
   openPickupCode?: string | null;
 }
 
-type Tab = "items" | "categories" | "stores" | "pickups" | "drawings" | "pick_list";
+type Tab = "items" | "categories" | "stores" | "pickups" | "drawings" | "pick_list" | "daily_limit";
 
 const UNSAVED_THING: Partial<Record<Tab, string>> = {
   items: "item",
   categories: "category",
   stores: "store",
+  daily_limit: "daily limit",
 };
 
 export function RewardsShopView({
@@ -59,12 +62,14 @@ export function RewardsShopView({
         ]
       : []),
     ...(canPickList ? [{ id: "pick_list" as const, label: "To send to stores" }] : []),
+    ...(canViewCatalog ? [{ id: "daily_limit" as const, label: "Daily limit" }] : []),
   ];
   const [tab, setTab] = useState<Tab>(openOnPickup ? "pickups" : (tabs[0]?.id ?? "items"));
   // The item or store editor's unsaved changes: switching away asks first.
   const [itemsDirty, setItemsDirty] = useState(false);
   const [storesDirty, setStoresDirty] = useState(false);
   const [categoriesDirty, setCategoriesDirty] = useState(false);
+  const [limitDirty, setLimitDirty] = useState(false);
   const [pending, setPending] = useState<{
     tab: Tab;
     filters?: Partial<PickupFilters>;
@@ -78,7 +83,8 @@ export function RewardsShopView({
   const dirty =
     (tab === "items" && itemsDirty) ||
     (tab === "categories" && categoriesDirty) ||
-    (tab === "stores" && storesDirty);
+    (tab === "stores" && storesDirty) ||
+    (tab === "daily_limit" && limitDirty);
 
   function go(next: Tab, filters?: Partial<PickupFilters>) {
     if (next === "pickups") {
@@ -151,6 +157,8 @@ export function RewardsShopView({
         <RewardDrawingsPanel api={api} />
       ) : tab === "pick_list" && canPickList ? (
         <RewardPickListPanel api={api} />
+      ) : tab === "daily_limit" && canViewCatalog ? (
+        <RewardRulesPanel api={api} canManage={canManageCatalog} onDirtyChange={setLimitDirty} />
       ) : null}
       <ConfirmDialog
         open={pending !== null}
@@ -165,6 +173,7 @@ export function RewardsShopView({
           setItemsDirty(false);
           setStoresDirty(false);
           setCategoriesDirty(false);
+          setLimitDirty(false);
         }}
       />
     </section>

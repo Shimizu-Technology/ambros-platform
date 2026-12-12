@@ -2951,7 +2951,9 @@ CREATE TABLE public.site_settings (
     current_terms_updated_at timestamp(6) without time zone,
     current_privacy_updated_at timestamp(6) without time zone,
     current_official_rules_updated_at timestamp(6) without time zone,
+    rewards_daily_points_cap integer,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
+    CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
 );
 
@@ -7537,6 +7539,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261212350000'),
 ('20261211320100'),
 ('20261211320000'),
 ('20261211310000'),

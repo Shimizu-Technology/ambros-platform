@@ -209,11 +209,17 @@ Rails.application.routes.draw do
           end
         end
         post "reward_drawing_winners/:id/redraw", to: "reward_drawings#redraw", as: :reward_drawing_winner_redraw
+        # The Rewards report (counts and totals only) and the optional daily points limit.
+        get "rewards_report", to: "rewards_report#show"
+        resource :reward_rules, only: %i[show update]
         get "reward_pick_list", to: "reward_pick_list#show"
         post "reward_pick_list/sent", to: "reward_pick_list#sent", as: :reward_pick_list_sent
 
         # Members (slice M1, current.members): an exact lookup, then that member's page. The id is
         # a short-lived signed token, never the account id.
+        # Every member as a spreadsheet (current.member_export, Owner-only by default). Before
+        # members/:id, so "export.csv" is never read as a member.
+        get "members/export.csv", to: "member_exports#show", as: :members_export, format: false
         post "members/lookup", to: "members#lookup", as: :members_lookup
         get "members/:id", to: "members#show", as: :member, constraints: { id: %r{[^/]+} }, format: false
         get "members/:id/ledger", to: "members#ledger", as: :member_ledger, constraints: { id: %r{[^/]+} }, format: false

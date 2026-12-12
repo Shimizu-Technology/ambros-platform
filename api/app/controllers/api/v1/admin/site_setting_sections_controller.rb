@@ -1,10 +1,11 @@
 module Api
   module V1
     module Admin
-      # The singleton site_settings row is served by two endpoints with separate permissions
-      # (spec §3a): /admin/homepage (`ambros.homepage`) and /admin/site_settings
-      # (`admin.site_settings`, sensitive). Each reads and writes only its own columns, and a
-      # request that names a column belonging to the other endpoint gets 403.
+      # The singleton site_settings row is served by three endpoints with separate permissions
+      # (spec §3a): /admin/homepage (`ambros.homepage`), /admin/site_settings
+      # (`admin.site_settings`, sensitive) and /admin/reward_rules (`current.rewards_catalog`). Each
+      # reads and writes only its own columns, and a request that names a column belonging to
+      # another endpoint gets 403.
       class SiteSettingSectionsController < BaseController
         HOMEPAGE_FIELDS = %w[
           hero_eyebrow hero_headline hero_subheadline
@@ -26,7 +27,10 @@ module Api
           responsible_drinking_notice age_gate_copy_version
         ].freeze
 
-        PARAM_ROOTS = %w[site_settings homepage site_setting].freeze
+        # The Rewards rules (`current.rewards_catalog`): the optional daily points limit.
+        REWARDS_FIELDS = %w[rewards_daily_points_cap].freeze
+
+        PARAM_ROOTS = %w[site_settings homepage site_setting reward_rules].freeze
 
         class InvalidMosaicPayload < StandardError; end
 

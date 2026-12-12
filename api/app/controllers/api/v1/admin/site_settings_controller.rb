@@ -9,7 +9,7 @@ module Api
 
         def permission_key = "admin.site_settings"
         def own_fields = LEGAL_FIELDS
-        def foreign_fields = HOMEPAGE_FIELDS
+        def foreign_fields = HOMEPAGE_FIELDS + REWARDS_FIELDS
         def response_root = :site_settings
         def audit_action = "site_settings.updated"
 

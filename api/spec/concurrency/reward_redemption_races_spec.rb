@@ -229,6 +229,32 @@ RSpec.describe "Rewards shop redemption concurrency" do
     expect(items.sum { |item| item.reload.stock_qty }).to eq(47)
   end
 
+  # Slice TB-dash: the daily points limit is read under the member's lock, so racing redemptions
+  # can't each see room under it. The settings row is seeded: the limit is put back after.
+  it "one member with a daily limit firing five redemptions at once never spends past the limit" do
+    setting = SiteSetting.current
+    previous_cap = setting.rewards_daily_points_cap
+    setting.update_columns(rewards_daily_points_cap: 100)
+    store = store!
+    member = member!(60, points: 500)
+    items = (1..5).map { |n| item!(slug: "spec-race-daily-#{n}", points: 30, stock: 10) }
+
+    results = nil
+    observed = creator_probes(5) { results = race(*items.map { |item| -> { redeem(member, item, store) } }) }
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:arrived_together]).to be(true)
+    expect(observed[:blocked_waiter_seen]).to be(true), "no racer waited on the first: the redemptions ran serially"
+    expect(observed[:wait_events]).to include("advisory")
+    # 3 x 30 = 90 fits under 100; a fourth would make 120.
+    expect(results.grep(RewardRedemptionCreator::Result).size).to eq(3)
+    expect(results.grep(RewardRedemptionError).map(&:code)).to all(eq("daily_points_limit"))
+    expect(RewardLedgerEntry.balance_for(member.id)).to eq(500 - 90)
+    expect(RewardRedemption.where(consumer_account_id: member.id).sum(:points_spent)).to eq(90)
+  ensure
+    SiteSetting.where(id: setting.id).update_all(rewards_daily_points_cap: previous_cap) if setting
+  end
+
   it "two members racing for the last one: one redemption, one 409 out_of_stock, stock_qty ends at 0" do
     store = store!
     first = member!(53, points: 100)

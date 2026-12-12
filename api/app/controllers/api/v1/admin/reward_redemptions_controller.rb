@@ -141,10 +141,9 @@ module Api
           response.cache_control.replace(no_store: true)
         end
 
-        # A byte-order mark so Excel reads the accents, then one quoted row per pickup.
+        # A byte-order mark so Excel reads the accents, then one quoted row per pickup (SpreadsheetCsv).
         def csv_for(rows)
-          lines = [ CSV_HEADERS ] + rows.map { |r| csv_row(r) }
-          "\uFEFF" + lines.map { |cells| cells.map { |cell| csv_cell(cell) }.join(",") }.join("\r\n") + "\r\n"
+          SpreadsheetCsv::BOM + ([ CSV_HEADERS ] + rows.map { |r| csv_row(r) }).map { |cells| SpreadsheetCsv.line(cells) }.join
         end
 
         def csv_row(redemption)
@@ -160,16 +159,6 @@ module Api
 
         def guam(time)
           time&.in_time_zone(RewardRedemption::GUAM_TIMEZONE)&.strftime("%Y-%m-%d %H:%M")
-        end
-
-        # Every cell quoted. A cell a spreadsheet would read as a formula (=, +, -, @ first, also
-        # after leading spaces or line breaks, or a tab, return or line break first) gets a leading
-        # apostrophe, so an item title can never run as a formula.
-        FORMULA_START = /\A(?:\s*[=+\-@]|[\t\r\n])/
-        def csv_cell(value)
-          text = value.to_s
-          text = "'#{text}" if text.match?(FORMULA_START)
-          "\"#{text.gsub('"', '""')}\""
         end
       end
     end

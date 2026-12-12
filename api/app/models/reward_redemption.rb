@@ -16,6 +16,8 @@ require "securerandom"
 class RewardRedemption < ApplicationRecord
   KINDS = %w[pickup raffle_entry].freeze
   STATUSES = %w[pending_pickup fulfilled cancelled expired entered no_show].freeze
+  # Statuses whose points went back to the member.
+  REFUNDED_STATUSES = %w[cancelled expired no_show].freeze
   # The pickup desk's idempotency key (and the member app's request_key) format.
   ACTION_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
   HOLD_AFTER_WINDOW = 7.days

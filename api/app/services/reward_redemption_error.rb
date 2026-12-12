@@ -7,6 +7,8 @@ class RewardRedemptionError < StandardError
     out_of_stock: [ :conflict, "out_of_stock", "That item is out of stock." ],
     insufficient_points: [ :unprocessable_content, "insufficient_points", "You don't have enough points for that yet." ],
     per_member_limit: [ :conflict, "per_member_limit", "You've already redeemed the most this item allows per member." ],
+    # The optional daily limit; the creator sends the limit and what's left in its message.
+    daily_points_limit: [ :unprocessable_content, "daily_points_limit", "You've reached today's points limit. Try again tomorrow." ],
     size_required: [ :unprocessable_content, "size_required", "Pick a size." ],
     invalid_pickup_store: [ :unprocessable_content, "invalid_pickup_store", "Pick one of the pickup stores." ],
     invalid_pickup_day: [ :unprocessable_content, "invalid_pickup_day", "Pick a pickup day that store is open for pickups." ],

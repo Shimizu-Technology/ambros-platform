@@ -14,6 +14,7 @@ import { InquiriesView } from "./components/InquiriesView";
 import { LeadershipView } from "./components/LeadershipView";
 import { MediaLibraryView } from "./components/MediaLibraryView";
 import { MembersView } from "./components/MembersView";
+import { RewardsReportView } from "./components/RewardsReportView";
 import { MessagesView } from "./components/MessagesView";
 import { NotificationRecipientsView } from "./components/NotificationRecipientsView";
 import { PromotionsView } from "./components/PromotionsView";
@@ -75,6 +76,7 @@ const VALID_ADMIN_SECTIONS: ReadonlySet<AdminSectionId> = new Set<AdminSectionId
   "careers",
   "applications",
   "promotions",
+  "rewards_report",
   "rewards_qr",
   "rewards_shop",
   "rewards_pickup",
@@ -504,6 +506,9 @@ export function AdminShell({
             <ThisWeekView api={api} canManage={canAny(me, "current.events", "manage")} />
           ) : activeSection === "promotions" && me.permitted_sections.includes("promotions") ? (
             <PromotionsView api={api} canManage={canAny(me, "current.promotions", "manage")} />
+          ) : activeSection === "rewards_report" &&
+            me.permitted_sections.includes("rewards_report") ? (
+            <RewardsReportView api={api} />
           ) : activeSection === "rewards_qr" && me.permitted_sections.includes("rewards_qr") ? (
             <RewardQrBatchesView api={api} />
           ) : activeSection === "rewards_shop" && me.permitted_sections.includes("rewards_shop") ? (

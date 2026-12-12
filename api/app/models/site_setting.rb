@@ -118,6 +118,14 @@ class SiteSetting < ApplicationRecord
 
   validates :hero_mosaic_caption, :team_media_caption, length: { maximum: 80 }
 
+  # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
+  # rewards_daily_points_cap, under the member's lock.
+  REWARDS_DAILY_POINTS_CAP_MAX = 1_000_000
+  validates :rewards_daily_points_cap,
+            numericality: { only_integer: true, greater_than_or_equal_to: 1,
+                            less_than_or_equal_to: REWARDS_DAILY_POINTS_CAP_MAX },
+            allow_nil: true
+
   rich_text_fields :terms_markdown, :privacy_markdown, :applicant_privacy_notice,
                    :current_terms_markdown, :current_privacy_markdown, :current_official_rules_markdown
 
@@ -133,6 +141,14 @@ class SiteSetting < ApplicationRecord
 
   def self.current
     includes(*MEDIA_INCLUDES).first || ensure_defaults!
+  end
+
+  # The Rewards daily limit isn't on the Ambros website, so changing only it doesn't rebuild the site.
+  NOT_ON_AMBROS_SITE = %w[rewards_daily_points_cap updated_at updated_by_staff_user_id].freeze
+
+  # The daily limit alone, without loading the row and its photos. Nil means no limit.
+  def self.rewards_daily_points_cap
+    pick(:rewards_daily_points_cap)
   end
 
   def self.ensure_defaults!
@@ -207,6 +223,12 @@ class SiteSetting < ApplicationRecord
   end
 
   private
+
+  def trigger_ambros_netlify_rebuild
+    return if previous_changes.any? && (previous_changes.keys - NOT_ON_AMBROS_SITE).empty?
+
+    super
+  end
 
   # Stamps "Last updated" on each legal text whose words changed, and gives a changed applicant
   # notice a new version on the server, so no client can record the wrong one.

@@ -158,6 +158,11 @@ class StaffAbility
 
   # ---- sections shown in the admin navigation ----------------------------------------------------
 
+  # Anyone with one of these can open the Rewards report (counts and totals, never a member).
+  REWARDS_REPORT_KEYS = %w[
+    current.rewards_catalog current.redemptions current.qr_batches current.members current.member_export
+  ].freeze
+
   SECTION_RULES = [
     [ "dashboard", ->(a) { a.active? } ],
     [ "staff", ->(a) { a.owner? } ],
@@ -186,6 +191,8 @@ class StaffAbility
     [ "rewards_pickup", ->(a) { a.can_any?("pickup.fulfill", :manage) } ],
     # Members (slice M1): look up one Rewards member at a time.
     [ "members", ->(a) { a.can_any?("current.members", :view) } ],
+    # The Rewards report: numbers only, for anyone who can see some part of Rewards.
+    [ "rewards_report", ->(a) { REWARDS_REPORT_KEYS.any? { |k| a.can_any?(k, :view) } } ],
     # Member emails (slice N4): campaigns, their approval queue and imported lists.
     [ "messages", ->(a) { %w[current.campaigns current.campaign_approvals].any? { |k| a.can_any?(k, :view) } } ],
     # The Photos screen (slice M2): the media library, or the uploader's own photos for anyone who
