@@ -629,26 +629,28 @@ export function BrandsDirectoryPage({
                       : "No brands listed for this filter"}
                 </p>
                 <p className="m-0 max-w-[60ch] text-ink-2">
-                  {onlyNewArrivals ? (
-                    "Check back soon for new launches, or browse the full portfolio."
-                  ) : (
-                    <>
-                      Try a different name, or clear the division and island filters. Looking for
-                      something we don&rsquo;t list?{" "}
-                      <Link to="/contact" className="link" data-testid="brands-empty-contact">
-                        Contact us
-                      </Link>{" "}
-                      or call (671) 477-1826.
-                    </>
-                  )}
+                  {onlyNewArrivals
+                    ? "Check back soon for new launches, or browse the full portfolio."
+                    : "Try a different name, or clear the division and island filters. Looking for a brand we don’t list? Ask us, or call (671) 477-1826."}
                 </p>
-                {hasAnyFilter && (
-                  <div className="pt-2">
-                    <button type="button" onClick={clearAllFilters} className="btn btn-primary">
-                      {onlyNewArrivals ? "Show all brands" : "Clear filters"}
-                    </button>
+                {hasAnyFilter || !onlyNewArrivals ? (
+                  <div className="flex flex-wrap gap-3 pt-2">
+                    {hasAnyFilter ? (
+                      <button type="button" onClick={clearAllFilters} className="btn btn-primary">
+                        {onlyNewArrivals ? "Show all brands" : "Clear filters"}
+                      </button>
+                    ) : null}
+                    {onlyNewArrivals ? null : (
+                      <Link
+                        to="/contact"
+                        className="btn btn-secondary"
+                        data-testid="brands-empty-contact"
+                      >
+                        Contact us
+                      </Link>
+                    )}
                   </div>
-                )}
+                ) : null}
               </div>
             ) : (
               <ul className="logos" role="list">
