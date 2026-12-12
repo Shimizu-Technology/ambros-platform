@@ -51,18 +51,22 @@ Four pieces, each off or harmless until its account and env var exist. The accou
 
 ### Uptime monitor (D-25)
 
-`GET /up/deep` answers `200 {"status":"ok","checks":{"database":"ok","queue":"ok","job_health":"ok"}}` when the database answers `SELECT 1`, the job queue's worker, dispatcher and scheduler have each sent a heartbeat in the last 5 minutes (`SolidQueue.process_alive_threshold`), and the job health check (below) finished cleanly in the last 45 minutes. Otherwise it answers `503` with `"fail"` on each check that failed; with the database down it doesn't try the others, so a request waits on at most one database timeout. It returns nothing else: no error text, hosts or counts. Render's own health check stays on `/api/v1/health`, which doesn't touch the database, so a database blip doesn't restart a healthy web process.
+Two kinds of check, because anything that polls the database often keeps the Neon compute awake and costs money (`starter-app/PRODUCTION_RUNTIME_AND_COST_GUIDE.md` §3):
 
-Set up an external monitor (UptimeRobot or Better Stack Uptime, free plan) with these four HTTP checks, alerting Shimizu Technology by email (and SMS or app push if the plan allows):
+- **`GET /up`**, Rails' boot-only health check, touches no database or other service. Render's own health check polls it (`render.yaml`), and so does the frequent uptime monitor. (`/api/v1/health` is database-free too.)
+- **`GET /up/deep`** answers `200 {"status":"ok","checks":{"database":"ok","queue":"ok","job_health":"ok"}}` when the database answers `SELECT 1`, the job queue's worker, dispatcher and scheduler have each sent a heartbeat in the last 5 minutes (`SolidQueue.process_alive_threshold`), and the job health check (below) finished cleanly in the last 45 minutes. Otherwise it answers `503` with `"fail"` on each check that failed; with the database down it doesn't try the others. It returns nothing else: no error text, hosts or counts. It queries the database, so it's polled **at most hourly**, or by hand when something looks wrong. Its own throttle allows 10 requests per hour per IP (`DEEP_HEALTH_RATE_LIMIT_MAX`). Nothing in the app calls it; the job health check reads the database directly.
 
-| Check | URL | Passes when |
-| --- | --- | --- |
-| API, database and job queue | `https://ambros-api.shimizu-technology.com/up/deep` | status 200 (optionally: body contains `"status":"ok"`) |
-| Ambros site | `https://ambros.shimizu-technology.com/` | status 200 |
-| Current Guam app | `https://current.shimizu-technology.com/` | status 200 |
-| Staff admin | `https://admin-ambros.shimizu-technology.com/` | status 200 |
+Set up an external monitor (UptimeRobot or Better Stack Uptime, free plan) alerting Shimizu Technology by email (and SMS or app push if the plan allows):
 
-Use a 5-minute interval (or the plan's shortest) and alert after 2 failed checks in a row, so a deploy restart doesn't page anyone. At the production switch-over, add the production domains the same way. `/up/deep` has its own throttle, 30 requests per 5 minutes per IP (`DEEP_HEALTH_RATE_LIMIT_MAX`), well above one check a minute.
+| Check | URL | Interval | Passes when |
+| --- | --- | --- | --- |
+| API is up | `https://ambros-api.shimizu-technology.com/up` | 5 minutes (or the plan's shortest) | status 200 |
+| Ambros site | `https://ambros.shimizu-technology.com/` | 5 minutes | status 200 |
+| Current Guam app | `https://current.shimizu-technology.com/` | 5 minutes | status 200 |
+| Staff admin | `https://admin-ambros.shimizu-technology.com/` | 5 minutes | status 200 |
+| API database, job queue and job health | `https://ambros-api.shimizu-technology.com/up/deep` | **60 minutes, never shorter** | status 200 (optionally: body contains `"status":"ok"`) |
+
+Alert after 2 failed checks in a row on the 5-minute monitors, so a deploy restart doesn't page anyone, and after the first failure on the hourly one. At the production switch-over, add the production domains the same way. Solid Queue itself polls Postgres, so the database stays awake while the API runs (see Background Jobs); the hourly limit keeps the monitor from adding to that, and keeps it right if the queue ever moves off the database.
 
 ### Job health alerts (D-26)
 
@@ -76,9 +80,9 @@ The email names what each task protects. The purges required by law or our priva
 
 - **Who gets it:** `OPS_ALERT_EMAIL` (comma-separated work addresses), sent through the staff-alert sender (`StaffAlertEmail.deliver_content`, `RESEND_FROM_EMAIL`). Like every staff alert, a personal mail domain (gmail.com and the like, `NotificationRecipient.personal_domain?`) is refused. The test site sends it to the sandbox inbox (`EMAIL_SANDBOX_TO`) like every other email.
 - **How often:** each problem is emailed at most once every 6 hours while it lasts (`job_health:alerted:<problem>` in `debounce_tokens`), and only marked once Resend accepted the email, so a failed send is tried again on the next run. A problem that recovers forgets its email, so if it comes back it's emailed at once. A new problem is emailed on its own, with the older ones listed as "still open".
-- **When the check itself fails:** an alert that can't be sent (no work address, Resend refusing) is logged as `[JobHealthCheck] alert not sent: …` and sent to Sentry when `SENTRY_DSN` is set; a crash of the check goes to Sentry and stays a failed job. Either way the `job_health:last_ok` marker stops moving, and `/up/deep` reports `job_health: fail` after 45 minutes, so the uptime monitor pages.
+- **When the check itself fails:** an alert that can't be sent (no work address, Resend refusing) is logged as `[JobHealthCheck] alert not sent: …` and sent to Sentry when `SENTRY_DSN` is set; a crash of the check goes to Sentry and stays a failed job. Either way the `job_health:last_ok` marker stops moving, and `/up/deep` reports `job_health: fail` after 45 minutes, so the hourly monitor pages on its next check.
 - **What to do:** for a failed job, look at it in a console (`SolidQueue::FailedExecution.joins(:job).where(solid_queue_jobs: { class_name: "…" }).last.error`), fix the cause, then retry it (`.retry`) or discard it (`.discard`); the alert stops once no failed row is left. For a task that stopped, check the boot log for `Started Scheduler`, and run the job by hand if needed (`bin/rails careers:purge_expired`, `bin/rails preview:purge_pii`, `bin/rails consumer:prune_auth_records`).
-- **What it can't see:** the queue itself stopping, because the check runs on that queue. `/up/deep` and the uptime monitor cover that (the queue heartbeats, and the 45-minute `job_health` marker).
+- **What it can't see:** the queue itself stopping, because the check runs on that queue. The hourly `/up/deep` monitor covers that (the queue heartbeats, and the 45-minute `job_health` marker).
 
 ### Log drain (D-27)
 

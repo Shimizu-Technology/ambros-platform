@@ -5,8 +5,8 @@ module Api
       # dispatcher moves scheduled ones, and the scheduler enqueues config/recurring.yml.
       QUEUE_KINDS = %w[Worker Dispatcher Scheduler].freeze
 
-      # Render's health check: the process is up. Touches nothing else, so a database blip
-      # doesn't make Render restart a healthy web process.
+      # The process is up. Touches nothing else, like GET /up (Render's health check): a database
+      # blip doesn't restart a healthy web process, and polling it never wakes the database.
       def show
         render json: {
           status: "ok",
@@ -15,13 +15,15 @@ module Api
         }, status: :ok
       end
 
-      # GET /up/deep (D-25), for the external uptime monitor: the database answers SELECT 1; the
+      # GET /up/deep (D-25): the database answers SELECT 1; the
       # job queue's worker, dispatcher and scheduler have each sent a heartbeat within
       # SolidQueue.process_alive_threshold (5 minutes); and the job health check finished recently
       # (JobHealthCheck.healthy?, so a broken check or an alert that can't be sent shows here too).
       # 200 when all pass, 503 otherwise. The body says only "ok" or "fail" per check: no error
       # text, hosts or counts. With the database down the other checks aren't tried, so one
-      # request waits on at most one database timeout. Throttled on its own (rack_attack.rb).
+      # request waits on at most one database timeout. It queries the database, so it's polled at
+      # most hourly (or by hand) and throttled to match (rack_attack.rb); the frequent uptime
+      # monitor and Render's health check poll the database-free GET /up (api/README.md).
       def deep
         database = check { database_ok? }
         checks = if database == "ok"

@@ -21,7 +21,23 @@ RSpec.describe "GET /api/v1/health", type: :request do
   end
 end
 
-# D-25: the uptime monitor's deep check. Request specs run in a transaction, so the process rows
+# The frequent liveness check (Render and the 5-minute uptime monitor): it must never touch the
+# database, or polling it would keep Neon awake (PRODUCTION_RUNTIME_AND_COST_GUIDE §3).
+RSpec.describe "GET /up and GET /api/v1/health", type: :request do
+  it "answer 200 without a single database query" do
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      get "/up"
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/health"
+      expect(response).to have_http_status(:ok)
+    end
+    expect(queries).to eq([])
+  end
+end
+
+# D-25: the deep check, polled at most hourly. Request specs run in a transaction, so the process rows
 # made here roll back.
 RSpec.describe "GET /up/deep", type: :request do
   def beat!(*kinds, at: Time.current)
@@ -90,7 +106,8 @@ RSpec.describe "GET /up/deep", type: :request do
       Rack::Attack.cache.store = original_store
     end
 
-    it "allows a monitor's few checks and refuses a flood from one IP" do
+    it "allows an hourly monitor and a few checks by hand, and refuses more from one IP" do
+      expect(Rack::Attack.throttles.fetch("health/deep/ip").period).to eq(1.hour)
       stub_const("Rack::Attack::DEEP_HEALTH_THROTTLE_LIMIT", 3)
       beat!("Worker", "Dispatcher", "Scheduler")
       3.times do

@@ -10,7 +10,9 @@ services:
     dockerContext: .
     preDeployCommand: bundle exec rails db:migrate platform:init_marker
     dockerCommand: bundle exec puma -C config/puma.rb
-    healthCheckPath: /api/v1/health
+    # Rails' boot-only /up: no database query, so frequent checks never keep Neon awake. The
+    # database and job queue check (/up/deep) is polled at most hourly (api/README.md).
+    healthCheckPath: /up
     domains:
       - ambros-api.shimizu-technology.com
     envVars:

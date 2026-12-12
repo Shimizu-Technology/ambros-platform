@@ -84,10 +84,11 @@ class Rack::Attack
     cache.count("admin_auth_failures:#{ip}", ADMIN_AUTH_FAILURE_PERIOD.to_i).to_i
   end
 
-  # D-25: the uptime monitor's deep check runs two database queries, so it has its own tight budget
-  # (an external monitor needs a few a minute at most) on top of the baseline.
-  DEEP_HEALTH_THROTTLE_LIMIT = positive_int_env("DEEP_HEALTH_RATE_LIMIT_MAX", 30)
-  throttle("health/deep/ip", limit: proc { DEEP_HEALTH_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+  # D-25: the deep check queries the database, and anything that polls the database often keeps Neon
+  # awake (PRODUCTION_RUNTIME_AND_COST_GUIDE §3). It's meant for an hourly monitor or a check by hand,
+  # so one IP gets a few an hour; the frequent uptime monitor polls the database-free /up instead.
+  DEEP_HEALTH_THROTTLE_LIMIT = positive_int_env("DEEP_HEALTH_RATE_LIMIT_MAX", 10)
+  throttle("health/deep/ip", limit: proc { DEEP_HEALTH_THROTTLE_LIMIT }, period: 1.hour) do |req|
     req.ip if path_of(req) == "/up/deep"
   end
 

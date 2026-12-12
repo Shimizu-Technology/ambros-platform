@@ -21,8 +21,8 @@
 # inbox like every other email. Job errors are named by exception class only: their messages and
 # arguments can hold personal data.
 #
-# This can't see the queue itself stopping (it runs on that queue): GET /up/deep and the external
-# uptime monitor cover that (api/README.md).
+# This can't see the queue itself stopping (it runs on that queue): GET /up/deep, polled hourly by
+# the uptime monitor, covers that (api/README.md).
 class JobHealthCheck
   ALERT_EVERY = 6.hours
   STALE_FLOOR = 10.minutes
