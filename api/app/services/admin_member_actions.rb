@@ -1,7 +1,7 @@
 # Members (slice M2): what staff can change about one member after an exact lookup.
 #
 #   adjust_points!  current.member_points: manage. One staff_adjustment ledger row with a reason
-#                   and a note. Never takes the balance below zero; at most ±500 a time for anyone
+#                   and a note. Never takes the balance below zero; at most ±250 a time for anyone
 #                   but an Owner; a request key turns a double tap into one adjustment.
 #   suspend!        current.member_accounts: manage. Pauses the account: sessions revoked, sign-in
 #                   codes refused, claims and redemptions refused (they all require active). Can
@@ -16,7 +16,7 @@
 # each reads the balance only after it holds the lock. Only active and suspended accounts can be
 # changed here: a closed account or one that never finished signing up reads "No member found".
 class AdminMemberActions
-  NON_OWNER_LIMIT = 500
+  NON_OWNER_LIMIT = 250
   OWNER_LIMIT = 100_000 # the database CHECK's bound
   NOTE_MAX = 500
   REQUEST_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
@@ -38,7 +38,7 @@ class AdminMemberActions
   REFUSALS = {
     member_not_found: [ :not_found, "No member found. Check the number or code and try again." ],
     invalid_points: [ :unprocessable_content, "Type a whole number of points, like 50 or -50. It can't be 0." ],
-    over_limit: [ :unprocessable_content, "You can change at most 500 points at a time. Ask an Owner for more." ],
+    over_limit: [ :unprocessable_content, "You can change at most #{NON_OWNER_LIMIT} points at a time. Ask an Owner for more." ],
     owner_over_limit: [ :unprocessable_content, "That's too many points for one change." ],
     invalid_reason: [ :unprocessable_content, "Pick a reason." ],
     note_required: [ :unprocessable_content, "Add a short note saying what happened." ],

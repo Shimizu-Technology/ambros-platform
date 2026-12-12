@@ -54,7 +54,7 @@ export function MembersView({
   canAdjust?: boolean;
   /** Slice M2: current.member_accounts (pause, unpause, close). */
   canManageAccount?: boolean;
-  /** Owners aren't held to the 500-point limit. */
+  /** Owners aren't held to the 250-point limit. */
   isOwner?: boolean;
 }) {
   const [text, setText] = useState("");
