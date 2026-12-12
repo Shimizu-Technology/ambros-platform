@@ -55,6 +55,32 @@ Member email campaigns (slice N4): the Member emails screen (`current.campaigns`
 
 Campaign tracking (slice N4, PR B): in Resend, add a webhook to `https://<API host>/api/v1/webhooks/resend` for `email.delivered`, `email.bounced`, `email.complained`, `email.opened` and `email.clicked`, and put its signing secret (`whsec_...`) in `RESEND_WEBHOOK_SECRET` (Render, `sync: false`). Every message is checked against the Svix signature and refused if it's older than 5 minutes; each message id is applied once. A hard bounce or a spam complaint opts that address out (consent source `bounce` or `complaint`), so it's suppressed for every later send. The campaign report counts sent, delivered, opened, clicked, unsubscribed (through that email's own link), bounced, complained and skipped (by reason). Open and click counts depend on Resend's open and click tracking being on for the sending domain.
 
+## Before a demo
+
+Run `preview:demo_refresh` on the preview API as a Render one-off job (Dashboard > the preview API service > Jobs > Run job), with this start command:
+
+```sh
+bin/rails preview:demo_refresh
+```
+
+It puts the preview data in demo shape and is safe to run again before every demo: it ends any "Preview site" announcement, puts six sample events on This Week over the next 7 days, hides the sample Ambros events, the unconfirmed leadership card and the prize drawings, keeps one running sample promotion, puts the Guam HQ address on the HQ pickup store, renames "Raffle" to "Prize drawing" in shop names, and keeps one sample member (`CGR-SAMPLE0001`) with points and a waiting pickup. The log ends with that member's code and pickup code, for admin Members and the pickup desk.
+
+- It refuses unless `PLATFORM_MODE` and the database marker are both `preview`, `development` or `test`.
+- It sends nothing: no OTP, receipt, email or staff alert.
+- `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `MEMBER`).
+- Only the three hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0` or `SHOW_DRAWINGS=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Two limits:
+  - An undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
+  - `HIDE_SAMPLE_AMBROS_EVENTS=0` runs before the This Week step, so a sample event shared with Current Guam whose title or venue says "Synthetic" is turned off again in the same run.
+- The other changes have no undo flag. For each one the log prints what you'd need to put it back by hand in admin:
+  - an ended announcement: its title and its old end time in full (Guam time), or that it had no end. One starting at the moment of the run is turned off instead, and a scheduled one is left alone;
+  - a pickup store: its old name and old address;
+  - a rename: the old category name, or the item's old title and short name, plus its old description when that changes too. A rename that would break a rule (too long) is skipped and logged;
+  - a refreshed This Week event: its old title and venue when they change (its dates are always moved to this week);
+  - turned-off sample events and promotions: their titles (turn them back on in admin).
+- If the sample member is paused, the member step is skipped: unpause it in admin Members, then run again.
+- The points are a staff adjustment recorded under the first active Owner, marked with the request id `preview:demo_refresh` in the activity log. It shows in that member's history.
+- Event days count from when it runs, so run it on the morning of the demo. After the pickup is collected at the desk, the next run books a fresh one.
+
 ## Current Guam Rewards consumer auth (Lane 2)
 
 Consumer accounts never touch Clerk or `staff_users`. Routes live under `/api/v1/rewards`:

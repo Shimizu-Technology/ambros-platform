@@ -289,6 +289,8 @@ class AuditLogPresenter
 
     # System
     "preview.pii_purged" => ->(e) { e.preview_purge },
+    "preview.demo_hidden" => ->(e) { "hid #{e.demo_refresh_thing} on the preview site before a demo" },
+    "preview.demo_shown" => ->(e) { "showed #{e.demo_refresh_thing} on the preview site again" },
     "cms.seed_bundle_loaded" => ->(_e) { "loaded starter content into the site" },
     "cms.content_promoted" => ->(_e) { "copied approved content from the preview site to the live site" }
   }.freeze
@@ -870,6 +872,18 @@ class AuditLogPresenter
     end
 
     # ---- System ------------------------------------------------------------------------------
+
+    # preview:demo_refresh (PreviewDemoRefresh) hides and re-shows sample rows, one entry per row.
+    DEMO_REFRESH_THINGS = {
+      "CuratedEvent" => "a sample event",
+      "LeadershipProfile" => "a leadership card",
+      "RewardItem" => "a sample prize drawing",
+      "RewardCategory" => "the Prize drawings shop category"
+    }.freeze
+
+    def demo_refresh_thing
+      DEMO_REFRESH_THINGS.fetch(log.target_type, "a sample record")
+    end
 
     def preview_purge
       counts = PURGE_COUNT_WORDS.filter_map do |key, one, many|
