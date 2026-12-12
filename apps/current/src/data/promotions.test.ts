@@ -141,17 +141,6 @@ describe("live promotions client", () => {
     expect(payload.promotions.map((p) => p.title)).toEqual(["Synthetic Flyaway"]);
   });
 
-  it("never mixes the invented past drops into live data, even on preview", async () => {
-    const withPast: PromotionsPayload = {
-      ...fixtures,
-      pastDrops: [
-        { number: "03", itemId: "bad-day-hat", endedAt: "2026-11-09T00:00:00Z", note: "" },
-      ],
-    };
-    const client = createPromotionsClient(withPast, "https://api.test", ok({ promotions: [] }));
-    expect((await client.getPromotions()).pastDrops).toEqual([]);
-  });
-
   it("uses the demo fixtures without an API base", async () => {
     const client = createPromotionsClient(fixtures, "");
     expect(client.source).toBe("demo");

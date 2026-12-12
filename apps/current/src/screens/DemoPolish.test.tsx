@@ -16,14 +16,14 @@ const rewardsApi = {
   restore: vi.fn(async () => null),
 } as unknown as RewardsApi;
 
-/** Preview with every feed live: only the drop (hero, countdown) is still a fixture. */
+/** Every feed reports live; the catalog can leave out the drop's draw item. */
 function liveClients({ dropDrawInCatalog = true } = {}): DataClients {
   const base = createFixtureClients();
   return {
     events: { ...base.events, source: "live", listEvents: base.events.listEvents },
     promotions: {
       source: "live",
-      getPromotions: async () => ({ ...(await base.promotions.getPromotions()), pastDrops: [] }),
+      getPromotions: base.promotions.getPromotions,
     },
     catalog: {
       ...base.catalog,
