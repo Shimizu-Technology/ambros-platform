@@ -15,6 +15,9 @@ gem "rqrcode_core", "~> 2.1"
 # MediaImageProcessor, so the API boots without libvips; processing needs it (libvips42 in the
 # Docker image and CI, `brew install vips` locally).
 gem "ruby-vips", "~> 2.2", require: false
+# Error tracking (D-24). Off unless SENTRY_DSN is set; see config/initializers/sentry.rb.
+gem "sentry-ruby", "~> 7.3"
+gem "sentry-rails", "~> 7.3"
 
 group :development, :test do
   gem "debug", platforms: %i[mri windows], require: "debug/prelude"

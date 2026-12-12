@@ -1,0 +1,143 @@
+{
+  "ignored_warnings": [
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "8b22fc5ddd2db011837c98fafe90082633a9e43e69b85e7d1173e0337f31a874",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/controllers/api/v1/admin/inquiries_controller.rb",
+      "line": 450,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "StaffRoleAssignment.joins(:staff_role).where(\"(staff_roles.is_owner AND #{\"staff_role_assignments.branch_id IS NULL AND staff_role_assignments.pickup_store_id IS NULL\"}) OR (#{\"EXISTS (SELECT 1 FROM staff_role_permissions p\\n        WHERE p.staff_role_id = staff_roles.id AND p.permission_key = 'inquiries' AND p.level = 'manage')\\n\".squish} AND (#{scope_clause}))\", *binds)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Api::V1::Admin::InquiriesController",
+        "method": "scoped_assignable_staff"
+      },
+      "user_input": "scope_clause",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "The interpolated fragments are fixed SQL strings in the method; branch ids are passed as bind values (IN (?))."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "4381914edee63822757c42c07ba1e19b4d8fe2b8c9013981b0ee4b918cf469b2",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/controllers/api/v1/admin/media_assets_controller.rb",
+      "line": 170,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.select_value(\"SELECT COUNT(DISTINCT media_id) FROM (#{[Attachment.new(:model => \"SiteSetting\", :column => :founder_media_id, :slot => \"founder\", :field_label => \"founder portrait\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"SiteSetting\", :column => :founder_family_media_id, :slot => \"founder\", :field_label => \"founder family photo\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"SiteSetting\", :column => :hero_then_media_id, :slot => \"homepage\", :field_label => \"then photo\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"SiteSetting\", :column => :hero_now_media_id, :slot => \"homepage\", :field_label => \"now photo\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"SiteSetting\", :column => :hero_mosaic_target_media_id, :slot => \"homepage\", :field_label => \"hero photo\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"SiteSetting\", :column => :brands_door_media_id, :slot => \"homepage\", :field_label => \"brands door photo\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"SiteSetting\", :column => :team_media_id, :slot => \"homepage\", :field_label => \"team photo\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"HeroMosaicTile\", :column => :media_asset_id, :slot => \"homepage\", :field_label => \"mosaic tile\", :section => \"homepage\", :record_label => nil), Attachment.new(:model => \"LeadershipProfile\", :column => :photo_media_id, :slot => \"leadership\", :field_label => \"portrait\", :section => \"leadership\", :record_label => :name), Attachment.new(:model => \"HistoryMilestone\", :column => :media_id, :slot => \"history\", :field_label => \"main photo\", :section => \"history\", :record_label => :title), Attachment.new(:model => \"HistoryMilestone\", :column => :photo_media_id, :slot => \"history_photo\", :field_label => \"small photo\", :section => \"history\", :record_label => :title), Attachment.new(:model => \"CommunityInitiative\", :column => :media_id, :slot => \"community\", :field_label => \"photo\", :section => \"events\", :record_label => :title), Attachment.new(:model => \"CuratedEvent\", :column => :media_id, :slot => (-> do\n event.age_gate_21? ? (\"event_21\") : (\"event\")\n end), :field_label => \"photo\", :section => \"events\", :record_label => :title), Attachment.new(:model => \"Branch\", :column => :hero_media_id, :slot => \"island_hero\", :field_label => \"main photo\", :section => \"branches\", :record_label => :name), Attachment.new(:model => \"Branch\", :column => :crest_media_id, :slot => \"island_crest\", :field_label => \"crest\", :section => \"branches\", :record_label => :name), Attachment.new(:model => \"Brand\", :column => :logo_media_asset_id, :slot => \"brand\", :field_label => \"logo\", :section => \"brands\", :record_label => :name), Attachment.new(:model => \"Brand\", :column => :hero_media_asset_id, :slot => \"brand\", :field_label => \"main photo\", :section => \"brands\", :record_label => :name), Attachment.new(:model => \"Promotion\", :column => :hero_media_id, :slot => \"promotion_hero\", :field_label => \"main photo\", :section => \"promotions\", :record_label => :title), Attachment.new(:model => \"RewardItem\", :column => :media_id, :slot => \"reward_item\", :field_label => \"photo\", :section => \"rewards_shop\", :record_label => :title)].map do\n model = attachment.model.constantize\nattachment.model.constantize.where(attachment.column => MediaAsset.waiting_for_approval.pluck(:id)).select(attachment.model.constantize.arel_table[attachment.column].as(\"media_id\")).to_sql\n end.join(\" UNION \")}) used\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Api::V1::Admin::MediaAssetsController",
+        "method": "approval_queue"
+      },
+      "user_input": "MediaAsset.waiting_for_approval.pluck(:id)",
+      "confidence": "High",
+      "cwe_id": [
+        89
+      ],
+      "note": "The UNION is built from MediaSlots::ATTACHMENTS constants (model and column names in code) via Active Record relations (.to_sql with bound ids); no request input reaches the SQL text."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "ea607b16eb92c8a66b292ad709a2b77b255c24ec41012d6df3318ddbae67e95d",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/models/reward_category.rb",
+      "line": 91,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "connection.select_rows(\"SELECT category_id, COUNT(DISTINCT item_id) FROM (\\n  SELECT category_id, id AS item_id FROM reward_items WHERE category_id IN (#{ids.map do\n Integer(id)\n end.join(\", \")})\\n  UNION ALL\\n  SELECT reward_category_id, reward_item_id FROM reward_item_categories WHERE reward_category_id IN (#{ids.map do\n Integer(id)\n end.join(\", \")})\\n) uses GROUP BY category_id\\n\".squish)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "RewardCategory",
+        "method": "RewardCategory.item_counts"
+      },
+      "user_input": "ids.map do\n Integer(id)\n end.join(\", \")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "Every id is cast with Integer() before it is joined into the IN list."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "938b0a86eeb5dad87811748fea619b6d29d52de86c0b2c5ded85c30b3c149b6d",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/consumer_auth_lock.rb",
+      "line": 47,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.select_value(\"SELECT pg_advisory_xact_lock(#{Integer(advisory_key(namespace, value))})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "ConsumerAuthLock",
+        "method": "acquire!"
+      },
+      "user_input": "Integer(advisory_key(namespace, value))",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "The advisory lock key is an Integer() cast of an HMAC-derived number; nothing else is interpolated."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "c3b31a79eca96dc99fc1aba40dca69b2a3ceae7650fadb792ddacdb4995be025",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/list_reorder.rb",
+      "line": 63,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.execute(\"SELECT pg_advisory_xact_lock(#{key1}, #{key2})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "ListReorder",
+        "method": "self.lock!"
+      },
+      "user_input": "key1",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "Lock keys are Integer() casts of constants and a range-checked scope id; the CASE uses Integer() ids and a quote_column_name-quoted column from code."
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "5967bc1dd3e61890b14ac4f7462820feb1b34d6cdf8a1b58a81b4ea9a5a73714",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/list_reorder.rb",
+      "line": 98,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "relation.unscope(:order).where(:id => ids).update_all([\"#{relation.connection.quote_column_name(column)} = CASE id #{ids.each_with_index.map do\n \"WHEN #{Integer(id)} THEN #{(index + 11)}\"\n end.join(\" \")} END, updated_at = ?\", Time.current])",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "ListReorder",
+        "method": "self.renumber!"
+      },
+      "user_input": "ids.each_with_index.map do\n \"WHEN #{Integer(id)} THEN #{(index + 11)}\"\n end.join(\" \")",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "Lock keys are Integer() casts of constants and a range-checked scope id; the CASE uses Integer() ids and a quote_column_name-quoted column from code."
+    }
+  ],
+  "brakeman_version": "8.1.1"
+}

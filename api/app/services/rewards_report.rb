@@ -51,15 +51,16 @@ class RewardsReport
 
   private
 
-  def sql_time(time)
-    ActiveRecord::Base.connection.quote(time.utc)
+  # A SELECT expression with its times bound as values (sanitize_sql_array), never interpolated.
+  def bound_sql(expression, *values)
+    Arel.sql(ActiveRecord::Base.sanitize_sql_array([ expression, *values.map(&:utc) ]))
   end
 
   def members
     row = ConsumerAccount.where(status: MEMBER_STATUSES).pick(
       Arel.sql("COUNT(*)"),
       Arel.sql("COUNT(*) FILTER (WHERE status = 'suspended')"),
-      Arel.sql("COUNT(*) FILTER (WHERE created_at >= #{sql_time(@week_starts)})")
+      bound_sql("COUNT(*) FILTER (WHERE created_at >= ?)", @week_starts)
     )
     total, paused, new_this_week = row || [ 0, 0, 0 ]
     { total: total.to_i, paused: paused.to_i, new_this_week: new_this_week.to_i }
@@ -74,8 +75,8 @@ class RewardsReport
                            .where(consumer_accounts: { status: MEMBER_STATUSES })
                            .where(entry_kind: %w[qr_claim redemption], created_at: since90..)
                            .pick(
-                             Arel.sql("COUNT(DISTINCT reward_ledger_entries.consumer_account_id) " \
-                                      "FILTER (WHERE reward_ledger_entries.created_at >= #{sql_time(since30)})"),
+                             bound_sql("COUNT(DISTINCT reward_ledger_entries.consumer_account_id) " \
+                                       "FILTER (WHERE reward_ledger_entries.created_at >= ?)", since30),
                              Arel.sql("COUNT(DISTINCT reward_ledger_entries.consumer_account_id)")
                            )
     last30, last90 = row || [ 0, 0 ]
@@ -105,14 +106,14 @@ class RewardsReport
   end
 
   def batches
-    claimed_this_week = "COUNT(reward_qr_codes.id) FILTER (WHERE reward_qr_codes.claimed_at >= #{sql_time(@week_starts)})"
+    claimed_this_week = bound_sql("COUNT(reward_qr_codes.id) FILTER (WHERE reward_qr_codes.claimed_at >= ?)", @week_starts)
     RewardQrBatch.left_joins(:brand)
                  .joins("LEFT JOIN reward_qr_codes ON reward_qr_codes.reward_qr_batch_id = reward_qr_batches.id " \
                         "AND reward_qr_codes.claimed_at IS NOT NULL")
                  .group("reward_qr_batches.id", "brands.name")
                  .order(created_at: :desc, id: :desc).limit(BATCH_LIMIT)
                  .pluck(:id, :label, Arel.sql("brands.name"), :codes_count, :points_value, :voided_at, :expires_at,
-                        :created_at, Arel.sql("COUNT(reward_qr_codes.id)"), Arel.sql(claimed_this_week))
+                        :created_at, Arel.sql("COUNT(reward_qr_codes.id)"), claimed_this_week)
                  .map do |id, label, brand, codes, points, voided_at, expires_at, created_at, claimed, week|
       { id: id, label: label, brand: brand, cards: codes.to_i, points_each: points.to_i,
         claimed: claimed.to_i, claimed_this_week: week.to_i,
@@ -150,11 +151,11 @@ class RewardsReport
   end
 
   def pickups_this_week
-    since = sql_time(@week_starts)
+    since = @week_starts
     row = RewardRedemption.where(kind: "pickup").pick(
-      Arel.sql("COUNT(*) FILTER (WHERE created_at >= #{since})"),
-      Arel.sql("COUNT(*) FILTER (WHERE status = 'fulfilled' AND id_checked_at >= #{since})"),
-      Arel.sql("COUNT(*) FILTER (WHERE status = 'no_show' AND no_show_at >= #{since})"),
+      bound_sql("COUNT(*) FILTER (WHERE created_at >= ?)", since),
+      bound_sql("COUNT(*) FILTER (WHERE status = 'fulfilled' AND id_checked_at >= ?)", since),
+      bound_sql("COUNT(*) FILTER (WHERE status = 'no_show' AND no_show_at >= ?)", since),
       Arel.sql("COUNT(*) FILTER (WHERE status = 'pending_pickup')")
     )
     booked, collected, no_show, waiting = row || [ 0, 0, 0, 0 ]

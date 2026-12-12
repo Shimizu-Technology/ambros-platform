@@ -36,6 +36,63 @@ Active Job uses Solid Queue in development and production (specs use the `:test`
 - **Debounced Netlify rebuild.** Each CMS edit writes a new token to `debounce_tokens` and schedules `NetlifyRebuildHookJob` 60 seconds out. A job fires only if its token is still the latest one, so a burst of edits makes one build. Job and token are both in Postgres, so a job that comes due after a restart or deploy, or runs in another process, still builds for the latest edit. Rake tasks still call `NetlifyRebuildHookService.execute_now` synchronously; a successful call clears the token, so the queued jobs don't build again.
 - **Neon pooler.** Solid Queue needs no session-level features (it claims jobs with `FOR UPDATE SKIP LOCKED` inside transactions), so it runs on the pooled `DATABASE_URL`. In production `config/database.yml` turns off prepared statements and the migration advisory lock, the two features the PgBouncer transaction pooler can't carry safely. (Consumer auth's `ConsumerAuthLock` uses `pg_advisory_xact_lock`, which is transaction-scoped and released at commit, so it is safe through the pooler.) Set `DATABASE_PREPARED_STATEMENTS=true` / `DATABASE_ADVISORY_LOCKS=true` only with a direct (non-pooler) URL. If prepared statements are on and a job fails once with `ActiveRecord::PreparedStatementCacheExpired` right after a migration, retry it (`SolidQueue::Job.failed.where(class_name: "CareersRetentionPurgeJob").find_each(&:retry)`) or run the same work by hand (`bin/rails careers:purge_expired`, `bin/rails preview:purge_pii`).
 - **Checking it ran.** The boot log shows `SolidQueue-… Started Supervisor(async)` (and `Started Scheduler`), and each run logs `Performed CareersRetentionPurgeJob (Job ID: …) from SolidQueue(default)`. In a console: `SolidQueue::RecurringExecution.where(task_key: "careers_retention_purge").maximum(:run_at)` (kept for a day), the `careers.retention_purge` and `preview.pii_purged` rows in `audit_logs` (kept for good), and `SolidQueue::FailedExecution.count`.
+- **Job health alerts.** `job_health_check` (every 15 minutes) emails when a job has failed, when a recurring task hasn't run in twice its interval (at least 10 minutes), or when a required purge isn't scheduled. See [Job health alerts](#job-health-alerts-d-26).
+
+## Monitoring
+
+Four pieces, each off or harmless until its account and env var exist. The accounts are created by Shimizu Technology (Leon), not by the code.
+
+### Error tracking (Sentry, D-24)
+
+- **API:** set `SENTRY_DSN` on the Render service (`render.yaml`, `sync: false`). Unset, `config/initializers/sentry.rb` never starts Sentry. `SENTRY_ENVIRONMENT` defaults to `PLATFORM_MODE`, `SENTRY_RELEASE` to Render's `RENDER_GIT_COMMIT`.
+- **Web apps:** set `VITE_SENTRY_DSN` in each Netlify site's UI (Ambros, Current Guam, admin) and redeploy. Unset, the build has no Sentry code and no Sentry origin in its CSP; set, the SDK loads after the app starts and the build adds the DSN's ingest origin to `connect-src` (`pnpm check:current-csp`, `check:ambros-csp` and `check:admin-csp` check both cases).
+- **Personal data.** Sentry's own collection is off (`send_default_pii` false on the API; `dataCollection` off on the web): no request bodies, cookies, user, query strings, job arguments or SQL values. On top of that, every event and breadcrumb is scrubbed before it's sent: any key in `filter_parameters`, plus emails, phone numbers, member codes (`CGR-…`), pickup codes (`CG-…`), QR codes (the `/s/{code}` path and `#code=` fragments), bearer tokens, JWTs and other long tokens in messages, URLs and breadcrumbs, plus `q=` and `member=` search values, URL-encoded addresses and numbers, and signed unsubscribe and email-confirmation links. The web apps record no click or typing (DOM) breadcrumbs, which would carry names from `aria-label` and `title`. The rules are `app/services/error_tracking_scrubber.rb` (API) and `packages/error-tracking/src/scrub.ts` (web); both test suites run the same vectors (`packages/error-tracking/scrub-vectors.json`), so change both rule lists and add a vector together.
+- **Setup:** one Sentry organization on the free plan, one project per app (`ambros-api`, `ambros-web`, `current-web`, `admin-web`), each project's DSN in the env var above. In each project's Security & Privacy settings, also keep "Data Scrubber" and "Use Default Scrubbers" on and turn on "Prevent Storing of IP Addresses", as a second net behind the code's own scrubbing.
+
+### Uptime monitor (D-25)
+
+Two kinds of check, because anything that polls the database often keeps the Neon compute awake and costs money (`starter-app/PRODUCTION_RUNTIME_AND_COST_GUIDE.md` §3):
+
+- **`GET /up`**, Rails' boot-only health check, touches no database or other service. Render's own health check polls it (`render.yaml`), and so does the frequent uptime monitor. (`/api/v1/health` is database-free too.)
+- **`GET /up/deep`** answers `200 {"status":"ok","checks":{"database":"ok","queue":"ok","job_health":"ok"}}` when the database answers `SELECT 1`, the job queue's worker, dispatcher and scheduler have each sent a heartbeat in the last 5 minutes (`SolidQueue.process_alive_threshold`), and the job health check (below) finished cleanly in the last 45 minutes. Otherwise it answers `503` with `"fail"` on each check that failed; with the database down it doesn't try the others. It returns nothing else: no error text, hosts or counts. It queries the database, so it's polled **at most hourly**, or by hand when something looks wrong. Its own throttle allows 10 requests per hour per IP (`DEEP_HEALTH_RATE_LIMIT_MAX`). Nothing in the app calls it; the job health check reads the database directly.
+
+Set up an external monitor (UptimeRobot or Better Stack Uptime, free plan) alerting Shimizu Technology by email (and SMS or app push if the plan allows):
+
+| Check | URL | Interval | Passes when |
+| --- | --- | --- | --- |
+| API is up | `https://ambros-api.shimizu-technology.com/up` | 5 minutes (or the plan's shortest) | status 200 |
+| Ambros site | `https://ambros.shimizu-technology.com/` | 5 minutes | status 200 |
+| Current Guam app | `https://current.shimizu-technology.com/` | 5 minutes | status 200 |
+| Staff admin | `https://admin-ambros.shimizu-technology.com/` | 5 minutes | status 200 |
+| API database, job queue and job health | `https://ambros-api.shimizu-technology.com/up/deep` | **60 minutes, never shorter** | status 200 (optionally: body contains `"status":"ok"`) |
+
+Alert after 2 failed checks in a row on the 5-minute monitors, so a deploy restart doesn't page anyone, and after the first failure on the hourly one. At the production switch-over, add the production domains the same way. Solid Queue itself polls Postgres, so the database stays awake while the API runs (see Background Jobs); the hourly limit keeps the monitor from adding to that, and keeps it right if the queue ever moves off the database.
+
+### Job health alerts (D-26)
+
+`JobHealthCheckJob` runs `JobHealthCheck` every 15 minutes in every mode and emails a problem list when:
+
+- a job has failed (one problem per job class; the email names the exception class only, never the message or arguments, which can hold personal data);
+- a recurring task hasn't run in twice its interval, with a 10-minute minimum (a daily purge after 2 days, an hourly one after 2 hours). Solid Queue forgets a run after a day, so the check keeps each task's last run in `debounce_tokens` (`job_health:last_run:<task>`); a task it has never seen run counts from when it first saw it;
+- a required task isn't scheduled at all.
+
+The email names what each task protects. The purges required by law or our privacy promise: `careers_retention_purge` (job applications after their 12-month retention, 29 CFR 1602.14), `consumer_auth_retention` (ended Rewards sessions and codes after 7 days) and, on the test site, `preview_pii_purge` (test-site personal data after 14 days). Also named: `reward_qr_print_purge` (QR card files, the only copy of their codes), `reward_redemption_expiry` (refunds points on uncollected pickups) and `email_campaign_due` (scheduled campaigns).
+
+- **Who gets it:** `OPS_ALERT_EMAIL` (comma-separated work addresses), sent through the staff-alert sender (`StaffAlertEmail.deliver_content`, `RESEND_FROM_EMAIL`). Like every staff alert, a personal mail domain (gmail.com and the like, `NotificationRecipient.personal_domain?`) is refused. The test site sends it to the sandbox inbox (`EMAIL_SANDBOX_TO`) like every other email.
+- **How often:** each problem is emailed at most once every 6 hours while it lasts (`job_health:alerted:<problem>` in `debounce_tokens`), and only marked once Resend accepted the email, so a failed send is tried again on the next run. A problem that recovers forgets its email, so if it comes back it's emailed at once. A new problem is emailed on its own, with the older ones listed as "still open".
+- **When the check itself fails:** an alert that can't be sent (no work address, Resend refusing) is logged as `[JobHealthCheck] alert not sent: …` and sent to Sentry when `SENTRY_DSN` is set; a crash of the check goes to Sentry and stays a failed job. Either way the `job_health:last_ok` marker stops moving, and `/up/deep` reports `job_health: fail` after 45 minutes, so the hourly monitor pages on its next check.
+- **What to do:** for a failed job, look at it in a console (`SolidQueue::FailedExecution.joins(:job).where(solid_queue_jobs: { class_name: "…" }).last.error`), fix the cause, then retry it (`.retry`) or discard it (`.discard`); the alert stops once no failed row is left. For a task that stopped, check the boot log for `Started Scheduler`, and run the job by hand if needed (`bin/rails careers:purge_expired`, `bin/rails preview:purge_pii`, `bin/rails consumer:prune_auth_records`).
+- **What it can't see:** the queue itself stopping, because the check runs on that queue. The hourly `/up/deep` monitor covers that (the queue heartbeats, and the 45-minute `job_health` marker).
+
+### Log drain (D-27)
+
+Render keeps the service's logs for a limited time that depends on the plan. To keep 30 days for investigating incidents and abuse, stream them to Better Stack (Logs) or Papertrail:
+
+1. Create a log source in Better Stack ("Render" source type) or a log destination in Papertrail. Either gives a syslog host, a port and (Better Stack) a token.
+2. In the Render dashboard: Workspace Settings > Log Streams > Add, with that endpoint and token. It applies to every service in the workspace; leave out any service that shouldn't be sent.
+3. Set the retention to 30 days. On both services 30 days is a paid-plan setting, so check the price when signing up; Papertrail's free plan keeps only a short search window.
+
+The logs are already safe to send: `filter_parameters` (`config/initializers/filter_parameter_logging.rb`) replaces personal and secret values in the request log with `[FILTERED]`, the printed-QR `/s/{code}` link answers before the request logger runs, and every line is tagged with its request id (`config.log_tags`), so one request's lines can be pulled together. No code change is needed for the drain.
 
 ## Fail-Closed Environment Boot Guard
 

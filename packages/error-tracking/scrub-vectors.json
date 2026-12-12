@@ -1,0 +1,161 @@
+{
+  "about": "Shared test vectors for the error-tracking scrubbers: api/spec/services/error_tracking_scrubber_spec.rb and packages/error-tracking/src/index.test.ts both assert every one, so the Ruby and TypeScript rules stay the same. Phone numbers use the repo's 000-xxxx fictional range (scripts/check-public-hygiene.mjs refuses 555-01xx). The linear entries build a long input (repeat x times + suffix) that must come back unchanged within max_ms.",
+  "scrubbed": [
+    {
+      "note": "Neon B2: sentence-ending phones",
+      "in": "Failed for owner@example.test phone 671-000-0142. Call 6710000142. Code CGR-AB12CD34EF CG-7KQ2MX",
+      "out": "Failed for [email] phone [phone]. Call [phone]. Code [member code] [pickup code]"
+    },
+    {
+      "note": "Neon B2: tel: prefix",
+      "in": "Tel tel:6710000142.",
+      "out": "Tel tel:[phone]."
+    },
+    {
+      "note": "Neon B2",
+      "in": "Call 671-000-0142.",
+      "out": "Call [phone]."
+    },
+    {
+      "note": "Neon B2",
+      "in": "Call 6710000142.",
+      "out": "Call [phone]."
+    },
+    {
+      "note": "Neon B2",
+      "in": "tel:6710000142",
+      "out": "tel:[phone]"
+    },
+    {
+      "note": "phone: prefix",
+      "in": "phone:6710000142",
+      "out": "phone:[phone]"
+    },
+    {
+      "note": "formatted phones",
+      "in": "(671) 000-0199, 671.000.0199; +1 671 000 0100, +16710000100",
+      "out": "[phone], [phone]; [phone], [phone]"
+    },
+    {
+      "note": "Neon SF1: q= search",
+      "in": "GET /api/v1/admin/inquiries?q=Jane+Doe&page=2",
+      "out": "GET /api/v1/admin/inquiries?q=[Filtered]&page=2"
+    },
+    {
+      "note": "Neon SF1: encoded email in q=",
+      "in": "/api/v1/admin/inquiries?q=owner%40example.test",
+      "out": "/api/v1/admin/inquiries?q=[Filtered]"
+    },
+    {
+      "note": "Neon SF1: encoded + phone in q=",
+      "in": "/api/v1/admin/inquiries?q=%2B16710000142",
+      "out": "/api/v1/admin/inquiries?q=[Filtered]"
+    },
+    {
+      "note": "Neon SF1: member=",
+      "in": "/api/v1/admin/reward_redemptions?member=CGR-AB12CD34EF&status=pending",
+      "out": "/api/v1/admin/reward_redemptions?member=[Filtered]&status=pending"
+    },
+    {
+      "note": "Neon SF1: %40 email in text",
+      "in": "to=owner%40example.test",
+      "out": "to=[email]"
+    },
+    {
+      "note": "Neon SF1: %2B phone in text",
+      "in": "sent %2B16710000142 ok",
+      "out": "sent [phone] ok"
+    },
+    {
+      "note": "Neon SF1: space-grouped QR token",
+      "in": "code 7K2M 9QXH 4TBW 8RVN 3CJ6 PZ1Y DF5G typed",
+      "out": "code [token] typed"
+    },
+    {
+      "note": "grouped QR token (display form)",
+      "in": "code 7K2M-9QXH-4TBW-8RVN-3CJ6-PZ1Y-DF5G",
+      "out": "code [token]"
+    },
+    {
+      "note": "QR token",
+      "in": "code 7K2M9QXH4TBW8RVN3CJ6PZ1YDF5G",
+      "out": "code [token]"
+    },
+    {
+      "note": "Neon SF1: space-grouped member and pickup codes",
+      "in": "lookup CGR AB12CD34EF and CG 7KQ2MX",
+      "out": "lookup [member code] and [pickup code]"
+    },
+    {
+      "note": "Neon SF1: signed unsubscribe token",
+      "in": "GET /api/v1/public/unsubscribe/eyJfcmFpbHMi--a1b2c3d4e5f6 404",
+      "out": "GET /api/v1/public/unsubscribe/[Filtered] 404"
+    },
+    {
+      "note": "Neon SF1: signed email confirmation token",
+      "in": "POST /api/v1/public/email_confirmation/abc--def",
+      "out": "POST /api/v1/public/email_confirmation/[Filtered]"
+    },
+    {
+      "note": "Neon SF1: member page",
+      "in": "GET /api/v1/admin/members/42/history",
+      "out": "GET /api/v1/admin/members/[Filtered]/history"
+    },
+    {
+      "note": "printed QR short link and fragment",
+      "in": "https://api.example.test/s/7K2M9QXH4TBW8RVN3CJ6PZ1YDF5G then /scan#code=ABCD&x=1",
+      "out": "https://api.example.test/s/[Filtered] then /scan#code=[Filtered]&x=1"
+    },
+    {
+      "note": "secret query values, S3 signature included",
+      "in": "https://b.s3.example.test/f.pdf?X-Amz-Signature=abc123&page=2&refresh_token=r1",
+      "out": "https://b.s3.example.test/f.pdf?X-Amz-Signature=[Filtered]&page=2&refresh_token=[Filtered]"
+    },
+    {
+      "note": "bearer token and JWT",
+      "in": "Authorization: Bearer abc.def-ghi jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig_part",
+      "out": "Authorization: Bearer [Filtered] jwt [jwt]"
+    },
+    {
+      "note": "Neon r2 SF2: a 4-letter word after a space-grouped token",
+      "in": "code 7K2M 9QXH 4TBW 8RVN 3CJ6 PZ1Y DF5G sent",
+      "out": "code [token] sent"
+    },
+    {
+      "note": "Neon r2 SF2: two words after",
+      "in": "7K2M 9QXH 4TBW 8RVN 3CJ6 PZ1Y DF5G sent back",
+      "out": "[token] sent back"
+    },
+    {
+      "note": "Neon r2 SF2: dash-grouped then -sent",
+      "in": "7K2M-9QXH-4TBW-8RVN-3CJ6-PZ1Y-DF5G-sent",
+      "out": "[token]-sent"
+    },
+    {
+      "note": "Neon r2 SF2: the only digit in the first group",
+      "in": "7K2M ABCD EFGH JKMN PQRS TVWX YZAB sent",
+      "out": "[token] sent"
+    },
+    {
+      "note": "Neon r2 SF2: letter-only words in front and behind",
+      "in": "scan 7K2M 9QXH 4TBW 8RVN 3CJ6 PZ1Y DF5G data",
+      "out": "scan [token] data"
+    }
+  ],
+  "unchanged": [
+    "ActiveRecord::RecordNotFound in solid_queue_recurring_executions (id 4521) on 2026-12-12 12:30, Ruby 3.3.14",
+    "TypeError: Cannot read properties of undefined (reading 'items') at /assets/index-Bx3k9Q2a.js:1:4521",
+    "Version 3.3.14 at 203.0.113.9, took 12.5s, amount 1234.56",
+    "GET /api/v1/admin/members/lookup and /api/v1/admin/members/export.csv",
+    "this that with from have been were done"
+  ],
+  "linear": [
+    {
+      "note": "Neon r2 SF2: 4,000 letter-only 4-letter words (about 20 KB) must not backtrack",
+      "repeat": "ABCD ",
+      "times": 4000,
+      "suffix": "EFGH",
+      "max_ms": 250
+    }
+  ]
+}

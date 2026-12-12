@@ -54,10 +54,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libvips42t64 || sudo apt-get install -y --no-install-recommends libvips42
 
-      - name: Set up Ruby 3.3
+      # The version comes from api/.ruby-version (the Dockerfile's RUBY_VERSION matches it).
+      - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.3"
           working-directory: api
           bundler-cache: true
 
@@ -84,6 +84,46 @@ jobs:
       - name: Run RuboCop
         working-directory: api
         run: bundle exec rubocop
+
+  # D-32: known-vulnerability and static security scans. Each fails the job on a finding; a finding
+  # that doesn't apply is ignored in the repo with its reason (api/config/brakeman.ignore,
+  # api/config/bundler-audit.yml, or pnpm.auditConfig in the root package.json).
+  security-scan:
+    name: Security Scans (Brakeman, bundler-audit, pnpm audit)
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          working-directory: api
+          bundler-cache: true
+
+      # Not bin/brakeman: it adds --ensure-latest, which would fail every PR the day a new Brakeman
+      # ships. The version is pinned in Gemfile.lock instead.
+      - name: Brakeman
+        working-directory: api
+        run: bundle exec brakeman --no-pager --quiet --no-summary
+
+      - name: bundler-audit (advisory database updated first)
+        working-directory: api
+        run: bin/bundler-audit check --update
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.9.0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: pnpm audit (production dependencies, high and critical)
+        run: pnpm audit --prod --audit-level high
 
   web-checks:
     name: Web Lint, Typecheck, Test, Build & Indexability
@@ -139,6 +179,9 @@ jobs:
 
       - name: Verify Ambros CSP (exact inline-script hashes) & no age gate
         run: pnpm check:ambros-csp
+
+      - name: Verify admin CSP (no framing, named origins; production build with Clerk and Sentry)
+        run: pnpm check:admin-csp
 
   playwright-age-gate:
     name: Playwright Ambros E2E

@@ -12,6 +12,8 @@
 #   started or an item is back in stock (slice N3). Each interest is told once; safe to overlap.
 # - email_campaign_due: every minute; starts scheduled email campaigns and picks up unfinished sends
 #   (slice N4). Each member gets a campaign at most once; safe to overlap.
+# - job_health_check: every 15 minutes; emails OPS_ALERT_EMAIL about failed jobs, recurring tasks that
+#   stopped running and missing required purges, at most once per problem per 6 hours (D-26).
 production:
   careers_retention_purge:
     class: CareersRetentionPurgeJob
@@ -65,3 +67,9 @@ production:
     class: EmailCampaignDueJob
     queue: default
     schedule: every minute
+  # D-26: failed jobs and recurring tasks that stopped running, emailed to OPS_ALERT_EMAIL
+  # (JobHealthCheck). Every mode.
+  job_health_check:
+    class: JobHealthCheckJob
+    queue: default
+    schedule: every 15 minutes

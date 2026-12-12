@@ -80,7 +80,13 @@ try {
   for (const marker of [...DEV_ONLY_MARKERS, ...PREVIEW_ONLY_MARKERS]) {
     if (prod.includes(marker)) failures.push(`production build still contains "${marker}"`);
   }
-  failures.push(...checkCurrentCspBuild(outDir, { apiOrigin: API, mediaOrigin: MEDIA }));
+  failures.push(
+    ...checkCurrentCspBuild(outDir, {
+      apiOrigin: API,
+      mediaOrigin: MEDIA,
+      sentryDsn: process.env.VITE_SENTRY_DSN ?? null,
+    }),
+  );
   failures.push(...verifyCurrentNoGate(outDir).errors.map((e) => `production build: ${e}`));
 
   const devSource = fs.readFileSync(DEV_ONLY_SOURCE, "utf8");

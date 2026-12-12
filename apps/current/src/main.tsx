@@ -5,6 +5,7 @@ import { App } from "./App";
 import { captureScanCodeFromUrl } from "./lib/scanCode";
 import "@ambros/current-cards/fonts.css";
 import "./styles/app.css";
+import "./errorTracking";
 
 // First thing: take a printed-QR code out of the URL (`/scan#code=` or `/s/:code`) and strip it.
 captureScanCodeFromUrl();

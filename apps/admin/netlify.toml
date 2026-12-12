@@ -1,7 +1,7 @@
 [build]
   base = "."
   command = "pnpm --filter @ambros/admin... build"
-  ignore = "bash scripts/netlify-ignore.sh apps/admin packages/contact-links packages/current-cards packages/rich-text packages/ui-tokens scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
+  ignore = "bash scripts/netlify-ignore.sh apps/admin packages/contact-links packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
   publish = "apps/admin/dist"
 
 [build.environment]
@@ -16,6 +16,16 @@
   VITE_CURRENT_SITE_URL = "https://current.shimizu-technology.com"
   # Older Rewards photos saved as a path: the same media origin as apps/current VITE_MEDIA_BASE_URL.
   VITE_CURRENT_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
+  # D-28 CSP (apps/admin/csp.ts; checked by `pnpm check:admin-csp`). Photo and paper-application
+  # uploads go straight to the private bucket, so its origin is in connect-src. Production needs the
+  # production bucket here (the build fails without it).
+  ADMIN_UPLOAD_ORIGIN = "https://ambros-private-preview.s3.ap-southeast-1.amazonaws.com"
+  # Set in the Netlify UI when they apply:
+  #   MEDIA_CDN_BASE_URL   the API's MEDIA_CDN_BASE_URL, when photos come from a CDN other than
+  #                        VITE_CURRENT_MEDIA_BASE_URL (img-src)
+  #   VITE_SENTRY_DSN      the admin's Sentry DSN (D-24). Unset: no error tracking, no Sentry in the CSP.
+  # VITE_CLERK_PUBLISHABLE_KEY (Netlify UI) also sets the CSP's Clerk origin. A production build
+  # (PLATFORM_MODE=production) fails without an https VITE_API_BASE_URL and a pk_live_ Clerk key.
 
 [[redirects]]
   from = "/*"
@@ -23,6 +33,8 @@
   status = 200
 
 [[headers]]
+  # Content-Security-Policy and X-Frame-Options: DENY are written into apps/admin/dist/_headers by
+  # the build (scripts/vite-csp-plugin.mjs), not here, so a header never appears twice.
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow, noarchive"

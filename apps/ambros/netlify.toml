@@ -1,7 +1,7 @@
 [build]
   base = "."
   command = "pnpm --filter @ambros/web... build"
-  ignore = "bash scripts/netlify-ignore.sh apps/ambros packages/contact-links packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
+  ignore = "bash scripts/netlify-ignore.sh apps/ambros packages/contact-links packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
   publish = "apps/ambros/dist"
 
 [build.environment]
@@ -16,6 +16,8 @@
   VITE_CURRENT_GUAM_URL = "https://current.shimizu-technology.com"
   VITE_ADMIN_URL = "https://admin-ambros.shimizu-technology.com"
   VITE_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
+  # VITE_SENTRY_DSN (Netlify UI) turns on error tracking (D-24) and adds its ingest origin to the
+  # CSP's connect-src. Unset: no Sentry code in the build.
 
 [[edge_functions]]
   path = "/events/*"

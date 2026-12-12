@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
-import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
+import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -24,11 +24,13 @@ function originOf(value: string | undefined): string | null {
 /**
  * Current Guam's CSP. No inline script by keyword (script-src is 'self', Turnstile and the exact
  * hashes of any inline <script>), images only from the media origin, and fetches only to the API
- * and Turnstile. The Rewards refresh token sits in sessionStorage, so this is the XSS backstop.
- * `pnpm check:current-csp` asserts the emitted header.
+ * and Turnstile (and Sentry's ingest origin when the build has VITE_SENTRY_DSN). The Rewards refresh
+ * token sits in sessionStorage, so this is the XSS backstop. `pnpm check:current-csp` asserts the
+ * emitted header.
  */
 export function currentCspSources(env: Record<string, string | undefined>) {
   const apiOrigin = originOf(env.VITE_API_BASE_URL);
+  const sentryOrigin = sentryIngestOrigin(env.VITE_SENTRY_DSN);
   const mediaOrigin = originOf(env.VITE_MEDIA_BASE_URL) ?? originOf(PREVIEW_MEDIA_BASE_URL)!;
   return {
     baseSources: {
@@ -38,7 +40,7 @@ export function currentCspSources(env: Record<string, string | undefined>) {
     extraSources: {
       "script-src": [TURNSTILE_ORIGIN],
       "frame-src": ["'self'", TURNSTILE_ORIGIN],
-      "connect-src": [TURNSTILE_ORIGIN],
+      "connect-src": [TURNSTILE_ORIGIN, ...(sentryOrigin ? [sentryOrigin] : [])],
     },
   };
 }
@@ -167,6 +169,8 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       __PLATFORM_MODE__: JSON.stringify(platformMode),
+      // Trimmed here so a blank DSN folds away and the Sentry chunk isn't emitted (src/errorTracking.ts).
+      "import.meta.env.VITE_SENTRY_DSN": JSON.stringify((env.VITE_SENTRY_DSN ?? "").trim()),
     },
     plugins: [
       react(),
