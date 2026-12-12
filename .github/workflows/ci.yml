@@ -332,6 +332,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # check-netlify-ignore.mjs replays real main commits against each site's ignore rule.
+          fetch-depth: 0
 
       - name: Set up Node 22
         uses: actions/setup-node@v4
@@ -343,6 +346,9 @@ jobs:
 
       - name: No unjustified skipped, focused or parked tests (RSpec, Playwright, Vitest)
         run: node scripts/check-test-skips.mjs
+
+      - name: Netlify ignore rules skip unrelated merges and build on every app input
+        run: node scripts/check-netlify-ignore.mjs
 
       # Lighthouse gaps only ratchet up: no new gap and no lowered floor against the base branch.
       - name: Lighthouse known gaps only ratchet up
