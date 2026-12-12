@@ -8,14 +8,17 @@ import { checkCurrentCspBuild } from "./check-current-csp.mjs";
 
 /**
  * Builds apps/current with PLATFORM_MODE=production into a temp folder and checks that:
- *  - preview-only UI is compiled out: the sandbox OTP banner and every demo control (drop-state
+ *  - the sandbox OTP banner is in NO build, preview or production: it is for `vite dev` only
+ *    (VITE_SHOW_SANDBOX_OTP), so members always read their code from the text or email;
+ *  - preview-only UI is compiled out: every demo control (drop-state
  *    switch, member-view switch, demo scan shutter, ?as= / ?drop= preview links), and the
  *    fixture scan client, so a production claim can only go to the live API;
  *  - a production build without VITE_API_BASE_URL fails instead of building;
  *  - the CSP is present and strict (scripts/check-current-csp.mjs), with the API and media origins;
  *  - there is still no age gate.
- * As a guard on the guard, the same markers must be present in the preview build (apps/current/dist),
- * so a renamed string can't make this check pass by accident.
+ * As a guard on the guard, the preview-only markers must be present in the preview build
+ * (apps/current/dist), and the dev-only banner markers in its source, so a renamed string can't
+ * make this check pass by accident.
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,10 +27,10 @@ const previewDist = path.join(repoRoot, "apps/current/dist");
 const API = "https://api.current-prod-check.invalid";
 const MEDIA = "https://media.current-prod-check.invalid";
 
+const DEV_ONLY_MARKERS = ["sandbox-otp-banner", "Preview: no text is sent", "Fill it in"];
+const DEV_ONLY_SOURCE = path.join(repoRoot, "apps/current/src/flows/JoinFlow.tsx");
+
 const PREVIEW_ONLY_MARKERS = [
-  "sandbox-otp-banner",
-  "Preview: no text is sent",
-  "Fill it in",
   "demo-member-switch",
   "Member view",
   "demo-drop-state",
@@ -74,14 +77,24 @@ try {
   );
 
   const prod = bundleText(outDir);
-  for (const marker of PREVIEW_ONLY_MARKERS) {
+  for (const marker of [...DEV_ONLY_MARKERS, ...PREVIEW_ONLY_MARKERS]) {
     if (prod.includes(marker)) failures.push(`production build still contains "${marker}"`);
   }
   failures.push(...checkCurrentCspBuild(outDir, { apiOrigin: API, mediaOrigin: MEDIA }));
   failures.push(...verifyCurrentNoGate(outDir).errors.map((e) => `production build: ${e}`));
 
+  const devSource = fs.readFileSync(DEV_ONLY_SOURCE, "utf8");
+  for (const marker of DEV_ONLY_MARKERS) {
+    if (!devSource.includes(marker)) {
+      failures.push(`self-check: JoinFlow.tsx lacks "${marker}", so its absence proves nothing`);
+    }
+  }
+
   if (fs.existsSync(path.join(previewDist, "index.html"))) {
     const preview = bundleText(previewDist);
+    for (const marker of DEV_ONLY_MARKERS) {
+      if (preview.includes(marker)) failures.push(`preview build contains "${marker}"`);
+    }
     for (const marker of PREVIEW_ONLY_MARKERS) {
       if (!preview.includes(marker)) {
         failures.push(`self-check: preview build lacks "${marker}", so its absence proves nothing`);

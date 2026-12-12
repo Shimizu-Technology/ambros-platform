@@ -42,6 +42,9 @@ module Api
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+    # The Rewards refresh cookie (RewardsRefreshCookie) is the API's only cookie; API-only apps
+    # leave this middleware out by default.
+    config.middleware.use ActionDispatch::Cookies
     # GET /s/{code} (Rewards QR short link) answers before Rails::Rack::Logger, so the QR token never
     # appears in the request log. See lib/middleware/reward_short_link.rb.
     config.middleware.insert_before Rails::Rack::Logger, RewardShortLink

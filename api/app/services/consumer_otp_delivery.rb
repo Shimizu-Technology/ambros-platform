@@ -1,10 +1,18 @@
-# Sends consumer OTP codes. Two modes, set by OTP_DELIVERY_MODE:
+# Sends consumer OTP codes.
 #
+# Phone codes have two modes, set by OTP_DELIVERY_MODE:
 # - sandbox (preview, dev, test): only numbers listed in SANDBOX_OTP_ALLOWLIST are accepted, and only
 #   when they sit in the reserved fictional 555-01xx demo range. The code goes to the Resend sandbox
-#   inbox (EMAIL_SANDBOX_TO, @shimizu-technology.com only) and may be shown inline in the preview banner.
+#   inbox (EMAIL_SANDBOX_TO, @shimizu-technology.com only). Only a local, unenforced API (dev and
+#   specs) also returns it inline; the member app shows it only in `vite dev` with
+#   VITE_SHOW_SANDBOX_OTP=true.
 # - sms (production): handed to sms_adapter. No SMS provider is wired yet, so ensure_configured! fails
 #   closed (503) until one is. The code is never returned in an API response in this mode.
+#
+# Email codes go to the member's address through Resend, from MEMBER_EMAIL_FROM, and are never
+# returned in an API response. They follow EMAIL_DELIVERY_MODE: while email is sandboxed (preview,
+# dev, test; InquiryNotificationService.preview_sandbox_mode?) only the addresses in
+# MEMBER_EMAIL_SIGNIN_ALLOWLIST are accepted, and an empty list accepts none; live, any address.
 #
 # Requests call ensure_configured! before writing anything; the send itself runs after commit in
 # ConsumerOtpDeliveryJob, so no request waits on (or holds a lock during) an external call.
@@ -19,8 +27,9 @@ class ConsumerOtpDelivery
   READ_TIMEOUT = 5
 
   class << self
-    # Test seams. sandbox_sender receives the email envelope; sms_adapter receives (phone_e164:, code:).
-    attr_accessor :sandbox_sender, :sms_adapter
+    # Test seams. sandbox_sender receives the sandbox phone-code envelope; email_sender the email-code
+    # envelope; sms_adapter receives (phone_e164:, code:).
+    attr_accessor :sandbox_sender, :email_sender, :sms_adapter
 
     def mode(env: ENV)
       configured = env["OTP_DELIVERY_MODE"].to_s.strip
@@ -34,9 +43,10 @@ class ConsumerOtpDelivery
       mode(env: env) == "sandbox"
     end
 
-    # The inline preview code is allowed only in sandbox mode outside production.
+    # The inline code is for local development and specs only: never from a deployed API
+    # (preview included), where the member reads it from the sandbox inbox.
     def inline_code_allowed?(env: ENV)
-      sandbox?(env: env) && PlatformMode.current(env: env) != "production"
+      sandbox?(env: env) && PlatformMode.current(env: env) != "production" && !PlatformMode.enforced?(env: env)
     end
 
     def sandbox_allowlist(env: ENV)
@@ -66,6 +76,77 @@ class ConsumerOtpDelivery
       end
     rescue Error, InquiryNotificationService::ConfigurationError
       raise ConsumerAuthError.new(:otp_delivery_unavailable)
+    end
+
+    def email_sandboxed?(env: ENV)
+      InquiryNotificationService.preview_sandbox_mode?(env: env)
+    end
+
+    def email_allowlist(env: ENV)
+      env["MEMBER_EMAIL_SIGNIN_ALLOWLIST"].to_s.split(/[\s,]+/).filter_map { |entry| ConsumerEmail.normalize(entry) }.uniq
+    end
+
+    # Fails closed: while email is sandboxed, an empty or unset allowlist accepts nothing.
+    def email_permitted?(email, env: ENV)
+      return true unless email_sandboxed?(env: env)
+
+      email_allowlist(env: env).include?(email)
+    end
+
+    # Raises ConsumerAuthError(:otp_delivery_unavailable) unless an email code could be sent.
+    def ensure_email_configured!(env: ENV)
+      return if email_sender.respond_to?(:call)
+      return if env["RESEND_API_KEY"].to_s.strip.present?
+
+      raise ConsumerAuthError.new(:otp_delivery_unavailable)
+    end
+
+    # Returns { delivered:, status: }. Raises Error when the send cannot be attempted.
+    def deliver_email(email:, code:, purpose:, env: ENV)
+      envelope = {
+        from: MemberEmail.from_address(env: env),
+        to: [ email ],
+        subject: "#{code} is your Current Guam code",
+        # Informational only (legal-compliance LC-12): the code, how long it lasts, and nothing else.
+        text: [
+          "Your Current Guam Rewards #{purpose == 'signup' ? 'signup' : 'sign-in'} code is #{code}.",
+          "",
+          "It expires in #{ConsumerOtpChallenge::TTL.in_minutes.to_i} minutes. Don’t share it with anyone.",
+          "If you didn’t ask for this code, you can ignore this email."
+        ].join("\n")
+      }
+      send_member_email(envelope, env: env)
+    end
+
+    # ConsumerEmailNoticeJob: the address is verified on more than one account, so it can't sign in.
+    def deliver_email_notice(email:, env: ENV)
+      send_member_email({
+        from: MemberEmail.from_address(env: env),
+        to: [ email ],
+        subject: "Signing in to Current Guam",
+        text: [
+          "Someone asked to sign in to Current Guam Rewards with this email.",
+          "",
+          "This email is on more than one Rewards account, so we can’t tell which one to open.",
+          "Sign in with your mobile number instead, or contact Current Guam to sort it out.",
+          "",
+          "If you didn’t ask, you can ignore this email."
+        ].join("\n")
+      }, env: env)
+    end
+
+    # Both member emails: the sandbox allowlist, then the test seam or Resend.
+    def send_member_email(envelope, env:)
+      raise DeliveryUnavailable, "Address is not on the sign-in allowlist" unless email_permitted?(envelope[:to].first, env: env)
+      return email_sender.call(envelope) if email_sender.respond_to?(:call)
+
+      api_key = env["RESEND_API_KEY"].to_s.strip
+      raise DeliveryUnavailable, "RESEND_API_KEY is unset" if api_key.empty?
+
+      response = ResendEmailClient.post(envelope: envelope, api_key: api_key,
+                                        open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT)
+      Rails.logger.warn("[ConsumerOtpDelivery] Member email not delivered: #{response.status}") unless response.delivered
+      { delivered: response.delivered, status: response.status }
     end
 
     # Returns { delivered:, status: }. Raises Error when the send cannot be attempted.

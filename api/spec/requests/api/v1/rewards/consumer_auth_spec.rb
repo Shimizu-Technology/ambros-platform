@@ -17,6 +17,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     post path, params: payload.to_json, headers: json_headers(headers)
   end
 
+  # A new code during Join is a new Join submission (/otp sends nothing to a signup that hasn't
+  # entered its code; Neon r3 B-1).
+  def resend_signup(target_phone = phone)
+    post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: target_phone)
+  end
+
   def request_code(target_phone = phone)
     post_json "/api/v1/rewards/otp", { phone: target_phone }
   end
@@ -254,7 +260,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       expect(body["consumer"]).to include("status" => "active", "age_verified" => true, "phone_masked" => "•••-•••-#{phone[-4..]}")
       expect(body["consumer"]).not_to have_key("birth_date")
       expect(body["session"]).to include("token_type" => "Bearer", "expires_in" => 900)
-      expect(body["session"]["refresh_token"]).to start_with("cgr_")
+      expect(body["session"]["refresh_token"]).to start_with("cgr_") # from the cookie, never the body
       expect(ConsumerAccount.sole.phone_verified_at).to be_present
       expect(ConsumerOtpChallenge.sole.consumed_at).to be_present
     end
@@ -297,12 +303,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       verify(code)
       expect(response).to have_http_status(:too_many_requests)
 
-      request_code
+      resend_signup
       expect(response).to have_http_status(:too_many_requests)
       expect(ConsumerAccount.sole.status).to eq("pending_verification")
 
       travel 16.minutes do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:accepted)
         verify(response.parsed_body["sandbox_otp"])
         expect(response).to have_http_status(:ok)
@@ -312,7 +318,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "only the newest code works after a resend" do
       post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
       first = response.parsed_body["sandbox_otp"]
-      request_code
+      resend_signup
       second = response.parsed_body["sandbox_otp"]
 
       verify(first) unless first == second
@@ -352,11 +358,11 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "allows at most 3 codes per number per 15 minutes" do
       post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
       2.times do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:accepted)
       end
 
-      request_code
+      resend_signup
       expect(response).to have_http_status(:too_many_requests)
       expect(response.parsed_body).to include("error" => "rate_limited", "code" => "otp_rate_limited")
       expect(ConsumerOtpChallenge.count).to eq(3)
@@ -496,19 +502,21 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       session = sign_up_and_verify!(phone: phone)["session"]
       first_refresh = session["refresh_token"]
 
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: first_refresh }
+      refresh_with(first_refresh)
       expect(response).to have_http_status(:ok)
       rotated = response.parsed_body["session"]
-      expect(rotated["refresh_token"]).not_to eq(first_refresh)
+      rotated_refresh = refresh_cookie
+      expect(rotated_refresh).not_to eq(first_refresh)
 
       get "/api/v1/rewards/me", headers: bearer(rotated["access_token"])
       expect(response).to have_http_status(:ok)
 
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: first_refresh }
+      travel ConsumerTokens::REUSE_GRACE + 1.second
+      refresh_with(first_refresh)
       expect(response).to have_http_status(:unauthorized)
       expect(ConsumerSession.sole.revoked_reason).to eq("refresh_token_reuse")
 
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: rotated["refresh_token"] }
+      refresh_with(rotated_refresh)
       expect(response).to have_http_status(:unauthorized)
       get "/api/v1/rewards/me", headers: bearer(rotated["access_token"])
       expect(response).to have_http_status(:unauthorized)
@@ -523,7 +531,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       end
 
       travel 31.days do
-        post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+        refresh_with(session["refresh_token"])
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -531,12 +539,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "signs out by revoking the session" do
       session = sign_up_and_verify!(phone: phone)["session"]
 
-      delete "/api/v1/rewards/session", params: { refresh_token: session["refresh_token"] }.to_json, headers: json_headers
+      sign_out_with(session["refresh_token"])
       expect(response).to have_http_status(:no_content)
 
       get "/api/v1/rewards/me", headers: bearer(session["access_token"])
       expect(response).to have_http_status(:unauthorized)
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+      refresh_with(session["refresh_token"])
       expect(response).to have_http_status(:unauthorized)
     end
   end
@@ -578,8 +586,8 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
   describe "absolute session lifetime" do
     def refresh(token)
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: token }
-      response.parsed_body.dig("session", "refresh_token")
+      refresh_with(token)
+      refresh_cookie
     end
 
     it "caps sliding refreshes at 90 days from sign-in" do
@@ -613,8 +621,8 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
   describe "refresh token generations" do
     def refresh(token)
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: token }
-      response.parsed_body.dig("session", "refresh_token")
+      refresh_with(token)
+      refresh_cookie
     end
 
     it "T0 -> T1 -> T2, then T0 reused, revokes the whole session so T2 fails" do
@@ -624,6 +632,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       expect([ t0, t1, t2 ].uniq.size).to eq(3)
       expect(ConsumerRefreshToken.order(:generation).pluck(:generation)).to eq([ 1, 2, 3 ])
 
+      travel ConsumerTokens::REUSE_GRACE + 1.second
       refresh(t0)
       expect(response).to have_http_status(:unauthorized)
       expect(ConsumerSession.sole.revoked_reason).to eq("refresh_token_reuse")
@@ -638,6 +647,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       t2 = refresh(t1)
       refresh(t2)
 
+      travel ConsumerTokens::REUSE_GRACE + 1.second
       refresh(t1)
       expect(response).to have_http_status(:unauthorized)
       expect(ConsumerSession.sole).to be_revoked
@@ -648,16 +658,18 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "falls back to the Bearer access token and revokes that session" do
       session = sign_up_and_verify!(phone: phone)["session"]
 
+      cookies.delete(RewardsRefreshCookie::PLAIN_NAME)
       delete "/api/v1/rewards/session", headers: bearer(session["access_token"])
       expect(response).to have_http_status(:no_content)
       expect(ConsumerSession.sole.revoked_reason).to eq("signed_out")
 
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+      refresh_with(session["refresh_token"])
       expect(response).to have_http_status(:unauthorized)
     end
 
     it "returns 401 when neither a refresh token nor an access token is sent" do
       sign_up_and_verify!(phone: phone)
+      cookies.delete(RewardsRefreshCookie::PLAIN_NAME)
 
       delete "/api/v1/rewards/session"
       expect(response).to have_http_status(:unauthorized)
@@ -739,7 +751,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
       # The miss window (from 00:00) has ended, but the lockout runs until 29:55.
       travel_to(t0 + 15.minutes) do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:too_many_requests)
         expect(response.parsed_body["code"]).to eq("otp_locked")
         verify(code)
@@ -747,12 +759,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       end
 
       travel_to(t0 + 29.minutes + 54.seconds) do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:too_many_requests)
       end
 
       travel_to(t0 + 29.minutes + 56.seconds) do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:accepted)
         verify(response.parsed_body["sandbox_otp"])
         expect(response).to have_http_status(:ok)
@@ -766,7 +778,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       expect(response).to have_http_status(:too_many_requests)
 
       travel 16.minutes do
-        request_code
+        resend_signup
         fresh = response.parsed_body["sandbox_otp"]
         4.times do
           verify(wrong_code_for(fresh))
@@ -795,7 +807,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
     it "keeps verified_at separate from consumed_at (a superseded code is consumed, never verified)" do
       post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
-      request_code
+      resend_signup
 
       first, second = ConsumerOtpChallenge.order(:id).to_a
       expect(first.consumed_at).to be_present
@@ -889,7 +901,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
       travel_to(t0 + ConsumerTokens::REFRESH_TTL - 1.second)
       wait_for_lock(by: 2.seconds)
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: token }
+      refresh_with(token)
 
       expect(response).to have_http_status(:unauthorized)
       expect(ConsumerRefreshToken.current.count).to eq(1)
@@ -906,12 +918,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
       [ 25, 50, 75 ].each do |day|
         session = travel_to(t0 + day.days) do
-          post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
-          response.parsed_body["session"]
+          refresh_with(session["refresh_token"])
+          response.parsed_body["session"].merge("refresh_token" => refresh_cookie)
         end
       end
       access = travel_to(deadline - 5.minutes) do
-        post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+        refresh_with(session["refresh_token"])
         response.parsed_body.dig("session", "access_token")
       end
 
@@ -930,7 +942,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "loads token, session and account in one joined query" do
       session = sign_up_and_verify!(phone: phone)["session"]
       queries = capture_queries(matching: "consumer_refresh_tokens") do
-        post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+        refresh_with(session["refresh_token"])
       end
 
       expect(response).to have_http_status(:ok)
@@ -942,10 +954,10 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       session = sign_up_and_verify!(phone: phone)["session"]
       ConsumerSession.delete_all
 
-      post_json "/api/v1/rewards/token/refresh", { refresh_token: session["refresh_token"] }
+      refresh_with(session["refresh_token"])
       expect(response).to have_http_status(:unauthorized)
 
-      delete "/api/v1/rewards/session", params: { refresh_token: session["refresh_token"] }.to_json, headers: json_headers
+      sign_out_with(session["refresh_token"])
       expect(response).to have_http_status(:no_content)
     end
   end

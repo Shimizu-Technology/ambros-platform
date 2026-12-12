@@ -46,6 +46,10 @@ services:
       # Current Guam address at switch-over.
       - key: MEMBER_EMAIL_FROM
         sync: false
+      # Email sign-in codes while email is sandboxed: only these addresses (comma-separated) get one.
+      # Empty or unset: none do. Set privately in the Render dashboard; never commit real addresses.
+      - key: MEMBER_EMAIL_SIGNIN_ALLOWLIST
+        sync: false
       # Slice N4: at most one member email campaign per member per this many days (1 to 30).
       # Unset or out of range: 3.
       - key: EMAIL_CAMPAIGN_CAP_DAYS

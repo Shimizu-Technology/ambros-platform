@@ -207,17 +207,18 @@ RSpec.describe "Admin member actions", type: :request do
       expect(pickup.reload.status).to eq("pending_pickup")
 
       expect(ConsumerSession.where(consumer_account_id: member.id, revoked_at: nil)).to be_empty
-      post "/api/v1/rewards/token/refresh", params: { refresh_token: session.refresh_token }.to_json, headers: json_headers
+      refresh_with(session.refresh_token)
       expect(response).to have_http_status(:unauthorized)
 
+      # No code, and the same answer an unknown number gets: nothing outside says it's paused.
       request_code
-      expect(response).to have_http_status(:forbidden)
-      expect(response.parsed_body).to include("code" => "account_suspended", "message" => "This account is paused. Contact Current Guam.")
+      expect(response).to have_http_status(:accepted)
+      expect(response.parsed_body).not_to have_key("sandbox_otp")
       expect(sandbox_outbox).to be_empty
 
       post "/api/v1/rewards/signup", params: signup_payload(birth_date: "1990-06-15", phone: demo_phone(81)).to_json,
                                      headers: json_headers
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:accepted)
       expect(member.reload.status).to eq("suspended")
       expect(ConsumerOtpChallenge.where(consumer_account_id: member.id)).to be_empty
 

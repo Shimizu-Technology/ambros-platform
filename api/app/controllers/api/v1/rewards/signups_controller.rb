@@ -5,8 +5,9 @@ module Api
         # POST /api/v1/rewards/signup
         # Every Rewards signup goes through ConsumerSignup, whose first step is the 21+ check.
         def create
-          outcome = ConsumerSignup.call(params: signup_params, remote_ip: request.remote_ip)
-          render json: otp_sent_payload(outcome.issued), status: :accepted
+          permitted = signup_params
+          outcome = ConsumerSignup.call(params: permitted, remote_ip: request.remote_ip)
+          render json: otp_sent_payload(outcome.issued, email: permitted[:phone].blank?), status: :accepted
         end
 
         private

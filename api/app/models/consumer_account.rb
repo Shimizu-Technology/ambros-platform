@@ -4,6 +4,15 @@ require "securerandom"
 #
 # No date of birth, birth year or age is stored. ConsumerSignup checks the submitted date in memory
 # (ConsumerAgePolicy) and records only age_verified_at and age_verification_method.
+#
+# Members sign in with their phone or their email. An account has a phone, an email, or both:
+# - phone_e164 is unique among open accounts and is always a sign-in identifier.
+# - email is the member's contact address (encrypted); email_digest is its keyed HMAC, kept in step
+#   here. Several accounts may share an address, verified or not (consent and unsubscribe work per
+#   address). Whether an address signs in to an account is ConsumerEmailSignIn's rule: an
+#   email-only account's address always does (unique among open email-only accounts), a phone
+#   account's only when verified and no other account could answer to it.
+#   A verified address is never marketing consent: email_marketing_opt_in stays its own choice.
 class ConsumerAccount < ApplicationRecord
   STATUSES = %w[pending_verification active suspended closed].freeze
   SUSPENDED_REASON_MAX = 300
@@ -12,6 +21,7 @@ class ConsumerAccount < ApplicationRecord
 
   encrypts :phone_e164, deterministic: true
   encrypts :email
+  normalizes :email, with: ->(value) { ConsumerEmail.canonical(value) }
 
   has_many :consumer_otp_challenges, dependent: :delete_all
   has_many :consumer_sessions, dependent: :delete_all
@@ -21,12 +31,14 @@ class ConsumerAccount < ApplicationRecord
   belongs_to :suspended_by_staff_user, class_name: "StaffUser", optional: true
 
   before_validation :assign_public_reference, on: :create
+  before_validation :sync_email_digest
 
   validates :public_reference, presence: true, uniqueness: true
   validates :status, inclusion: { in: STATUSES }
   validates :age_verification_method, inclusion: { in: AGE_VERIFICATION_METHODS }
   validates :age_verified_at, :exclusion_attested_at, :residency_attested_at, presence: true
-  validates :phone_e164, presence: true, uniqueness: true, unless: :closed?
+  validates :phone_e164, uniqueness: true, allow_nil: true, unless: :closed?
+  validate :open_requires_contact
   validates :phone_e164, format: { with: ConsumerPhone::E164_FORMAT }, allow_nil: true
   validates :email, length: { maximum: 254 }, format: { with: EMAIL_FORMAT }, allow_nil: true
   validates :sms_consent_at, presence: true, if: :sms_marketing_opt_in?
@@ -34,6 +46,11 @@ class ConsumerAccount < ApplicationRecord
   validate :active_requires_age_verification
 
   scope :open_accounts, -> { where.not(status: "closed") }
+
+  # No phone: the email is how this member signs in, so it can't be removed or changed in the app.
+  def email_only?
+    phone_e164.blank?
+  end
 
   def active?
     status == "active"
@@ -72,8 +89,13 @@ class ConsumerAccount < ApplicationRecord
     ConsumerPhone.masked(phone_e164)
   end
 
-  def activate!(at: Time.current)
-    update!(status: "active", phone_verified_at: phone_verified_at || at)
+  # channel: what the code that proved this member went to.
+  def activate!(at: Time.current, channel: "phone")
+    if channel == "email"
+      update!(status: "active", email_verified_at: email_verified_at || at)
+    else
+      update!(status: "active", phone_verified_at: phone_verified_at || at)
+    end
   end
 
   # Strips every PII column. Called only by ConsumerAccountClosure, inside ConsumerAuthLock, after it
@@ -105,6 +127,16 @@ class ConsumerAccount < ApplicationRecord
     return if public_reference.present?
 
     self.public_reference = "CGR-#{SecureRandom.alphanumeric(10).upcase}"
+  end
+
+  def sync_email_digest
+    self.email_digest = email.present? ? ConsumerEmail.digest(email) : nil
+  end
+
+  def open_requires_contact
+    return if closed? || phone_e164.present? || email.present?
+
+    errors.add(:phone_e164, :blank)
   end
 
   # Backstop: an account can only become (or stay) active with a recorded age verification.

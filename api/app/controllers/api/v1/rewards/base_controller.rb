@@ -4,6 +4,8 @@ module Api
       # Lane 2 base controller. Shares nothing with Admin::BaseController: consumer access tokens are
       # verified only by ConsumerTokens, and staff Clerk tokens are never accepted here.
       class BaseController < ApplicationController
+        include RewardsRefreshCookie
+
         wrap_parameters false
 
         rescue_from ConsumerAuthError do |error|
@@ -34,10 +36,12 @@ module Api
           token.strip
         end
 
-        def otp_sent_payload(issued)
+        # The same answer whether or not the phone or address has an account.
+        def otp_sent_payload(issued, email: false)
           payload = {
             status: "otp_sent",
-            message: "If this number can receive a code, we sent one. It expires in 10 minutes.",
+            message: email ? "If this email can get a code, we sent one. It expires in 10 minutes." :
+                             "If this number can receive a code, we sent one. It expires in 10 minutes.",
             preview_mode: ConsumerOtpDelivery.sandbox?,
             expires_in_seconds: ConsumerOtpChallenge::TTL.to_i
           }

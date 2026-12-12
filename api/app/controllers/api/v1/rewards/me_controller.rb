@@ -42,10 +42,12 @@ module Api
           end
         end
 
-        # DELETE /api/v1/rewards/me: closes the account and anonymizes its PII.
+        # DELETE /api/v1/rewards/me: closes the account and anonymizes its PII. Every session is
+        # revoked, and this browser's refresh cookie is cleared.
         def destroy
           account = current_consumer_account
           ConsumerAccountClosure.call(account: account, request_id: request.request_id)
+          clear_refresh_cookie
           render json: { status: "closed", public_reference: account.public_reference }, status: :ok
         end
 

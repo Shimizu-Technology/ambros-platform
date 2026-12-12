@@ -7,33 +7,42 @@
 #    same response shape whether or not a challenge was created, so a request never waits on delivery
 #    and known and unknown numbers look alike.
 class ConsumerOtpIssuer
-  Pending = Data.define(:challenge_id, :code)
+  Pending = Data.define(:challenge_id, :code, :channel)
+  # An email that signs in to no account because several phone accounts verified it
+  # (ConsumerEmailSignIn): no code, but the address is told to use the phone.
+  AmbiguousEmail = Data.define(:account_id, :email_digest)
   Issued = Data.define(:inline_code)
 
   class << self
-    def create_challenge!(account:, phone_e164:, purpose:, remote_ip:, now: Time.current)
+    # contact: a ConsumerOtpContact (phone or email).
+    def create_challenge!(account:, contact:, purpose:, remote_ip:, now: Time.current)
       code = ConsumerOtpChallenge.generate_code
 
-      # Only one live code per number: earlier unconsumed codes stop working.
+      # Only one live code per account: earlier unconsumed codes stop working, on either channel.
       account.consumer_otp_challenges.where(consumed_at: nil).where("expires_at > ?", now)
              .update_all(consumed_at: now, updated_at: now)
 
       challenge = account.consumer_otp_challenges.create!(
-        phone_e164: phone_e164,
+        **contact.challenge_attributes,
         purpose: purpose,
-        delivery_mode: ConsumerOtpDelivery.mode,
         code_hash: ConsumerOtpChallenge.digest_code(code),
         expires_at: now + ConsumerOtpChallenge::TTL,
         requested_ip_hash: Inquiry.hash_ip(remote_ip)
       )
-      Pending.new(challenge_id: challenge.id, code: code)
+      Pending.new(challenge_id: challenge.id, code: code, channel: contact.channel)
     end
 
     # If the job can't be enqueued (Solid Queue reports EnqueueError by returning false; anything
     # else raises), the code is made unusable and the caller still gets the normal 202 shape, with
     # no inline code, exactly like an unknown number. The member requests a new code.
+    # Called inside the lock for an ambiguous address. `resolution`: ConsumerEmailSignIn::Resolution.
+    def ambiguous_email(resolution, email)
+      AmbiguousEmail.new(account_id: resolution.ambiguous_account_ids.first, email_digest: ConsumerEmail.digest(email))
+    end
+
     def dispatch(pending)
       return Issued.new(inline_code: nil) if pending.nil?
+      return notify_ambiguous(pending) if pending.is_a?(AmbiguousEmail)
 
       # Error class only in logs: adapter messages could echo job arguments.
       failure_class = nil
@@ -54,7 +63,18 @@ class ConsumerOtpIssuer
         return Issued.new(inline_code: nil)
       end
 
-      Issued.new(inline_code: ConsumerOtpDelivery.inline_code_allowed? ? pending.code : nil)
+      # An email code is only ever in the email.
+      inline = pending.channel == "phone" && ConsumerOtpDelivery.inline_code_allowed?
+      Issued.new(inline_code: inline ? pending.code : nil)
+    end
+
+    # Same answer as a sent code. A notice that can't be queued is only logged: nothing to undo.
+    def notify_ambiguous(pending)
+      ConsumerEmailNoticeJob.perform_later(pending.account_id, pending.email_digest)
+      Issued.new(inline_code: nil)
+    rescue StandardError => e
+      Rails.logger.warn("[ConsumerOtpIssuer] Email notice enqueue failed: #{e.class}")
+      Issued.new(inline_code: nil)
     end
   end
 end

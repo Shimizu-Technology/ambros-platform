@@ -372,10 +372,10 @@ export function AppStateProvider({
     };
   }, [clients, attempt]);
 
-  // A refresh token from earlier in this tab restores the live session. Screens that act for
+  // A member signed in earlier on this device (the API cookie) is restored. Screens that act for
   // the member on arrival (the /scan claim) wait until this settles.
   const [restoring, setRestoring] = useState(() => !initialSession && rewardsApi.available);
-  const [hadStoredSession] = useState(() => tokenStore.readRefresh() !== null);
+  const [hadStoredSession] = useState(() => tokenStore.hinted());
   const restored = useRef(false);
   useEffect(() => {
     if (restored.current || initialSession || !rewardsApi.available) return;

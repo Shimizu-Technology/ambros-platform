@@ -125,7 +125,7 @@ describe("Join: error states", () => {
     expect(screen.getByText(/We didn’t save your birth date\./)).toBeTruthy();
     expect(screen.queryByTestId("join-otp")).toBeNull();
     expect(api.signup).toHaveBeenCalledWith(
-      expect.objectContaining({ birthDate: "2010-06-15", phone: "+16710000000" }),
+      expect.objectContaining({ birthDate: "2010-06-15", contact: { phone: "+16710000000" } }),
     );
   });
 
@@ -146,7 +146,7 @@ describe("Join: error states", () => {
     expect(screen.getByTestId("join-form")).toBeTruthy();
   });
 
-  it("shows the sandbox preview code when the API returns one, then signs the member in", async () => {
+  it("never shows a sandbox code on screen: the member types the code they were sent", async () => {
     const api = fakeApi({
       signup: vi.fn(async () => ({
         status: "otp_sent" as const,
@@ -159,12 +159,13 @@ describe("Join: error states", () => {
     const form = await openJoin(api);
     fill(form, ["01", "15", "1990"]);
     submit(form);
-    const banner = await screen.findByTestId("sandbox-otp-banner");
-    expect(banner.textContent).toContain("135790");
-    fireEvent.click(within(banner).getByRole("button", { name: "Fill it in" }));
+    const otp = await screen.findByLabelText("6-digit code");
+    expect(screen.queryByTestId("sandbox-otp-banner")).toBeNull();
+    expect(document.body.textContent).not.toContain("135790");
+    fireEvent.change(otp, { target: { value: "135790" } });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     expect(await screen.findByTestId("join-done")).toBeTruthy();
-    expect(api.verify).toHaveBeenCalledWith("+16710000000", "135790");
+    expect(api.verify).toHaveBeenCalledWith({ phone: "+16710000000" }, "135790");
   });
 
   it("sends the wording versions for ticked marketing boxes, and the optional email", async () => {
@@ -217,5 +218,115 @@ describe("Join: error states", () => {
     fireEvent.change(otp, { target: { value: "000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     expect(await screen.findByText(/That code doesn’t match or has expired/)).toBeTruthy();
+  });
+});
+
+describe("Join and Sign in by email", () => {
+  function fillByEmail(form: HTMLElement, email = "member@example.test") {
+    fireEvent.click(within(form).getByTestId("join-method-email"));
+    fireEvent.change(within(form).getByLabelText("Email"), { target: { value: email } });
+    fireEvent.change(within(form).getByLabelText("Month, 2 digits"), { target: { value: "01" } });
+    fireEvent.change(within(form).getByLabelText("Day, 2 digits"), { target: { value: "15" } });
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "1990" } });
+    fireEvent.click(within(form).getAllByRole("checkbox")[0]!);
+  }
+
+  it("joins with an email, the same 21+ check, and no texts box", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    const button = () => within(form).getByRole("button", { name: "Email me a code" });
+    fireEvent.click(within(form).getByTestId("join-method-email"));
+    expect(within(form).getByTestId("join-method-email").getAttribute("aria-pressed")).toBe("true");
+    expect(within(form).queryByTestId("join-sms-opt-in")).toBeNull();
+    expect(within(form).queryByLabelText("Mobile number")).toBeNull();
+    expect(button()).toHaveProperty("disabled", true);
+
+    fillByEmail(form, "not-an-address");
+    expect(button()).toHaveProperty("disabled", true);
+    fireEvent.change(within(form).getByLabelText("Email"), {
+      target: { value: " member@example.test " },
+    });
+    expect(button()).toHaveProperty("disabled", false);
+    expect(within(form).getByTestId("join-agreement").textContent).toBe(
+      "By tapping “Email me a code,” you confirm you’re 21 or older and live in Guam, agree to the Terms and Privacy Policy, and ask us to email a one-time sign-in code to this address.",
+    );
+
+    fireEvent.click(button());
+    await waitFor(() =>
+      expect(api.signup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          birthDate: "1990-01-15",
+          contact: { email: "member@example.test" },
+          smsOptIn: false,
+          email: undefined,
+        }),
+      ),
+    );
+    expect((await screen.findByTestId("join-otp")).textContent).toContain(
+      "We sent a 6-digit code to member@example.test.",
+    );
+    expect(screen.getByTestId("otp-email-hint")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("6-digit code"), { target: { value: "246810" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByTestId("join-done")).toBeTruthy();
+    expect(api.verify).toHaveBeenCalledWith({ email: "member@example.test" }, "246810");
+  });
+
+  it("signs a member in by email", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    fireEvent.click(within(form).getByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.click(within(signin).getByTestId("join-method-email"));
+    expect(within(signin).getByTestId("signin-lead").textContent).toBe(
+      "Already a member? We’ll email a code to the address on your account.",
+    );
+    fireEvent.change(within(signin).getByLabelText("Email"), {
+      target: { value: "member@example.test" },
+    });
+    fireEvent.click(within(signin).getByRole("button", { name: "Email me a code" }));
+    await waitFor(() =>
+      expect(api.requestCode).toHaveBeenCalledWith({ email: "member@example.test" }, undefined),
+    );
+    fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "135790" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() =>
+      expect(api.verify).toHaveBeenCalledWith({ email: "member@example.test" }, "135790"),
+    );
+  });
+
+  it("shows the preview allowlist refusal in plain words", async () => {
+    const api = fakeApi({
+      signup: vi.fn(async () =>
+        Promise.reject(new RewardsApiError("sandbox_email_not_allowed", 422)),
+      ),
+    });
+    const form = await openJoin(api);
+    fillByEmail(form);
+    fireEvent.click(within(form).getByRole("button", { name: "Email me a code" }));
+    const alert = await within(form).findByTestId("join-error");
+    await waitFor(() =>
+      expect(alert.textContent).toContain("only sends codes to approved email addresses"),
+    );
+  });
+});
+
+describe("Join: a new code", () => {
+  it("goes back to the Join form (no sign-in code for an unfinished Join), keeping the details but the birth date", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    await screen.findByTestId("join-otp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));
+    const again = await screen.findByTestId("join-form");
+    expect(api.requestCode).not.toHaveBeenCalled();
+    expect(within(again).getByTestId("join-error").textContent).toBe(
+      "Enter your birth date again to get a new code.",
+    );
+    expect((within(again).getByLabelText("Mobile number") as HTMLInputElement).value).toBe(
+      "(671) 000-0000",
+    );
   });
 });

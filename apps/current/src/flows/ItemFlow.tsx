@@ -15,7 +15,7 @@ import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { RewardItem } from "../data/types";
 import { isRaffle } from "../lib/ladder";
-import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
+import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
 import { pickupDays, pickupWhereLine, storeDaysLabel } from "../lib/pickup";
 import { dropWhenLong, dropWhenShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
@@ -29,6 +29,7 @@ const SHOP_ERRORS = new Set([
   "insufficient_points",
   "out_of_stock",
   "per_member_limit",
+  "daily_points_limit",
   "size_required",
   "item_unavailable",
   "invalid_pickup_store",
@@ -187,7 +188,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         return ERROR_COPY.invalid_consumer_token;
       }
       if (err.code === "price_changed" || err.code === "item_changed") app.refreshCatalog();
-      if (SHOP_ERRORS.has(err.code)) return ERROR_COPY[err.code];
+      if (SHOP_ERRORS.has(err.code)) return errorCopy(err);
       return fallback;
     }
     return UNSURE;

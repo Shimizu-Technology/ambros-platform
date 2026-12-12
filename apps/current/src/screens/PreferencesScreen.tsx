@@ -210,6 +210,9 @@ function LivePreferences({
   }
 
   const emailDirty = email.trim().toLowerCase() !== (account.email ?? "");
+  // No phone on the account: the email is how this member signs in, so it can't be changed here,
+  // and texts need a number.
+  const emailOnly = account.phone_masked === null && Boolean(account.email);
   const noteFor = (key: string) =>
     note?.key === key ? (
       note.error ? (
@@ -241,34 +244,40 @@ function LivePreferences({
         <h2 className="sh" id="h-pe">
           Email
         </h2>
-        <form
-          onSubmit={submitEmail}
-          noValidate
-          className="prefs-row"
-          data-testid="prefs-email-form"
-        >
-          <label className="vh" htmlFor="prefs-email">
-            Email address
-          </label>
-          <input
-            id="prefs-email"
-            className="receipt-input"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            maxLength={254}
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="btn btn-ghost btn-sm"
-            disabled={!emailDirty || busy !== null}
+        {emailOnly ? (
+          <p className="fine" data-testid="prefs-email-signin">
+            You sign in with <b>{account.email}</b>. To change it, contact Current Guam.
+          </p>
+        ) : (
+          <form
+            onSubmit={submitEmail}
+            noValidate
+            className="prefs-row"
+            data-testid="prefs-email-form"
           >
-            {busy === "email" ? "Saving…" : "Save email"}
-          </button>
-        </form>
+            <label className="vh" htmlFor="prefs-email">
+              Email address
+            </label>
+            <input
+              id="prefs-email"
+              className="receipt-input"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              maxLength={254}
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-ghost btn-sm"
+              disabled={!emailDirty || busy !== null}
+            >
+              {busy === "email" ? "Saving…" : "Save email"}
+            </button>
+          </form>
+        )}
         {account.email && !account.email_verified && !emailDirty ? (
           <div className="prefs-confirm" data-testid="prefs-email-unverified">
             <p className="fine">
@@ -334,7 +343,7 @@ function LivePreferences({
         on={smsOn}
         busy={busy}
         asking={asking === "sms"}
-        disabledReason={null}
+        disabledReason={emailOnly ? "Texts need a mobile number on your account." : null}
         onAsk={() => setAsking("sms")}
         onCancel={() => setAsking(null)}
         onConfirm={() => confirmOn("sms")}

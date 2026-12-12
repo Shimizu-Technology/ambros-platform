@@ -9,9 +9,13 @@ require "securerandom"
 # different issuer, so neither verifier can accept the other lane's tokens.
 #
 # Refresh tokens are opaque random strings stored only as SHA-256 digests in consumer_refresh_tokens,
-# one row per generation. Each refresh supersedes the current generation and issues the next;
-# presenting ANY superseded generation revokes the whole session (so T0 -> T1 -> T2, then T0 again,
-# ends the session and T2 stops working).
+# one row per generation. They reach the member's browser only in the httpOnly refresh cookie
+# (RewardsRefreshCookie), never in a response body. Each refresh supersedes the current generation
+# and issues the next; presenting ANY superseded generation revokes the whole session (so
+# T0 -> T1 -> T2, then T0 again, ends the session and T2 stops working). The one exception is
+# REUSE_GRACE: the generation just before the current one, superseded only seconds ago on a live
+# session, is what a second tab of the same browser sends when two tabs refresh at once, so it gets
+# a retryable 409 (no tokens, no revoke) instead (second_tab?).
 #
 # Every write here (issue, refresh, revoke) runs inside ConsumerAuthLock for the session's account,
 # then locks the session row, then its refresh-token rows.
@@ -23,7 +27,9 @@ class ConsumerTokens
   ACCESS_TTL = 15.minutes
   REFRESH_TTL = 30.days
   REFRESH_PREFIX = "cgr_".freeze
+  REUSE_GRACE = 10.seconds
 
+  # as_json leaves the refresh token out: it only ever travels in the cookie.
   Pair = Data.define(:access_token, :access_token_expires_at, :expires_in, :refresh_token, :refresh_token_expires_at) do
     def as_json(*)
       {
@@ -31,7 +37,6 @@ class ConsumerTokens
         access_token: access_token,
         access_token_expires_at: access_token_expires_at.utc.iso8601,
         expires_in: expires_in,
-        refresh_token: refresh_token,
         refresh_token_expires_at: refresh_token_expires_at.utc.iso8601
       }
     end
@@ -64,6 +69,9 @@ class ConsumerTokens
         next nil if presented.nil?
 
         unless presented.current?
+          # Another tab of the same browser refreshed a moment ago: retry with the new cookie.
+          next :refresh_in_progress if second_tab?(session, presented, account, at)
+
           # A superseded generation came back: the token chain leaked. End the session (committed
           # before the refusal is raised).
           session.revoke!(reason: "refresh_token_reuse", at: at)
@@ -78,6 +86,8 @@ class ConsumerTokens
         session.update!(refresh_expires_at: [ at + REFRESH_TTL, session.absolute_expires_at ].min, last_refreshed_at: at)
         build_pair(account: account, session: session, raw_refresh: new_raw, now: at)
       end
+
+      raise ConsumerAuthError.new(:refresh_in_progress) if pair == :refresh_in_progress
 
       pair || raise(ConsumerAuthError.new(:invalid_refresh_token))
     end
@@ -125,6 +135,16 @@ class ConsumerTokens
     end
 
     private
+
+    # The only replay that isn't a leak: the generation just before the current one, superseded
+    # within REUSE_GRACE, on a live, unexpired session of an active account (two tabs refreshing
+    # at once). Anything older or later, or on an ended session, revokes the family.
+    def second_tab?(session, presented, account, at)
+      current = session.consumer_refresh_tokens.current.first
+      !session.revoked? && !session.refresh_expired?(now: at) && account&.active? &&
+        current.present? && presented.generation == current.generation - 1 &&
+        presented.superseded_at > at - REUSE_GRACE
+    end
 
     def find_refresh_token(raw_refresh)
       return nil unless raw_refresh.is_a?(String) && raw_refresh.start_with?(REFRESH_PREFIX)

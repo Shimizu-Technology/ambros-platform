@@ -184,7 +184,6 @@ const SESSION = {
   access_token: "synthetic-access-1",
   access_token_expires_at: "2099-01-01T00:00:00Z",
   expires_in: 900,
-  refresh_token: "cgr_synthetic",
   refresh_token_expires_at: "2099-01-01T00:00:00Z",
 };
 
@@ -299,7 +298,11 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
   const unknown: string[] = [];
   const server = https.createServer(tls, (req, res) => {
     const url = new URL(req.url ?? "/", origin);
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    // The app sends credentials to the Rewards refresh routes (the httpOnly cookie), which a "*"
+    // origin can't answer: echo the page's origin, as the real API does for the Current app.
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     if (req.method === "OPTIONS") {

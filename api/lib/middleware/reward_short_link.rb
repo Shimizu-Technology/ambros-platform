@@ -19,6 +19,8 @@ class RewardShortLink
   PATH = %r{\A/s/([^/]*)/?\z}
   TOKEN_SHAPE = /\A[0-9A-Za-z-]{1,64}\z/
   APP_URL_ENV = "CURRENT_GUAM_APP_URL".freeze
+  # apps/current's local dev server (apps/current/vite.config.ts, port 5175). The one source for
+  # the Current app's dev address: MemberEmail and RewardsAppOrigin read it from here.
   DEVELOPMENT_APP_URL = "http://localhost:5175".freeze
   HEADERS = {
     "X-Robots-Tag" => "noindex, nofollow, noarchive",

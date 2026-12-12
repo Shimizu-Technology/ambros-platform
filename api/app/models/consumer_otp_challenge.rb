@@ -3,23 +3,33 @@ require "securerandom"
 
 class ConsumerOtpChallenge < ApplicationRecord
   PURPOSES = %w[signup sign_in].freeze
-  DELIVERY_MODES = %w[sandbox sms].freeze
+  # phone: texted (or, in sandbox, emailed to the sandbox inbox); email: emailed to the address.
+  CHANNELS = %w[phone email].freeze
+  DELIVERY_MODES = %w[sandbox sms email].freeze
   CODE_LENGTH = 6
   TTL = 10.minutes
-  # Wrong codes allowed against one challenge. The per-number lockout lives in ConsumerPhoneGuard.
+  # Wrong codes allowed against one challenge. The per-contact lockout lives in ConsumerPhoneGuard
+  # and ConsumerEmailGuard.
   MAX_ATTEMPTS = 5
 
   encrypts :phone_e164, deterministic: true
 
   belongs_to :consumer_account
 
-  validates :phone_e164, presence: true
+  validates :channel, inclusion: { in: CHANNELS }
+  validates :phone_e164, presence: true, if: -> { channel == "phone" }
+  validates :email_digest, presence: true, if: -> { channel == "email" }
   validates :purpose, inclusion: { in: PURPOSES }
   validates :delivery_mode, inclusion: { in: DELIVERY_MODES }
   validates :code_hash, :expires_at, presence: true
   validates :attempts, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_ATTEMPTS }
 
   scope :for_phone, ->(phone_e164) { where(phone_e164: phone_e164) }
+  # A code can only be entered for the contact it went to: a texted code never works as an
+  # email code, and an email code only for the same address.
+  scope :for_contact, lambda { |contact|
+    contact.email? ? where(channel: "email", email_digest: ConsumerEmail.digest(contact.value)) : where(channel: "phone")
+  }
 
   def self.generate_code
     SecureRandom.random_number(10**CODE_LENGTH).to_s.rjust(CODE_LENGTH, "0")

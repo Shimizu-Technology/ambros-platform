@@ -19,6 +19,7 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
     purge_consent_events!(ConsentEvent.where(consumer_account_id: ConsumerAccount.select(:id)))
     ConsumerAccount.delete_all
     ConsumerPhoneGuard.delete_all
+    ConsumerEmailGuard.delete_all
   end
 
   # Each racer holds its own connection before the gate opens, so the pool (minus the main
@@ -73,6 +74,69 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
 
   def signup_params(**overrides)
     { birth_date: "1990-06-15", phone: phone, exclusion_attested: true, guam_residency_attested: true }.merge(overrides)
+  end
+
+  describe "email sign-in" do
+    before do
+      stub_env("MEMBER_EMAIL_SIGNIN_ALLOWLIST" => "racer@example.test", "EMAIL_DELIVERY_MODE" => nil)
+      capture_email_codes!
+    end
+
+    let(:email_params) { { birth_date: "1990-06-15", email: "racer@example.test", exclusion_attested: true, guam_residency_attested: true } }
+
+    it "makes one account when the same address joins twice at once, and counts both against its limit" do
+      results = race(
+        -> { ConsumerSignup.call(params: email_params, remote_ip: "203.0.113.10") },
+        -> { ConsumerSignup.call(params: email_params, remote_ip: "203.0.113.11") }
+      )
+
+      expect(results).to all(be_a(ConsumerSignup::Outcome))
+      expect(ConsumerAccount.where(email_digest: ConsumerEmail.digest("racer@example.test")).count).to eq(1)
+      expect(ConsumerEmailGuard.sole.otp_request_times.size).to eq(2)
+      # Only the newer code is live.
+      expect(ConsumerOtpChallenge.where(consumed_at: nil).count).to eq(1)
+    end
+
+    it "uses the post-lock resolution: an address that turns ambiguous mid-request creates nothing (Neon r2 SF-2)" do
+      first = create_active_member!(demo_phone(1))
+      first.update!(email: "racer@example.test", email_verified_at: Time.current)
+      second = create_active_member!(demo_phone(2))
+      second.update!(email: "racer@example.test")
+      token = EmailConfirmation.token_for(second, issued_at: Time.current)
+
+      # Right after the first read (which sees only `first`), the second member confirms the same
+      # address on another connection and commits, before the signup locks anything.
+      confirmed = nil
+      reads = 0
+      allow(ConsumerEmailSignIn).to receive(:resolve).and_wrap_original do |original, *args|
+        result = original.call(*args)
+        reads += 1
+        if reads == 1
+          Thread.new { ActiveRecord::Base.connection_pool.with_connection { confirmed = EmailConfirmation.confirm!(token) } }.join
+        end
+        result
+      end
+
+      outcome = ConsumerSignup.call(params: email_params, remote_ip: "203.0.113.10")
+
+      expect(confirmed).to eq(:confirmed)
+      expect(reads).to be >= 3 # first read, a re-read that moved, a re-read that held
+      expect(outcome.issued.inline_code).to be_nil
+      expect(ConsumerAccount.where(email_digest: ConsumerEmail.digest("racer@example.test")).pluck(:id)).to contain_exactly(first.id, second.id)
+      expect(ConsumerOtpChallenge.count).to eq(0)
+    end
+
+    it "lets exactly one of two simultaneous wrong-code runs reach the lockout" do
+      ConsumerSignup.call(params: email_params, remote_ip: "203.0.113.10")
+      4.times { expect { ConsumerOtpVerification.call(params: { email: "racer@example.test", code: "000000" }) }.to raise_error(ConsumerAuthError) }
+
+      results = race(
+        -> { ConsumerOtpVerification.call(params: { email: "racer@example.test", code: "000000" }) },
+        -> { ConsumerOtpVerification.call(params: { email: "racer@example.test", code: "000000" }) }
+      )
+      expect(results.map(&:code).sort).to eq(%w[otp_locked otp_locked])
+      expect(ConsumerEmailGuard.sole.failed_attempts).to eq(5)
+    end
   end
 
   def create_member!
@@ -148,7 +212,7 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
     expect(AuditLog.where(action: "consumer.account_closed", target_id: account.id.to_s).count).to eq(1)
   end
 
-  it "two simultaneous refreshes of one token: one rotates, the replay ends the session" do
+  it "two simultaneous refreshes of one token (two tabs): one rotates, the other is told to retry" do
     account = create_member!
     refresh = ConsumerAuthLock.for_account(account) { |locked| ConsumerTokens.issue!(locked) }.refresh_token
 
@@ -156,9 +220,16 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
 
     expect(unexpected_errors(results)).to be_empty
     expect(results.grep(ConsumerTokens::Pair).size).to eq(1)
+    expect(results.grep(ConsumerAuthError).map(&:code)).to eq([ "refresh_in_progress" ])
     session = ConsumerRefreshToken.find_by!(token_digest: Digest::SHA256.hexdigest(refresh)).consumer_session
-    expect(session.reload.revoked_reason).to eq("refresh_token_reuse")
+    expect(session.reload).not_to be_revoked
     expect(session.consumer_refresh_tokens.current.count).to eq(1)
+
+    # The same token again once the grace has passed is a leak: the session ends.
+    travel(ConsumerTokens::REUSE_GRACE + 1.second) do
+      expect { ConsumerTokens.refresh!(refresh) }.to raise_error(ConsumerAuthError) { |e| expect(e.code).to eq("invalid_refresh_token") }
+    end
+    expect(session.reload.revoked_reason).to eq("refresh_token_reuse")
   end
 
   it "N simultaneous wrong-code verifies are each counted once and the lockout holds" do
@@ -260,7 +331,7 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
     otp = Thread.new do
       ActiveRecord::Base.connection_pool.with_connection do
         ConsumerAuthLock.for_phone(phone) do |locked, at|
-          ConsumerOtpIssuer.create_challenge!(account: locked, phone_e164: phone, purpose: "sign_in",
+          ConsumerOtpIssuer.create_challenge!(account: locked, contact: ConsumerOtpContact.new("phone", phone), purpose: "sign_in",
                                               remote_ip: "203.0.113.10", now: at)
           holding << true
           release.pop
