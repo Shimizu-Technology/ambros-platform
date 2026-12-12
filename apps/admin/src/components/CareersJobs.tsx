@@ -48,7 +48,7 @@ import {
   useUnsavedChangesWarning,
 } from "../ui";
 import { OpenOnSite } from "./OpenOnSite";
-import { QuestionsEditor } from "./CareerQuestions";
+import { FlaggedQuestionsNotice, QuestionsEditor } from "./CareerQuestions";
 
 // The Jobs tab (slice C1-HR): every job with how many people applied, its duties, requirements,
 // pay and last day to apply; Make a copy; and Close (not Delete) for a job people applied to.
@@ -389,6 +389,11 @@ function JobEditor({
           </Select>
         </Field>
 
+        <FlaggedQuestionsNotice
+          flagged={job?.flagged_questions}
+          what="This job"
+          testId="job-editor-flagged"
+        />
         <QuestionsEditor
           title="Extra questions for this job (optional)"
           questions={draft.questions}
@@ -688,6 +693,9 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                         {job.status === "open" && closesPast && (
                           <Badge tone="neutral">Past its last day</Badge>
                         )}
+                        {(job.flagged_questions?.length ?? 0) > 0 && (
+                          <Badge tone="warning">Question to fix</Badge>
+                        )}
                       </div>
                       <p className="text-[15px] font-semibold break-words text-neutral-950">
                         {job.title}
@@ -697,6 +705,11 @@ export function CareersJobs({ api, me, onShowApplications }: CareersJobsProps) {
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
+                      <FlaggedQuestionsNotice
+                        flagged={job.flagged_questions}
+                        what="This job"
+                        testId={`job-flagged-${job.id}`}
+                      />
                       <p className="text-sm text-neutral-600">
                         {closingDay ? `Last day to apply: ${closingDay}` : "No last day to apply"}
                         {job.compensation_note ? ` · Pay: ${job.compensation_note}` : ""}

@@ -18,6 +18,8 @@ class JobPosting < ApplicationRecord
   before_validation :normalize_fields
   before_validation :assign_slug_from_title, on: :create
   before_validation :sync_published_at
+  before_save :stamp_closed_at
+  after_save :extend_applicant_retention_on_close
 
   validates :slug, presence: true, uniqueness: true, format: { with: SLUG_FORMAT }
   validates :title, presence: true, length: { maximum: 160 }
@@ -40,6 +42,11 @@ class JobPosting < ApplicationRecord
   validate :validate_custom_fields_json
   validate :refuse_sample_in_production
   validate :refuse_branch_change_with_applications, on: :update
+  validate :refuse_opening_with_flagged_form
+
+  # A job that was ever public is an advertisement of a job opening (29 CFR 1627.3(b)(1)(vi)): kept
+  # at least this long after it closes (LC-16).
+  CLOSED_KEEP_PERIOD = 12.months
 
   scope :publicly_open, lambda { |mode: PlatformMode.current, at: Time.current|
     rel = where(status: "open").where("closes_at IS NULL OR closes_at > ?", at)
@@ -75,6 +82,24 @@ class JobPosting < ApplicationRecord
       [ f["key"].to_s, f["field_type"].to_s, Array(f["options"]).map(&:to_s), f["required"] == true ]
     end
     Digest::SHA256.hexdigest(shape.to_json).first(16)
+  end
+
+  # This job's own questions and its form's that today's rules don't allow (LC-17), for the screen
+  # to flag. Never changed here.
+  def flagged_questions
+    own = CareersFieldValidator.flagged_questions(custom_fields_json)
+    form = application_form_template&.active? ? CareersFieldValidator.flagged_questions(application_form_template.fields_json) : []
+    own.map { |q| q.merge(source: "job") } + form.map { |q| q.merge(source: "form") }
+  end
+
+  # Why this job can't be deleted yet, or nil. A job people applied to is closed, never deleted
+  # (its applications are kept); one that was posted publicly is kept 12 months after it closes.
+  def deletion_blocker(at: Time.current)
+    return :has_applications if job_applications.exists?
+    return nil if published_at.nil?
+    return :recently_public unless status == "closed" && closed_at.present? && closed_at <= at - CLOSED_KEEP_PERIOD
+
+    nil
   end
 
   def application_pdf_path
@@ -124,6 +149,33 @@ class JobPosting < ApplicationRecord
     return [] unless form&.active?
 
     CareersFieldValidator.keys_of(form.fields_json)
+  end
+
+  # When the job was last closed; reopening it clears the date (a later close sets a new one).
+  def stamp_closed_at
+    return unless new_record? || will_save_change_to_status?
+
+    self.closed_at = status == "closed" ? Time.current : nil
+  end
+
+  # Closing a job is a personnel action for everyone who applied (LC-16, 29 CFR 1602.14): each
+  # application is kept at least 12 months from now.
+  def extend_applicant_retention_on_close
+    return unless saved_change_to_status? && status == "closed"
+
+    JobApplication.extend_retention_for_posting!(id, at: closed_at)
+  end
+
+  # A job can't go live while it, or its form, asks a question today's rules don't allow (LC-17).
+  def refuse_opening_with_flagged_form
+    return unless status == "open"
+    return unless new_record? || will_save_change_to_status? || will_save_change_to_application_form_template_id?
+
+    form = defined?(@form_for_keys) ? @form_for_keys : application_form_template
+    return unless form&.active? && CareersFieldValidator.flagged_questions(form.fields_json).any?
+
+    errors.add(:base, "The form \"#{form.name}\" asks a question Guam law doesn't allow. " \
+                      "Fix it on the Application forms screen before opening this job.")
   end
 
   def sync_published_at
@@ -180,7 +232,11 @@ class JobPosting < ApplicationRecord
       custom_fields_json,
       errors: errors,
       attribute: :custom_fields_json,
-      reserved_keys: form_keys - clashing
+      reserved_keys: form_keys - clashing,
+      # A save that leaves the questions alone (closing the job) isn't refused for one a newer rule
+      # flags; changing them, or opening the job, is.
+      check_prohibited: new_record? || will_save_change_to_custom_fields_json? ||
+                        (status == "open" && will_save_change_to_status?)
     )
   end
 

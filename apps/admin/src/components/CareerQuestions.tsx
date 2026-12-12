@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import type { CareerFieldDefinition, CareerFieldType } from "../types/admin";
+import type { CareerFieldDefinition, CareerFieldType, FlaggedQuestion } from "../types/admin";
 import {
   FIELD_TYPES,
   FIELD_TYPE_WORDS,
@@ -8,7 +8,41 @@ import {
   newUid,
   type QuestionDraft,
 } from "../lib/careerWords";
-import { Button, Field, IconButton, Select, TextArea, TextInput } from "../ui";
+import { Button, Field, IconButton, InlineStatus, Select, TextArea, TextInput } from "../ui";
+
+/**
+ * Saved questions that Guam law doesn't allow (LC-17): they were saved before the rule, so they're
+ * shown here to change or remove. Nothing changes them for staff. `what` names the thing that asks
+ * them ("This form", "This job").
+ */
+export function FlaggedQuestionsNotice({
+  flagged,
+  what,
+  testId,
+}: {
+  flagged?: FlaggedQuestion[];
+  what: string;
+  testId?: string;
+}) {
+  if (!flagged || flagged.length === 0) return null;
+  const one = flagged.length === 1;
+  return (
+    <InlineStatus tone="warning" data-testid={testId}>
+      <p className="font-semibold">
+        {what} asks {one ? "a question" : `${flagged.length} questions`} Guam law doesn't allow.
+        Change or remove {one ? "it" : "them"} before more people apply.
+      </p>
+      <ul className="mt-1 list-disc space-y-1 pl-5">
+        {flagged.map((question) => (
+          <li key={`${question.source ?? "form"}-${question.key}`}>
+            {question.reason}
+            {question.source === "form" ? " (It's on this job's application form.)" : ""}
+          </li>
+        ))}
+      </ul>
+    </InlineStatus>
+  );
+}
 
 // The questions on an application form (slice C1-HR): staff write the question and pick the kind
 // of answer. Each question's key stays hidden: the server makes one from the words for a new

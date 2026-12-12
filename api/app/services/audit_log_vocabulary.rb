@@ -79,6 +79,7 @@ module AuditLogVocabulary
     "application_form_template_id" => "application form", "fields_json" => "questions",
     "internal_notes" => "internal notes", "retain_until" => "keep-until date", "legal_hold_at" => "legal hold",
     "legal_hold_reason" => "legal hold reason", "reviewed_by_staff_user_id" => "reviewer",
+    "closed_reason" => "decision", "decided_at" => "decision date", "closed_at" => "closed date",
     # Inquiries
     "assigned_team" => "team", "assigned_to_staff_user_id" => "assigned person",
     "closing_outcome" => "how it ended",
@@ -103,6 +104,7 @@ module AuditLogVocabulary
     # Legal pages
     "terms_markdown" => "Terms of Use", "privacy_markdown" => "Privacy Policy",
     "applicant_privacy_notice" => "applicant privacy notice",
+    "eeo_statement" => "equal opportunity statement", "accommodation_contact" => "accommodation contact",
     "current_terms_markdown" => "Current Guam Terms", "current_privacy_markdown" => "Current Guam Privacy",
     "current_official_rules_markdown" => "Current Guam Official Rules",
     "responsible_drinking_notice" => "responsible drinking notice", "age_gate_copy_version" => "age check"

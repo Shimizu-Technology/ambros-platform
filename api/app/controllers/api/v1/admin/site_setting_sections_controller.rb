@@ -22,7 +22,7 @@ module Api
 
         # The applicant notice version and each "Last updated" stamp are set by the server only.
         LEGAL_FIELDS = %w[
-          terms_markdown privacy_markdown applicant_privacy_notice
+          terms_markdown privacy_markdown applicant_privacy_notice eeo_statement accommodation_contact
           current_terms_markdown current_privacy_markdown current_official_rules_markdown
           responsible_drinking_notice age_gate_copy_version
         ].freeze

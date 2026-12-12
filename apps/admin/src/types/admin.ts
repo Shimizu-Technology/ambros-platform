@@ -388,6 +388,12 @@ export interface AdminLegalSettings {
   current_terms_updated_at: string | null;
   current_privacy_updated_at: string | null;
   current_official_rules_updated_at: string | null;
+  /** LC-18: the equal opportunity statement on Careers, every apply page and the printout. */
+  eeo_statement?: string;
+  /** How applicants ask for an accommodation (null: the headquarters phone is shown). */
+  accommodation_contact?: string | null;
+  /** What applicants see right now for the contact. */
+  accommodation_contact_line?: string;
   updated_by_staff_user_id: number | null;
   created_at: string;
   updated_at: string;
@@ -402,6 +408,8 @@ export interface AdminLegalSettingsUpdateInput {
   current_terms_markdown?: string;
   current_privacy_markdown?: string;
   current_official_rules_markdown?: string;
+  eeo_statement?: string;
+  accommodation_contact?: string | null;
 }
 
 /** /admin/homepage: the Ambros homepage (`ambros.homepage`). */
@@ -1354,16 +1362,24 @@ export interface AdminInquiry {
   branch_id: number;
   branch_slug: string;
   branch_name: string;
-  contact_name: string;
-  contact_email: string;
+  /** Null once the details are removed, 24 months after closing (LC-19). */
+  contact_name: string | null;
+  contact_email: string | null;
   contact_phone: string | null;
   organization_name: string | null;
-  message: string;
+  message: string | null;
   details_json: Record<string, string | number | boolean | null>;
   attested_21_plus: boolean;
   is_individual_team_request: boolean;
   status: InquiryStatus;
   closing_outcome: InquiryClosingOutcome | null;
+  /** LC-19: when it was closed or marked spam, when its details go, and when they went. */
+  closed_at?: string | null;
+  details_removed_after?: string | null;
+  anonymized_at?: string | null;
+  legal_hold?: boolean;
+  legal_hold_at?: string | null;
+  legal_hold_reason?: string | null;
   assigned_to_staff_user_id: number | null;
   assigned_to_staff_user_name: string | null;
   notes: AdminInquiryNote[];
@@ -1428,6 +1444,9 @@ export interface AdminInquiryUpdateInput {
   status?: InquiryStatus;
   assigned_to_staff_user_id?: number | null;
   closing_outcome?: InquiryClosingOutcome | null;
+  /** LC-19: keep its details past 24 months while a legal matter needs them. */
+  legal_hold?: boolean;
+  legal_hold_reason?: string | null;
 }
 
 /** The printable summary for a sales rep (each print is recorded in the activity log). */
@@ -1474,9 +1493,20 @@ export interface AdminApplicationFormTemplate {
   name: string;
   description: string | null;
   fields_json: CareerFieldDefinition[];
+  /** LC-17: questions saved before a rule refused them, to fix. */
+  flagged_questions?: FlaggedQuestion[];
   active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** A saved question today's rules don't allow (LC-17); `reason` is the sentence to show. */
+export interface FlaggedQuestion {
+  key: string;
+  label: string;
+  reason: string;
+  /** On a job: its own question, or one from its form. */
+  source?: "job" | "form";
 }
 
 export interface AdminApplicationFormTemplateInput {
@@ -1533,6 +1563,9 @@ export interface AdminJobPosting {
   status: JobPostingStatus;
   published_at: string | null;
   closes_at: string | null;
+  /** When it was last closed (kept 12 months after, if it was ever public). */
+  closed_at?: string | null;
+  flagged_questions?: FlaggedQuestion[];
   sort_order: number;
   is_sample: boolean;
   created_at: string;
@@ -1617,6 +1650,9 @@ export interface AdminJobApplication {
   /** Who added a paper application. */
   entered_by_name?: string | null;
   status: JobApplicationStatus;
+  /** LC-16: how a closed application ended, and when that was decided. */
+  closed_reason?: JobApplicationClosedReason | null;
+  decided_at?: string | null;
   internal_notes: string | null;
   retain_until: string;
   legal_hold: boolean;
@@ -1630,6 +1666,7 @@ export interface AdminJobApplication {
 }
 
 export type JobApplicationSource = "online" | "paper";
+export type JobApplicationClosedReason = "hired" | "not_selected" | "withdrew";
 
 /** What HR types into a walk-in's paper application (slice C5). */
 export interface AdminPaperApplicationForm {
@@ -1660,6 +1697,7 @@ export interface AdminPaperScanUploadResponse {
 
 export interface AdminJobApplicationUpdateInput {
   status?: JobApplicationStatus;
+  closed_reason?: JobApplicationClosedReason | null;
   internal_notes?: string | null;
   legal_hold?: boolean;
   legal_hold_reason?: string | null;

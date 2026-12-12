@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { AdminApiClient } from "../lib/api";
+import type { AdminInquiry } from "../types/admin";
+import { InquiryDetail } from "./InquiryDetail";
+
+// LC-19: how long an inquiry's details are kept, the legal hold that keeps them longer, and an
+// inquiry whose details were removed after 24 months.
+
+const CLOSED: AdminInquiry = {
+  id: 301,
+  public_reference: "INQ-20261212-LC1901",
+  kind: "general",
+  kind_label: "General Island Inquiry",
+  assigned_team: "island_desk",
+  assigned_team_label: "Island Desk",
+  branch_id: 1,
+  branch_slug: "guam-hq",
+  branch_name: "Guam Headquarters",
+  contact_name: "Synthetic Buyer",
+  contact_email: "buyer@example.test",
+  contact_phone: null,
+  organization_name: null,
+  message: "Synthetic question.",
+  details_json: {},
+  attested_21_plus: false,
+  is_individual_team_request: false,
+  status: "closed",
+  closing_outcome: "done",
+  closed_at: "2026-12-12T00:00:00Z",
+  details_removed_after: "2028-12-12T00:00:00Z",
+  anonymized_at: null,
+  legal_hold: false,
+  legal_hold_at: null,
+  legal_hold_reason: null,
+  assigned_to_staff_user_id: null,
+  assigned_to_staff_user_name: null,
+  notes: [],
+  is_sample: false,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-12T00:00:00Z",
+};
+
+function renderDetail(inquiry: AdminInquiry, api: Partial<AdminApiClient> = {}) {
+  const onUpdated = vi.fn();
+  render(
+    <InquiryDetail
+      api={api as AdminApiClient}
+      inquiry={inquiry}
+      canManage
+      assignableStaff={[]}
+      onUpdated={onUpdated}
+    />,
+  );
+  return onUpdated;
+}
+
+afterEach(() => cleanup());
+
+describe("InquiryDetail retention and legal hold (LC-19)", () => {
+  it("says when a closed inquiry's details go, and puts it on hold with a reason", async () => {
+    const held: AdminInquiry = {
+      ...CLOSED,
+      legal_hold: true,
+      legal_hold_at: "2026-12-12T01:00:00Z",
+      legal_hold_reason: "Synthetic lawyer's letter",
+      details_removed_after: null,
+    };
+    const updateInquiry = vi.fn().mockResolvedValue({ inquiry: held });
+    const onUpdated = renderDetail(CLOSED, { updateInquiry });
+
+    expect(screen.getByTestId("inquiry-retention-301").textContent).toBe(
+      "Its contact details, message and notes will be removed on Dec 12, 2028, 24 months after it was closed.",
+    );
+    const button = screen.getByTestId("inquiry-hold-btn-301") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reason for a legal hold"), {
+      target: { value: "Synthetic lawyer's letter" },
+    });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(updateInquiry).toHaveBeenCalledWith(301, {
+        legal_hold: true,
+        legal_hold_reason: "Synthetic lawyer's letter",
+      }),
+    );
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(held));
+  });
+
+  it("shows a held inquiry and releases the hold", async () => {
+    const held: AdminInquiry = {
+      ...CLOSED,
+      legal_hold: true,
+      legal_hold_at: "2026-12-12T01:00:00Z",
+      legal_hold_reason: "Synthetic records request",
+      details_removed_after: null,
+    };
+    const updateInquiry = vi.fn().mockResolvedValue({ inquiry: CLOSED });
+    renderDetail(held, { updateInquiry });
+    expect(screen.getByTestId("inquiry-retention-301").textContent).toBe(
+      "On legal hold since Dec 12, 2026 (Synthetic records request). Its details stay until the hold is released.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Release the legal hold" }));
+    await waitFor(() =>
+      expect(updateInquiry).toHaveBeenCalledWith(301, {
+        legal_hold: false,
+        legal_hold_reason: null,
+      }),
+    );
+  });
+
+  it("shows an inquiry whose details were removed, with nothing to reply to, print or add", () => {
+    renderDetail({
+      ...CLOSED,
+      contact_name: null,
+      contact_email: null,
+      message: null,
+      anonymized_at: "2028-12-13T00:00:00Z",
+      details_removed_after: null,
+    });
+    expect(screen.getByTestId("inquiry-cleared-301").textContent).toContain(
+      "We removed this inquiry's contact details, message and notes on Dec 13, 2028",
+    );
+    expect(screen.queryByText("Reply by email")).toBeNull();
+    expect(screen.queryByText("Print for a sales rep")).toBeNull();
+    expect(screen.queryByText("Add note")).toBeNull();
+    expect((screen.getByTestId("inquiry-triage-fields-301") as HTMLFieldSetElement).disabled).toBe(
+      true,
+    );
+  });
+});

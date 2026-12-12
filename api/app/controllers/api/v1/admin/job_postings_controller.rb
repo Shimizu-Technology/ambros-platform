@@ -182,8 +182,12 @@ module Api
               render_job_forbidden
               raise ActiveRecord::Rollback
             end
-            if posting.job_applications.exists?
+            case posting.deletion_blocker
+            when :has_applications
               render_job_has_applications
+              raise ActiveRecord::Rollback
+            when :recently_public
+              render_job_recently_public
               raise ActiveRecord::Rollback
             end
 
@@ -282,6 +286,15 @@ module Api
             code: "job_has_applications",
             message: "People have applied to this job, so it can't be deleted. Close it instead: " \
                      "it comes off the website and the applications are kept."
+          }, status: :unprocessable_content
+        end
+
+        def render_job_recently_public
+          render json: {
+            error: "validation_failed",
+            code: "job_recently_public",
+            message: "This job was posted on the website, so we keep it for 12 months after it closes " \
+                     "(employment records law). Close it instead: it comes off the website."
           }, status: :unprocessable_content
         end
 
@@ -464,6 +477,9 @@ module Api
             status: posting.status,
             published_at: posting.published_at&.iso8601,
             closes_at: posting.closes_at&.iso8601,
+            closed_at: posting.closed_at&.iso8601,
+            # LC-17: questions saved before a rule refused them. Shown to fix, never changed for staff.
+            flagged_questions: posting.flagged_questions,
             sort_order: posting.sort_order,
             is_sample: posting.is_sample,
             created_at: posting.created_at.iso8601,

@@ -74,6 +74,9 @@ export interface PublicSiteSettings {
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
+  /** LC-18: the equal opportunity statement and how to ask for an accommodation. */
+  eeo_statement?: string;
+  accommodation_contact?: string;
   /** When each legal text's words last changed (slice L1), for "Last updated" on its page. */
   terms_updated_at?: string | null;
   privacy_updated_at?: string | null;
@@ -152,6 +155,9 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   ].join("\n"),
   applicant_privacy_notice:
     "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
+  eeo_statement:
+    "Ambros Inc. is an equal opportunity employer. We hire and promote based on qualifications and merit, without regard to race, color, religion, sex (including pregnancy, gender identity or expression), sexual orientation, national origin, ancestry, age, disability, genetic information, or honorably discharged veteran or military status, or any other status protected by federal or Guam law. We don't ask about criminal history on our application; any criminal-history check happens only after a conditional job offer, as Guam law requires. We never ask for your social media or personal email passwords. If you need an accommodation to apply or interview because of a disability, pregnancy or religious practice, contact us.",
+  accommodation_contact: "Ask for Human Resources at Ambros Inc. headquarters.",
   footer_greeting: "Håfa adai.",
 };
 

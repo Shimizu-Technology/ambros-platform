@@ -47,6 +47,9 @@ module Api
             terms_markdown: setting.terms_markdown,
             privacy_markdown: setting.privacy_markdown,
             applicant_privacy_notice: setting.applicant_privacy_notice,
+            # LC-18: on the Careers page and every apply page.
+            eeo_statement: setting.eeo_statement,
+            accommodation_contact: setting.accommodation_contact_line,
             # "Last updated" on the Terms and Privacy pages (the Privacy page also shows the
             # applicant notice).
             terms_updated_at: setting.terms_updated_at&.iso8601,

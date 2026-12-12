@@ -3,6 +3,7 @@ import { formatIsoForTimeZoneInput, parseTimeZoneInputToIso } from "./timezone";
 import type {
   CareerFieldDefinition,
   CareerFieldType,
+  JobApplicationClosedReason,
   JobApplicationStatus,
   JobEmploymentType,
   JobPostingStatus,
@@ -39,6 +40,15 @@ export const APPLICATION_STATUS_WORDS: Record<JobApplicationStatus, string> = {
   interview: "Interviewing",
   closed: "Closed",
 };
+
+/** How a closed application ended (LC-16): each is the hiring decision its keep-until date counts from. */
+export const DECISION_WORDS: Record<JobApplicationClosedReason, string> = {
+  hired: "Hired",
+  not_selected: "Not selected",
+  withdrew: "Withdrew",
+};
+
+export const DECISIONS: JobApplicationClosedReason[] = ["hired", "not_selected", "withdrew"];
 
 export const APPLICATION_STATUSES: JobApplicationStatus[] = [
   "new",

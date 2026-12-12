@@ -440,9 +440,10 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                       {inquiry.kind === "bulk_event" && inquiry.attested_21_plus && (
                         <Badge tone="success">Guests are 21+</Badge>
                       )}
+                      {inquiry.legal_hold && <Badge tone="warning">Legal hold</Badge>}
                     </div>
                     <p className="text-[15px] font-semibold break-words text-neutral-950">
-                      {inquiry.contact_name}
+                      {inquiry.contact_name ?? "Details removed after 24 months"}
                       {inquiry.organization_name && (
                         <span className="font-normal text-neutral-700">
                           {" "}
@@ -464,7 +465,11 @@ export function InquiriesView({ api, me }: InquiriesViewProps) {
                     onClick={() => setExpandedId(expanded ? null : inquiry.id)}
                     aria-expanded={expanded}
                     aria-controls={expanded ? `inquiry-detail-${inquiry.id}` : undefined}
-                    aria-label={`${expanded ? "Close" : "Open"} the inquiry from ${inquiry.contact_name}`}
+                    aria-label={`${expanded ? "Close" : "Open"} the inquiry ${
+                      inquiry.contact_name
+                        ? `from ${inquiry.contact_name}`
+                        : inquiry.public_reference
+                    }`}
                     data-testid={`inquiry-toggle-${inquiry.id}`}
                     icon={
                       expanded ? (

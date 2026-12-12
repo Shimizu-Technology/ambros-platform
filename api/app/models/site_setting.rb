@@ -20,6 +20,7 @@ class SiteSetting < ApplicationRecord
     current_privacy_markdown: LegalPageDefaults::CURRENT_PRIVACY,
     current_official_rules_markdown: LegalPageDefaults::CURRENT_OFFICIAL_RULES,
     applicant_notice_version: "2026-12-v1",
+    eeo_statement: LegalPageDefaults::EEO_STATEMENT,
     footer_greeting: "Håfa Adai!",
     then_now_heading: "Same family. New address.",
     then_now_lede: "Drag across the photo. On the left, the Ypao Road warehouse the team rebuilt after " \
@@ -56,6 +57,8 @@ class SiteSetting < ApplicationRecord
   COMPANY_CARD_LIMITS = { "name" => 60, "detail" => 120, "label" => 80 }.freeze
   COMPANY_CARD_WORDS = { "name" => "company name", "detail" => "detail line", "label" => "since line" }.freeze
   HEADQUARTERS_BRANCH_SLUG = "guam-hq".freeze
+  EEO_STATEMENT_LIMIT = 1500
+  ACCOMMODATION_CONTACT_LIMIT = 200
 
   # Each legal text (slice L1) and the column holding when its words last changed, for the
   # "Last updated" line on its public page and on the Legal pages screen.
@@ -117,6 +120,8 @@ class SiteSetting < ApplicationRecord
   end
 
   validates :hero_mosaic_caption, :team_media_caption, length: { maximum: 80 }
+  validates :eeo_statement, presence: true, length: { maximum: EEO_STATEMENT_LIMIT }
+  validates :accommodation_contact, length: { maximum: ACCOMMODATION_CONTACT_LIMIT }
 
   # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
   # rewards_daily_points_cap, under the member's lock.
@@ -210,6 +215,16 @@ class SiteSetting < ApplicationRecord
     { name: branch.name, address: branch.address, phone: branch.phone, map_url: branch.map_url }
   end
 
+  # How an applicant asks for an accommodation (LC-18): HR's own words when set, otherwise the
+  # headquarters phone from the Guam island record, so there's always a way to reach someone.
+  def accommodation_contact_line
+    saved = accommodation_contact.to_s.strip
+    return saved if saved.present?
+
+    phone = self.class.public_headquarters&.dig(:phone).to_s.strip
+    phone.present? ? "Call Ambros Inc. at #{phone} and ask for Human Resources." : "Ask for Human Resources at Ambros Inc. headquarters."
+  end
+
   # The version after `version` ("2026-12-v1" → "2027-03-v2"): the Guam month it changed, then a
   # count that only goes up, so each wording an applicant agreed to has its own label.
   def self.next_applicant_notice_version(version, at: Time.current)
@@ -288,6 +303,8 @@ class SiteSetting < ApplicationRecord
   def normalize_captions
     self.hero_mosaic_caption = hero_mosaic_caption.to_s.strip.presence
     self.team_media_caption = team_media_caption.to_s.strip.presence
+    self.eeo_statement = eeo_statement.strip if eeo_statement.is_a?(String)
+    self.accommodation_contact = accommodation_contact.to_s.strip.presence
   end
 
   # Every homepage photo (then/now, hero, brands door, team) uses the homepage slot's open-page

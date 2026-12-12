@@ -154,6 +154,7 @@ module Api
           inquiry = Inquiry.find_by(id: params[:id])
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.manage_inquiries?(branch_id: inquiry.branch_id)
+          return render_details_removed if inquiry.anonymized?
 
           # Only note[body] (filtered from the logs as "note.body"); a bare top-level body isn't read.
           body = params[:note].is_a?(ActionController::Parameters) ? params[:note][:body] : nil
@@ -183,6 +184,7 @@ module Api
           inquiry = Inquiry.includes(:branch, :assigned_to_staff_user).find_by(id: params[:id])
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: inquiry.branch_id)
+          return render_details_removed if inquiry.anonymized?
 
           AuditLog.record!(
             actor: current_staff_user,
@@ -212,6 +214,7 @@ module Api
             inquiry.lock!
             attrs = inquiry_update_params.to_h.symbolize_keys
             legacy_text = attrs.key?(:internal_notes) ? attrs.delete(:internal_notes) : nil
+            apply_legal_hold_params(inquiry, attrs)
             if attrs.key?(:assigned_to_staff_user_id)
               # Re-sending the person who already has it is no change, even if they have since
               # been switched off or moved to another island: saving the status alone must work.
@@ -255,6 +258,7 @@ module Api
                 metadata[:status_to] = inquiry.status
               end
               metadata[:closing_outcome] = inquiry.closing_outcome if inquiry.closing_outcome.present?
+              metadata[:legal_hold] = inquiry.legal_hold? if changed_fields.include?("legal_hold_at")
               if changed_fields.include?("assigned_to_staff_user_id")
                 metadata[:assigned_to_staff_user_id] = inquiry.assigned_to_staff_user_id
               end
@@ -456,7 +460,25 @@ module Api
         def inquiry_update_params
           source = params[:inquiry].is_a?(ActionController::Parameters) ? params[:inquiry] : params
           # internal_notes: only from a tab loaded before the deploy (append_legacy_tab_note).
-          source.permit(:status, :assigned_to_staff_user_id, :closing_outcome, :internal_notes)
+          source.permit(:status, :assigned_to_staff_user_id, :closing_outcome, :internal_notes, :legal_hold, :legal_hold_reason)
+        end
+
+        # LC-19: legal_hold true keeps the inquiry's details past the 24 months (with a one-line
+        # reason); false releases it. The reason alone can be edited while it's held.
+        def apply_legal_hold_params(inquiry, attrs)
+          if attrs.key?(:legal_hold)
+            hold = ActiveModel::Type::Boolean.new.cast(attrs.delete(:legal_hold)) == true
+            if hold
+              attrs[:legal_hold_at] = inquiry.legal_hold_at || Time.current
+              attrs[:legal_hold_reason] = attrs[:legal_hold_reason].to_s.strip.presence if attrs.key?(:legal_hold_reason)
+            else
+              attrs[:legal_hold_at] = nil
+              attrs[:legal_hold_reason] = nil
+            end
+          elsif attrs.key?(:legal_hold_reason)
+            reason = attrs.delete(:legal_hold_reason)
+            attrs[:legal_hold_reason] = reason.to_s.strip.presence if inquiry.legal_hold?
+          end
         end
 
         def parse_positive_integer(raw_value)
@@ -517,6 +539,14 @@ module Api
           )
         end
 
+        def render_details_removed
+          render json: {
+            error: "validation_failed",
+            code: "inquiry_details_removed",
+            message: "This inquiry's details were removed 24 months after it was closed, so there's nothing to add to or print."
+          }, status: :unprocessable_content
+        end
+
         def render_inquiry_not_found
           render json: {
             error: "not_found",
@@ -566,6 +596,13 @@ module Api
             is_individual_team_request: inquiry.is_individual_team_request,
             status: inquiry.status,
             closing_outcome: inquiry.closing_outcome,
+            # LC-19: when it was closed, when its details go (nil while open or held), and the hold.
+            closed_at: inquiry.closed_at&.iso8601,
+            details_removed_after: inquiry.details_removed_after&.iso8601,
+            anonymized_at: inquiry.anonymized_at&.iso8601,
+            legal_hold: inquiry.legal_hold?,
+            legal_hold_at: inquiry.legal_hold_at&.iso8601,
+            legal_hold_reason: inquiry.legal_hold_reason,
             assigned_to_staff_user_id: inquiry.assigned_to_staff_user_id,
             assigned_to_staff_user_name: inquiry.assigned_to_staff_user&.full_name,
             notes: notes_payload(inquiry),

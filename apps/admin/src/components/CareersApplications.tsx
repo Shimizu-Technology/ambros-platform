@@ -20,6 +20,8 @@ import { PaperApplicationForm } from "./PaperApplicationForm";
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_WORDS,
+  DECISIONS,
+  DECISION_WORDS,
   documentSize,
   documentTypeWord,
   formatDay,
@@ -32,6 +34,7 @@ import type {
   AdminJobApplicationsMeta,
   AdminJobApplicationUpdateInput,
   AdminMeResponse,
+  JobApplicationClosedReason,
   JobApplicationSource,
   JobApplicationStatus,
 } from "../types/admin";
@@ -98,6 +101,8 @@ function readStartFilters(initialJobId: number | null): { filters: Filters; ref:
 
 interface Draft {
   status: JobApplicationStatus;
+  /** How a closed one ended (LC-16); "" leaves it unrecorded. */
+  decision: JobApplicationClosedReason | "";
   notes: string;
   hold: boolean;
   holdReason: string;
@@ -106,6 +111,7 @@ interface Draft {
 function draftFrom(app: AdminJobApplication): Draft {
   return {
     status: app.status,
+    decision: app.closed_reason ?? "",
     notes: app.internal_notes ?? "",
     hold: app.legal_hold,
     holdReason: app.legal_hold_reason ?? "",
@@ -161,6 +167,7 @@ function ApplicationDetail({
         status: draft.status,
         internal_notes: draft.notes.trim() || null,
       };
+      if (draft.status === "closed") payload.closed_reason = draft.decision || null;
       if (draft.hold !== app.legal_hold || reason !== storedReason) {
         payload.legal_hold = draft.hold;
         payload.legal_hold_reason = reason;
@@ -355,11 +362,41 @@ function ApplicationDetail({
               ))}
             </Select>
           </Field>
+          {draft.status === "closed" && (
+            <Field
+              label="How did it end?"
+              id={`app-decision-${id}`}
+              help={
+                draft.decision === "hired"
+                  ? "Hiring someone is a decision about everyone who applied for this job: we keep all of their applications for 12 months from today."
+                  : "Closing it is the hiring decision: we keep the application for 12 months from today."
+              }
+            >
+              <Select
+                value={draft.decision}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    decision: e.target.value as JobApplicationClosedReason | "",
+                  }))
+                }
+                data-testid={`app-decision-select-${id}`}
+              >
+                <option value="">Not recorded</option>
+                {DECISIONS.map((decision) => (
+                  <option key={decision} value={decision}>
+                    {DECISION_WORDS[decision]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           <div className="space-y-2 rounded-lg border border-hairline bg-white p-4">
-            <p className="text-sm text-neutral-700">
+            <p className="text-sm text-neutral-700" data-testid={`app-retention-${id}`}>
               {app.legal_hold
                 ? "This application is being kept and won't be deleted automatically."
-                : `Applications are deleted automatically after a year. This one goes on ${formatDay(app.retain_until)}.`}
+                : `We keep applications for 12 months after the later of the date they apply and our decision, then delete them. This one goes on ${formatDay(app.retain_until)}.`}
+              {app.decided_at ? ` Decision recorded ${formatDay(app.decided_at)}.` : ""}
             </p>
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-neutral-900">
               <input

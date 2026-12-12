@@ -23,6 +23,9 @@ class AuditLogPresenter
     "done" => "Done", "approved" => "Approved", "declined" => "Declined", "referred" => "Referred"
   }.freeze
 
+  # How a closed job application ended (LC-16).
+  DECISION_WORDS = { "hired" => "hired", "not_selected" => "not selected", "withdrew" => "withdrew" }.freeze
+
   SITE_SCOPE_WORDS = {
     "ambros" => "Ambros site", "current" => "Current Guam", "both" => "Ambros site and Current Guam"
   }.freeze
@@ -296,6 +299,7 @@ class AuditLogPresenter
     "careers.application.paper_added" => ->(e) { e.paper_application_added },
     "careers.document_downloaded" => ->(e) { "downloaded a file from #{e.application_reference}" },
     "careers.retention_purge" => ->(e) { e.retention_purge },
+    "inquiry.retention_purge" => ->(e) { e.inquiry_retention_purge },
 
     # Inquiries
     "inquiry.updated" => ->(e) { e.inquiry_updated },
@@ -823,11 +827,18 @@ class AuditLogPresenter
       fields = Array(meta["updated_fields"])
       ref = application_reference
       clauses = []
-      clauses << "moved #{ref} to #{STATUS_WORDS.fetch(meta["status"].to_s, meta["status"].to_s.capitalize)}" if fields.include?("status")
+      decision = DECISION_WORDS[meta["closed_reason"].to_s]
+      if fields.include?("status")
+        status = STATUS_WORDS.fetch(meta["status"].to_s, meta["status"].to_s.capitalize)
+        clauses << "moved #{ref} to #{status}#{decision ? " (#{decision})" : ""}"
+      elsif fields.include?("closed_reason")
+        clauses << (decision ? "recorded the decision on #{ref} as #{decision}" : "cleared the decision on #{ref}")
+      end
       if fields.include?("legal_hold_at")
         clauses << (meta["legal_hold"] ? "put #{ref} on legal hold" : "took #{ref} off legal hold")
       end
-      rest = field_labels(fields - %w[status legal_hold_at legal_hold_reason])
+      # The decision date and keep-until date follow from the status (LC-16); they aren't separate edits.
+      rest = field_labels(fields - %w[status legal_hold_at legal_hold_reason closed_reason decided_at retain_until])
       clauses << "updated #{ref} (#{fields_text(rest)})" if rest.any?
       clauses.any? ? clauses.join(" and ") : "updated #{ref}"
     end
@@ -844,9 +855,9 @@ class AuditLogPresenter
       purged = meta["purged_count"].to_i
       held = meta["skipped_legal_hold_count"].to_i
       kept = held.positive? ? " (#{held} kept on legal hold)" : ""
-      return "checked for job applications older than 12 months and found none to delete#{kept}" if purged.zero?
+      return "checked for job applications past their keep-until date and found none to delete#{kept}" if purged.zero?
 
-      "deleted #{count_words(purged, "job application", "job applications")} older than 12 months#{kept}"
+      "deleted #{count_words(purged, "job application", "job applications")} past their keep-until date#{kept}"
     end
 
     # ---- Inquiries ---------------------------------------------------------------------------
@@ -882,9 +893,24 @@ class AuditLogPresenter
       elsif fields.include?("closing_outcome") && outcome
         clauses << "changed how #{ref} ended to #{outcome}"
       end
-      rest = field_labels(fields - %w[status assigned_to_staff_user_id closing_outcome])
+      if fields.include?("legal_hold_at")
+        clauses << (meta["legal_hold"] ? "put #{ref} on legal hold" : "took #{ref} off legal hold")
+      end
+      rest = field_labels(fields - %w[status assigned_to_staff_user_id closing_outcome closed_at legal_hold_at legal_hold_reason])
       clauses << "updated #{ref} (#{fields_text(rest)})" if rest.any?
       clauses.any? ? clauses.join(" and ") : "updated #{ref}"
+    end
+
+    # LC-19: counts only, never which inquiries.
+    def inquiry_retention_purge
+      done = meta["anonymized_count"].to_i
+      held = meta["skipped_legal_hold_count"].to_i
+      kept = held.positive? ? " (#{held} kept on legal hold)" : ""
+      months = meta["retention_months"].presence || 24
+      return "checked for inquiries closed over #{months} months ago and found none to clear#{kept}" if done.zero?
+
+      "removed the contact details and messages from #{count_words(done, "inquiry", "inquiries")} " \
+        "closed over #{months} months ago#{kept}"
     end
 
     # ---- System ------------------------------------------------------------------------------

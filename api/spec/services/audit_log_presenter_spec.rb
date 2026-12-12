@@ -300,7 +300,9 @@ RSpec.describe AuditLogPresenter do
       "careers.document_downloaded" => [ "JobApplicationDocument", 999_022, { public_reference: "APP-7Q2", content_type: "application/pdf" }, :staff,
                                          "Sam Example downloaded a file from application APP-7Q2" ],
       "careers.retention_purge" => [ "JobApplication", "batch", { purged_count: 12, skipped_legal_hold_count: 2 }, :system,
-                                     "Automatic: deleted 12 job applications older than 12 months (2 kept on legal hold)" ],
+                                     "Automatic: deleted 12 job applications past their keep-until date (2 kept on legal hold)" ],
+      "inquiry.retention_purge" => [ "Inquiry", "batch", { anonymized_count: 3, removed_notes_count: 5, skipped_legal_hold_count: 1, retention_months: 24 }, :system,
+                                     "Automatic: removed the contact details and messages from 3 inquiries closed over 24 months ago (1 kept on legal hold)" ],
       "inquiry.updated" => [ "Inquiry", 999_023,
                              { public_reference: "INQ-88", status_from: "new", status_to: "assigned", assigned_to_staff_user_id: assignee.id,
                                updated_fields: %w[assigned_to_staff_user_id status] }, :staff,
@@ -371,6 +373,16 @@ RSpec.describe AuditLogPresenter do
       hold = record!("careers.application.updated", target_type: "JobApplication", target_id: 999_031,
                                                     metadata: { public_reference: "APP-9", legal_hold: true, updated_fields: %w[legal_hold_at legal_hold_reason] })
       expect(sentence_for(hold)).to eq("Sam Example put application APP-9 on legal hold")
+
+      # LC-16: the decision is part of the closing sentence; the dates it moves aren't separate edits.
+      hired = record!("careers.application.updated", target_type: "JobApplication", target_id: 999_034,
+                                                     metadata: { public_reference: "APP-11", status: "closed", closed_reason: "hired",
+                                                                 updated_fields: %w[closed_reason decided_at retain_until status] })
+      expect(sentence_for(hired)).to eq("Sam Example moved application APP-11 to Closed (hired)")
+
+      inquiry_hold = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_035,
+                                                metadata: { public_reference: "INQ-12", legal_hold: true, updated_fields: %w[legal_hold_at legal_hold_reason] })
+      expect(sentence_for(inquiry_hold)).to eq("Sam Example put inquiry INQ-12 on legal hold")
 
       closed = record!("inquiry.updated", target_type: "Inquiry", target_id: 999_032,
                                           metadata: { public_reference: "INQ-9", status_from: "assigned", status_to: "closed", updated_fields: [ "status" ] })

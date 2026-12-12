@@ -1643,3 +1643,75 @@ describe("Slices C4 and C5: printing blank applications and paper applications",
     await waitFor(() => expect(screen.queryByTestId("add-paper-application")).toBeNull());
   });
 });
+
+describe("Legal rules on careers (LC-16, LC-17)", () => {
+  it("records how a closed application ended and says what that does to how long it's kept", async () => {
+    const decided: AdminJobApplication = {
+      ...SAMPLE_APPLICATION,
+      status: "closed",
+      closed_reason: "hired",
+      decided_at: "2026-12-12T01:00:00Z",
+      retain_until: "2027-12-12T01:00:00Z",
+    };
+    const api = buildMockApi({
+      updateJobApplication: vi.fn().mockResolvedValue({ job_application: decided }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await openApplication();
+    expect(screen.getByTestId("app-retention-501").textContent).toContain(
+      "12 months after the later of the date they apply and our decision",
+    );
+    expect(screen.queryByLabelText(/^How did it end\?/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Where it stands"), { target: { value: "closed" } });
+    fireEvent.change(screen.getByLabelText(/^How did it end\?/), { target: { value: "hired" } });
+    expect(document.body.textContent).toContain(
+      "Hiring someone is a decision about everyone who applied for this job",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateJobApplication).toHaveBeenCalledWith(
+        501,
+        expect.objectContaining({ status: "closed", closed_reason: "hired" }),
+      ),
+    );
+    expect((await screen.findByTestId("app-retention-501")).textContent).toContain(
+      "Decision recorded",
+    );
+  });
+
+  it("flags a saved question the law doesn't allow on the form, without changing it", async () => {
+    const flagged = template(1, {
+      name: "Old driver questions",
+      fields_json: [
+        {
+          key: "convictions",
+          label: "Have you been convicted of a felony?",
+          field_type: "yes_no",
+          required: false,
+        },
+      ],
+      flagged_questions: [
+        {
+          key: "convictions",
+          label: "Have you been convicted of a felony?",
+          reason:
+            "The question \"Have you been convicted of a felony?\" can't be asked. Guam law (22 GCA §6102) doesn't allow criminal-history questions before a conditional job offer. Change or remove it.",
+        },
+      ],
+    });
+    const api = buildMockApi({
+      listApplicationFormTemplates: vi.fn().mockResolvedValue({
+        application_form_templates: [flagged],
+        branches: [GUAM],
+        can_manage_global: true,
+      }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="templates" />);
+    const notice = await screen.findByTestId("template-flagged-1");
+    expect(notice.textContent).toContain("This form asks a question Guam law doesn't allow.");
+    expect(notice.textContent).toContain("22 GCA §6102");
+    expect(screen.getByText("Question to fix")).toBeTruthy();
+    expect(api.updateApplicationFormTemplate).not.toHaveBeenCalled();
+  });
+});

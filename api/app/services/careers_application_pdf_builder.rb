@@ -1,7 +1,8 @@
 # The printable employment application for one job (slice C4): Letter pages with the Ambros
 # wordmark and colours, fill-in boxes for the applicant's details, each of the job's questions with
 # the right kind of answer space (boxes and lines, a box per choice, Yes and No boxes, month and
-# year), grouped under its section, then the applicant privacy notice with its version, the
+# year), grouped under its section, then the equal opportunity statement with the way to ask for an
+# accommodation (LC-18), then the applicant privacy notice with its version, the
 # consent box, a signature and date line, and a small "For HR" box for the reference HR gives it
 # when they add it to the inbox (slice C5). The first page carries a QR that opens the online form.
 # Every page is numbered.
@@ -46,9 +47,15 @@ class CareersApplicationPdfBuilder
 
   # notice_version: the applicant notice version the printout carries (SiteSetting's, by default).
   # apply_url: where the QR points; nil leaves the QR off (no site address configured).
-  def self.build(job_posting:, privacy_notice:, notice_version: nil, apply_url: :default)
+  # eeo: [statement, accommodation contact line]; SiteSetting's, by default.
+  def self.build(job_posting:, privacy_notice:, notice_version: nil, apply_url: :default, eeo: :default)
     url = apply_url == :default ? apply_url_for(job_posting) : apply_url
-    new(job_posting: job_posting, privacy_notice: privacy_notice, notice_version: notice_version, apply_url: url).build
+    if eeo == :default
+      setting = SiteSetting.current
+      eeo = [ setting.eeo_statement, setting.accommodation_contact_line ]
+    end
+    new(job_posting: job_posting, privacy_notice: privacy_notice, notice_version: notice_version, apply_url: url,
+        eeo: eeo).build
   end
 
   # The public apply page, on the Ambros site (AMBROS_SITE_URL; localhost in development). nil in
@@ -59,8 +66,10 @@ class CareersApplicationPdfBuilder
     base && "#{base}/careers/#{job_posting.slug}/apply"
   end
 
-  def initialize(job_posting:, privacy_notice:, notice_version:, apply_url:)
+  def initialize(job_posting:, privacy_notice:, notice_version:, apply_url:, eeo: [ nil, nil ])
     @job_posting = job_posting
+    @eeo_statement = eeo[0].to_s.strip.presence || LegalPageDefaults::EEO_STATEMENT
+    @accommodation_contact = eeo[1].to_s.strip.presence
     @privacy_notice = privacy_notice.to_s.strip
     @notice_version = notice_version.presence || SiteSetting.current.applicant_notice_version
     @apply_url = apply_url
@@ -95,6 +104,14 @@ class CareersApplicationPdfBuilder
         end
         blocks.concat(question_blocks(field, index + 1))
       end
+    end
+
+    blocks << section_heading("Equal opportunity employer")
+    wrap(@eeo_statement.gsub(/\s+/, " "), 8.5, CONTENT_WIDTH).each { |line| blocks << text_line(line, size: 8.5, leading: 11) }
+    if @accommodation_contact
+      blocks << spacer(4)
+      wrap("To ask for an accommodation: #{@accommodation_contact}", 8.5, CONTENT_WIDTH, bold: true)
+        .each { |line| blocks << text_line(line, size: 8.5, leading: 11, bold: true) }
     end
 
     blocks << section_heading("Privacy notice and your signature")

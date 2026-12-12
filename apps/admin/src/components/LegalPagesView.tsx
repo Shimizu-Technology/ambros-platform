@@ -11,6 +11,7 @@ import {
   RichTextEditor,
   Section,
   StatusSlot,
+  TextArea,
   TextInput,
   Toast,
   friendlyApiError,
@@ -35,6 +36,8 @@ interface Draft {
   terms_markdown: string;
   privacy_markdown: string;
   applicant_privacy_notice: string;
+  eeo_statement: string;
+  accommodation_contact: string;
   responsible_drinking_notice: string;
   current_terms_markdown: string;
   current_privacy_markdown: string;
@@ -45,11 +48,17 @@ const DRAFT_KEYS: Array<keyof Draft> = [
   "terms_markdown",
   "privacy_markdown",
   "applicant_privacy_notice",
+  "eeo_statement",
+  "accommodation_contact",
   "responsible_drinking_notice",
   "current_terms_markdown",
   "current_privacy_markdown",
   "current_official_rules_markdown",
 ];
+
+/** May be left empty: the site then shows the headquarters phone (LC-18). */
+const OPTIONAL_KEYS: Array<keyof Draft> = ["accommodation_contact"];
+const EEO_KEYS: Array<keyof Draft> = ["eeo_statement", "accommodation_contact"];
 
 function draftFrom(settings: AdminLegalSettings): Draft {
   return Object.fromEntries(
@@ -131,11 +140,13 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
   };
 
   const save = async () => {
-    if (!draft || !canEdit || saving) return;
+    if (!draft || !saved || !canEdit || saving) return;
+    // A server without the equal opportunity fields (before LC-18) isn't sent them.
+    const keys = DRAFT_KEYS.filter((key) => !EEO_KEYS.includes(key) || "eeo_statement" in saved);
     const payload: AdminLegalSettingsUpdateInput = Object.fromEntries(
-      DRAFT_KEYS.map((key) => [key, draft[key].trim()]),
+      keys.map((key) => [key, draft[key].trim() || (OPTIONAL_KEYS.includes(key) ? null : "")]),
     );
-    if (Object.values(payload).some((value) => !value)) {
+    if (keys.some((key) => !OPTIONAL_KEYS.includes(key) && !draft[key].trim())) {
       setError("Every legal page needs some text before it can be saved.");
       return;
     }
@@ -286,6 +297,41 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
           disabled={readOnly}
           data-testid="legal-applicant-editor"
         />
+      </Section>
+
+      <Section
+        id="legal-eeo"
+        headingLevel="h3"
+        title="Equal opportunity statement"
+        description="Shown on the Careers page, on every job's application and on the printed application."
+      >
+        <Field label="Statement" id="legal-eeo-statement">
+          <TextArea
+            rows={6}
+            maxLength={1500}
+            value={draft.eeo_statement}
+            onChange={(event) => update("eeo_statement", event.target.value)}
+            disabled={readOnly}
+            data-testid="legal-eeo-statement"
+          />
+        </Field>
+        <Field
+          label="How to ask for an accommodation"
+          id="legal-eeo-contact"
+          help={`Shown after "To ask for an accommodation:". For example, an HR email and phone. Leave it empty to show: ${
+            saved.accommodation_contact
+              ? "the headquarters phone"
+              : (saved.accommodation_contact_line ?? "the headquarters phone")
+          }`}
+        >
+          <TextInput
+            value={draft.accommodation_contact}
+            maxLength={200}
+            onChange={(event) => update("accommodation_contact", event.target.value)}
+            disabled={readOnly}
+            data-testid="legal-eeo-contact"
+          />
+        </Field>
       </Section>
 
       <Section

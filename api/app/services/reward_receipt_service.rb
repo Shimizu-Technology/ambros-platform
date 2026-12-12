@@ -67,7 +67,7 @@ class RewardReceiptService
       end
       lines << "When: #{date.strftime('%A, %B %-d, %Y')}, #{redemption.window_label} (Guam time)" if date
       lines << ""
-      lines << "Bring this code and a valid photo ID showing you're 21 or older. The ID must match your account."
+      lines << "Bring this code and a valid photo ID showing you're 21 or older."
       if redemption.expires_at
         hold_until = redemption.expires_at.in_time_zone(RewardRedemption::GUAM_TIMEZONE).strftime("%A, %B %-d")
         lines << "We hold it until #{hold_until}. If you cancel, or it isn't picked up by then, your points come back."
