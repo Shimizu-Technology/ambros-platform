@@ -27,10 +27,6 @@
 # (InquiryNotificationService.resolve_sandbox_email) with "[Test site]" in the subject.
 class StaffAlertEmail
   DEFAULT_FROM_EMAIL = "Ambros Staff Admin <noreply@shimizu-technology.com>".freeze
-  # Slice N3: every email to a member (drawing win, confirm link, Notify me) comes from Current
-  # Guam, never "Ambros Staff Admin". MEMBER_EMAIL_FROM sets it; production gets the real Current
-  # Guam address at switch-over.
-  DEFAULT_MEMBER_FROM_EMAIL = "Current Guam <noreply@shimizu-technology.com>".freeze
   TEST_SITE_PREFIX = StaffInviteEmail::TEST_SITE_PREFIX
   TEST_SUBJECT = "Test email from Ambros Staff Admin".freeze
 
@@ -224,7 +220,7 @@ class StaffAlertEmail
         lines = [ "This email is from the test site, so it came to the test inbox.", intended, "", *lines ]
       end
       from = if member
-        env["MEMBER_EMAIL_FROM"].to_s.strip.presence || DEFAULT_MEMBER_FROM_EMAIL
+        MemberEmail.from_address(env: env)
       else
         env["RESEND_FROM_EMAIL"].to_s.strip.presence || DEFAULT_FROM_EMAIL
       end

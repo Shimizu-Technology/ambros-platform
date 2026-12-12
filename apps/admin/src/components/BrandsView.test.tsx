@@ -5,6 +5,7 @@ import { BrandsView } from "./BrandsView";
 import type { AdminApiClient } from "../lib/api";
 import type {
   AdminBrand,
+  AdminBrandMediaRef,
   AdminBrandCategory,
   AdminBrandsResponse,
   PhotoPickerQuery,
@@ -212,6 +213,41 @@ describe("BrandsView Staff Admin CRUD & Compliance", () => {
     const form = screen.getByTestId("inline-edit-brand-form-41");
     expect(form.textContent).not.toMatch(/Sort Order/i);
     expect(within(form).queryByRole("spinbutton")).toBeNull();
+  });
+
+  it("flags a row whose logo or hero photo is waiting for approval (M-Rights)", async () => {
+    const [na, beer] = SAMPLE_BRANDS;
+    const media = (id: number, waiting: boolean): AdminBrandMediaRef => ({
+      id,
+      object_key: `media/2026/synthetic-${id}-large.webp`,
+      url: null,
+      alt_text: "Synthetic photo",
+      license_status: "licensed",
+      usage_scope: "open_corporate",
+      depicts_alcohol_or_tobacco: false,
+      waiting_for_approval: waiting,
+    });
+    const api = buildMockApi();
+    const listed = await api.listBrands();
+    (api.listBrands as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...listed,
+      brands: [
+        {
+          ...na!,
+          logo_media_asset_id: 60,
+          logo_media: media(60, false),
+          hero_media: media(61, true),
+        },
+        { ...beer!, logo_media_asset_id: 62, logo_media: media(62, false) },
+      ],
+    });
+    render(<BrandsView api={api} />);
+    const waitingRow = await screen.findByTestId("admin-brand-row-synthetic-na-beer-01");
+    expect(within(waitingRow).getByTestId("photo-waiting-badge").textContent).toBe(
+      "Photo waiting for approval",
+    );
+    const clearedRow = screen.getByTestId("admin-brand-row-synthetic-beer-01");
+    expect(within(clearedRow).queryByTestId("photo-waiting-badge")).toBeNull();
   });
 
   it("takes a brand's new place from the API after a save (Featured first is the API's rule)", async () => {

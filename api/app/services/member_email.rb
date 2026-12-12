@@ -6,8 +6,16 @@ module MemberEmail
   HQ_SLUG = "guam-hq".freeze
   DEV_API_URL = "http://localhost:3000".freeze
   DEV_APP_URL = "http://localhost:5174".freeze
+  # Every email to a member (drawing win, confirm link, Notify me, pickup receipt) comes from Current
+  # Guam, never "Ambros Staff Admin". MEMBER_EMAIL_FROM sets it; production gets the real Current
+  # Guam address at switch-over.
+  DEFAULT_FROM_EMAIL = "Current Guam <noreply@shimizu-technology.com>".freeze
 
   module_function
+
+  def from_address(env: ENV)
+    env["MEMBER_EMAIL_FROM"].to_s.strip.presence || DEFAULT_FROM_EMAIL
+  end
 
   # nil in preview or production when unset: the email then isn't sent ("email_not_set_up").
   def api_url(env: ENV)

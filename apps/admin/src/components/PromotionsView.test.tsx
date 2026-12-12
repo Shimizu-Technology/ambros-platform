@@ -181,6 +181,31 @@ describe("PromotionsView", () => {
     expect(screen.queryByRole("button", { name: /Publish|Edit|Delete/ })).toBeNull();
   });
 
+  it("says how many people asked to be told when it starts, and how many were told", async () => {
+    const api = makeApi({
+      listPromotions: vi.fn().mockResolvedValue({
+        ...listResponse(),
+        promotions: [{ ...promotion, notify_me: { waiting: 3, told: 0, emailed: 0 } }],
+      }),
+    });
+    const { unmount } = render(<PromotionsView api={api} canManage />);
+    expect((await screen.findByTestId(`promotion-notify-me-${promotion.id}`)).textContent).toBe(
+      "3 people asked to be told when it starts",
+    );
+    unmount();
+
+    const told = makeApi({
+      listPromotions: vi.fn().mockResolvedValue({
+        ...listResponse(),
+        promotions: [{ ...promotion, notify_me: { waiting: 0, told: 1, emailed: 1 } }],
+      }),
+    });
+    render(<PromotionsView api={told} canManage />);
+    expect((await screen.findByTestId(`promotion-notify-me-${promotion.id}`)).textContent).toBe(
+      "Told 1 person so far (1 also by email)",
+    );
+  });
+
   it("edits and deletes with an inline confirmation", async () => {
     const api = makeApi();
     render(<PromotionsView api={api} canManage />);

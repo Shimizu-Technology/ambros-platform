@@ -208,6 +208,16 @@ RSpec.describe "Admin media rights and approval", type: :request do
       get "/api/v1/admin/branches/#{island.id}", headers: staff_headers(owner)
       expect(response.parsed_body.dig("branch", "hero_media", "waiting_for_approval")).to be(true)
     end
+
+    it "is in the homepage answer's photos" do
+      waiting = photo("founder", license_status: "needs_rights", usage_scope: "open_corporate")
+      cleared = photo("family", usage_scope: "open_corporate")
+      SiteSetting.ensure_defaults!.update_columns(founder_media_id: waiting.id, founder_family_media_id: cleared.id)
+
+      get "/api/v1/admin/homepage", headers: staff_headers(owner)
+      expect(response.parsed_body.dig("homepage", "founder_media", "waiting_for_approval")).to be(true)
+      expect(response.parsed_body.dig("homepage", "founder_family_media", "waiting_for_approval")).to be(false)
+    end
   end
 
   describe "GET approval_queue" do

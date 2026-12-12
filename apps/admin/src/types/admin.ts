@@ -1831,8 +1831,20 @@ export interface AdminPromotion {
   is_sample: boolean;
   brand_ids: number[];
   brands: AdminPromotionBrand[];
+  /** Slice N3: members who tapped "Notify me", waiting or told once it started. */
+  notify_me?: AdminNotifyMeCounts;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Slice N3: "Notify me" on a promotion or shop item. `waiting`: not told yet; `told`: got the notice
+ * once it started or was back in stock; `emailed`: of those, how many got the email too.
+ */
+export interface AdminNotifyMeCounts {
+  waiting: number;
+  told: number;
+  emailed: number;
 }
 
 export interface AdminPromotionComplianceTemplate {
@@ -1914,6 +1926,8 @@ export interface AdminRewardItem {
   publicly_visible?: boolean;
   /** Slice R5: what members did with it (the list sends it; a single save may too). */
   activity?: AdminRewardItemActivity;
+  /** Slice N3: members who tapped "Notify me", waiting or told once it was back in stock. */
+  notify_me?: AdminNotifyMeCounts;
   updated_at: string;
 }
 

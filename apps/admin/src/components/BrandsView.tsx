@@ -30,7 +30,7 @@ import type {
 import { OpenOnSite } from "./OpenOnSite";
 import { recordPages } from "../lib/siteLinks";
 import { nameHint } from "../lib/mediaAnswers";
-import { PhotoPicker } from "./PhotoPicker";
+import { PhotoPicker, PhotoWaitingBadge } from "./PhotoPicker";
 import { usePhotoSaveHold } from "../lib/photoSaveHold";
 import { PhotoSaveHoldNote } from "./PhotoSaveHoldNote";
 import { ScreenHeader } from "./ScreenHeader";
@@ -1009,6 +1009,8 @@ export function BrandsView({ api }: BrandsViewProps) {
                         )}
                         {!brand.active && <Badge tone="warning">Hidden</Badge>}
                         {needsLogo(brand) && <Badge tone="warning">No logo yet</Badge>}
+                        {(brand.logo_media?.waiting_for_approval ||
+                          brand.hero_media?.waiting_for_approval) && <PhotoWaitingBadge />}
                       </div>
 
                       <p className="text-sm text-neutral-600 [overflow-wrap:anywhere]">

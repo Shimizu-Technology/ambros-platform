@@ -174,6 +174,29 @@ describe("Rewards item list (slice R1a)", () => {
     expect(canopy.textContent).toContain("Synthetic demo notice");
   });
 
+  it("says who asked to be told when it's back in stock, and who was told", async () => {
+    const towel = ITEMS.find((i) => i.title === "Synthetic Towel")!;
+    const cap = ITEMS.find((i) => i.title === "Synthetic Cap")!;
+    await renderPanel(
+      makeApi({
+        reward_items: ITEMS.map((item) =>
+          item.id === towel.id
+            ? { ...item, notify_me: { waiting: 4, told: 0, emailed: 0 } }
+            : item.id === cap.id
+              ? { ...item, notify_me: { waiting: 0, told: 2, emailed: 1 } }
+              : { ...item, notify_me: { waiting: 0, told: 0, emailed: 0 } },
+        ),
+      }),
+    );
+    expect(within(rowFor("Synthetic Towel")).getByTestId("reward-item-notify-me").textContent).toBe(
+      "4 people asked to be told when it's back in stock",
+    );
+    expect(within(rowFor("Synthetic Cap")).getByTestId("reward-item-notify-me").textContent).toBe(
+      "Told 2 people so far (1 also by email)",
+    );
+    expect(within(rowFor("Synthetic Canopy")).queryByTestId("reward-item-notify-me")).toBeNull();
+  });
+
   it("searches and filters by category, type, stock and shown or hidden", async () => {
     await renderPanel();
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "towel" } });

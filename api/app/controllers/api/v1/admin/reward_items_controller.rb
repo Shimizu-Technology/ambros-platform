@@ -25,9 +25,10 @@ module Api
           publishable = RewardItem.publishable_media_ids(items.map(&:media_id))
           visible = PublicVisibility.reward_item_ids(items.map(&:id))
           activity = self.class.activity_counts(items.map(&:id))
+          notify = NotifyInterest.counts_for("reward_item", items.map(&:id))
           render json: {
             reward_items: items.map do |item|
-              serialize(item, publishable_media_ids: publishable, visible_ids: visible, activity: activity)
+              serialize(item, publishable_media_ids: publishable, visible_ids: visible, activity: activity, notify: notify)
             end,
             eligible_brands: eligible_brands.map { |brand| { id: brand.id, name: brand.name, slug: brand.slug } },
             media_options: Promotion.eligible_hero_media.order(id: :desc).limit(300)
@@ -301,9 +302,11 @@ module Api
 
         # `visible_ids`: PublicVisibility.reward_item_ids for the list (looked up per item when nil).
         # `activity`: activity_counts for the list (looked up for this item when nil).
-        def serialize(item, publishable_media_ids: nil, visible_ids: nil, activity: nil)
+        # `notify`: NotifyInterest.counts_for the list (looked up for this item when nil).
+        def serialize(item, publishable_media_ids: nil, visible_ids: nil, activity: nil, notify: nil)
           visible_ids ||= PublicVisibility.reward_item_ids([ item.id ])
           activity ||= self.class.activity_counts([ item.id ])
+          notify ||= NotifyInterest.counts_for("reward_item", [ item.id ])
           RewardShopPayload.item(item, publishable_media_ids: publishable_media_ids).merge(
             id: item.id,
             slug: item.slug,
@@ -323,6 +326,8 @@ module Api
             prize_content_attested: item.prize_content_attested,
             publicly_visible: visible_ids.include?(item.id),
             activity: activity[item.id],
+            # Slice N3: members waiting on "Notify me", and those told once it was back in stock.
+            notify_me: notify[item.id],
             position: item.position,
             active: item.active,
             is_sample: item.is_sample,

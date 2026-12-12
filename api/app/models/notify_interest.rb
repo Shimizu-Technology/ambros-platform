@@ -23,6 +23,29 @@ class NotifyInterest < ApplicationRecord
   scope :notified, -> { where.not(notified_at: nil) }
   scope :for_target, ->(type, id) { where(target_type: type, target_id: id) }
 
+  # For the admin lists, in one grouped query: per target id, how many members are still waiting,
+  # how many were told so far, and how many of those the email service accepted an email for
+  # (delivered; a queued, failed or skipped one doesn't count). Members, not rows: someone who asked
+  # in two sell-outs counts once. Targets nobody asked about get zeros.
+  def self.counts_for(type, ids)
+    empty = { waiting: 0, told: 0, emailed: 0 }.freeze
+    sent = <<~SQL.squish
+      EXISTS (SELECT 1 FROM notification_deliveries
+              WHERE notification_deliveries.alert_kind = 'notify_me'
+                AND notification_deliveries.subject_type = 'NotifyInterest'
+                AND notification_deliveries.subject_id = notify_interests.id
+                AND notification_deliveries.status = 'delivered')
+    SQL
+    rows = where(target_type: type, target_id: ids).group(:target_id).pluck(
+      :target_id,
+      Arel.sql("COUNT(DISTINCT consumer_account_id) FILTER (WHERE notified_at IS NULL AND cancelled_at IS NULL)"),
+      Arel.sql("COUNT(DISTINCT consumer_account_id) FILTER (WHERE notified_at IS NOT NULL)"),
+      Arel.sql("COUNT(DISTINCT consumer_account_id) FILTER (WHERE notified_at IS NOT NULL AND #{sent})")
+    )
+    counts = rows.to_h { |id, waiting, told, emailed| [ id, { waiting: waiting, told: told, emailed: emailed } ] }
+    Hash.new(empty).merge(counts)
+  end
+
   def self.target_class(type)
     TARGETS.fetch(type).constantize
   end

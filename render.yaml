@@ -42,7 +42,7 @@ services:
       - key: API_PUBLIC_URL
         value: https://ambros-api.shimizu-technology.com
       # Slice N3: the sender on every email to a Rewards member (confirm link, Notify me, drawing
-      # win). Unset: "Current Guam <noreply@shimizu-technology.com>". Production gets the real
+      # win, pickup receipt). Unset: "Current Guam <noreply@shimizu-technology.com>". Production gets the real
       # Current Guam address at switch-over.
       - key: MEMBER_EMAIL_FROM
         sync: false

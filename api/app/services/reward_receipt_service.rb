@@ -40,9 +40,9 @@ class RewardReceiptService
     def build_envelope(redemption, to:, env: ENV)
       sandbox = InquiryNotificationService.preview_sandbox_mode?(env: env)
       recipient = sandbox ? InquiryNotificationService.resolve_sandbox_email(env: env) : to.to_s.strip
-      from_email = env["RESEND_FROM_EMAIL"].to_s.strip.presence || InquiryNotificationService::DEFAULT_FROM_EMAIL
       {
-        from: from_email,
+        # A member's email: from Current Guam, like every other one (MemberEmail.from_address).
+        from: MemberEmail.from_address(env: env),
         to: [ recipient ],
         subject: sandbox ? "[PREVIEW SANDBOX] #{SUBJECT}" : SUBJECT,
         text: body_lines(redemption, sandbox: sandbox).join("\n"),
