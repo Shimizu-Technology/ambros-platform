@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
+  brandMatchesQuery,
   brandsDirectoryLede,
   fetchPublicBrandCategories,
   fetchPublicBrands,
@@ -137,7 +138,8 @@ export function BrandsDirectoryPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialCategories, categoriesAttempt]);
 
-  // Load brands matching active URL filters (zero hardcoded fallback arrays)
+  // Load brands matching the active URL filters (zero hardcoded fallback arrays). The search
+  // text stays on this side: the list is filtered below so accents and punctuation don't matter.
   useEffect(() => {
     if (initialBrands) {
       setBrands(initialBrands);
@@ -158,7 +160,6 @@ export function BrandsDirectoryPage({
     void fetchPublicBrands(
       {
         category: activeCategory || undefined,
-        q: urlQuery.trim() || undefined,
         territory: activeTerritory || undefined,
         serviceMarketId: activeMarketId ?? undefined,
         newArrivals: onlyNewArrivals,
@@ -181,7 +182,6 @@ export function BrandsDirectoryPage({
     };
   }, [
     activeCategory,
-    urlQuery,
     activeTerritory,
     activeMarketId,
     onlyNewArrivals,
@@ -253,7 +253,6 @@ export function BrandsDirectoryPage({
   // Defense-in-depth client filter (also handles initialBrands in unit tests cleanly):
   // NEVER show tobacco in open search/directory; apply local filtering when initialBrands provided.
   const displayedBrands = useMemo(() => {
-    const normalizedQuery = urlQuery.trim().toLowerCase();
     return brands.filter((brand) => {
       if (brand.is_tobacco_corporate_only || brand.category_slug === "tobacco") {
         return false;
@@ -270,18 +269,7 @@ export function BrandsDirectoryPage({
       if (onlyNewArrivals && !brand.is_new_arrival) {
         return false;
       }
-      if (normalizedQuery) {
-        const haystacks = [
-          brand.name,
-          brand.supplier_name ?? "",
-          brand.brand_family_id ?? "",
-          brand.summary ?? "",
-        ];
-        if (!haystacks.some((h) => h.toLowerCase().includes(normalizedQuery))) {
-          return false;
-        }
-      }
-      return true;
+      return brandMatchesQuery(brand, urlQuery);
     });
   }, [brands, urlQuery, activeCategory, activeTerritory, activeMarketId, onlyNewArrivals]);
 
@@ -637,13 +625,22 @@ export function BrandsDirectoryPage({
                   {onlyNewArrivals
                     ? "No new arrivals right now"
                     : urlQuery.trim()
-                      ? "No matching brands found"
+                      ? `No brands match “${urlQuery.trim()}”`
                       : "No brands listed for this filter"}
                 </p>
                 <p className="m-0 max-w-[60ch] text-ink-2">
-                  {onlyNewArrivals
-                    ? "Check back soon for new launches, or browse the full portfolio."
-                    : "Try a different name, or clear the division and island filters. For anything else, call (671) 477-1826."}
+                  {onlyNewArrivals ? (
+                    "Check back soon for new launches, or browse the full portfolio."
+                  ) : (
+                    <>
+                      Try a different name, or clear the division and island filters. Looking for
+                      something we don&rsquo;t list?{" "}
+                      <Link to="/contact" className="link" data-testid="brands-empty-contact">
+                        Contact us
+                      </Link>{" "}
+                      or call (671) 477-1826.
+                    </>
+                  )}
                 </p>
                 {hasAnyFilter && (
                   <div className="pt-2">

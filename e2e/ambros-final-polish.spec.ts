@@ -269,6 +269,12 @@ test.describe("p1.16 final Phase 1 polish", () => {
 
     await page.goto("/");
     expect(await heightOf(page, '[data-testid="home-phone-link"]')).toBeGreaterThanOrEqual(44);
+    // Footer list links (island companies, Explore) are 44px tall too.
+    const footerLinks = await page
+      .locator("footer li > a")
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(footerLinks.length).toBeGreaterThan(0);
+    for (const h of footerLinks) expect(h).toBeGreaterThanOrEqual(44);
 
     await page.goto("/brands");
     await expect(page.locator(".b-div-head h2 a").first()).toBeVisible();

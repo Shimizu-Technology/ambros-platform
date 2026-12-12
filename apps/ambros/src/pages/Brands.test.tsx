@@ -300,6 +300,52 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expectNoGate(appRoot);
   });
 
+  it("ignores accents and punctuation in search, and offers Contact when nothing matches", () => {
+    const appRoot = document.getElementById("app") as HTMLDivElement;
+    const base = SAMPLE_BRANDS.find((b) => b.category_slug === "liquor") ?? SAMPLE_BRANDS[0]!;
+    const named = (id: number, slug: string, name: string): PublicBrandItem => ({
+      ...base,
+      id,
+      slug,
+      name,
+      supplier_name: null,
+      brand_family_id: null,
+      summary: null,
+    });
+    const brands = [
+      named(9001, "synthetic-patron", "Patrón"),
+      named(9002, "synthetic-nutrl", "NÜTRL"),
+      named(9003, "synthetic-angels-envy", "Angel\u2019s Envy"),
+      named(9004, "synthetic-jp-chenet", "JP. Chenet"),
+    ];
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={brands}
+        />
+      </MemoryRouter>,
+      { container: appRoot },
+    );
+    const searchInput = screen.getByLabelText(/Search brands/i);
+    for (const [typed, slug] of [
+      ["patron", "synthetic-patron"],
+      ["nutrl", "synthetic-nutrl"],
+      ["angels envy", "synthetic-angels-envy"],
+      ["jp chenet", "synthetic-jp-chenet"],
+    ] as const) {
+      fireEvent.change(searchInput, { target: { value: typed } });
+      expect(screen.getByTestId(`brand-card-${slug}`)).toBeTruthy();
+      expect(screen.getAllByTestId(/^brand-card-synthetic-/)).toHaveLength(1);
+    }
+
+    fireEvent.change(searchInput, { target: { value: "zzz unknown" } });
+    const empty = screen.getByTestId("brands-empty-state");
+    expect(empty.textContent).toContain("No brands match \u201czzz unknown\u201d");
+    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe("/contact");
+  });
+
   it("shows the empty state when unfiltered browsing has no divisions or brands", () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
     render(

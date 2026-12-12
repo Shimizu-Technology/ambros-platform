@@ -114,6 +114,28 @@ describe("Island notice dismissal", () => {
     ends_at: null,
   };
 
+  it("ends the title with one full stop, even when it already ends in punctuation", () => {
+    render(
+      <MemoryRouter initialEntries={["/careers"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialAnnouncements={[{ ...notice, title: "Preview site: Ambros Inc." }]}
+        />
+      </MemoryRouter>,
+    );
+    const banner = screen.getByTestId("live-announcement-banner");
+    expect(within(banner).getByText("Preview site: Ambros Inc.").tagName).toBe("STRONG");
+    expect(banner.textContent).not.toContain("Inc..");
+    cleanup();
+
+    render(
+      <MemoryRouter initialEntries={["/careers"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialAnnouncements={[notice]} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Synthetic holiday hours.").tagName).toBe("STRONG");
+  });
+
   it("moves focus to the home link instead of <body> when the menu is closed", () => {
     render(
       <MemoryRouter initialEntries={["/careers"]}>
