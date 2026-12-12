@@ -20,4 +20,11 @@ namespace :preview do
          "reward_qr_codes_reset=#{result[:reset_reward_qr_codes_count]} " \
          "purge_all=#{result[:purge_all]}"
   end
+
+  desc "Put the preview data in demo shape (idempotent; SKIP_<STEP>=1 skips a step, see PreviewDemoRefresh). Hard-refuses production."
+  task demo_refresh: :environment do
+    # The service refuses too; this stops the task before it reads anything.
+    PlatformMode.refuse_production!("preview:demo_refresh")
+    PreviewDemoRefresh.call
+  end
 end
