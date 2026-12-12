@@ -6,15 +6,7 @@ import { chromium } from "@playwright/test";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 import puppeteer, { type Browser } from "puppeteer-core";
-import {
-  MIN_SCORE,
-  NOISE,
-  REMOVE_AT,
-  gapProblems,
-  parseSamples,
-  selfCheck,
-  type Gaps,
-} from "./gaps.ts";
+import { MIN_SCORE, WARN_MARGIN, gapVerdict, parseSamples, selfCheck, type Gaps } from "./gaps.ts";
 import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 
 // p3.02 Lighthouse gate: both public apps, preview builds, hermetic (synthetic API and media on
@@ -159,6 +151,9 @@ async function audit(
   sample: number,
 ) {
   const page = await browser.newPage();
+  // Records every layout shift with the elements that moved, so a sample with a large CLS says
+  // which element jumped (Lighthouse's own report often names only #app).
+  await page.evaluateOnNewDocument(recordLayoutShifts);
   if (target.state === "member") {
     await page.evaluateOnNewDocument(
       (key) => window.sessionStorage.setItem(key, "cgr_synthetic"),
@@ -181,6 +176,9 @@ async function audit(
     formFactor === "desktop" ? desktopConfig : undefined,
     page,
   );
+  const shifts = (await page
+    .evaluate(() => (window as unknown as { __lhShifts?: unknown[] }).__lhShifts ?? [])
+    .catch(() => [])) as unknown[];
   await page.close();
   if (!runner) throw new Error(`no Lighthouse result for ${url}`);
   if (target.state === "member" && !mockHits.includes("/api/v1/rewards/me")) {
@@ -217,12 +215,69 @@ async function audit(
   const [html, json] = runner.report as string[];
   fs.writeFileSync(path.join(OUT_DIR, `${name}.html`), html!);
   fs.writeFileSync(path.join(OUT_DIR, `${name}.json`), json!);
+  const cls = lhr.audits["cumulative-layout-shift"]?.numericValue ?? 0;
+  if (cls > 0.1) {
+    fs.writeFileSync(path.join(OUT_DIR, `${name}-shifts.json`), JSON.stringify(shifts, null, 1));
+    console.log(`  ${name}: CLS ${cls.toFixed(3)}, shift sources in ${name}-shifts.json`);
+  }
   const benchmarkIndex = Math.round(lhr.environment.benchmarkIndex);
   return { ...target, formFactor, scores, failing, benchmarkIndex, report: name } satisfies Result;
 }
 
 const reportName = (target: Target, formFactor: FormFactor) =>
   `${target.app}${target.route.replace(/\//g, "_") || "_"}-${target.state}-${formFactor}`;
+
+/** Runs in the page before any app code (see audit). */
+function recordLayoutShifts() {
+  type Source = { node?: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly };
+  const store: unknown[] = [];
+  (window as unknown as { __lhShifts: unknown[] }).__lhShifts = store;
+  const describe = (node?: Node | null) => {
+    if (!(node instanceof Element)) return node ? node.nodeName : null;
+    const cls =
+      typeof node.className === "string" ? node.className.trim().split(/\s+/).slice(0, 3) : [];
+    return `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ""}${cls.map((c) => `.${c}`).join("")}`;
+  };
+  const rect = (r: DOMRectReadOnly) => [r.x, r.y, r.width, r.height].map(Math.round);
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries() as unknown as {
+      value: number;
+      startTime: number;
+      hadRecentInput: boolean;
+      sources: Source[];
+    }[]) {
+      store.push({
+        t: Math.round(entry.startTime),
+        value: +entry.value.toFixed(4),
+        input: entry.hadRecentInput,
+        viewport: [window.innerWidth, window.innerHeight],
+        scrollY: Math.round(window.scrollY),
+        pageHeight: document.documentElement.scrollHeight,
+        sources: entry.sources.map((s) => ({
+          node: describe(s.node),
+          from: rect(s.previousRect),
+          to: rect(s.currentRect),
+        })),
+      });
+    }
+  }).observe({ type: "layout-shift", buffered: true });
+  // Scroll moves that happen without a user, with where they came from.
+  const scrollTo = window.scrollTo.bind(window);
+  window.scrollTo = ((...args: unknown[]) => {
+    store.push({
+      t: Math.round(performance.now()),
+      scrollTo: JSON.stringify(args),
+      from: Math.round(window.scrollY),
+      stack: (new Error().stack ?? "").split("\n").slice(2, 5).join(" | "),
+    });
+    return (scrollTo as (...a: unknown[]) => void)(...args);
+  }) as typeof window.scrollTo;
+  window.addEventListener(
+    "scroll",
+    () => store.push({ t: Math.round(performance.now()), scrolled: Math.round(window.scrollY) }),
+    { passive: true },
+  );
+}
 
 const runKey = (r: Target & { formFactor: FormFactor }) =>
   `${r.app} ${r.route} ${r.state} ${r.formFactor}`;
@@ -355,22 +410,31 @@ async function main() {
       ...rows,
     ].join("\n");
     const bench = median(results.map((r) => r.benchmarkIndex));
-    const note = `\nMedian of ${SAMPLES} samples per run. Machine benchmark index (median): ${bench}. Mobile runs use Lighthouse's default 4x CPU slowdown. Gap floors sit within ${NOISE} of the median; an entry goes at ${REMOVE_AT}.\n`;
+    const note = `\nMedian of ${SAMPLES} samples per run. Machine benchmark index (median): ${bench}. Mobile runs use Lighthouse's default 4x CPU slowdown. Gap floors sit ${WARN_MARGIN} under the CI median; a run under its floor fails, one more than ${WARN_MARGIN} over it (or at ${MIN_SCORE}) warns.\n`;
     fs.writeFileSync(path.join(OUT_DIR, "summary.md"), `${table}\n${note}`);
     fs.writeFileSync(path.join(OUT_DIR, "summary.json"), JSON.stringify(results, null, 2));
     if (process.env.GITHUB_STEP_SUMMARY) {
       fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Lighthouse\n\n${table}\n${note}`);
     }
 
-    const problems: string[] = [];
     const fullRun = !process.env.LH_ONLY && !process.env.LH_ROUTE;
-    problems.push(
-      ...gapProblems(
-        KNOWN_GAPS,
-        results.map((r) => ({ key: runKey(r), performance: r.scores.performance })),
-        fullRun,
-      ),
+    const verdict = gapVerdict(
+      KNOWN_GAPS,
+      results.map((r) => ({ key: runKey(r), performance: r.scores.performance })),
+      fullRun,
     );
+    // Improvements never fail the job: a GitHub annotation and a summary line say what to update.
+    for (const warning of verdict.warnings) {
+      console.log(`::warning title=Lighthouse known gap::${warning}`);
+    }
+    if (verdict.warnings.length && process.env.GITHUB_STEP_SUMMARY) {
+      fs.appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `\n**Known gaps to tighten:**\n${verdict.warnings.map((w) => `- ${w}`).join("\n")}\n`,
+      );
+    }
+    // Under-floor gaps are reported below with the run's failing audits.
+    const problems: string[] = verdict.failures.filter((f) => !/ under its floor of /.test(f));
     if (mock.unknown.length) {
       problems.push(
         `The synthetic API had no answer for (add them to e2e/lighthouse/mock-api.ts):\n  ${[...new Set(mock.unknown)].join("\n  ")}`,

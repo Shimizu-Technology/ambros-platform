@@ -31,6 +31,8 @@ const RSPEC_PATTERNS = [
   /^\s*(fit|fspecify|fexample|fdescribe|fcontext)\b/,
   // A bare `skip`/`pending` statement (not `pending = ...` or `pending:` in a hash literal).
   /^\s*(skip|pending)(\s*$|\s*\(|\s+["'A-Za-z])(?!\s*=)/,
+  // An expression form: `find_by(...) || skip("...")`, `x or pending "..."`, `cond && skip`.
+  /(\|\||&&|\bor\b|\band\b|[{;])\s*(skip|pending)\b(?!\s*[=:])/,
   /,\s*(skip|pending|focus):\s*(?!false\b)\S/,
   /,\s*:(skip|pending|focus)\b/,
 ];
@@ -109,6 +111,9 @@ function selfCheck() {
     ["api/spec/a_spec.rb", '  it "x", skip: "later" do'],
     ["api/spec/a_spec.rb", '  it "x", :focus do'],
     ["api/spec/a_spec.rb", "  pending"],
+    ["api/spec/a_spec.rb", '  let(:hq) { Branch.find_by(slug: "x") || skip("needs seeds") }'],
+    ["api/spec/a_spec.rb", '  hq = Branch.first or skip "needs seeds"'],
+    ["api/spec/a_spec.rb", '  before { skip "later" }'],
     ["e2e/a.spec.ts", 'test.skip("x", async () => {});'],
     ["e2e/a.spec.ts", 'test.describe.only("x", () => {});'],
     ["e2e/a.spec.ts", "test.fixme(true);"],
@@ -143,6 +148,9 @@ function selfCheck() {
     ["api/spec/a_spec.rb", "  pending = PendingUpload.first"],
     ["api/spec/a_spec.rb", '  it "x", skip: false do'],
     ["api/spec/a_spec.rb", "  puts({ pending: pending }.to_json)"],
+    ["api/spec/a_spec.rb", '  let(:hq) { Branch.find_by(slug: "x") || raise("needs seeds") }'],
+    ["api/spec/a_spec.rb", "  expect(rows.select { |r| r.pending? }).to be_empty"],
+    ["api/spec/a_spec.rb", "  pending_count = jobs.count { |j| j.pending }"],
     ["api/spec/a_spec.rb", "  # skip this for now"],
     ["e2e/a.spec.ts", '  test.skip(IS_LIVE_ENV, "Hermetic only.");'],
     ["e2e/a.spec.ts", '  test.skip(Boolean(process.env.E2E_BASE_URL?.trim()), "Stubbed.");'],

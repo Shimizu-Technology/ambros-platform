@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "files": ["run.ts", "check-gaps-vs-base.ts"]
+  "files": ["run.ts", "check-gaps-vs-base.ts", "real-chrome-cls.ts"]
 }

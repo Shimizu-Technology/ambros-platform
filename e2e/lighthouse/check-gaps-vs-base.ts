@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { baseProblems, selfCheck, type Gaps } from "./gaps.ts";
 
-// CI (pull requests): known-gaps.json may only ratchet up against the base branch. A PR can't
+// CI (pull requests): known-gaps.json may only ratchet up against the PR's base commit. A PR can't
 // add a gap or lower a floor in the same change that slows a page down.
 // Usage: node --experimental-strip-types e2e/lighthouse/check-gaps-vs-base.ts <base ref>
 

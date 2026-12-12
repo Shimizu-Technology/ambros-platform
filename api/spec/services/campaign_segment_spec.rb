@@ -3,8 +3,9 @@ require "rails_helper"
 # Slice N4: who a campaign goes to (CampaignSegment), from our own records, and the campaign email
 # template (EmailCampaignTemplate), which never lets typed text become markup.
 RSpec.describe CampaignSegment do
-  let(:guam) { Branch.find_by(slug: "guam-hq") || skip("needs the seeded islands") }
-  let(:saipan) { Branch.find_by(slug: "saipan-marpac") || skip("needs the seeded islands") }
+  # A missing seed is a broken test database: fail, don't skip (p3.02).
+  let(:guam) { Branch.find_by(slug: "guam-hq") || raise("needs the seeded islands: run RAILS_ENV=test bin/rails db:seed") }
+  let(:saipan) { Branch.find_by(slug: "saipan-marpac") || raise("needs the seeded islands: run RAILS_ENV=test bin/rails db:seed") }
 
   describe ".normalize" do
     it "keeps only what each kind needs, and refuses what doesn't make sense" do

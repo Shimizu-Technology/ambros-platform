@@ -291,6 +291,11 @@ jobs:
       - name: Build both preview apps against the synthetic API and run Lighthouse
         run: pnpm test:lighthouse
 
+      # The Lighthouse median absorbs a harness-only whole-page shift; this makes sure a real
+      # one can't hide behind it (real Chrome loads, fails over CLS 0.1).
+      - name: Real Chrome layout-shift check (Current Drop and promo, cold and member)
+        run: node --experimental-strip-types --no-warnings e2e/lighthouse/real-chrome-cls.ts 10
+
       - name: Upload Lighthouse reports
         if: always()
         uses: actions/upload-artifact@v4

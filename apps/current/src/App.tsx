@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { ScrollManager } from "./components/ScrollManager";
 import { SheetProvider } from "./components/Sheet";
@@ -24,10 +24,14 @@ const VIEW_BY_TAB: Record<string, string> = {
   "/rewards": "rewards",
 };
 
-/** `body[data-view]` drives the per-screen chrome (dark tab bar on Scan, header over the hero). */
+/**
+ * `body[data-view]` drives the per-screen chrome (dark tab bar on Scan, header over the hero).
+ * A layout effect, so it lands before the first paint: set after it, the Drop's header turned
+ * fixed on a painted page and everything under it jumped up (p3.02, a measured layout shift).
+ */
 function ViewMarker() {
   const { pathname } = useLocation();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const tab = tabFor(pathname);
     document.body.dataset.view = (tab && VIEW_BY_TAB[tab]) || "page";
   }, [pathname]);

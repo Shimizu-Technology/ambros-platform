@@ -1,23 +1,22 @@
 // Rules for e2e/lighthouse/known-gaps.json (p3.02): the mobile performance runs that may score
-// under 95 for now. The file may only ratchet up:
-// - each floor sits within NOISE of the measured median (a floor further below is too loose),
-// - a run at REMOVE_AT (96) or more loses its entry (the gate is then 95 for it),
-// - against the base branch, floors only go up and entries only go away (no new or lowered gap).
-// No dependencies, so the hygiene job runs check-gaps-vs-base.ts with plain Node.
+// under 95 for now. Scores move a few points from run to run, so only a regression or a
+// loosened file fails; an improvement never does:
+// - FAIL: a run's median sample is under its floor; against the PR's base commit, a floor goes
+//   down or an entry is added (check-gaps-vs-base.ts); the file itself is malformed (no why, a
+//   floor of 95 or more, a key that matches no run).
+// - WARN (exit 0): a median clears its floor by more than WARN_MARGIN (raise the floor) or
+//   reaches MIN_SCORE (remove the entry; the gate is then 95 for that run).
+// Floors are set at the CI median minus WARN_MARGIN. No dependencies, so the hygiene job runs
+// check-gaps-vs-base.ts with plain Node.
 
 export const MIN_SCORE = 95;
 /**
- * How far a floor may sit under the measured median. Full runs moved a route's median by up to
- * 3 points (the Current promo member run: 93, 95, 92 before the HTTPS mock), so a tighter
- * window would leave no floor that every run can meet.
+ * How far a median may clear its floor before the runner asks for a higher floor, and how far
+ * under the CI median floors are set. Post-HTTPS data: medians of 5 samples moved at most 2
+ * points between full runs and between CI and a Mac (Ambros /brands 87 in CI, 85-86 locally;
+ * Current /rewards member 93 in CI, 91-92 locally), so 2 holds without failing on noise.
  */
-export const NOISE = 3;
-/**
- * An entry must go once its median reaches this. One point above MIN_SCORE on purpose: routes
- * right at the line measured 94 in one full run and 95 in the next, so "remove at 95" would fail
- * one run and, once removed, the next. An entry may stay while its run hovers at 95.
- */
-export const REMOVE_AT = MIN_SCORE + 1;
+export const WARN_MARGIN = 2;
 
 export interface KnownGap {
   performance: number;
@@ -31,36 +30,44 @@ export interface Measured {
   performance: number;
 }
 
+export interface GapVerdict {
+  /** Regressions and malformed entries: the runner exits 1. */
+  failures: string[];
+  /** Improvements worth acting on: printed and annotated, exit 0. */
+  warnings: string[];
+}
+
 /**
- * What's wrong with the gaps file given this run's medians. `fullRun` is false when the run was
- * filtered (LH_ONLY / LH_ROUTE): unmeasured entries are then left alone.
+ * Checks the gaps file against this run's medians. `fullRun` is false when the run was filtered
+ * (LH_ONLY / LH_ROUTE): unmeasured entries are then left alone.
  */
-export function gapProblems(gaps: Gaps, measured: Measured[], fullRun: boolean): string[] {
-  const problems: string[] = [];
+export function gapVerdict(gaps: Gaps, measured: Measured[], fullRun: boolean): GapVerdict {
+  const failures: string[] = [];
+  const warnings: string[] = [];
   const byKey = new Map(measured.map((m) => [m.key, m.performance]));
   for (const [key, gap] of Object.entries(gaps)) {
-    if (!gap.why?.trim()) problems.push(`known-gaps.json: "${key}" needs a why.`);
+    if (!gap.why?.trim()) failures.push(`known-gaps.json: "${key}" needs a why.`);
     if (!Number.isInteger(gap.performance) || gap.performance >= MIN_SCORE) {
-      problems.push(`known-gaps.json: "${key}" floor must be a whole number under ${MIN_SCORE}.`);
+      failures.push(`known-gaps.json: "${key}" floor must be a whole number under ${MIN_SCORE}.`);
     }
     const score = byKey.get(key);
     if (score === undefined) {
-      if (fullRun) problems.push(`known-gaps.json: "${key}" matches no Lighthouse run; remove it.`);
+      if (fullRun) failures.push(`known-gaps.json: "${key}" matches no Lighthouse run; remove it.`);
       continue;
     }
-    if (score >= REMOVE_AT) {
-      problems.push(
-        `"${key}" now scores ${score}: remove it from known-gaps.json (gate is ${MIN_SCORE}).`,
+    if (score < gap.performance) {
+      failures.push(`"${key}" scored ${score}, under its floor of ${gap.performance}.`);
+    } else if (score >= MIN_SCORE) {
+      warnings.push(
+        `"${key}" scored ${score}: remove it from known-gaps.json (the gate is then ${MIN_SCORE}).`,
       );
-    } else if (score < gap.performance) {
-      problems.push(`"${key}" scored ${score}, under its floor of ${gap.performance}.`);
-    } else if (gap.performance < score - NOISE) {
-      problems.push(
-        `"${key}" scored ${score}: raise its floor in known-gaps.json from ${gap.performance} to ${score - NOISE}.`,
+    } else if (score - gap.performance > WARN_MARGIN) {
+      warnings.push(
+        `"${key}" scored ${score}: raise its floor in known-gaps.json from ${gap.performance} to ${score - WARN_MARGIN}.`,
       );
     }
   }
-  return problems;
+  return { failures, warnings };
 }
 
 /** Changes the head copy makes against the base branch's copy that would loosen the gate. */
@@ -100,43 +107,27 @@ export function selfCheck(): string[] {
     if (found.length !== count) errors.push(`self-check ${label}: ${JSON.stringify(found)}`);
   };
   const k = "ambros / cold mobile";
-  expectProblems(
-    "floor within noise passes",
-    gapProblems({ [k]: gap(89) }, [{ key: k, performance: 91 }], true),
-    0,
-  );
-  expectProblems(
-    "loose floor",
-    gapProblems({ [k]: gap(87) }, [{ key: k, performance: 91 }], true),
-    1,
-  );
-  expectProblems(
-    "under floor",
-    gapProblems({ [k]: gap(90) }, [{ key: k, performance: 89 }], true),
-    1,
-  );
-  expectProblems(
-    "at 95, inside the hysteresis",
-    gapProblems({ [k]: gap(93) }, [{ key: k, performance: 95 }], true),
-    0,
-  );
-  expectProblems(
-    "reached 96",
-    gapProblems({ [k]: gap(94) }, [{ key: k, performance: 96 }], true),
-    1,
-  );
-  expectProblems("stale key", gapProblems({ [k]: gap(90) }, [], true), 1);
-  expectProblems("stale key, filtered run", gapProblems({ [k]: gap(90) }, [], false), 0);
-  expectProblems(
-    "no why",
-    gapProblems({ [k]: gap(90, " ") }, [{ key: k, performance: 91 }], true),
-    1,
-  );
-  expectProblems(
-    "floor at 95",
-    gapProblems({ [k]: gap(95) }, [{ key: k, performance: 94 }], true),
-    2,
-  );
+  const verdict = (floor: number, score: number | null, full = true, why = "Synthetic reason.") =>
+    gapVerdict(
+      { [k]: { performance: floor, why } },
+      score === null ? [] : [{ key: k, performance: score }],
+      full,
+    );
+  const expectVerdict = (label: string, v: GapVerdict, fail: number, warn: number) => {
+    if (v.failures.length !== fail || v.warnings.length !== warn) {
+      errors.push(`self-check ${label}: ${JSON.stringify(v)}`);
+    }
+  };
+  expectVerdict("at floor", verdict(89, 89), 0, 0);
+  expectVerdict("within margin", verdict(89, 91), 0, 0);
+  expectVerdict("clears floor by 3: warn, never fail", verdict(88, 91), 0, 1);
+  expectVerdict("under floor: fail", verdict(90, 89), 1, 0);
+  expectVerdict("reaches 95: warn", verdict(93, 95), 0, 1);
+  expectVerdict("reaches 99: warn", verdict(88, 99), 0, 1);
+  expectVerdict("stale key, full run: fail", verdict(90, null), 1, 0);
+  expectVerdict("stale key, filtered run: ok", verdict(90, null, false), 0, 0);
+  expectVerdict("no why: fail", verdict(90, 91, true, " "), 1, 0);
+  expectVerdict("floor at 95: fail", verdict(95, 94), 2, 0);
   expectProblems("base: unchanged", baseProblems({ [k]: gap(90) }, { [k]: gap(90) }), 0);
   expectProblems(
     "base: raised and removed",
