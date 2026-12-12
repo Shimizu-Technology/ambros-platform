@@ -381,7 +381,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(api.signOut).toHaveBeenCalled());
     // Someone signs in on this tab before the old request answers.
-    tokenStore.set("acc-next", "cgr_next");
+    tokenStore.set("acc-next");
     fail(new RewardsApiError("invalid_consumer_token", 401));
     await new Promise((r) => setTimeout(r, 0));
     expect(tokenStore.access).toBe("acc-next");

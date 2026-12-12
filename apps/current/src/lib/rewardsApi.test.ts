@@ -4,7 +4,9 @@ import {
   createRewardsApi,
   ERROR_COPY,
   errorCodeFor,
+  errorCopy,
   parseNotifyKey,
+  REFRESH_RETRY_MS,
   RewardsApiError,
   tokenStore,
 } from "./rewardsApi";
@@ -25,7 +27,10 @@ function reply(status: number, body?: unknown) {
 afterEach(() => {
   tokenStore.clear();
   sessionStorage.clear();
+  localStorage.clear();
 });
+
+const hint = () => localStorage.getItem("cg_rewards_member_v1");
 
 const signup = {
   birthDate: "1990-01-15",
@@ -117,11 +122,11 @@ describe("Rewards API client", () => {
     await expect(none.signup(signup)).rejects.toMatchObject({ code: "unavailable" });
   });
 
-  it("keeps the access token in memory and the refresh token in sessionStorage", async () => {
+  it("keeps the access token in memory and only a signed-in flag in storage (the cookie is the session)", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_from_an_older_build");
     const session = {
       access_token: "acc-1",
       access_token_expires_at: "2099-01-01T00:00:00Z",
-      refresh_token: "cgr_1",
       refresh_token_expires_at: "2099-01-01T00:00:00Z",
     };
     const consumer = {
@@ -131,23 +136,31 @@ describe("Rewards API client", () => {
       age_verified: true,
       sms_marketing_opt_in: false,
     };
-    const api = createRewardsApi(
-      BASE,
-      reply(200, { session, consumer, age_verified: true }) as unknown as typeof fetch,
-    );
+    const fetchImpl = reply(200, { session, consumer, age_verified: true });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     const account = await api.verify({ phone: "+16710000000" }, "123456");
     expect(account.public_reference).toBe("cg_1");
     expect(tokenStore.access).toBe("acc-1");
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_1");
-    expect(JSON.stringify({ ...localStorage })).not.toContain("acc-1");
+    // Sign-in sends credentials so the API can set the httpOnly refresh cookie.
+    expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].credentials).toBe(
+      "include",
+    );
+    expect(hint()).toBe("1");
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(stored).not.toContain("acc-1");
+    expect(stored).not.toContain("cgr_");
   });
 
-  it("restores a session with the stored refresh token, and clears it on 401", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_old");
+  it("restores a session from the cookie on a device that had one, and clears the flag on 401", async () => {
+    const none = vi.fn();
+    expect(await createRewardsApi(BASE, none as unknown as typeof fetch).restore()).toBeNull();
+    expect(none).not.toHaveBeenCalled(); // a visitor's load asks nothing
+
+    localStorage.setItem("cg_rewards_member_v1", "1");
     const session = {
       access_token: "acc-2",
       access_token_expires_at: "",
-      refresh_token: "cgr_new",
       refresh_token_expires_at: "",
     };
     const consumer = {
@@ -168,9 +181,14 @@ describe("Rewards API client", () => {
     );
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     expect((await api.restore())?.public_reference).toBe("cg_2");
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");
+    const [refreshUrl, refreshInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(refreshUrl).toBe(`${BASE}/api/v1/rewards/token/refresh`);
+    expect(refreshInit.credentials).toBe("include");
+    expect(refreshInit.body).toBeUndefined();
     const meCall = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
     expect((meCall[1].headers as Record<string, string>).Authorization).toBe("Bearer acc-2");
+    // Only the cookie calls send credentials.
+    expect(meCall[1].credentials).toBe("omit");
 
     const expired = createRewardsApi(
       BASE,
@@ -180,45 +198,65 @@ describe("Rewards API client", () => {
       }) as unknown as typeof fetch,
     );
     expect(await expired.restore()).toBeNull();
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(hint()).toBeNull();
   });
 
-  it("gives up a stalled restore at its deadline, aborting the request and keeping the token", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_slow");
-    let signal: AbortSignal | undefined;
-    // Honours the abort, like a real fetch.
-    const stalls = vi.fn(
-      (_url: string, init: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          signal = init.signal ?? undefined;
-          init.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
-        }),
-    );
+  it("gives up a stalled restore at its deadline, keeping the session for the next visit", async () => {
+    localStorage.setItem("cg_rewards_member_v1", "1");
+    let refreshSignal: AbortSignal | null | undefined = null;
+    // A refresh that never answers: never aborted (the API may already have rotated the cookie).
+    const stalls = vi.fn((_url: string, init: RequestInit) => {
+      refreshSignal = init.signal;
+      return new Promise<Response>(() => {});
+    });
     const api = createRewardsApi(BASE, stalls as unknown as typeof fetch, 30);
     expect(await api.restore()).toBeNull();
-    expect(signal?.aborted).toBe(true);
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_slow");
+    expect(refreshSignal).toBeUndefined();
+    expect(hint()).toBe("1");
 
-    // Ignores the abort entirely: the deadline still settles the restore.
+    // A stalled /me after a good refresh is aborted at the deadline.
     tokenStore.clear();
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_slow");
-    const deaf = vi.fn(() => new Promise<Response>(() => {}));
-    const deafApi = createRewardsApi(BASE, deaf as unknown as typeof fetch, 30);
-    expect(await deafApi.restore()).toBeNull();
+    localStorage.setItem("cg_rewards_member_v1", "1");
+    let meSignal: AbortSignal | undefined;
+    const slowMe = vi.fn((url: string, init: RequestInit) => {
+      if (url.endsWith("/token/refresh")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session: {
+                access_token: "acc-s",
+                access_token_expires_at: "",
+                refresh_token_expires_at: "",
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      meSignal = init.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
+      });
+    });
+    const meApi = createRewardsApi(BASE, slowMe as unknown as typeof fetch, 30);
+    expect(await meApi.restore()).toBeNull();
+    expect(meSignal?.aborted).toBe(true);
+    expect(hint()).toBe("1");
   });
 
-  it("signs out with the refresh token and clears both tokens", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_x");
-    tokenStore.access = "acc-x";
+  it("signs out with the cookie (and the access token) and clears the session here", async () => {
+    tokenStore.set("acc-x");
     const fetchImpl = reply(204);
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     await api.signOut();
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${BASE}/api/v1/rewards/session`);
     expect(init.method).toBe("DELETE");
-    expect(JSON.parse(String(init.body))).toEqual({ refresh_token: "cgr_x" });
+    expect(init.credentials).toBe("include");
+    expect(init.body).toBeUndefined();
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer acc-x");
     expect(tokenStore.access).toBeNull();
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(hint()).toBeNull();
   });
 });
 
@@ -226,12 +264,10 @@ describe("token refresh and the balance", () => {
   const session = {
     access_token: "acc-r",
     access_token_expires_at: "",
-    refresh_token: "cgr_rotated",
     refresh_token_expires_at: "",
   };
 
   it("shares one refresh between overlapping callers (the token rotates on use)", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_once");
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
     const fetchImpl = vi.fn(async () => {
@@ -245,12 +281,39 @@ describe("token refresh and the balance", () => {
     expect(await both).toEqual(["renewed", "renewed", "renewed"]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(tokenStore.access).toBe("acc-r");
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_rotated");
   });
 
-  it("clears both tokens when the refresh is refused, and rejects on a network failure", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_dead");
-    tokenStore.access = "acc-dead";
+  it("waits and retries once when another tab is refreshing (409), then signs out if it still is", async () => {
+    vi.useFakeTimers();
+    try {
+      tokenStore.set("acc-old");
+      const busy = { error: "conflict", code: "refresh_in_progress" };
+      const responses = [
+        new Response(JSON.stringify(busy), { status: 409 }),
+        new Response(JSON.stringify({ session }), { status: 200 }),
+      ];
+      const fetchImpl = vi.fn(async () => responses.shift()!);
+      const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+      const pending = api.refresh();
+      await vi.advanceTimersByTimeAsync(REFRESH_RETRY_MS);
+      expect(await pending).toBe("renewed");
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(tokenStore.access).toBe("acc-r");
+
+      const stuck = vi.fn(async () => new Response(JSON.stringify(busy), { status: 409 }));
+      const api2 = createRewardsApi(BASE, stuck as unknown as typeof fetch);
+      const ended = api2.refresh();
+      await vi.advanceTimersByTimeAsync(REFRESH_RETRY_MS);
+      expect(await ended).toBe("ended");
+      expect(stuck).toHaveBeenCalledTimes(2);
+      expect(hint()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the session when the refresh is refused, and rejects on a network failure", async () => {
+    tokenStore.set("acc-dead");
     const refused = createRewardsApi(
       BASE,
       reply(401, {
@@ -260,24 +323,24 @@ describe("token refresh and the balance", () => {
     );
     expect(await refused.refresh()).toBe("ended");
     expect(tokenStore.access).toBeNull();
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(hint()).toBeNull();
 
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_kept");
+    tokenStore.set("acc-kept");
     const offline = createRewardsApi(
       BASE,
       vi.fn(async () => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch,
     );
     await expect(offline.refresh()).rejects.toMatchObject({ code: "network" });
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_kept");
+    expect(tokenStore.access).toBe("acc-kept");
+    expect(hint()).toBe("1");
   });
 
-  it("with no refresh token, drops a stale access token too", async () => {
+  it("with no cookie (403 or 401), drops a stale access token too", async () => {
     tokenStore.access = "acc-stale";
-    const fetchImpl = reply(200, {});
+    const fetchImpl = reply(403, { error: "forbidden", code: "origin_not_allowed" });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     expect(await api.refresh()).toBe("ended");
     expect(tokenStore.access).toBeNull();
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   /** A refresh whose response waits until `release` is called. */
@@ -292,77 +355,70 @@ describe("token refresh and the balance", () => {
   }
 
   it("a sign-out during a refresh wins: the late session isn't kept", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    tokenStore.set("acc-before");
     const { api, release } = heldRefresh(200, { session });
     const pending = api.refresh();
     tokenStore.clear(); // signOut()
     release();
     expect(await pending).toBe("superseded");
     expect(tokenStore.access).toBeNull();
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(hint()).toBeNull();
   });
 
   it("a sign-in during a refresh wins: a late 401 doesn't clear the new session", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
     const { api, release } = heldRefresh(401, { error: "unauthorized" });
     const pending = api.refresh();
-    tokenStore.set("acc-verified", "cgr_verified"); // verify()
+    tokenStore.set("acc-verified"); // verify()
     release();
     expect(await pending).toBe("superseded");
     expect(tokenStore.access).toBe("acc-verified");
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
+    expect(hint()).toBe("1");
   });
 
   it("a sign-in during a refresh wins: a late success doesn't overwrite it", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
     const { api, release } = heldRefresh(200, { session });
     const pending = api.refresh();
-    tokenStore.set("acc-verified", "cgr_verified");
+    tokenStore.set("acc-verified");
     release();
     expect(await pending).toBe("superseded");
     expect(tokenStore.access).toBe("acc-verified");
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_verified");
+    expect(hint()).toBe("1");
   });
 
   it("doesn't share a refresh started before a sign-in with a caller after it", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
+    tokenStore.set("acc-before");
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
-    const sent: string[] = [];
-    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
-      const token = JSON.parse(String(init.body)).refresh_token as string;
-      sent.push(token);
-      if (token === "cgr_before") {
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
         await gate;
         return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
       }
-      return new Response(
-        JSON.stringify({
-          session: { ...session, access_token: "acc-new", refresh_token: "cgr_new" },
-        }),
-        { status: 200 },
-      );
+      return new Response(JSON.stringify({ session: { ...session, access_token: "acc-new" } }), {
+        status: 200,
+      });
     });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     const old = api.refresh();
-    tokenStore.set("acc-verified", "cgr_verified"); // sign-out, then a new sign-in
+    tokenStore.set("acc-verified"); // sign-out, then a new sign-in
     const fresh = api.refresh();
     expect(await fresh).toBe("renewed");
     release();
     expect(await old).toBe("superseded");
-    expect(sent).toEqual(["cgr_before", "cgr_verified"]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(tokenStore.access).toBe("acc-new");
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_new");
+    expect(hint()).toBe("1");
   });
 
   it("a refresh rotates the tokens within the same session; sign-in and clear start new ones", async () => {
-    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_before");
     const before = tokenStore.session;
     const api = createRewardsApi(BASE, reply(200, { session }) as unknown as typeof fetch);
     expect(await api.refresh()).toBe("renewed");
     expect(tokenStore.session).toBe(before);
     expect(tokenStore.access).toBe("acc-r");
-    tokenStore.set("acc-new", "cgr_new");
+    tokenStore.set("acc-new");
     expect(tokenStore.session).toBe(before + 1);
     tokenStore.clear();
     expect(tokenStore.session).toBe(before + 2);
@@ -427,15 +483,17 @@ describe("preferences and closure (slice N2)", () => {
   });
 
   it("closes the account with DELETE /me and drops the tokens", async () => {
-    tokenStore.set("acc-c", "cgr_c");
+    tokenStore.set("acc-c");
     const fetchImpl = reply(200, { status: "closed", public_reference: "cg_4" });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     await api.closeAccount();
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${BASE}/api/v1/rewards/me`);
     expect(init.method).toBe("DELETE");
+    // With the cookie, so the API's answer clears it.
+    expect(init.credentials).toBe("include");
     expect(tokenStore.access).toBeNull();
-    expect(tokenStore.readRefresh()).toBeNull();
+    expect(hint()).toBeNull();
   });
 });
 
@@ -549,17 +607,16 @@ describe("errorCodeFor", () => {
 
 describe("member calls are bound to their session (p2.06)", () => {
   it("refreshes once on a 401 and retries within the same session", async () => {
-    tokenStore.set("access-a", "refresh-a");
+    tokenStore.set("access-a");
     const calls: string[] = [];
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       calls.push(
         `${url.replace(BASE, "")} ${(init.headers as Record<string, string>).Authorization ?? ""}`,
       );
       if (url.endsWith("/token/refresh")) {
-        return new Response(
-          JSON.stringify({ session: { access_token: "access-a2", refresh_token: "refresh-a2" } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ session: { access_token: "access-a2" } }), {
+          status: 200,
+        });
       }
       if (calls.filter((c) => c.startsWith("/api/v1/rewards/redemptions")).length === 1) {
         return new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
@@ -580,7 +637,7 @@ describe("member calls are bound to their session (p2.06)", () => {
   });
 
   it("never retries one member's redemption with the next member's token", async () => {
-    tokenStore.set("access-a", "refresh-a");
+    tokenStore.set("access-a");
     const sent: string[] = [];
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       sent.push(
@@ -588,13 +645,12 @@ describe("member calls are bound to their session (p2.06)", () => {
       );
       if (url.endsWith("/redemptions")) {
         // Member B signs in while A's request is out; A's answer is a late 401.
-        tokenStore.set("access-b", "refresh-b");
+        tokenStore.set("access-b");
         return new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
       }
-      return new Response(
-        JSON.stringify({ session: { access_token: "access-b2", refresh_token: "refresh-b2" } }),
-        { status: 200 },
-      );
+      return new Response(JSON.stringify({ session: { access_token: "access-b2" } }), {
+        status: 200,
+      });
     });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     await expect(api.redeem({ itemId: "hat", entries: 1 })).rejects.toMatchObject({
@@ -608,7 +664,7 @@ describe("member calls are bound to their session (p2.06)", () => {
 
 describe("member calls when a session ends or changes (p2.06 round 2)", () => {
   it("reports an expired session (401) when the refresh is refused, not a session change", async () => {
-    tokenStore.set("access-a", "refresh-a");
+    tokenStore.set("access-a");
     const fetchImpl = vi.fn(async (url: string) =>
       url.endsWith("/token/refresh")
         ? new Response(JSON.stringify({ code: "invalid_refresh_token" }), { status: 401 })
@@ -623,18 +679,17 @@ describe("member calls when a session ends or changes (p2.06 round 2)", () => {
   });
 
   it("turns a late 401 on the retry into session_changed once another member signed in", async () => {
-    tokenStore.set("access-a", "refresh-a");
+    tokenStore.set("access-a");
     let posts = 0;
     const fetchImpl = vi.fn(async (url: string) => {
       if (url.endsWith("/token/refresh")) {
-        return new Response(
-          JSON.stringify({ session: { access_token: "access-a2", refresh_token: "refresh-a2" } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ session: { access_token: "access-a2" } }), {
+          status: 200,
+        });
       }
       posts += 1;
       // The retry is in flight when member B signs in; its answer is a 401 for A's revoked session.
-      if (posts === 2) tokenStore.set("access-b", "refresh-b");
+      if (posts === 2) tokenStore.set("access-b");
       return new Response(JSON.stringify({ code: "invalid_consumer_token" }), { status: 401 });
     });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
@@ -646,7 +701,7 @@ describe("member calls when a session ends or changes (p2.06 round 2)", () => {
   });
 
   it("sends the confirmed kind, total and intent key", async () => {
-    tokenStore.set("access-a", "refresh-a");
+    tokenStore.set("access-a");
     const fetchImpl = reply(201, {
       redemption: { confirmation_code: "CG-AAA234" },
       points_balance: 5,
@@ -670,13 +725,12 @@ describe("member calls when a session ends or changes (p2.06 round 2)", () => {
 
 describe("the balance read renews an expired token (p2.06 round 3)", () => {
   it("refreshes once on a 401 from /me and returns the balance", async () => {
-    tokenStore.set("access-old", "refresh-a");
+    tokenStore.set("access-old");
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       if (url.endsWith("/token/refresh")) {
-        return new Response(
-          JSON.stringify({ session: { access_token: "access-new", refresh_token: "refresh-b" } }),
-          { status: 200 },
-        );
+        return new Response(JSON.stringify({ session: { access_token: "access-new" } }), {
+          status: 200,
+        });
       }
       const auth = (init.headers as Record<string, string>).Authorization;
       return auth === "Bearer access-new"
@@ -688,5 +742,50 @@ describe("the balance read renews an expired token (p2.06 round 3)", () => {
     });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     expect((await api.me()).points_balance).toBe(120);
+  });
+});
+
+describe("the daily points limit (#122)", () => {
+  const redeem = { itemId: "17", storeId: "1", day: "2026-12-14", windowId: "am" };
+
+  it("shows the API's words, with the limit and what's left, and the points weren't used", async () => {
+    tokenStore.access = "acc-d";
+    const message =
+      "You can use up to 500 points a day. You have 100 left today. Your points weren't used.";
+    const api = createRewardsApi(
+      BASE,
+      reply(422, {
+        error: "unprocessable_content",
+        code: "daily_points_limit",
+        message,
+      }) as unknown as typeof fetch,
+    );
+    const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
+    expect(error).toBeInstanceOf(RewardsApiError);
+    expect(error.code).toBe("daily_points_limit");
+    expect(errorCopy(error)).toBe(message);
+  });
+
+  it("falls back to plain copy when the API sends no usable message", async () => {
+    tokenStore.access = "acc-d";
+    for (const message of [undefined, "", "x".repeat(301), 42]) {
+      const api = createRewardsApi(
+        BASE,
+        reply(422, { code: "daily_points_limit", message }) as unknown as typeof fetch,
+      );
+      const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
+      expect(errorCopy(error)).toBe(ERROR_COPY.daily_points_limit);
+    }
+    expect(ERROR_COPY.daily_points_limit).toContain("You can redeem again tomorrow.");
+  });
+
+  it("never shows the API's words for other codes", async () => {
+    tokenStore.access = "acc-d";
+    const api = createRewardsApi(
+      BASE,
+      reply(409, { code: "out_of_stock", message: "Server words" }) as unknown as typeof fetch,
+    );
+    const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
+    expect(errorCopy(error)).toBe(ERROR_COPY.out_of_stock);
   });
 });

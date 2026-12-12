@@ -52,7 +52,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  tokenStore.writeRefresh(null);
+  tokenStore.writeHint(false);
   setPendingScanCode(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

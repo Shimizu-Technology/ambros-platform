@@ -212,7 +212,7 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
     expect(AuditLog.where(action: "consumer.account_closed", target_id: account.id.to_s).count).to eq(1)
   end
 
-  it "two simultaneous refreshes of one token: one rotates, the replay ends the session" do
+  it "two simultaneous refreshes of one token (two tabs): one rotates, the other is told to retry" do
     account = create_member!
     refresh = ConsumerAuthLock.for_account(account) { |locked| ConsumerTokens.issue!(locked) }.refresh_token
 
@@ -220,9 +220,16 @@ RSpec.describe "Consumer auth concurrency (ConsumerAuthLock)" do
 
     expect(unexpected_errors(results)).to be_empty
     expect(results.grep(ConsumerTokens::Pair).size).to eq(1)
+    expect(results.grep(ConsumerAuthError).map(&:code)).to eq([ "refresh_in_progress" ])
     session = ConsumerRefreshToken.find_by!(token_digest: Digest::SHA256.hexdigest(refresh)).consumer_session
-    expect(session.reload.revoked_reason).to eq("refresh_token_reuse")
+    expect(session.reload).not_to be_revoked
     expect(session.consumer_refresh_tokens.current.count).to eq(1)
+
+    # The same token again once the grace has passed is a leak: the session ends.
+    travel(ConsumerTokens::REUSE_GRACE + 1.second) do
+      expect { ConsumerTokens.refresh!(refresh) }.to raise_error(ConsumerAuthError) { |e| expect(e.code).to eq("invalid_refresh_token") }
+    end
+    expect(session.reload.revoked_reason).to eq("refresh_token_reuse")
   end
 
   it "N simultaneous wrong-code verifies are each counted once and the lockout holds" do

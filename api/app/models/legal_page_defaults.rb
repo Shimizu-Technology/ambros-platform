@@ -64,7 +64,7 @@ module LegalPageDefaults
 
     # Browsing
 
-    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, this browser tab keeps a sign-in token until you close it or sign out.
+    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, we set one cookie that keeps you signed in on this device, so you don’t need a new code every visit. It holds a random sign-in key, not your details, can’t be read by the page, and isn’t used for tracking or ads. It ends when you sign out, close your account, or don’t visit for 30 days. The app also remembers on this device that you’re signed in, so it knows to check.
 
     # Sign-in codes, texts and emails
 

@@ -8,7 +8,7 @@ import { tokenStore, type RewardsApi } from "../lib/rewardsApi";
 
 afterEach(() => {
   cleanup();
-  tokenStore.writeRefresh(null);
+  tokenStore.writeHint(false);
 });
 
 const rewardsApi = {
@@ -143,7 +143,7 @@ describe("Rewards header while a returning member's session comes back (B-15 rev
   }
 
   it("holds the member's space, not the visitor pitch or Sign in, until the restore settles", async () => {
-    tokenStore.writeRefresh("cgr_synthetic");
+    tokenStore.writeHint(true);
     const { api, finish } = restoringApi();
     renderRewards(api);
     expect(await screen.findByTestId("rewards-restoring")).toBeTruthy();

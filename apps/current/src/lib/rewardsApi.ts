@@ -3,9 +3,9 @@
  *   POST   /api/v1/rewards/signup          birth_date, phone or email, attestations → 202 otp_sent
  *   POST   /api/v1/rewards/otp             phone or email → 202 otp_sent (sign-in code)
  *   POST   /api/v1/rewards/otp/verify      phone or email, code → 200 { session, consumer, age_verified }
- *   POST   /api/v1/rewards/token/refresh   refresh_token → 200 { session } (rotates)
+ *   POST   /api/v1/rewards/token/refresh   refresh cookie → 200 { session } (rotates the cookie)
  *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified, points_balance }
- *   DELETE /api/v1/rewards/session         refresh_token → 204 (signs this device out)
+ *   DELETE /api/v1/rewards/session         refresh cookie → 204 (signs this device out)
  *   GET    /api/v1/rewards/redemptions     Bearer → 200 { redemptions, points_balance } (p2.06)
  *   POST   /api/v1/rewards/redemptions     Bearer, item + pickup (or raffle entries) → 201
  *   POST   /api/v1/rewards/redemptions/:code/cancel  Bearer → 200 (points back) or 409
@@ -16,10 +16,11 @@
  *   DELETE /api/v1/rewards/me          Bearer → 200 { status: "closed" } (closes the account)
  * Errors are `{ error, code, message }`; under-21 is 422 `under_21` and creates nothing.
  *
- * Tokens: the access token lives in memory only. The API returns the refresh token in the JSON
- * body today (no cookie), so it is kept in sessionStorage for this tab.
- * TODO(p2.x): move the refresh token to an HttpOnly, Secure, SameSite cookie set by the API and
- * drop it from the body and from sessionStorage.
+ * Tokens (B-10): the access token lives in memory only. The refresh token is an httpOnly,
+ * Secure, SameSite=Lax cookie on the API host that this code never sees: only sign-in, refresh,
+ * sign-out and account closure send credentials (`credentials: "include"`), so the member stays
+ * signed in across closed tabs for up to 30 days without a visit. localStorage keeps only a
+ * "signed in on this device" flag (no token), so a visitor's page load doesn't ask the API.
  */
 import { getApiBaseUrl } from "./config";
 
@@ -77,10 +78,10 @@ export interface OtpSent {
 /** Where a code goes: a mobile number (+1 and ten digits) or an email address. */
 export type SignInContact = { phone: string } | { email: string };
 
+/** The refresh token is never in the body: it's the cookie. */
 interface SessionPair {
   access_token: string;
   access_token_expires_at: string;
-  refresh_token: string;
   refresh_token_expires_at: string;
 }
 
@@ -130,11 +131,14 @@ export type RewardsErrorCode =
   | "account_suspended"
   | "otp_delivery_unavailable"
   | "invalid_refresh_token"
+  | "refresh_in_progress"
+  | "origin_not_allowed"
   | "invalid_consumer_token"
   | "missing_consumer_token"
   | "insufficient_points"
   | "out_of_stock"
   | "per_member_limit"
+  | "daily_points_limit"
   | "size_required"
   | "item_unavailable"
   | "invalid_pickup_store"
@@ -189,11 +193,17 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   account_suspended: "This account is paused. Contact Current Guam.",
   otp_delivery_unavailable: "We couldn’t send a code right now. Try again in a little while.",
   invalid_refresh_token: "Your Rewards session ended. Sign in again.",
+  refresh_in_progress: "Your Rewards session is being renewed. Try again.",
+  origin_not_allowed: "Your Rewards session ended. Sign in again.",
   invalid_consumer_token: "Your Rewards session ended. Sign in again.",
   missing_consumer_token: "Sign in to Current Guam Rewards to continue.",
   insufficient_points: "You don’t have enough points for that yet. Your points weren’t used.",
   out_of_stock: "That one just ran out. Your points weren’t used.",
   per_member_limit: "You’ve already got the most this item allows per member.",
+  // The optional daily points limit (#122). The API's own message names the limit and what's
+  // left today (API_WORDED_CODES); this is the fallback when it doesn't send one.
+  daily_points_limit:
+    "You’ve reached today’s points limit. Your points weren’t used. You can redeem again tomorrow.",
   size_required: "Pick a size first.",
   item_unavailable: "That item isn’t available right now. Your points weren’t used.",
   invalid_pickup_store: "That store isn’t taking pickups right now. Pick another store.",
@@ -226,14 +236,35 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   unknown: "Something went wrong. Try again.",
 };
 
+/**
+ * Refusals whose API message carries details the fixed copy can't (the daily limit's "You can use
+ * up to 500 points a day. You have 100 left today."). Only these show the API's words; every other
+ * code shows ERROR_COPY.
+ */
+const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set(["daily_points_limit"]);
+const MAX_API_MESSAGE = 300;
+
 export class RewardsApiError extends Error {
   readonly code: RewardsErrorCode;
   readonly status: number;
-  constructor(code: RewardsErrorCode, status: number) {
-    super(ERROR_COPY[code]);
+  /** `apiMessage`: the API's own message, kept only for API_WORDED_CODES. */
+  constructor(code: RewardsErrorCode, status: number, apiMessage?: unknown) {
+    const worded =
+      API_WORDED_CODES.has(code) &&
+      typeof apiMessage === "string" &&
+      apiMessage.trim() !== "" &&
+      apiMessage.length <= MAX_API_MESSAGE
+        ? apiMessage.trim()
+        : null;
+    super(worded ?? ERROR_COPY[code]);
     this.code = code;
     this.status = status;
   }
+}
+
+/** What to tell the member about a refusal: the API's words for API_WORDED_CODES, else ERROR_COPY. */
+export function errorCopy(error: RewardsApiError): string {
+  return API_WORDED_CODES.has(error.code) ? error.message : ERROR_COPY[error.code];
 }
 
 const KNOWN = new Set(Object.keys(ERROR_COPY));
@@ -246,10 +277,18 @@ export function errorCodeFor(status: number, code: unknown): RewardsErrorCode {
   return "unknown";
 }
 
-const REFRESH_KEY = "cg_rewards_refresh_v1";
+/** "1" while this device has a signed-in member. Not a token: the API cookie is the session. */
+const MEMBER_HINT_KEY = "cg_rewards_member_v1";
+/** Where older builds kept the refresh token; cleared on load so none lingers. */
+const LEGACY_REFRESH_KEY = "cg_rewards_refresh_v1";
+try {
+  window.sessionStorage.removeItem(LEGACY_REFRESH_KEY);
+} catch {
+  // No storage (private mode, or no window): nothing to clear.
+}
 
 /**
- * In-memory access token; refresh token in sessionStorage (see TODO above).
+ * The in-memory access token, and the signed-in flag (see the note at the top).
  *
  * `session` identifies the signed-in session. It changes when a new session starts (`set`, on
  * sign-in) and when one ends (`clear`), never when a refresh rotates the tokens (`rotate`). A
@@ -260,42 +299,45 @@ export const tokenStore = {
   access: null as string | null,
   session: 0,
   /** A new session (sign-in). */
-  set(access: string, refresh: string) {
+  set(access: string) {
     this.session += 1;
     this.access = access;
-    this.writeRefresh(refresh);
+    this.writeHint(true);
   },
-  /** The same session with rotated tokens (refresh). */
-  rotate(access: string, refresh: string) {
+  /** The same session with a new access token (refresh; the API rotated the cookie). */
+  rotate(access: string) {
     this.access = access;
-    this.writeRefresh(refresh);
   },
-  readRefresh(): string | null {
+  /** Whether this device had a signed-in member when it last knew. */
+  hinted(): boolean {
     try {
-      return window.sessionStorage.getItem(REFRESH_KEY);
+      return window.localStorage.getItem(MEMBER_HINT_KEY) === "1";
     } catch {
-      return null;
+      return false;
     }
   },
-  writeRefresh(token: string | null) {
+  writeHint(on: boolean) {
     try {
-      if (token) window.sessionStorage.setItem(REFRESH_KEY, token);
-      else window.sessionStorage.removeItem(REFRESH_KEY);
+      if (on) window.localStorage.setItem(MEMBER_HINT_KEY, "1");
+      else window.localStorage.removeItem(MEMBER_HINT_KEY);
+      window.sessionStorage.removeItem(LEGACY_REFRESH_KEY);
     } catch {
-      // Storage can be blocked (private mode); the session then lasts until the tab closes.
+      // Storage can be blocked (private mode); the member then signs in again on the next visit.
     }
   },
   clear() {
     this.session += 1;
     this.access = null;
-    this.writeRefresh(null);
+    this.writeHint(false);
   },
 };
 
 /**
- * One token refresh at a time for the whole tab. The API rotates the refresh token on every use,
+ * One token refresh at a time for the whole tab. The API rotates the refresh cookie on every use,
  * so two overlapping refreshes (say, a claim's 401 retry and a session restore) would spend the
- * same token twice. Every caller shares the refresh already in flight.
+ * same token twice. Every caller shares the refresh already in flight. Another tab refreshing at
+ * the same moment gets a 409 refresh_in_progress from the API; this tab then waits a moment and
+ * tries once more with the cookie the other tab's refresh set.
  */
 let refreshInFlight: { session: number; run: Promise<RefreshOutcome> } | null = null;
 
@@ -306,6 +348,9 @@ let refreshInFlight: { session: number; run: Promise<RefreshOutcome> } | null = 
  */
 export type RefreshOutcome = "renewed" | "ended" | "superseded";
 
+/** How long to wait before retrying a refresh another tab was doing (409 refresh_in_progress). */
+export const REFRESH_RETRY_MS = 400;
+
 export interface RewardsApi {
   readonly available: boolean;
   signup(input: SignupInput): Promise<OtpSent>;
@@ -314,8 +359,8 @@ export interface RewardsApi {
   restore(): Promise<ConsumerSummary | null>;
   me(): Promise<ConsumerSummary>;
   /**
-   * Swaps the stored refresh token for a new access token (see RefreshOutcome). Rejects with
-   * `network` when the API can't be reached, leaving the tokens as they were.
+   * Swaps the refresh cookie for a new access token (see RefreshOutcome). Rejects with `network`
+   * when the API can't be reached, leaving the session as it was.
    */
   refresh(): Promise<RefreshOutcome>;
   signOut(): Promise<void>;
@@ -458,11 +503,16 @@ export function createRewardsApi(
 ): RewardsApi {
   const available = /^https?:\/\//i.test(baseUrl);
 
+  /**
+   * `withCookie`: send the refresh cookie (sign-in, refresh, sign-out, closure only). `signal`
+   * lets the on-load restore give up on a stalled request.
+   */
   async function call<T>(
     method: string,
     path: string,
     body?: unknown,
     auth = false,
+    withCookie = false,
     signal?: AbortSignal,
   ): Promise<T> {
     if (!available) throw new RewardsApiError("unavailable", 0);
@@ -475,7 +525,7 @@ export function createRewardsApi(
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: "omit",
+        credentials: withCookie ? "include" : "omit",
         signal,
       });
     } catch {
@@ -489,15 +539,15 @@ export function createRewardsApi(
       payload = null;
     }
     if (!response.ok) {
-      const code = (payload as { code?: unknown } | null)?.code;
-      throw new RewardsApiError(errorCodeFor(response.status, code), response.status);
+      const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
+      throw new RewardsApiError(errorCodeFor(response.status, code), response.status, message);
     }
     return payload as T;
   }
 
   /** A new session from sign-in. */
   const keep = (session: SessionPair) => {
-    tokenStore.set(session.access_token, session.refresh_token);
+    tokenStore.set(session.access_token);
   };
 
   const toSummary = (c: ConsumerSummary, balance?: unknown): ConsumerSummary => ({
@@ -526,12 +576,13 @@ export function createRewardsApi(
       "GET",
       "/me",
       undefined,
+      false,
       signal,
     );
     return toSummary(res.consumer, res.points_balance);
   }
 
-  function refresh(signal?: AbortSignal): Promise<RefreshOutcome> {
+  function refresh(): Promise<RefreshOutcome> {
     // Share a refresh only with callers in the same session: one started before a sign-out or
     // a new sign-in answers for the old session, so a caller in the new one starts its own.
     if (refreshInFlight && refreshInFlight.session === tokenStore.session) {
@@ -540,34 +591,37 @@ export function createRewardsApi(
     const flightSession = tokenStore.session;
     const run = (async (): Promise<RefreshOutcome> => {
       if (!available) return "ended";
-      const token = tokenStore.readRefresh();
-      if (!token) {
-        // No way to renew: drop any access token left in memory too.
-        tokenStore.clear();
-        return "ended";
-      }
       const session = tokenStore.session;
       // A sign-out or a new sign-in landed while this refresh was in flight: its answer is about
       // the old session, so it neither keeps nor clears anything.
       const superseded = () => tokenStore.session !== session;
-      try {
-        const res = await call<{ session: SessionPair }>(
-          "POST",
-          "/token/refresh",
-          { refresh_token: token },
-          false,
-          signal,
-        );
-        if (superseded()) return "superseded";
-        tokenStore.rotate(res.session.access_token, res.session.refresh_token);
-        return "renewed";
-      } catch (error) {
-        if (superseded()) return "superseded";
-        if (error instanceof RewardsApiError && error.status === 401) {
-          tokenStore.clear();
-          return "ended";
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const res = await call<{ session: SessionPair }>(
+            "POST",
+            "/token/refresh",
+            undefined,
+            false,
+            true,
+          );
+          if (superseded()) return "superseded";
+          tokenStore.rotate(res.session.access_token);
+          return "renewed";
+        } catch (error) {
+          if (superseded()) return "superseded";
+          if (!(error instanceof RewardsApiError)) throw error;
+          if (error.code === "refresh_in_progress" && attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_MS));
+            if (superseded()) return "superseded";
+            continue;
+          }
+          // No cookie, an ended session, another origin, or still racing: signed out here.
+          if (error.status === 401 || error.status === 403 || error.status === 409) {
+            tokenStore.clear();
+            return "ended";
+          }
+          throw error;
         }
-        throw error;
       }
     })();
     const flight = { session: flightSession, run };
@@ -592,12 +646,14 @@ export function createRewardsApi(
     method: string,
     path: string,
     body?: unknown,
+    withCookie = false,
     signal?: AbortSignal,
   ): Promise<T> {
     const session = tokenStore.session;
     const changed = () => new RewardsApiError("session_changed", 0);
     const renew = async () => {
-      const outcome = await refresh(signal);
+      // Never aborted: see restore().
+      const outcome = await refresh();
       // "ended": this session's own refresh was refused and cleared it (which also bumps the
       // session counter): that's an expired session, not someone else's sign-in.
       if (outcome === "ended") throw new RewardsApiError("invalid_consumer_token", 401);
@@ -606,13 +662,13 @@ export function createRewardsApi(
     if (!tokenStore.access) await renew();
     try {
       if (tokenStore.session !== session) throw changed();
-      return await call<T>(method, path, body, true, signal);
+      return await call<T>(method, path, body, true, withCookie, signal);
     } catch (error) {
       if (!(error instanceof RewardsApiError) || error.status !== 401) throw error;
       if (tokenStore.session !== session) throw changed();
       await renew();
       try {
-        return await call<T>(method, path, body, true, signal);
+        return await call<T>(method, path, body, true, withCookie, signal);
       } catch (retryError) {
         // A late 401 on the retry after a sign-out or new sign-in belongs to the old session.
         if (
@@ -701,7 +757,8 @@ export function createRewardsApi(
       return res?.status === "already_confirmed" ? "already_confirmed" : "sent";
     },
     async closeAccount() {
-      await authed<unknown>("DELETE", "/me");
+      // With the cookie, so the API's answer clears it.
+      await authed<unknown>("DELETE", "/me", undefined, true);
       tokenStore.clear();
     },
     signup(input) {
@@ -732,15 +789,19 @@ export function createRewardsApi(
         "POST",
         "/otp/verify",
         { ...contact, code },
+        false,
+        true,
       );
       keep(res.session);
       return toSummary(res.consumer);
     },
     async restore() {
-      if (!tokenStore.readRefresh() || !available) return null;
-      // A stalled restore gives up at the deadline (aborting its requests), so the app falls back
-      // to signed out with Sign in available instead of waiting on the member forever. The stored
-      // token is kept: a reload or the next sign-in can still use it.
+      // Only a device that had a member asks the API (a visitor's load sends nothing).
+      if (!tokenStore.hinted() || !available) return null;
+      // A stalled restore gives up at the deadline, so the app falls back to signed out with Sign
+      // in available instead of waiting forever. Only /me is aborted: the refresh is left to
+      // finish, because aborting it after the API rotated the cookie would leave this browser
+      // holding a superseded token, and the next visit would read as reuse and end the session.
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const deadline = new Promise<null>((resolve) => {
@@ -751,7 +812,7 @@ export function createRewardsApi(
       });
       const work = (async () => {
         try {
-          if ((await refresh(controller.signal)) !== "renewed") return null;
+          if ((await refresh()) !== "renewed") return null;
           return await me(controller.signal);
         } catch (error) {
           if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();
@@ -767,10 +828,10 @@ export function createRewardsApi(
     me,
     refresh,
     async signOut() {
-      const refresh = tokenStore.readRefresh();
       try {
-        if (refresh) await call<void>("DELETE", "/session", { refresh_token: refresh });
-        else if (tokenStore.access) await call<void>("DELETE", "/session", undefined, true);
+        // The cookie revokes the session on the server (and is cleared); the access token is the
+        // fallback when the cookie is gone.
+        await call<void>("DELETE", "/session", undefined, Boolean(tokenStore.access), true);
       } catch {
         // Signing out locally still works if the server call fails.
       } finally {

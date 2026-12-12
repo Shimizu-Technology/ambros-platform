@@ -277,7 +277,7 @@ describe("Scan with live claims", () => {
   it("an ended session clears the tokens, holds the code and opens Sign in", async () => {
     const clients = liveClients(async () => ({ ok: false, reason: "signed_out" }));
     const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 40 })) });
-    tokenStore.set("acc-ended", "cgr_stub_ended");
+    tokenStore.set("acc-ended");
     setPendingScanCode(CODE);
     renderApp("/scan", { clients, rewardsApi });
     const signin = await screen.findByTestId("join-signin");
@@ -287,7 +287,7 @@ describe("Scan with live claims", () => {
     expect(await screen.findByTestId("scan-held")).toBeTruthy();
     expect(peekPendingScanCode()).toBe(CODE);
     expect(tokenStore.access).toBeNull();
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(localStorage.getItem("cg_rewards_member_v1")).toBeNull();
     expect(
       within(screen.getByTestId("site-header")).getByRole("button", { name: "Join" }),
     ).toBeTruthy();
@@ -438,7 +438,7 @@ describe("Scan with live claims", () => {
     await signInThroughSheet();
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
     await waitFor(() => expect(headerPoints().textContent).toContain("0"));
-    tokenStore.set("acc-member-b", "cgr_stub_b");
+    tokenStore.set("acc-member-b");
 
     finishFirst(late);
     await new Promise((r) => setTimeout(r, 30));
@@ -594,7 +594,7 @@ describe("Scan with live claims", () => {
     );
     expect(peekPendingScanCode()).toBe(CODE);
     expect(tokenStore.access).toBeNull();
-    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
+    expect(localStorage.getItem("cg_rewards_member_v1")).toBeNull();
   });
 
   it("the demo member keeps fixture claims and points even when claims are live", async () => {

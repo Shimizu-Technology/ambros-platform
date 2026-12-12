@@ -66,6 +66,11 @@ async function stubTurnstile(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await stubPage(page);
+});
+
+/** What every page in this file starts with (beforeEach, and a second tab opened in a test). */
+async function stubPage(page: Page) {
   await stubTurnstile(page);
   await blockMedia(page);
   // Catch-all: any API call a test doesn't stub fails fast instead of waiting on DNS. Routes added
@@ -79,7 +84,7 @@ test.beforeEach(async ({ page }) => {
   await stubPromotionsFeed(page, () => [
     promotionRow(1, { title: "Synthetic Watch Party Flyaway" }),
   ]);
-});
+}
 
 test.describe("open browsing, no age gate", () => {
   for (const path of ROUTES) {
@@ -289,7 +294,6 @@ test.describe("Join (live API, stubbed)", () => {
             access_token: "synthetic-access",
             access_token_expires_at: "2099-01-01T00:00:00Z",
             expires_in: 900,
-            refresh_token: "cgr_synthetic",
             refresh_token_expires_at: "2099-01-01T00:00:00Z",
           },
           consumer: {
@@ -321,6 +325,7 @@ test.describe("Join (live API, stubbed)", () => {
   });
 
   test("joins by email: no texts box, code by email, no phone sent", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     const bodies: Record<string, unknown>[] = [];
     const sent = {
       status: "otp_sent",
@@ -349,7 +354,6 @@ test.describe("Join (live API, stubbed)", () => {
             access_token: "synthetic-access",
             access_token_expires_at: "2099-01-01T00:00:00Z",
             expires_in: 900,
-            refresh_token: "cgr_synthetic",
             refresh_token_expires_at: "2099-01-01T00:00:00Z",
           },
           consumer: {
@@ -371,6 +375,14 @@ test.describe("Join (live API, stubbed)", () => {
       .getByRole("button", { name: "Join, it’s free" })
       .click();
     await sheetSettled(page);
+    // A phone: the choice is two 44px targets and nothing scrolls sideways.
+    for (const id of ["join-method-phone", "join-method-email"]) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
     await page.getByTestId("join-method-email").click();
     await expect(page.getByTestId("join-sms-opt-in")).toHaveCount(0);
     await page.getByLabel("Email", { exact: true }).fill("member@example.test");
@@ -394,6 +406,119 @@ test.describe("Join (live API, stubbed)", () => {
     expect(bodies[0]).not.toHaveProperty("phone");
     expect(bodies[0]).not.toHaveProperty("sms_marketing_opt_in", true);
     expect(bodies[1]).toEqual({ path: "verify", email: "member@example.test", code: "135790" });
+  });
+});
+
+test.describe("staying signed in (B-10)", () => {
+  test("a new tab is still signed in, by the API cookie; after sign-out it isn't", async ({
+    page,
+  }) => {
+    const refreshes: Array<string | null> = [];
+    const session = {
+      token_type: "Bearer",
+      access_token: "synthetic-access",
+      access_token_expires_at: "2099-01-01T00:00:00Z",
+      expires_in: 900,
+      refresh_token_expires_at: "2099-01-01T00:00:00Z",
+    };
+    const consumer = {
+      public_reference: "cg_synthetic",
+      status: "active",
+      phone_masked: "•••-•••-0000",
+      age_verified: true,
+      sms_marketing_opt_in: false,
+    };
+    let signedOut = false;
+    // Page routes win over context routes (and beforeEach's catch-all is a page route), so each
+    // tab gets these after its own stubs.
+    const stubAuth = async (target: Page) => {
+      await target.route("**/api/v1/rewards/otp", (route) =>
+        route.fulfill({
+          status: 202,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "otp_sent",
+            message: "sent",
+            preview_mode: true,
+            expires_in_seconds: 600,
+          }),
+        }),
+      );
+      await target.route("**/api/v1/rewards/otp/verify", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ session, consumer, age_verified: true }),
+        }),
+      );
+      await target.route("**/api/v1/rewards/token/refresh", (route) => {
+        refreshes.push(route.request().postData());
+        return signedOut
+          ? route.fulfill({
+              status: 401,
+              contentType: "application/json",
+              body: '{"code":"invalid_refresh_token"}',
+            })
+          : route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ session }),
+            });
+      });
+      await target.route("**/api/v1/rewards/me", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ consumer, age_verified: true, points_balance: 40 }),
+        }),
+      );
+      await target.route("**/api/v1/rewards/session", (route) => {
+        signedOut = true;
+        return route.fulfill({ status: 204 });
+      });
+    };
+    await stubAuth(page);
+    const api = page.context();
+
+    await page.goto("/rewards");
+    await page.getByTestId("site-header").getByRole("button", { name: "Join" }).click();
+    await sheetSettled(page);
+    await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+    await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page.getByLabel("6-digit code").fill("246810");
+    await page.getByRole("button", { name: "Verify" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("rewards-points")).toBeVisible();
+    // No token is kept where page scripts can read it: only the signed-in flag.
+    const stored = await page.evaluate(
+      () => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }),
+    );
+    expect(stored).not.toContain("synthetic-access");
+    expect(stored).toContain('"cg_rewards_member_v1":"1"');
+
+    await page.close();
+    const second = await api.newPage();
+    await stubPage(second);
+    await stubAuth(second);
+    await second.goto("/rewards");
+    await expect(second.getByTestId("rewards-points")).toBeVisible();
+    expect(refreshes).toEqual([null]); // by cookie, never a token in the body
+
+    await second.getByTestId("site-footer").getByRole("button", { name: "Sign out" }).click();
+    await expect(
+      second.getByTestId("site-header").getByRole("button", { name: "Join" }),
+    ).toBeVisible();
+    await second.close();
+
+    const third = await api.newPage();
+    await stubPage(third);
+    await stubAuth(third);
+    await third.goto("/rewards");
+    await expect(
+      third.getByTestId("site-header").getByRole("button", { name: "Join" }),
+    ).toBeVisible();
+    expect(refreshes).toEqual([null]); // a signed-out device doesn't ask
   });
 });
 

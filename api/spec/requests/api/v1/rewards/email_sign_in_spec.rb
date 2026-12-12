@@ -254,7 +254,7 @@ RSpec.describe "Rewards email sign-in", type: :request do
     it "compares codes in constant time" do
       active_email_member!
       request_email_code
-      expect(ActiveSupport::SecurityUtils).to receive(:secure_compare).and_call_original
+      expect(ActiveSupport::SecurityUtils).to receive(:secure_compare).at_least(:once).and_call_original
 
       verify_email(last_email_code)
       expect(response).to have_http_status(:ok)

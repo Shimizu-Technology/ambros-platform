@@ -31,7 +31,8 @@ const LOADS = parseLoads(process.argv[2]);
 const LIMIT = 0.1;
 const MOCK_PORT = Number(process.env.LH_MOCK_PORT || 6402);
 const PORT = Number(process.env.LH_CURRENT_PORT || 6411);
-const REFRESH_KEY = "cg_rewards_refresh_v1";
+// The app's "signed in on this device" flag; the session itself is the API's httpOnly cookie.
+const MEMBER_KEY = "cg_rewards_member_v1";
 // Same resolution as run.ts, so an absolute or relative LH_OUT finds the same certificate.
 const dir = path.join(
   path.resolve(process.cwd(), process.env.LH_OUT || "lighthouse-results"),
@@ -133,7 +134,7 @@ async function main() {
         }
         await page.addInitScript(
           ({ member, key }) => {
-            if (member) window.sessionStorage.setItem(key, "cgr_synthetic");
+            if (member) window.localStorage.setItem(key, "1");
             // Did the Drop ever show its hero placeholder? (The slow-feed cases must.)
             const seen = window as unknown as { __sawPlaceholder: boolean };
             seen.__sawPlaceholder = false;
@@ -175,7 +176,7 @@ async function main() {
               }
             }).observe({ type: "layout-shift", buffered: true });
           },
-          { member: c.member, key: REFRESH_KEY },
+          { member: c.member, key: MEMBER_KEY },
         );
         await page.goto(`http://127.0.0.1:${PORT}${c.route}`, { waitUntil: "networkidle" });
         await page.waitForTimeout(1500);
