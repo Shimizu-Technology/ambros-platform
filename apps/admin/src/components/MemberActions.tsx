@@ -18,7 +18,7 @@ import {
 /**
  * Members (slice M2): what staff can change about the member on screen. Each action has its own
  * permission (current.member_points, current.member_accounts) and a confirm step. The server has
- * the real rules: never below zero, at most 500 points a time unless you're an Owner, one change
+ * the real rules: never below zero, at most 250 points a time unless you're an Owner, one change
  * per dialog however many taps.
  */
 export const ADJUSTMENT_REASONS: { value: MemberAdjustmentReason; label: string }[] = [
@@ -29,7 +29,7 @@ export const ADJUSTMENT_REASONS: { value: MemberAdjustmentReason; label: string 
   { value: "other", label: "Other" },
 ];
 
-export const NON_OWNER_POINT_LIMIT = 500;
+export const NON_OWNER_POINT_LIMIT = 250;
 
 type Direction = "add" | "take";
 type Open = "points" | "pause" | "unpause" | "close" | null;

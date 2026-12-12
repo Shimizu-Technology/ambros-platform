@@ -2,7 +2,7 @@ require "rails_helper"
 
 # Slice M2: staff change one member after an exact lookup. Points adjustments (current.member_points),
 # pause / unpause / close (current.member_accounts), each on top of current.members. Points never go
-# below zero, non-Owners move at most 500 a time, a request key stops a double tap, a paused
+# below zero, non-Owners move at most 250 a time, a request key stops a double tap, a paused
 # member can't sign in, and every change is in the activity log.
 RSpec.describe "Admin member actions", type: :request do
   let!(:store) { shop_store!(slug: "spec-member-actions-store") }
@@ -109,16 +109,16 @@ RSpec.describe "Admin member actions", type: :request do
       expect(balance_of(member)).to eq(0)
     end
 
-    it "caps a non-Owner at 500 either way; an Owner may go further" do
-      adjust(points_staff, points: 501)
+    it "caps a non-Owner at 250 either way; an Owner may go further" do
+      adjust(points_staff, points: 251)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("over_limit")
-      adjust(points_staff, points: 500)
+      adjust(points_staff, points: 250)
       expect(response).to have_http_status(:ok)
 
       adjust(owner, points: 2_000, reason: "goodwill")
       expect(response).to have_http_status(:ok)
-      expect(balance_of(member)).to eq(2_600)
+      expect(balance_of(member)).to eq(2_350)
       adjust(owner, points: 100_001, reason: "goodwill")
       expect(response.parsed_body["code"]).to eq("owner_over_limit")
     end
