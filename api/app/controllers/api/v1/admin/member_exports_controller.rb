@@ -116,7 +116,7 @@ module Api
 
         def yes_no(value) = value ? "Yes" : "No"
 
-        # "(671) 555-0123" for a US or Guam number. A cell starting with "+" would be read as a
+        # "(671) 123-4567" style for a US or Guam number. A cell starting with "+" would be read as a
         # formula (and get SpreadsheetCsv's apostrophe), so only other countries keep their "+".
         def whole_phone(phone_e164)
           digits = phone_e164.to_s.delete_prefix("+1")

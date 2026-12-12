@@ -181,11 +181,11 @@ RSpec.describe StaffAbility, "configurable roles" do
       expect(roles["owner"][:permissions]).to eq({})
       expect(roles["ambros-site-editor"][:permissions]).not_to have_key("ambros.branches")
       expect(roles["ambros-site-editor"][:permissions]).to include("ambros.homepage" => "manage", "media.assets" => "manage")
-      # Every Current Guam permission except the Members ones (slices M1 and M2) and member email
-      # campaigns (slice N4), which are sensitive and given to people one at a time through a role
-      # an Owner picks.
+      # Every Current Guam permission except the Members ones (slices M1 and M2), member email
+      # campaigns (slice N4) and the member list download (slice TB-dash), which are sensitive and
+      # given to people one at a time through a role an Owner picks.
       members_keys = %w[current.members current.member_points current.member_accounts current.campaigns
-                        current.campaign_approvals]
+                        current.campaign_approvals current.member_export]
       expect(roles["current-guam-marketing"][:permissions].keys)
         .to contain_exactly(*(StaffPermissionCatalog.all.select { |p| p.area == "current" }.map(&:key) - members_keys),
                             "media.assets", "media.rights")
