@@ -91,10 +91,15 @@ try {
   })) {
     failures.push(`self-check: demo-content build lacks "${m}", so its absence proves nothing`);
   }
-  if (demoWordCopy(outDir).length === 0) {
+  const demoCopy = demoWordCopy(outDir);
+  if (demoCopy.length === 0) {
     failures.push(
       'self-check: the "demo"/"sample" copy scan finds nothing in a demo-content build',
     );
+  }
+  // The demo strip's and Member view's single-word "Demo" labels must count too.
+  if (!demoCopy.includes("Demo")) {
+    failures.push('self-check: the scan misses the demo build\'s single-word "Demo" label');
   }
 
   // Fail closed: demo content never builds into production, and a typo never builds at all.

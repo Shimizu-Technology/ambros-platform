@@ -69,36 +69,74 @@ export const DEMO_WORD_ALLOWED = [
 
 const DEMO_WORD = /(?<![-\w])(demo|sample)(?![-\w])/i;
 
+/** Props whose string value is rendered: text, or read out by a screen reader. */
+const RENDERED_PROPS = new Set(["children", "aria-label", "title", "placeholder", "alt"]);
+/** Wrappers a rendered string can sit in on its way to a prop: `children: c ? "A" : "B"`, `[...]`. */
+const PASS_THROUGH = new Set(["ConditionalExpression", "LogicalExpression", "ArrayExpression"]);
+
+const propName = (key) => (key.type === "Identifier" ? key.name : String(key.value));
+
+/** True when the string at the end of `path` (its ancestors, nearest last) is rendered. */
+function isRendered(path, node) {
+  let child = node;
+  for (let i = path.length - 1; i >= 0; i -= 1) {
+    const parent = path[i];
+    if (parent.type === "TemplateLiteral") return true;
+    if (parent.type === "Property") {
+      return parent.value === child && RENDERED_PROPS.has(propName(parent.key));
+    }
+    // A comparison operand, a switch case or a conditional's test is a discriminator.
+    if (parent.type === "ConditionalExpression" && parent.test === child) return false;
+    if (!PASS_THROUGH.has(parent.type)) return false;
+    child = parent;
+  }
+  return false;
+}
+
 /**
- * Every string a script can show: string literals and template-literal text, found by parsing
- * with acorn (a regex over the source would let a quote inside a regex literal such as /"/g hide
- * the strings after it). Throws when the script doesn't parse, so the check fails closed.
+ * Every string a script can show, with whether it sits in a rendered position: string literals
+ * and template-literal text, found by parsing with acorn (a regex over the source would let a
+ * quote inside a regex literal such as /"/g hide the strings after it). Throws when the script
+ * doesn't parse, so the check fails closed.
  */
 export function stringsInScript(code) {
   const found = [];
+  const path = [];
   const visit = (node) => {
     if (!node || typeof node.type !== "string") return;
-    if (node.type === "Literal" && typeof node.value === "string") found.push(node.value);
-    else if (node.type === "TemplateElement") found.push(node.value.cooked ?? node.value.raw);
+    if (node.type === "Literal" && typeof node.value === "string") {
+      found.push({ value: node.value, rendered: isRendered(path, node) });
+    } else if (node.type === "TemplateElement") {
+      found.push({ value: node.value.cooked ?? node.value.raw, rendered: true });
+    }
+    path.push(node);
     for (const key of Object.keys(node)) {
       const child = node[key];
       if (Array.isArray(child)) child.forEach(visit);
       else if (child && typeof child === "object") visit(child);
     }
+    path.pop();
   };
   visit(parse(code, { ecmaVersion: "latest", sourceType: "module" }));
   return found;
 }
 
 /**
- * The strings in `code` that say "demo" or "sample" as a word, in prose (with a space, so
- * `kind:"demo"` doesn't count; a hyphenated class name such as "demo-note pad" doesn't either),
- * minus the allowed ones.
+ * The strings in `code` that say "demo" or "sample", minus the allowed ones: as a word in prose
+ * (with a space, so `kind:"demo"` doesn't count; a hyphenated class name such as "demo-note pad"
+ * doesn't either), or as a rendered label that starts with it ("Demo", "Sample:" as a JSX child,
+ * aria-label, title, placeholder, alt or template text). Discriminators such as kind:"demo",
+ * x==="demo" or case "demo" aren't rendered positions.
  */
 export function demoWordStrings(code) {
-  return stringsInScript(code).filter(
-    (s) => DEMO_WORD.test(s) && /\s/.test(s) && !DEMO_WORD_ALLOWED.some((a) => s.includes(a)),
-  );
+  return stringsInScript(code)
+    .filter(
+      ({ value, rendered }) =>
+        DEMO_WORD.test(value) &&
+        (/\s/.test(value) || (rendered && /^\s*(demo|sample)\b/i.test(value))) &&
+        !DEMO_WORD_ALLOWED.some((a) => value.includes(a)),
+    )
+    .map(({ value }) => value);
 }
 
 /** `demoWordStrings` over every script of a build. */
@@ -125,6 +163,18 @@ export function demoWordSelfTest() {
     ['const t=`Winners are drawn ${d}${c?" (demo date)":""}.`;', [" (demo date)"]],
     ['const s={kind:"demo",className:"demo-note pad"};', []],
     ['const e="This preview only accepts the reserved demo numbers. Use one.";', []],
+    // Single-word rendered labels count; the same word as a discriminator doesn't.
+    ['jsx("span",{children:"Demo"});', ["Demo"]],
+    ['jsx("b",{children:"Sample"});', ["Sample"]],
+    ['jsxs("p",{children:["Demo",x]});', ["Demo"]],
+    ['jsx("p",{children:c?"Sample":"Offer"});', ["Sample"]],
+    ['jsx("i",{"aria-label":"Demo"});', ["Demo"]],
+    ["const t=`Demo`;", ["Demo"]],
+    ['const s={kind:"demo",type:"sample",source:"demo",mode:"demo"};', []],
+    ['if(x==="demo"||y!=="sample"){}', []],
+    ['switch(x){case "demo":break}', []],
+    ['const v=x==="demo"?"a":"b";', []],
+    ['jsx("span",{children:"Offer"});', []],
   ];
   const failures = [];
   for (const [code, expected] of cases) {
