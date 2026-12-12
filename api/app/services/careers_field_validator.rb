@@ -142,7 +142,7 @@ class CareersFieldValidator
       /\bmilitary\s+reserves?\b/i,
       /\bserved\s+in\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|reserves?)\b/i,
       # "Have you served?" asks about military service unless it's plainly about serving customers.
-      /\bhave\s+you\s+(?:ever\s+)?served\b(?!\s+(?:time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i
+      /\bhave\s+you\s+(?:ever\s+)?served\b(?!\s+(?:(?:any\s+)?time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i
     ],
     # 22 GCA §6102: no criminal-history question (or police or court clearance) before a conditional
     # job offer, and never about arrests or sealed or dismissed cases (LC-17).
@@ -171,7 +171,14 @@ class CareersFieldValidator
       /\bprobation\b(?!\s+period)/i,
       /\bparole\b/i,
       /\bdui\b/i,
-      /\bdwi\b/i
+      /\bdwi\b/i,
+      # "Served time" means a jail or prison sentence, not military service or time in a job.
+      /\bserved\s+(?:any\s+)?time\b/i,
+      /\bsentenc(?:ed|ing)\b/i,
+      # A warrant for someone's arrest or a search; "warrants a raise" is left alone.
+      /\b(?:outstanding|arrest|bench|active|open|pending|search)\s+warrants?\b/i,
+      /\b(?:any|a)\s+warrants?\s+(?:out\b|for\b|against\b|issued\b)/i,
+      /\bwarrants?\s+(?:out\s+)?(?:for|against)\s+(?:you|your)\b/i
     ],
     # 22 GCA §5201(h): credit history only where it's substantially related to the job, with
     # disclosure and written consent first (LC-17).
@@ -192,16 +199,12 @@ class CareersFieldValidator
       /\bpass\s*words?\b/i,
       /\bpass\s*codes?\b/i,
       /\bpass\s*phrases?\b/i,
-      /\buser\s*names?\b/i,
       /\blog\s*ins?\b/i,
-      /\bsign\s*in\s+(?:details|info|information)\b/i,
+      /\bsign\s*ins?\b(?!\s+sheets?\b)/i,
       /\bcredentials\b/i,
-      /\b(?:facebook|fb|instagram|insta|ig|tik\s*tok|twitter|snap\s*chat|linked\s*in|threads|youtube|whats\s*app|social\s+media|social\s+network(?:ing)?)\s+(?:handles?|accounts?|profiles?|pages?|names?|ids?|links?|urls?)\b/i,
-      /\b(?:handles?|accounts?|profiles?|pages?|names?|ids?|links?|urls?)\s+(?:on|for|of)\s+(?:facebook|fb|instagram|insta|ig|tik\s*tok|twitter|x|snap\s*chat|linked\s*in|threads|youtube|whats\s*app|social\s+media)\b/i,
-      /\byour\s+(?:own\s+|personal\s+)?(?:facebook|instagram|insta|tik\s*tok|twitter|snap\s*chat|linked\s*in|youtube|social\s+media)\b/i,
-      /\bx\s+(?:handles?|accounts?|profiles?|usernames?)\b/i,
-      /\bpersonal\s+e\s*mail\s+(?:accounts?|logins?|passwords?)\b/i,
-      /\be\s*mail\s+(?:accounts?\s+)?passwords?\b/i
+      /\baccount\s+access\b/i,
+      /\baccess\s+to\s+your\s+(?:own\s+|personal\s+)?(?:e\s*mail|facebook|instagram|tik\s*tok|twitter|snap\s*chat|linked\s*in|social\s+media)/i,
+      /\b(?:user\s*names?|handles?)\s+and\s+pass\s*words?\b/i
     ]
   }.freeze
 
@@ -311,8 +314,7 @@ class CareersFieldValidator
     "account_credentials" => [
       /password/,
       /passcode/,
-      /username/,
-      /(?:facebook|instagram|tiktok|twitter|snapchat|linkedin)(?:handle|account|profile|username|login)/
+      /(?:facebook|instagram|tiktok|twitter|snapchat|linkedin|socialmedia|email)login/
     ]
   }.freeze
 
@@ -346,12 +348,9 @@ class CareersFieldValidator
     "credit_check" => "credit_history",
     "credit_history" => "credit_history",
     "credit_report" => "credit_history",
-    "social_media" => "account_credentials",
     "social_media_login" => "account_credentials",
-    "social_media_account" => "account_credentials",
     "account_login" => "account_credentials",
-    "password" => "account_credentials",
-    "username" => "account_credentials"
+    "password" => "account_credentials"
   }.freeze
 
   # Categories that come straight from a Guam statute get its own sentence, in place of the
@@ -359,7 +358,8 @@ class CareersFieldValidator
   LEGAL_REFUSALS = {
     "criminal_history" => "Guam law (22 GCA §6102) doesn't allow criminal-history questions before a conditional job offer.",
     "credit_history" => "Guam law (22 GCA §5201(h)) limits credit checks to certain jobs, with written consent. Ask HR.",
-    "account_credentials" => "Guam law (22 GCA §3501) doesn't allow asking for account logins."
+    "account_credentials" => "Guam law (22 GCA §3501) doesn't allow asking for a social media or personal email password or login. " \
+                             "Asking for a public profile link or handle is fine."
   }.freeze
 
   # A question with no key gets one made from its words (slice C1-HR): staff never type keys.
@@ -537,23 +537,35 @@ class CareersFieldValidator
     return [] unless fields.is_a?(Array)
 
     fields.each_with_index.filter_map do |field, index|
-      next unless field.is_a?(Hash)
+      category = flagged_category(field)
+      next unless category
 
       stringified = field.transform_keys(&:to_s)
       label = stringified["label"].to_s.strip
-      field_type = stringified["field_type"].to_s.strip
-      category = DENIED_FIELD_TYPES[field_type.downcase] || detect_prohibited_category(
-        key: stringified["key"].to_s.strip,
-        label: label,
-        field_type: field_type,
-        help_text: stringified["help_text"].to_s.strip,
-        section: stringified["section"].to_s.strip,
-        options: stringified["options"]
-      )
-      next unless category
-
       { key: stringified["key"].to_s, label: label, reason: refusal_message(question_subject(label, index), category) }
     end
+  end
+
+  # The questions applicants may see: a flagged one (above) is left out of the apply page, the
+  # printable application and the answers checked at submit, until staff change it.
+  def self.servable(fields)
+    Array(fields).reject { |field| flagged_category(field) }
+  end
+
+  # The refused category of one stored question, or nil.
+  def self.flagged_category(field)
+    return nil unless field.is_a?(Hash)
+
+    stringified = field.transform_keys(&:to_s)
+    field_type = stringified["field_type"].to_s.strip
+    DENIED_FIELD_TYPES[field_type.downcase] || detect_prohibited_category(
+      key: stringified["key"].to_s.strip,
+      label: stringified["label"].to_s.strip,
+      field_type: field_type,
+      help_text: stringified["help_text"].to_s.strip,
+      section: stringified["section"].to_s.strip,
+      options: stringified["options"]
+    )
   end
 
   QUESTION_ATTRIBUTES = %i[fields_json custom_fields_json].freeze

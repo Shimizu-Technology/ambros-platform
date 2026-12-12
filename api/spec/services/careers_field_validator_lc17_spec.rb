@@ -1,7 +1,7 @@
 require "rails_helper"
 
 # LC-17: the application form builder refuses criminal-history (22 GCA §6102), credit-history
-# (§5201(h)), account-login (§3501) and military or veteran status (§5201(a), (c)) questions, by
+# (§5201(h)), social media or email login and password (§3501) and military or veteran status (§5201(a), (c)) questions, by
 # kind of answer and by words, however they're phrased. Questions saved before these rules are
 # flagged for staff, never changed for them.
 RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :request do
@@ -30,6 +30,14 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
     "Have you ever pleaded guilty or no contest?",
     "Any DUI in the last 5 years?",
     "Have you been charged with any offense?",
+    "Have you ever served time?",
+    "Have you served any time?",
+    "Have you ever been sentenced?",
+    "Sentencing date, if any",
+    "Do you have any outstanding warrants?",
+    "Is there a warrant out for your arrest?",
+    "Have you been the subject of a search warrant?",
+    "Any bench warrants?",
     "C-r-i-m-i-n-a-l history",
     "crimin­al history",
     "ＣＲＩＭＩＮＡＬ history",
@@ -47,17 +55,26 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
   ].freeze
 
   ACCOUNTS = [
+    "What is your Facebook password?",
+    "Please share your social media login",
+    "Log in with your Instagram so we can check it",
+    "Password for your personal email",
+    "Your Gmail login details",
+    "pass word",
+    "Instagram username and password",
+    "Give us access to your Facebook account",
+    "Social media credentials",
+    "facebooklogin"
+  ].freeze
+
+  # Public profile links and handles are normal and lawful (§3501 is about account access).
+  PROFILES = [
+    "Link to your LinkedIn profile",
     "What is your Instagram handle?",
     "Facebook username",
-    "Please share your social media login",
-    "Your TikTok account",
-    "Password for your personal email",
-    "Handle on X",
     "X handle",
-    "Link to your LinkedIn profile",
-    "Social media account (we'll review it)",
-    "pass word",
-    "User name for Snapchat"
+    "Your TikTok account",
+    "Portfolio or social media link (optional)"
   ].freeze
 
   MILITARY = [
@@ -87,10 +104,31 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
     end
   end
 
-  it "refuses every account-login phrasing with the §3501 sentence" do
+  it "refuses every social media or email login and password phrasing with the §3501 sentence" do
     ACCOUNTS.each do |label|
-      expect(errors_for(label, field_type: "text").join).to include("Guam law (22 GCA §3501) doesn't allow asking for account logins."),
-                                                             "expected #{label.inspect} to be refused"
+      expect(errors_for(label, field_type: "text").join).to include(
+        "Guam law (22 GCA §3501) doesn't allow asking for a social media or personal email password or login. " \
+        "Asking for a public profile link or handle is fine."
+      ), "expected #{label.inspect} to be refused"
+    end
+  end
+
+  it "allows public profile links and handles" do
+    PROFILES.each do |label|
+      expect(errors_for(label, field_type: "text")).to eq([]), "expected #{label.inspect} to be allowed"
+    end
+  end
+
+  it "keeps military service and ordinary uses of the same words apart from criminal history" do
+    expect(CareersFieldValidator.detect_prohibited_category(key: "", label: "Have you served in the military?")).to eq("protected_class")
+    expect(CareersFieldValidator.detect_prohibited_category(key: "", label: "Have you ever served time?")).to eq("criminal_history")
+    [
+      "Time served as a manager (years)",
+      "Does your experience warrant a higher starting rate?",
+      "Describe your best shift in one sentence",
+      "Do you have a warranty claims background?"
+    ].each do |label|
+      expect(errors_for(label, field_type: "text")).to eq([]), "expected #{label.inspect} to be allowed"
     end
   end
 
@@ -103,7 +141,7 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
   it "looks in the help text, the section, the choices and the key too" do
     expect(errors_for("Anything else?", field_type: "text", help_text: "Include any arrests.").join).to include("§6102")
     expect(errors_for("Pick one", field_type: "select", options: [ "No record", "Felony" ]).join).to include("§6102")
-    expect(errors_for("Tell us more", field_type: "text", key: "instagram_username").join).to include("§3501")
+    expect(errors_for("Tell us more", field_type: "text", key: "instagram_password").join).to include("§3501")
   end
 
   it "refuses the not-allowed kinds of answer by name, with the law's sentence, whatever the words" do
@@ -184,6 +222,40 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
       expect(form.update(fields_json: [ ok_question ])).to be(true)
       expect(form.reload.flagged_questions).to eq([])
       expect(job.update(status: "open")).to be(true)
+    end
+
+    it "never asks a flagged question: the apply page, the submit check and the printable form leave it out" do
+      required_old = old_question.merge("required" => true)
+      form = ApplicationFormTemplate.create!(name: "Synthetic Open Form", fields_json: [ ok_question ], active: true)
+      job = JobPosting.create!(branch: branch, title: "Synthetic Open Job", employment_type: "full_time", summary: "S.",
+                               status: "open", application_form_template: form)
+      # Saved before LC-17, on a job that's already open.
+      form.update_columns(fields_json: [ ok_question, required_old ])
+      job.update_columns(custom_fields_json: [ { "key" => "job_pw", "label" => "Your Facebook password", "field_type" => "text", "required" => true } ])
+
+      get "/api/v1/public/jobs/#{job.slug}"
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("job", "effective_fields").map { |f| f["key"] }).to eq([ "weekend" ])
+
+      allow(PlatformMode).to receive(:current).and_return("preview")
+      post "/api/v1/public/jobs/#{job.slug}/applications", as: :json, params: {
+        applicant_full_name: "Synthetic Applicant", applicant_email: "lc17-apply@example.test",
+        applicant_phone: "+1 (671) 000-0170", consent_attested: true, answers: { weekend: "yes" }
+      }
+      expect(response).to have_http_status(:created)
+      application = JobApplication.find_by!(public_reference: response.parsed_body.dig("application", "public_reference"))
+      expect(application.answers_json.map { |a| a["key"] }).to eq([ "weekend" ])
+
+      get "/api/v1/public/jobs/#{job.slug}/application.pdf"
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Can you work weekends?")
+      expect(response.body).not_to include("convicted", "Facebook password")
+
+      # The admin still sees both, flagged, and the stored questions are untouched.
+      get "/api/v1/admin/job_postings", headers: staff_headers(owner)
+      flags = response.parsed_body["job_postings"].find { |j| j["id"] == job.id }["flagged_questions"]
+      expect(flags.map { |q| q["key"] }).to contain_exactly("convictions", "job_pw")
+      expect(form.reload.fields_json).to eq([ ok_question, required_old ])
     end
 
     it "refuses switching a flagged form back on" do

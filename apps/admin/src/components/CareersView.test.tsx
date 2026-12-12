@@ -1709,7 +1709,10 @@ describe("Legal rules on careers (LC-16, LC-17)", () => {
     });
     render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="templates" />);
     const notice = await screen.findByTestId("template-flagged-1");
-    expect(notice.textContent).toContain("This form asks a question Guam law doesn't allow.");
+    expect(notice.textContent).toContain("This form has a question Guam law doesn't allow.");
+    expect(notice.textContent).toContain(
+      "This question isn't shown to applicants until you change it.",
+    );
     expect(notice.textContent).toContain("22 GCA §6102");
     expect(screen.getByText("Question to fix")).toBeTruthy();
     expect(api.updateApplicationFormTemplate).not.toHaveBeenCalled();

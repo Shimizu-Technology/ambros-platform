@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { CareersPage } from "./CareersPage";
 import { JobApplyPage } from "./JobApplyPage";
+import { PrivacyPage } from "./PrivacyPage";
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
 import type { PublicJobDetail } from "../lib/careers";
 
@@ -91,5 +92,18 @@ describe("Careers equal opportunity statement (LC-18)", () => {
     expect(DEFAULT_SITE_SETTINGS.eeo_statement).toContain(
       "honorably discharged veteran or military status",
     );
+  });
+
+  it("states the real applicant retention rule on the Privacy page (LC-16)", () => {
+    render(
+      <MemoryRouter initialEntries={["/privacy"]}>
+        <PrivacyPage siteSettings={SETTINGS} />
+      </MemoryRouter>,
+    );
+    const card = screen.getByTestId("privacy-applicant-retention").textContent ?? "";
+    expect(card).toContain("12 months after our hiring decision");
+    expect(card).toContain("if the job posting closes before then, for 12 months after it closes");
+    expect(card).toContain("longer only while a legal hold requires it");
+    expect(document.body.textContent).not.toMatch(/at least 12 months/i);
   });
 });

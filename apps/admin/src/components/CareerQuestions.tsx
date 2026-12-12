@@ -29,8 +29,10 @@ export function FlaggedQuestionsNotice({
   return (
     <InlineStatus tone="warning" data-testid={testId}>
       <p className="font-semibold">
-        {what} asks {one ? "a question" : `${flagged.length} questions`} Guam law doesn't allow.
-        Change or remove {one ? "it" : "them"} before more people apply.
+        {what} has {one ? "a question" : `${flagged.length} questions`} Guam law doesn't allow.{" "}
+        {one
+          ? "This question isn't shown to applicants until you change it."
+          : "These questions aren't shown to applicants until you change them."}
       </p>
       <ul className="mt-1 list-disc space-y-1 pl-5">
         {flagged.map((question) => (

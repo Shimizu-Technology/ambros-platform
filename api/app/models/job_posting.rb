@@ -62,6 +62,7 @@ class JobPosting < ApplicationRecord
     true
   end
 
+  # The questions an applicant answers, online, on paper or on the printable form.
   def effective_fields
     template_fields =
       if application_form_template&.active?
@@ -70,7 +71,9 @@ class JobPosting < ApplicationRecord
         []
       end
 
-    template_fields + Array(custom_fields_json)
+    # A question today's rules refuse (LC-17) is never asked, even on a job that's already open: it
+    # stays saved and flagged on the admin screens until staff change it.
+    CareersFieldValidator.servable(template_fields + Array(custom_fields_json))
   end
 
   # A short fingerprint of the questions an applicant answers (each key, kind of answer, choices
