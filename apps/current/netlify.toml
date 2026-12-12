@@ -1,6 +1,7 @@
 [build]
   base = "."
   command = "pnpm --filter @ambros/current... build"
+  ignore = "bash scripts/netlify-ignore.sh apps/current packages/current-cards packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
   publish = "apps/current/dist"
 
 [build.environment]
