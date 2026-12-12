@@ -73,6 +73,32 @@ export function gapVerdict(gaps: Gaps, measured: Measured[], fullRun: boolean): 
   return { failures, warnings };
 }
 
+/**
+ * Shape errors in a gaps object read from a file: every entry needs a floor that is a number
+ * from 0 to 100 and a non-empty `why`. `where` names the copy (head file or base commit).
+ */
+export function invalidGaps(gaps: unknown, where: string): string[] {
+  if (!gaps || typeof gaps !== "object" || Array.isArray(gaps)) {
+    return [`${where}: "gaps" must be an object`];
+  }
+  const errors: string[] = [];
+  for (const [key, entry] of Object.entries(gaps as Record<string, unknown>)) {
+    const gap = entry as Partial<KnownGap> | null;
+    if (!gap || typeof gap !== "object" || Array.isArray(gap)) {
+      errors.push(`${where}: "${key}" must be an object`);
+      continue;
+    }
+    const floor = gap.performance;
+    if (typeof floor !== "number" || !Number.isFinite(floor) || floor < 0 || floor > 100) {
+      errors.push(`${where}: "${key}" performance must be a number from 0 to 100`);
+    }
+    if (typeof gap.why !== "string" || !gap.why.trim()) {
+      errors.push(`${where}: "${key}" needs a non-empty why`);
+    }
+  }
+  return errors;
+}
+
 /** Changes the head copy makes against the base branch's copy that would loosen the gate. */
 export function baseProblems(base: Gaps | null, head: Gaps): string[] {
   if (!base) return [];
@@ -140,6 +166,19 @@ export function selfCheck(): string[] {
   expectProblems("base: lowered", baseProblems({ [k]: gap(90) }, { [k]: gap(89) }), 1);
   expectProblems("base: added", baseProblems({ [k]: gap(90) }, { [k]: gap(90), y: gap(91) }), 1);
   expectProblems("base: no base file", baseProblems(null, { y: gap(91) }), 0);
+  expectProblems("shape: valid", invalidGaps({ [k]: gap(90) }, "t"), 0);
+  expectProblems("shape: not an object", invalidGaps([], "t"), 1);
+  expectProblems("shape: entry not an object", invalidGaps({ [k]: 90 }, "t"), 1);
+  expectProblems(
+    "shape: floor a string",
+    invalidGaps({ [k]: { performance: "90", why: "x" } }, "t"),
+    1,
+  );
+  expectProblems("shape: floor over 100", invalidGaps({ [k]: gap(101) }, "t"), 1);
+  expectProblems("shape: floor under 0", invalidGaps({ [k]: gap(-1) }, "t"), 1);
+  expectProblems("shape: floor NaN", invalidGaps({ [k]: gap(Number.NaN) }, "t"), 1);
+  expectProblems("shape: why missing", invalidGaps({ [k]: { performance: 90 } }, "t"), 1);
+  expectProblems("shape: why blank", invalidGaps({ [k]: gap(90, "  ") }, "t"), 1);
   const samples = (value: string | undefined) => {
     try {
       return parseSamples(value);

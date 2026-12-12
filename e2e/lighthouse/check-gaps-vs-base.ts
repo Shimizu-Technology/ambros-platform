@@ -1,14 +1,15 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { baseProblems, selfCheck, type Gaps } from "./gaps.ts";
+import { baseProblems, invalidGaps, selfCheck, type Gaps } from "./gaps.ts";
 
 // CI (pull requests): known-gaps.json may only ratchet up against the PR's base commit. A PR can't
 // add a gap or lower a floor in the same change that slows a page down.
 // Usage: node --experimental-strip-types e2e/lighthouse/check-gaps-vs-base.ts <base ref>
 //
-// Fails closed: a base ref that doesn't resolve, a base copy that can't be read, or JSON that
-// doesn't parse is an error, never "no file". Only a file that is truly absent at a valid base
+// Fails closed: a base ref that doesn't resolve, a base copy that can't be read, JSON that
+// doesn't parse, or an entry without a 0-100 floor and a why (base or head) is an error, never
+// "no file". Only a file that is truly absent at a valid base
 // commit (the PR that adds it) is skipped.
 
 const FILE = "e2e/lighthouse/known-gaps.json";
@@ -16,11 +17,11 @@ const baseRef = process.argv[2] || "origin/main";
 
 const git = (args: string[]) => execFileSync("git", args, { encoding: "utf8", stdio: "pipe" });
 
+/** Parses a gaps file and checks every entry's shape; any problem throws. */
 function parseGaps(text: string, where: string): Gaps {
   const gaps = (JSON.parse(text) as { gaps?: unknown }).gaps;
-  if (!gaps || typeof gaps !== "object" || Array.isArray(gaps)) {
-    throw new Error(`${where} has no "gaps" object`);
-  }
+  const errors = invalidGaps(gaps, where);
+  if (errors.length) throw new Error(errors.join("\n- "));
   return gaps as Gaps;
 }
 

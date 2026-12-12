@@ -45,31 +45,34 @@ const tls = {
 const PHONE = { width: 412, height: 823 };
 const DESKTOP = { width: 1350, height: 940 };
 /**
- * `promotions` overrides the feed (served late, so the Drop shows its placeholder first):
- * "empty" answers no promotions, "error" a 500. Both end on "Next drop soon".
+ * `slowPromotions` holds the promotions feed back 400 ms, so the Drop paints its hero
+ * placeholder first and then swaps in the hero: the path of the whole-page shift fixed in p3.02.
+ * Preview builds always add the demo drops (src/data/promotions.ts) and turn a failed feed into
+ * an empty one, so these runs end on the demo hero; the "Next drop soon" empty state isn't
+ * reached here and isn't covered by this check.
  */
 type Case = {
   name: string;
   route: string;
   member: boolean;
   viewport: { width: number; height: number };
-  promotions?: "empty" | "error";
+  slowPromotions?: boolean;
 };
 const CASES: Case[] = [
   { name: "Drop, member, phone", route: "/", member: true, viewport: PHONE },
   {
-    name: "Drop, promotions empty (late), phone",
+    name: "Drop, slow promotions feed, phone",
     route: "/",
     member: false,
     viewport: PHONE,
-    promotions: "empty",
+    slowPromotions: true,
   },
   {
-    name: "Drop, promotions error (late), desktop",
+    name: "Drop, slow promotions feed, desktop",
     route: "/",
-    member: false,
+    member: true,
     viewport: DESKTOP,
-    promotions: "error",
+    slowPromotions: true,
   },
   { name: "Drop, member, desktop", route: "/", member: true, viewport: DESKTOP },
   { name: "Drop, cold, phone", route: "/", member: false, viewport: PHONE },
@@ -119,22 +122,23 @@ async function main() {
       for (let i = 0; i < LOADS; i += 1) {
         const context = await browser.newContext({ viewport: c.viewport });
         const page = await context.newPage();
-        if (c.promotions) {
-          const kind = c.promotions;
+        if (c.slowPromotions) {
           await page.route("**/api/v1/public/promotions", async (route) => {
             await new Promise((r) => setTimeout(r, 400));
-            await (kind === "empty"
-              ? route.fulfill({
-                  status: 200,
-                  contentType: "application/json",
-                  body: '{"promotions":[]}',
-                })
-              : route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+            await route.continue();
           });
         }
         await page.addInitScript(
           ({ member, key }) => {
             if (member) window.sessionStorage.setItem(key, "cgr_synthetic");
+            // Did the Drop ever show its hero placeholder? (The slow-feed cases must.)
+            const seen = window as unknown as { __sawPlaceholder: boolean };
+            seen.__sawPlaceholder = false;
+            new MutationObserver(() => {
+              if (document.querySelector('[data-testid="drop-hero-loading"]')) {
+                seen.__sawPlaceholder = true;
+              }
+            }).observe(document, { childList: true, subtree: true });
             const w = window as unknown as { __cls: number; __shifts: unknown[] };
             w.__cls = 0;
             w.__shifts = [];
@@ -177,6 +181,18 @@ async function main() {
           return { cls: w.__cls, shifts: w.__shifts };
         });
         totals.push(cls);
+        if (c.slowPromotions) {
+          const placeholder = await page.evaluate(
+            () => (window as unknown as { __sawPlaceholder: boolean }).__sawPlaceholder,
+          );
+          const hero = await page.getByTestId("drop-hero").count();
+          if (!placeholder || !hero) {
+            console.log(
+              `  ${c.name}, load ${i + 1}: placeholder seen ${placeholder}, hero shown ${hero > 0}: the case didn't exercise the placeholder-to-hero swap`,
+            );
+            failed = true;
+          }
+        }
         // A failing load prints which elements moved, so the fix starts from evidence.
         if (cls > LIMIT) console.log(`  ${c.name}, load ${i + 1}: ${JSON.stringify(shifts)}`);
         await context.close();
