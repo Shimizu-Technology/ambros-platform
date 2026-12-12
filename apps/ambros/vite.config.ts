@@ -13,10 +13,13 @@ import {
   resolvePrerenderHeroCopy,
   resolvePrerenderHeroPhoto,
 } from "./src/lib/heroPrerender";
+import { ROUTE_META, normalizeSiteUrl, renderRouteShell } from "./src/lib/routeMeta";
+import { fetchApiSitemapPaths, renderSitemapXml } from "./src/lib/sitemap";
 
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
 const PRERENDER_HERO_MARKER = "<!--AMBROS_PRERENDER_HERO-->";
 const PRERENDER_FETCH_TIMEOUT_MS = 6000;
+const SITE_URL_TOKEN = /%AMBROS_SITE_URL%/g;
 
 type BuildEnv = Record<string, string | undefined>;
 
@@ -73,7 +76,7 @@ async function loadPublicSiteSettings(env: BuildEnv): Promise<unknown> {
  * fetch, an unsafe target or a foreign host gives the empty hero frame), and writes
  * app-shell.html for un-prerendered inner routes so they never paint the homepage hero.
  */
-function prerenderHeroPlugin(env: BuildEnv, platformMode: string): Plugin {
+function prerenderHeroPlugin(env: BuildEnv, platformMode: string, siteUrl: string): Plugin {
   let payloadPromise: Promise<unknown> | null = null;
   let outDir = "dist";
   return {
@@ -83,6 +86,8 @@ function prerenderHeroPlugin(env: BuildEnv, platformMode: string): Plugin {
     },
     async transformIndexHtml(html) {
       if (!html.includes(PRERENDER_HERO_MARKER)) return html;
+      const home = ROUTE_META.find((entry) => entry.pattern === "/")!;
+      html = renderRouteShell(html.replace(SITE_URL_TOKEN, siteUrl), home, siteUrl, "/");
       payloadPromise ??= loadPublicSiteSettings(env);
       const payload = await payloadPromise;
       const photo = resolvePrerenderHeroPhoto(payload, {
@@ -100,7 +105,55 @@ function prerenderHeroPlugin(env: BuildEnv, platformMode: string): Plugin {
       const shell = fs
         .readFileSync(indexPath, "utf8")
         .replace(/<main>[\s\S]*?<\/main>/i, renderAppShellMain());
-      fs.writeFileSync(path.join(outDir, "app-shell.html"), shell, "utf8");
+      // The 404 shell names no canonical page.
+      const notFoundShell = shell
+        .replace(/\s*<link\s+rel="canonical"[^>]*>/gi, "")
+        .replace(/\s*<meta\s+property="og:url"[^>]*>/gi, "");
+      fs.writeFileSync(path.join(outDir, "app-shell.html"), notFoundShell, "utf8");
+      writeRouteShells(outDir, shell, siteUrl);
+    },
+  };
+}
+
+/**
+ * One shell per route under dist/shells/ (netlify.toml serves them), each with that page's title,
+ * description and sharing tags in <head>. Fixed routes also get their canonical link.
+ */
+function writeRouteShells(outDir: string, shell: string, siteUrl: string) {
+  const shellsDir = path.join(outDir, "shells");
+  fs.mkdirSync(shellsDir, { recursive: true });
+  for (const entry of ROUTE_META) {
+    if (entry.pattern === "/") continue;
+    const canonicalPath = entry.pattern.includes(":") ? null : entry.pattern;
+    fs.writeFileSync(
+      path.join(shellsDir, `${entry.shell}.html`),
+      renderRouteShell(shell, entry, siteUrl, canonicalPath),
+      "utf8",
+    );
+  }
+}
+
+/**
+ * dist/sitemap.xml: the fixed routes plus the API's published slugs when the build can reach
+ * it (see src/lib/sitemap.ts). Hermetic builds can pin AMBROS_SITEMAP_SKIP_API=1.
+ */
+function sitemapPlugin(env: BuildEnv, siteUrl: string): Plugin {
+  let outDir = "dist";
+  return {
+    name: "ambros-sitemap",
+    apply: "build",
+    configResolved(resolved) {
+      outDir = path.resolve(resolved.root, resolved.build.outDir);
+    },
+    async writeBundle() {
+      const { paths, reachedApi } =
+        env.AMBROS_SITEMAP_SKIP_API === "1"
+          ? { paths: [], reachedApi: false }
+          : await fetchApiSitemapPaths(env.VITE_API_BASE_URL);
+      if (!reachedApi) {
+        console.warn("[ambros-sitemap] API not reached; sitemap.xml lists the fixed routes only.");
+      }
+      fs.writeFileSync(path.join(outDir, "sitemap.xml"), renderSitemapXml(siteUrl, paths), "utf8");
     },
   };
 }
@@ -112,20 +165,29 @@ export default defineConfig(({ mode }) => {
     .trim()
     .toLowerCase();
   if (mode !== "test") assertMediaBaseUrl(env, platformMode);
+  const siteUrl = normalizeSiteUrl(env.SITE_URL);
 
   return {
     define: {
       __PLATFORM_MODE__: JSON.stringify(platformMode),
+      __SITE_URL__: JSON.stringify(siteUrl),
     },
     plugins: [
       react(),
-      prerenderHeroPlugin(env, platformMode),
+      prerenderHeroPlugin(env, platformMode, siteUrl),
+      sitemapPlugin(env, siteUrl),
       tailwindcss(),
       // Every page sets headings in Fraunces and labels in Oswald; the italic cut stays lazy.
       createFontPreloadPlugin({
         patterns: [/^fraunces-latin-opsz-normal-.*\.woff2$/, /^oswald-latin-500-normal-.*\.woff2$/],
       }),
-      createIndexabilityPlugin({ appName: "apps/ambros" }),
+      // SITE_INDEXABLE drives the robots meta, X-Robots-Tag (dist/_headers) and robots.txt
+      // together; it needs PLATFORM_MODE=production and a non-preview SITE_URL.
+      createIndexabilityPlugin({
+        appName: "apps/ambros",
+        productionOnly: true,
+        sitemapUrl: `${siteUrl}/sitemap.xml`,
+      }),
       // Spec v8 §4.0: no age gate on Ambros, so no gated route shells and no gate scripts.
       // The CSP still blocks inline script: script-src lists only exact build hashes.
       createCspPlugin({

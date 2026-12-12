@@ -50,8 +50,12 @@ const TINY_ICON_BASENAME_PATTERN = /^(favicon|icon|apple-touch-icon).*\.(png|ico
 const MAX_NEUTRAL_OG_CARD_BYTES = 50 * 1024;
 // Narrow allowlist for neutral, typographic Open Graph card PNGs (zero alcohol/tobacco/client
 // photography). p1.17 removed the Ambros 21+ card along with the age gate; p2.01 adds Current
-// Guam's default "21+ · Enjoy responsibly" card (teal, Oswald type only).
-const ALLOWED_NEUTRAL_OG_PNG_PATHS = new Set(["apps/current/public/og-default.png"]);
+// Guam's default "21+ · Enjoy responsibly" card (teal, Oswald type only). A9 adds the Ambros
+// card: the original crest vector and type on paper (scripts/render-ambros-brand-images.mjs).
+const ALLOWED_NEUTRAL_OG_PNG_PATHS = new Set([
+  "apps/current/public/og-default.png",
+  "apps/ambros/public/og-card.png",
+]);
 
 const RESERVED_DEMO_PHONE_REGEX = /555[-.\s]?01\d\d/;
 const PRIVATE_EMAIL_REGEX =

@@ -282,7 +282,12 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
     const htmlFiles = fs
       .readdirSync(DIST_DIR, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".html"));
-    expect(htmlFiles.sort()).toEqual(["app-shell.html", "index.html"]);
+    // Besides the two top-level pages, only the per-route sharing shells (A9) are built, and
+    // every file below is scanned for gate markup.
+    expect(htmlFiles.filter((file) => !file.startsWith("shells/")).sort()).toEqual([
+      "app-shell.html",
+      "index.html",
+    ]);
     expect(fs.existsSync(path.join(DIST_DIR, "brands"))).toBe(false);
 
     for (const file of htmlFiles) {

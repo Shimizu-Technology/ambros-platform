@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { upsertMetaTag } from "./ogMeta";
 
 export const SITE_TITLE = "Ambros Inc. — Generations serving Micronesia";
 
@@ -9,12 +10,15 @@ export function formatPageTitle(pageName?: string | null): string {
 }
 
 /**
- * Gives every route its own browser-tab title. Pass null while a page is still loading
- * to leave the current title alone.
+ * Gives every route its own browser-tab title, mirrored into og:title and twitter:title. Pass
+ * null while a page is still loading to leave the current title alone.
  */
 export function usePageTitle(pageName: string | null | undefined): void {
   useEffect(() => {
     if (pageName === null || typeof document === "undefined") return;
-    document.title = formatPageTitle(pageName);
+    const title = formatPageTitle(pageName);
+    document.title = title;
+    upsertMetaTag('meta[property="og:title"]', "property", "og:title", title);
+    upsertMetaTag('meta[name="twitter:title"]', "name", "twitter:title", title);
   }, [pageName]);
 }

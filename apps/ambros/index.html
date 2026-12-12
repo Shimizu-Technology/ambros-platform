@@ -10,7 +10,41 @@
       name="description"
       content="Ambros Inc., family-owned since 1949, distributes beverage, snack and household brands across Guam, Saipan, Palau and American Samoa."
     />
+    <!-- The site-URL token below is SITE_URL, filled in at build (vite.config.ts). The card image is the
+         crest on paper, with no product or alcohol imagery: links unfurl outside any age context. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Ambros Inc." />
+    <meta property="og:title" content="Ambros Inc. — Generations serving Micronesia" />
+    <meta
+      property="og:description"
+      content="Ambros Inc., family-owned since 1949, distributes beverage, snack and household brands across Guam, Saipan, Palau and American Samoa."
+    />
+    <meta property="og:image" content="%AMBROS_SITE_URL%/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Ambros Inc. crest, est. 1949" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Ambros Inc. — Generations serving Micronesia" />
+    <meta
+      name="twitter:description"
+      content="Ambros Inc., family-owned since 1949, distributes beverage, snack and household brands across Guam, Saipan, Palau and American Samoa."
+    />
+    <meta name="twitter:image" content="%AMBROS_SITE_URL%/og-card.png" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "Ambros Inc.",
+        "url": "%AMBROS_SITE_URL%/",
+        "logo": "%AMBROS_SITE_URL%/icon-512.png",
+        "foundingDate": "1949",
+        "description": "Family-owned distributor of beverage, snack and household brands across Guam, Saipan, Palau and American Samoa.",
+        "areaServed": ["Guam", "Northern Mariana Islands", "Palau", "American Samoa"]
+      }
+    </script>
   </head>
   <body>
     <div id="app">
