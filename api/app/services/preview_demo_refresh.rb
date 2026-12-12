@@ -4,14 +4,23 @@ require "securerandom"
 # data into a state that demos well, and can be re-run before any demo: every step is idempotent,
 # dates are relative to now in Guam, and each step can be skipped with SKIP_<STEP>=1.
 #
+# Every piece of content it leaves on the preview is real, or sample data made through the same
+# models and services admin uses and tagged as sample in the data (is_sample, or a SampleRecord row
+# where a table has none), so sample_data:clear can remove exactly it at go-live. Sample content
+# reads like the real thing: dates count from the run, times fit the event, venues are public
+# places, and the only sponsor named is Current Guam. No page says "sample" or "demo".
+#
 #   announcements  (A1)    ends any live "Preview site" announcement
 #   ambros_events  (A3)    hides the is_sample Ambros events, site scope ambros or both (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)
-#   this_week      (B-01)  6 curated sample events over the next 7 days on Current Guam's This Week
+#   this_week      (B-01)  6 sample events over the next 7 days on Current Guam's This Week
 #   leaders        (A6)    hides the leadership card the family hasn't confirmed (HIDE_UNCONFIRMED_LEADERS=0 shows it)
+#   shop                   the sample shop items (SampleRewardCatalog), made again after a clear
 #   drawings       (B-04)  hides the sample prize drawings and their shop category (SHOW_DRAWINGS=1 shows them)
-#   promotion      (B-08)  exactly one running sample promotion, with a non-alcohol merch prize
+#   promotion      (B-08)  exactly one running sample promotion, the Drop tab's hero, with a non-alcohol merch prize
 #   renames        (LC-01) "Raffle(s)" -> "Prize drawing(s)" in shop category and item names
-#   stores         (B-07)  the Guam HQ address in place of "Sample address, ..." on pickup stores
+#   stores         (B-07)  the 6 pickup stores the public locator lists; the sample stores are hidden (SHOW_SAMPLE_STORES=1 shows them)
+#   desks                  no 555 demo numbers or demo labels on contact desks; those desks show the main line (RESTORE_DESK_NUMBERS=1 puts them back)
+#   qr_batch               one sample QR card batch, made like admin makes one
 #   member         (C-01/C-02) one sample member with points and one waiting pickup
 #
 # Refuses unless PLATFORM_MODE and the database marker are both preview, development or test.
@@ -19,40 +28,44 @@ require "securerandom"
 # redemptions controller), no email (the member has no email and no marketing opt-in). Prints
 # counts and record names only; never a phone number or other PII.
 #
-# Undo: the three hides write a system audit entry per row (preview.demo_hidden, with the step), and
-# their flags show again only the rows this task hid that nothing has shown since. A row staff or
-# the This Week cleanup turned off stays off. The other changes have no undo flag, so the log prints
-# the old value first: the announcement's old end, the store's old name and address, and each
-# rename's old name.
+# Undo: the hides write a system audit entry per row (preview.demo_hidden, with the step), and
+# their flags show again only the rows this task hid that nothing has shown since. A row staff
+# turned off stays off. The other changes have no undo flag, so the log prints the old value first:
+# the announcement's old end, each moved pickup's old store, each rename's old name and each slug's
+# old path.
 class PreviewDemoRefresh
   OPERATION = "preview:demo_refresh".freeze
   GUAM = "Pacific/Guam".freeze
-  STEPS = %w[announcements ambros_events this_week leaders drawings promotion renames stores member].freeze
+  STEPS = %w[announcements ambros_events this_week leaders shop drawings promotion renames stores desks qr_batch member].freeze
 
   PREVIEW_SITE_PATTERN = "%preview site%".freeze
   DEMO_AUDIT_ACTIONS = %w[preview.demo_hidden preview.demo_shown].freeze
+  THIS_WEEK_DAYS = 7
 
-  # B-01. Day offsets from today in Guam; a mix of evening and daytime. Venues are public places on
-  # Guam. The HafaGolf card keeps the seed's slug, so this replaces its "Synthetic" venue.
+  # B-01. Day offsets from today in Guam (never today, so no "Tonight" card shows a morning time);
+  # mornings for the outdoor ones, evenings for the rest. Venues are public places on Guam, and no
+  # local business is named as a host. The golf card keeps the seed's slug and links to HafaGolf,
+  # where members pick their own course. Slugs are public URLs, so they match the titles; a card
+  # still under its first-run slug (or the seed's golf slug) is renamed in place, never duplicated.
   THIS_WEEK_EVENTS = [
-    { slug: "sample-ypao-beach-cleanup", title: "Ypao Beach Cleanup and Cookout", day: 1, hour: 8, hours: 3,
+    { slug: "ypao-beach-cleanup-and-cookout", old_slug: "sample-ypao-beach-cleanup", title: "Ypao Beach Cleanup and Cookout", day: 1, hour: 7, minute: 30, hours: 3,
       venue: "Ypao Beach Park, Tumon", age_gate_21: false, giveaway: false,
-      summary: "Bring gloves and a hat. Bags, water and a cookout for everyone who helps clean the beach." },
-    { slug: "sample-bud-light-trivia-night", title: "Bud Light Trivia Night", day: 2, hour: 18, minute: 30, hours: 3,
+      summary: "Bring gloves and a hat. Bags and water are on hand, and everyone who helps gets lunch off the grill." },
+    { slug: "current-guam-trivia-night", old_slug: "sample-bud-light-trivia-night", title: "Current Guam Trivia Night", day: 2, hour: 18, minute: 30, hours: 2,
       venue: "Paseo de Susana, Hagåtña", age_gate_21: true, giveaway: false,
-      summary: "Teams of up to six. Island trivia, music rounds and Current Guam merch for the top three teams." },
-    { slug: "sample-current-guam-merch-giveaway", title: "Current Guam Merch Giveaway", day: 3, hour: 11, hours: 3,
+      summary: "Teams of up to six. Island trivia and music rounds, with Current Guam merch for the top three teams." },
+    { slug: "current-guam-merch-giveaway", old_slug: "sample-current-guam-merch-giveaway", title: "Current Guam Merch Giveaway", day: 3, hour: 16, hours: 3,
       venue: "Skinner Plaza, Hagåtña", age_gate_21: true, giveaway: true,
       summary: "Show your Current Guam member code at the tent for a free towel or hat while they last." },
-    { slug: "sample-michelob-ultra-sunrise-5k", title: "Michelob Ultra Sunrise 5K", day: 4, hour: 6, hours: 2,
-      venue: "Governor Joseph Flores Memorial Park, Tumon", age_gate_21: true, giveaway: false,
-      summary: "An easy 5K along Tumon Bay at sunrise. Finishers 21 and over get a Michelob Ultra recovery tent pass." },
-    { slug: "sample-hafagolf-invitational", title: "Michelob Ultra Guam Golf Invitational", day: 5, hour: 7, hours: 6,
-      venue: "Country Club of the Pacific, Yona", age_gate_21: true, giveaway: false, source_kind: "hafagolf",
-      summary: "Promo winners and their crews tee off for the invitational round. Register your foursome and pick your tee time on HafaGolf." },
-    { slug: "sample-holiday-lights-night-market", title: "Holiday Lights Night Market", day: 6, hour: 18, hours: 4,
-      venue: "Chamorro Village, Hagåtña", age_gate_21: true, giveaway: false,
-      summary: "Local food stalls, live music and a 21+ beer garden under the holiday lights." }
+    { slug: "tumon-bay-sunrise-5k", old_slug: "sample-michelob-ultra-sunrise-5k", title: "Tumon Bay Sunrise 5K", day: 4, hour: 6, hours: 2,
+      venue: "Tumon Bay, Tumon", age_gate_21: false, giveaway: false,
+      summary: "An easy 5K along Tumon Bay at sunrise. Walkers welcome, and water at the finish." },
+    { slug: "current-guam-golf-day", old_slug: "sample-hafagolf-invitational", title: "Current Guam Golf Day", day: 5, hour: 7, hours: 5,
+      venue: nil, age_gate_21: true, giveaway: false, source_kind: "hafagolf",
+      summary: "Get your foursome together for a morning round. Pick your course and tee time on HafaGolf." },
+    { slug: "holiday-night-market", old_slug: "sample-holiday-lights-night-market", title: "Holiday Night Market", day: 6, hour: 18, hours: 3,
+      venue: "Chamorro Village, Hagåtña", age_gate_21: false, giveaway: false,
+      summary: "Food stalls, live music and holiday lights. Bring the family and an appetite." }
   ].freeze
 
   # A6: the leadership cards the family hasn't confirmed, found by title (a name never goes in this
@@ -60,13 +73,38 @@ class PreviewDemoRefresh
   UNCONFIRMED_LEADER_TITLES = [ /\AGeneral Manager,\s*SoPac\b/i ].freeze
 
   # B-08
-  PROMOTION_SLUG = "sample-holiday-umbrella-promo".freeze
+  PROMOTION_SLUG = "holiday-umbrella-giveaway".freeze
+  OLD_PROMOTION_SLUG = "sample-holiday-umbrella-promo".freeze
   PROMOTION_DAYS = 10
   PROMOTION_BRAND_SLUGS = %w[budweiser bud-light michelob-ultra].freeze
 
-  # B-07
-  SAMPLE_ADDRESS_PATTERN = "sample address%".freeze
-  HQ_STORE_PREFIX = "Ambros HQ pickup".freeze
+  # B-07. The Current Guam pickup stores: exactly the 6 the public store locator lists, from
+  # https://www.currentguam.com/store-locator/ (read 2026-12-12: the page's own `customCheckout.locations`
+  # data, each store's map address and its one listed pickup date and time slot). An address is
+  # kept only where the locator names a road; otherwise it stays blank and members see the village.
+  #
+  # The locator lists one dated slot per store, but a store's schedule here is weekly (a later slice
+  # adds dated store visits), so each listed date becomes its weekday and the slot becomes the
+  # store's hours text, word for word. `window` is the member booking window with exactly those
+  # hours; Inarajan's 2 to 4 PM has none (the windows are 10-12, 1-3 and 4-6), so no pickup is ever
+  # booked or moved there by this task.
+  REAL_PICKUP_STORES = [
+    { slug: "parks-market", name: "Park’s Market", village: "Dededo", address: "Y-Sengsong Rd, Y Sengsong, Guam",
+      weekdays: [ 2 ], hours_text: "Pickups 4 – 6 PM", window: "pm" },
+    { slug: "ncs-market", name: "NCS Market", village: "Dededo", address: "Y-Sensong Rd, Astumbo, Guam",
+      weekdays: [ 6 ], hours_text: "Pickups 4 – 6 PM", window: "pm" },
+    { slug: "maxi-mart", name: "Maxi Mart", village: "Tamuning", weekdays: [ 4 ], hours_text: "Pickups 10 AM – 12 PM",
+      window: "am" },
+    { slug: "inarajan-papa-niyoc", name: "Inarajan Papa Niyoc", village: "Inalåhan", weekdays: [ 3 ],
+      hours_text: "Pickups 2 – 4 PM", window: nil },
+    { slug: "hafa-adai-market", name: "Hafa Adai Market", village: "Yigo", weekdays: [ 5 ], hours_text: "Pickups 4 – 6 PM",
+      window: "pm" },
+    { slug: "agat-kimchee-store", name: "Agat Kimchee Store", village: "Agat", weekdays: [ 1 ], hours_text: "Pickups 4 – 6 PM",
+      window: "pm" }
+  ].freeze
+
+  # Ambros's public main line, from https://ambrosguam.com/contact/ (read 2026-12-12).
+  AMBROS_MAIN_LINE = "(671) 477-1826".freeze
 
   # C-01/C-02. A fixed member code, so Leon can type it in Members. The phone is a reserved
   # fictional demo number (ConsumerPhone::RESERVED_DEMO_FORMAT), put together from its parts in
@@ -79,6 +117,13 @@ class PreviewDemoRefresh
   MEMBER_TOP_UP_BELOW = 200
   POINTS_NOTE = "Sample points for the preview demo (preview:demo_refresh).".freeze
   PICKUP_ITEM_SLUGS = %w[fokai-towel bl-trucker].freeze
+
+  # The sample QR card batch. Its label and note show only in admin.
+  QR_BATCH_LABEL = "Holiday cooler cards".freeze
+  QR_BATCH_NOTE = "Sample data for the preview (preview:demo_refresh). sample_data:clear removes it.".freeze
+  QR_BATCH_POINTS = 25
+  QR_BATCH_CODES = 12
+  QR_BATCH_DAYS = 60
 
   def self.call(...)
     new(...).call
@@ -191,13 +236,16 @@ class PreviewDemoRefresh
     say "announcements: ended #{live.size} saying \"Preview site\"#{ended.empty? ? '' : " (#{ended.join('; ')})"}"
   end
 
-  # B-01
+  # B-01. Made through the CuratedEvent model with is_sample, like an admin event, and rewritten in
+  # place on each run. Real events come from HåfaPass curation: those are only counted, never
+  # published here.
   def refresh_this_week
     created = []
     refreshed = []
     skipped = []
     THIS_WEEK_EVENTS.each do |spec|
-      event = CuratedEvent.find_or_initialize_by(slug: spec[:slug])
+      event = CuratedEvent.find_by(slug: spec[:slug]) ||
+              CuratedEvent.find_by(slug: spec[:old_slug], is_sample: true) || CuratedEvent.new(slug: spec[:slug])
       # A row staff made real is theirs: never overwritten.
       if event.persisted? && !event.is_sample?
         skipped << event
@@ -208,7 +256,7 @@ class PreviewDemoRefresh
       starts_at = guam_time(day, spec[:hour], spec.fetch(:minute, 0))
       source_kind = spec.fetch(:source_kind, "curated")
       event.assign_attributes(
-        title: spec[:title], site_scope: "current", timezone: GUAM, starts_at: starts_at,
+        slug: spec[:slug], title: spec[:title], site_scope: "current", timezone: GUAM, starts_at: starts_at,
         ends_at: starts_at + spec[:hours].hours, venue: spec[:venue], summary: spec[:summary],
         source_kind: source_kind, partner_link_url: source_kind == "hafagolf" ? HafapassConfig::HAFAGOLF_URL : nil,
         rules_pdf_url: nil, age_gate_21: spec[:age_gate_21], giveaway: spec[:giveaway], branch: guam_hq,
@@ -220,6 +268,7 @@ class PreviewDemoRefresh
         created << event
       else
         refreshed << event
+        say "this_week: #{event.title} moved from /#{event.slug_was} to /#{event.slug}" if event.slug_changed?
         if event.title_changed? || event.venue_changed?
           say "this_week: #{event.title} was \"#{event.title_was}\" at \"#{event.venue_was}\""
         end
@@ -227,16 +276,28 @@ class PreviewDemoRefresh
       event.save!
     end
 
-    # Any other sample event on This Week still named or placed "Synthetic ..." is turned off.
-    synthetic = CuratedEvent.where(active: true, is_sample: true, site_scope: %w[current both])
-                            .where.not(slug: THIS_WEEK_EVENTS.map { |spec| spec[:slug] })
-                            .where("title ILIKE :q OR venue ILIKE :q", q: "%synthetic%").order(:id).to_a
-    synthetic.each { |event| event.update!(active: false) }
+    # Any other sample event only on This Week (a seed fixture or an older card) is turned off.
+    others = CuratedEvent.where(active: true, is_sample: true, site_scope: "current")
+                         .where.not(slug: THIS_WEEK_EVENTS.map { |spec| spec[:slug] }).order(:id).to_a
+    others.each { |event| event.update!(active: false) }
 
     say "this_week: #{created.size} created#{names(created)}, #{refreshed.size} refreshed, " \
         "#{THIS_WEEK_EVENTS.size - created.size - refreshed.size - skipped.size} already current, " \
-        "#{synthetic.size} synthetic turned off#{names(synthetic)}"
+        "#{others.size} other sample events turned off#{names(others)}"
     say "this_week: left alone, made real by staff: #{skipped.size}#{names(skipped)}" if skipped.any?
+
+    waiting = ExternalEventSnapshot.candidates.where(source: HafapassSnapshotSync::SOURCE)
+                                   .where(starts_at: @now..(@now + THIS_WEEK_DAYS.days)).count
+    feed = HafapassConfig.api_base_url(env: @env) ? "on" : "off (HAFAPASS_API_BASE_URL unset)"
+    say "this_week: #{waiting} HåfaPass events this week waiting for staff in admin curation " \
+        "(none published by this task); HåfaPass feed #{feed}"
+  end
+
+  # The sample shop items, made again when sample_data:clear removed them.
+  def refresh_shop
+    created = SampleRewardCatalog.ensure!(now: @now)
+    say "shop: #{created.size} sample items made#{names(created)}, " \
+        "#{SampleRewardCatalog::ITEMS.size - created.size} already there"
   end
 
   # A3
@@ -244,8 +305,7 @@ class PreviewDemoRefresh
     hide = flag?("HIDE_SAMPLE_AMBROS_EVENTS", default: true)
     events =
       if hide
-        CuratedEvent.where(is_sample: true, site_scope: %w[ambros both], active: true)
-                    .where.not(slug: THIS_WEEK_EVENTS.map { |spec| spec[:slug] }).order(:id).to_a
+        CuratedEvent.where(is_sample: true, site_scope: %w[ambros both], active: true).order(:id).to_a
       else
         hidden_by_this_task(CuratedEvent, "ambros_events")
       end
@@ -295,7 +355,8 @@ class PreviewDemoRefresh
 
   # B-08
   def refresh_promotion
-    promotion = Promotion.find_or_initialize_by(slug: PROMOTION_SLUG)
+    promotion = Promotion.find_by(slug: PROMOTION_SLUG) || Promotion.find_by(slug: OLD_PROMOTION_SLUG, is_sample: true) ||
+                Promotion.new(slug: PROMOTION_SLUG)
     if promotion.persisted? && !promotion.is_sample?
       say "promotion: left alone, #{PROMOTION_SLUG} was made real by staff"
       return
@@ -307,7 +368,9 @@ class PreviewDemoRefresh
       return
     end
 
+    say "promotion: #{promotion.title} moved from /promos/#{promotion.slug} to /promos/#{PROMOTION_SLUG}" if promotion.persisted? && promotion.slug != PROMOTION_SLUG
     promotion.assign_attributes(
+      slug: PROMOTION_SLUG,
       title: "Holiday Umbrella Giveaway",
       summary: "Scan any Current Guam QR card before the deadline for a chance at one of ten Budweiser × Fōkai beach umbrellas.",
       timezone: GUAM,
@@ -331,6 +394,8 @@ class PreviewDemoRefresh
     state = created ? "created" : (changed ? "refreshed" : "already current")
     say "promotion: #{state} \"#{promotion.title}\" (ends #{promotion.ends_at.in_time_zone(GUAM).strftime('%b %-d')}), " \
         "#{others.size} other running sample promotions turned off#{names(others)}"
+    say "promotion: NOTE \"#{promotion.title}\" is sample data (is_sample), not a real promotion. As the latest " \
+        "running promotion it is the Drop tab's hero. It stays until Leon decides; sample_data:clear removes it"
   end
 
   def promotion_brand
@@ -349,7 +414,7 @@ class PreviewDemoRefresh
 
   def promotion_rules
     <<~MARKDOWN.strip
-      **SAMPLE PROMOTION FOR THE PREVIEW SITE. NO PURCHASE NECESSARY.** A purchase does not improve your chances.
+      **NO PURCHASE NECESSARY.** A purchase does not improve your chances.
 
       Open to Guam residents 21 and older. Each Current Guam QR card scanned during the promotion is one entry. Ten winners are picked at random after the promotion ends and are told in the Current Guam app. Each prize is one Budweiser × Fōkai beach umbrella, picked up at a Current Guam pickup store. Prizes are merch only: no alcohol and no vouchers for alcohol.
     MARKDOWN
@@ -409,40 +474,198 @@ class PreviewDemoRefresh
     end
   end
 
-  # B-07
+  # B-07. The real stores are made once and then left to staff. Each sample store's open pickups
+  # move to a real store first (never deleted), then the sample store is hidden.
   def refresh_stores
-    sample_stores = PickupStore.where("address ILIKE ?", SAMPLE_ADDRESS_PATTERN).order(:sort_order, :id).to_a
-    address = mailing_address
-    if address.nil?
-      say "stores: left #{sample_stores.size} stores alone: the guam-hq branch has no real address yet " \
-          "(set it in admin > Branches, then rerun)"
-      return
-    end
-    if sample_stores.empty?
-      say "stores: no store shows a sample address"
+    if flag?("SHOW_SAMPLE_STORES")
+      shown = hidden_by_this_task(PickupStore, "stores")
+      shown.each { |store| show!(store, "stores") }
+      say "stores: showed #{shown.size} sample pickup stores#{names(shown, :name)}; moved pickups stay where they are"
       return
     end
 
-    # The store in the HQ's village becomes the HQ pickup; the others lose only the made-up address.
-    hq_store = sample_stores.find { |store| village_in?(address, store.village) }
-    sample_stores.each do |store|
-      say "stores: #{store.name} was at \"#{store.address}\""
-      if store == hq_store
-        store.update!(name: "#{HQ_STORE_PREFIX}, #{store.village}", address: address)
-      else
-        store.update!(address: nil)
+    created = []
+    off = []
+    real = REAL_PICKUP_STORES.each_with_index.map do |spec, index|
+      store = real_store(spec)
+      if store.nil?
+        store = PickupStore.create!(
+          slug: spec[:slug], name: spec[:name], village: spec[:village], address: spec[:address],
+          hours_text: spec[:hours_text],
+          pickup_weekdays: spec[:weekdays], sort_order: (index + 1) * 10, active: true, is_sample: false
+        )
+        created << store
       end
+      off << store unless store.active?
+      store
     end
-    hq_words = hq_store ? "renamed 1 to \"#{hq_store.name}\" with the HQ address" : "none is in the HQ's village"
-    say "stores: #{hq_words}; cleared the sample address on #{sample_stores.size - (hq_store ? 1 : 0)} others"
+    say "stores: #{created.size} real Current Guam stores created#{names(created, :name)}, " \
+        "#{REAL_PICKUP_STORES.size - created.size} already there"
+    say "stores: WARNING #{off.size} real stores are turned off in admin#{names(off, :name)}" if off.any?
+
+    bookable = real.select(&:active?)
+    sample = PickupStore.where(is_sample: true).order(:sort_order, :id).to_a
+    moved = sample.sum { |store| move_open_pickups(store, bookable) }
+    hidden = sample.select(&:active?)
+    hidden.each { |store| hide!(store, "stores") }
+    say "stores: moved #{moved} open pickups to a real store; hid #{hidden.size} sample stores#{names(hidden, :name)} " \
+        "(SHOW_SAMPLE_STORES=1 shows them)"
   end
 
-  # The village as a whole word of the address, accents and case aside: "Agat" is not in "Hagatna".
-  def village_in?(address, village)
-    village = I18n.transliterate(village.to_s.strip).downcase
-    return false if village.empty?
+  # A store staff already made under the same name counts as the real one, and is never changed.
+  def real_store(spec)
+    PickupStore.find_by(slug: spec[:slug]) ||
+      PickupStore.where(is_sample: false).order(:id).find { |store| store_key(store.name) == store_key(spec[:name]) }
+  end
 
-    I18n.transliterate(address).downcase.match?(/(?<![[:alnum:]])#{Regexp.escape(village)}(?![[:alnum:]])/)
+  def store_key(name)
+    I18n.transliterate(name.to_s).downcase.gsub(/[^a-z0-9]+/, "")
+  end
+
+  # The store's pending pickups go to a real store open that day in the pickup's own window, in the
+  # same village when one is. The day, window and code stay as booked, so the member's pickup still
+  # reads the same. A pickup no real store takes that day and window stays where it is (the store is
+  # hidden from new bookings, and the desk still sees the pickup), and the log says so.
+  def move_open_pickups(store, real)
+    store.class.transaction do
+      # The same row lock a staff store removal takes, so a booking at this store waits or is seen.
+      store.lock!
+      store.reward_redemptions.pending_pickup.order(:id).to_a.count do |pickup|
+        target = move_target(pickup, real, store.village)
+        if target.nil?
+          say "stores: WARNING pickup #{pickup.confirmation_code} stays at #{store.name}: no real store is open " \
+              "#{pickup.pickup_date&.strftime('%a %b %-d')} #{pickup.window_label}"
+          next false
+        end
+        pickup.update!(pickup_store: target)
+        say "stores: pickup #{pickup.confirmation_code} moved from #{store.name} to #{target.name}"
+        true
+      end
+    end
+  end
+
+  def move_target(pickup, real, village)
+    open = real.select do |candidate|
+      pickup.pickup_date && candidate.pickup_on?(pickup.pickup_date) && store_window(candidate) == pickup.pickup_window
+    end
+    open.find { |candidate| store_key(candidate.village) == store_key(village) } || open.first
+  end
+
+  # The booking window a real store's listed hours match exactly, or nil.
+  def store_window(store)
+    REAL_PICKUP_STORES.find { |spec| spec[:slug] == store.slug }&.fetch(:window)
+  end
+
+  # No 555 demo number or demo label stays on a desk. Only a desk that held one changes: its demo
+  # number and WhatsApp go, and it shows its island's main line instead. The Guam HQ main line is
+  # Ambros's public one when the branch holds none or a placeholder. A desk staff set up is left
+  # alone. Each change prints the old values and writes them to a system audit entry, so
+  # RESTORE_DESK_NUMBERS=1 can put them back. A desk's own number stays empty until the family gives
+  # it; the Ambros site shows only the channels a desk has.
+  def refresh_desks
+    return restore_desks if flag?("RESTORE_DESK_NUMBERS")
+
+    cleared = ContactDesk.order(:id).select do |desk|
+      desk.is_demo_placeholder? || demo_number?(desk.phone) || demo_number?(desk.whatsapp_e164)
+    end
+    cleared.each do |desk|
+      phone = desk.is_demo_placeholder? || demo_number?(desk.phone) ? nil : desk.phone
+      whatsapp = desk.is_demo_placeholder? || demo_number?(desk.whatsapp_e164) ? nil : desk.whatsapp_e164
+      record_change!(desk, "desks", { phone: phone, whatsapp_e164: whatsapp, is_demo_placeholder: false, uses_main_line: true },
+                     %i[phone whatsapp_e164 is_demo_placeholder uses_main_line])
+    end
+
+    branches = Branch.where(id: ContactDesk.select(:branch_id)).or(Branch.where(slug: "guam-hq")).order(:sort_order, :id).to_a
+    lines = branches.filter_map do |branch|
+      if branch.slug == "guam-hq" && (branch.phone.blank? || demo_number?(branch.phone))
+        record_change!(branch, "desks", { phone: AMBROS_MAIN_LINE }, %i[phone])
+      elsif demo_number?(branch.phone)
+        record_change!(branch, "desks", { phone: nil }, %i[phone])
+      end
+    end
+    no_line = branches.reject { |branch| branch.reload.phone.present? || !branch.contact_desks.exists? }
+    say "desks: cleared demo numbers on #{cleared.size} desks#{names(cleared, :name)}, each now shows its island's main line; " \
+        "#{lines.size} island main lines changed#{names(lines, :name)} (RESTORE_DESK_NUMBERS=1 puts them back)"
+    say "desks: WARNING no main line on #{no_line.size} islands with desks#{names(no_line, :name)}" if no_line.any?
+  end
+
+  # Saves the new values with an audit entry holding the old ones, after printing them. AuditLog drops
+  # any metadata key naming a phone (it guards members' numbers), so a desk's or island's number is
+  # kept under "line": these are business lines or fictional 555 placeholders, never a member's.
+  AUDIT_KEYS = { "phone" => "line" }.freeze
+
+  def record_change!(record, step, values, keys)
+    was = keys.to_h { |key| [ key.to_s, record.public_send(key) ] }
+    label = record.respond_to?(:name) ? record.name : "#{record.class.name} #{record.id}"
+    say "#{step}: #{label} was #{was.map { |key, value| "#{key} #{value.nil? ? 'empty' : value.inspect}" }.join(', ')}"
+    record.class.transaction do
+      record.update!(values)
+      AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_hidden", target_type: record.class.name,
+                       target_id: record.id, metadata: { step: step, was: was.transform_keys { |key| AUDIT_KEYS.fetch(key, key) } },
+                       request_id: OPERATION)
+    end
+    record
+  end
+
+  # Puts back the old values of every desk and main line whose latest desks entry is a change by
+  # this task, unless staff have changed that row since.
+  def restore_desks
+    latest = AuditLog.where(action: DEMO_AUDIT_ACTIONS, target_type: %w[ContactDesk Branch], request_id: OPERATION)
+                     .where("metadata_json ->> 'step' = ?", "desks").order(:id).to_a
+                     .group_by { |entry| [ entry.target_type, entry.target_id ] }.transform_values(&:last)
+    restored = latest.values.select { |entry| entry.action == "preview.demo_hidden" }.filter_map do |entry|
+      record = entry.target_type.constantize.find_by(id: entry.target_id)
+      next if record.nil? || record.updated_at > entry.created_at + 1.second
+
+      record.class.transaction do
+        record.update!(entry.metadata_json.fetch("was").transform_keys { |key| AUDIT_KEYS.key(key) || key })
+        AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_shown", target_type: record.class.name,
+                         target_id: record.id, metadata: { step: "desks" }, request_id: OPERATION)
+      end
+      record
+    end
+    say "desks: put back the old numbers on #{restored.size} desks and main lines#{names(restored, :name)}"
+  end
+
+  # A placeholder, not a line anyone answers: a North American number in the 555 exchange (every
+  # demo number) or in an exchange starting with 0 or 1, which no real line has (the seed's
+  # "(671) 000-0100").
+  def demo_number?(number)
+    digits = number.to_s.gsub(/\D/, "")
+    digits = digits.delete_prefix("1") if digits.length == 11
+    digits.length == 10 && (digits[3, 3] == "555" || %w[0 1].include?(digits[3]))
+  end
+
+  # One sample QR card batch, through the same creator as admin (which queues the card file job),
+  # tagged in sample_records. A fresh one is made only when the last one was voided or ran out.
+  def refresh_qr_batch
+    live = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch), voided_at: nil).where("expires_at > ?", @now)
+    if live.exists?
+      say "qr_batch: sample batch #{live.order(:id).last.public_reference} already there"
+      return
+    end
+
+    owner = StaffUser.active_owners.order(:id).first
+    brand = promotion_brand
+    base = @env["REWARD_QR_SHORT_LINK_BASE_URL"].to_s.strip.presence
+    missing = { "no active Owner" => owner, "no active non-tobacco brand" => brand,
+                "REWARD_QR_SHORT_LINK_BASE_URL unset" => base }.select { |_why, value| value.nil? }.keys
+    if missing.any?
+      say "qr_batch: skipped, #{missing.join(', ')}"
+      return
+    end
+
+    batch = RewardQrBatch.transaction do
+      result = RewardQrBatchCreator.call(
+        attributes: { brand_id: brand.id, label: QR_BATCH_LABEL, note: QR_BATCH_NOTE, points_value: QR_BATCH_POINTS,
+                      codes_count: QR_BATCH_CODES, print_format: "pdf", expires_at: @now + QR_BATCH_DAYS.days },
+        staff_user: owner, short_link_base_url: base, request_id: OPERATION
+      )
+      SampleRecord.tag!(result.batch)
+      result.batch
+    end
+    say "qr_batch: made sample batch #{batch.public_reference} (#{QR_BATCH_CODES} cards, #{QR_BATCH_POINTS} points each); " \
+        "download its card file in admin QR codes"
   end
 
   # C-01/C-02
@@ -450,6 +673,7 @@ class PreviewDemoRefresh
     account = member_account
     return if account.nil?
 
+    SampleRecord.tag!(account)
     grant_member_points(account)
     pickup = member_pickup(account)
     say "member: member code #{account.public_reference} (phone: fictional 555-01xx demo number), " \
@@ -534,7 +758,7 @@ class PreviewDemoRefresh
 
     result = RewardRedemptionCreator.call(
       account: account, item_ref: item.id, size: item.sizes.first, pickup_store_ref: store.id,
-      pickup_date: date.iso8601, pickup_window: "am", request_key: "demo-refresh-#{SecureRandom.hex(8)}"
+      pickup_date: date.iso8601, pickup_window: pickup_window(store), request_key: "demo-refresh-#{SecureRandom.hex(8)}"
     )
     say "member: booked a pickup"
     result.redemption
@@ -550,8 +774,14 @@ class PreviewDemoRefresh
     items.where(slug: PICKUP_ITEM_SLUGS).min_by { |item| PICKUP_ITEM_SLUGS.index(item.slug) } || items.ordered.first
   end
 
+  # A real store with a bookable window first; a sample one only when the stores step was skipped.
   def pickup_store
     stores = PickupStore.bookable.ordered
-    stores.where("name LIKE ?", "#{HQ_STORE_PREFIX}%").first || stores.first
+    stores.where(is_sample: false).find { |store| store_window(store) } || stores.where(is_sample: true).first
+  end
+
+  # The window matching the store's listed hours, or the morning one at a sample store.
+  def pickup_window(store)
+    store_window(store) || "am"
   end
 end

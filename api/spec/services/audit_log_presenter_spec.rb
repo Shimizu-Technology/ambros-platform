@@ -315,6 +315,8 @@ RSpec.describe AuditLogPresenter do
                                  "Automatic: hid a leadership card on the preview site before a demo" ],
       "preview.demo_shown" => [ "RewardItem", 999_026, { step: "drawings" }, :system,
                                 "Automatic: showed a sample prize drawing on the preview site again" ],
+      "sample_data.cleared" => [ "SampleDataClear", "go_live", { records: 42 }, :system,
+                                 "Automatic: removed the sample data (42 records)" ],
       "cms.seed_bundle_loaded" => [ "CmsSeedBundle", "seed", { source: "seed", counts: { brands: 3 } }, :system,
                                     "Automatic: loaded starter content into the site" ],
       "cms.content_promoted" => [ "CmsContentPromotion", "preview", { source: "preview", counts: {} }, :system,

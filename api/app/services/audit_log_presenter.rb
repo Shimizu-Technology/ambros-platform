@@ -306,6 +306,7 @@ class AuditLogPresenter
     "preview.pii_purged" => ->(e) { e.preview_purge },
     "preview.demo_hidden" => ->(e) { "hid #{e.demo_refresh_thing} on the preview site before a demo" },
     "preview.demo_shown" => ->(e) { "showed #{e.demo_refresh_thing} on the preview site again" },
+    "sample_data.cleared" => ->(e) { "removed the sample data (#{e.count_words(e.meta["records"].to_i, "record", "records")})" },
     "cms.seed_bundle_loaded" => ->(_e) { "loaded starter content into the site" },
     "cms.content_promoted" => ->(_e) { "copied approved content from the preview site to the live site" }
   }.freeze
@@ -893,7 +894,10 @@ class AuditLogPresenter
       "CuratedEvent" => "a sample event",
       "LeadershipProfile" => "a leadership card",
       "RewardItem" => "a sample prize drawing",
-      "RewardCategory" => "the Prize drawings shop category"
+      "RewardCategory" => "the Prize drawings shop category",
+      "PickupStore" => "a sample pickup store",
+      "ContactDesk" => "a desk's demo phone number",
+      "Branch" => "an island's placeholder main line"
     }.freeze
 
     def demo_refresh_thing
