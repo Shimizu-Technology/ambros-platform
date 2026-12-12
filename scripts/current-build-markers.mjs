@@ -63,6 +63,8 @@ export const DEMO_WORD_ALLOWED = [
   // lib/rewardsApi.ts: the preview API's sandbox refusing a phone number (preview infrastructure;
   // a production API never sends sandbox_number_not_allowed).
   "This preview only accepts the reserved demo numbers.",
+  // The Sentry SDK's own debug log (bundled only with VITE_SENTRY_DSN, #128), never rendered.
+  "Discarding event because it's not included in the random sample",
 ];
 
 const DEMO_WORD = /(?<![-\w])(demo|sample)(?![-\w])/i;

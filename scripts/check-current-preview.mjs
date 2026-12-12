@@ -78,6 +78,8 @@ try {
     ...checkCurrentCspBuild(outDir, {
       apiOrigin: new URL(netlifyEnv.VITE_API_BASE_URL).origin,
       mediaOrigin: new URL(netlifyEnv.VITE_MEDIA_BASE_URL).origin,
+      // As in check-current-production: a DSN in the environment (Netlify UI) adds Sentry's origin.
+      sentryDsn: process.env.VITE_SENTRY_DSN ?? null,
     }).map((e) => `preview build: ${e}`),
   );
 
