@@ -406,6 +406,16 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(staff.getAttribute("rel")).toBe("nofollow");
   });
 
+  it("credits Shimizu Technology in the footer with a link to its site", () => {
+    renderAtRoute("/");
+    const credit = screen.getByTestId("footer-shimizu-credit");
+    expect(credit.textContent).toBe("Shimizu Technology");
+    expect(credit.getAttribute("href")).toBe(
+      "https://shimizu-technology.com/?utm_source=ambros&utm_medium=referral&utm_campaign=site-credit",
+    );
+    expect(credit.getAttribute("target")).toBe("_blank");
+  });
+
   it("keeps the footer responsibility notice linked to responsibility.org and has no age-gate reset control", () => {
     renderAtRoute("/");
     const notice = screen.getByTestId("footer-responsibility-notice");

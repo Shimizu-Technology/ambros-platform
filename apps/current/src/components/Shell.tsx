@@ -176,9 +176,20 @@ export function Footer() {
         <Link to="/rules">Official Rules</Link>
       </p>
       <SignOutLine />
+      <p>
+        Built by{" "}
+        <a
+          href="https://shimizu-technology.com/?utm_source=current-guam&utm_medium=referral&utm_campaign=site-credit"
+          target="_blank"
+          rel="noopener"
+          data-testid="footer-shimizu-credit"
+        >
+          Shimizu Technology
+        </a>
+      </p>
       {demoData ? (
         <p className="foot-demo" data-testid="demo-data-label">
-          Preview by Shimizu Technology for Ambros Inc. Events, drops
+          Preview for Ambros Inc. Events, drops
           {scanClient.source === "live" ? "" : ", scans"} and the shop show demo data.
         </p>
       ) : null}
