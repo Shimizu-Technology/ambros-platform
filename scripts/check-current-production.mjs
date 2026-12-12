@@ -77,7 +77,13 @@ try {
   for (const marker of PREVIEW_ONLY_MARKERS) {
     if (prod.includes(marker)) failures.push(`production build still contains "${marker}"`);
   }
-  failures.push(...checkCurrentCspBuild(outDir, { apiOrigin: API, mediaOrigin: MEDIA }));
+  failures.push(
+    ...checkCurrentCspBuild(outDir, {
+      apiOrigin: API,
+      mediaOrigin: MEDIA,
+      sentryDsn: process.env.VITE_SENTRY_DSN ?? null,
+    }),
+  );
   failures.push(...verifyCurrentNoGate(outDir).errors.map((e) => `production build: ${e}`));
 
   if (fs.existsSync(path.join(previewDist, "index.html"))) {

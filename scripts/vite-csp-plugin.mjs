@@ -103,47 +103,91 @@ export function buildCspHeaderValue(scriptHashes, extraSources = {}, baseSources
     .join("; ");
 }
 
-/** Inserts or replaces the CSP line inside the `/*` block of a Netlify `_headers` file. */
-export function upsertHeadersCsp(headersContent, cspValue) {
-  const cspLine = `  Content-Security-Policy: ${cspValue}`;
+/** Inserts or replaces one header line inside the `/*` block of a Netlify `_headers` file. */
+export function upsertHeadersLine(headersContent, name, value) {
+  const line = `  ${name}: ${value}`;
   const lines = headersContent.split(/\r?\n/);
-  const existingIndex = lines.findIndex((line) => /^\s*Content-Security-Policy\s*:/i.test(line));
+  const pattern = new RegExp(`^\\s*${name.replace(/[-]/g, "\\-")}\\s*:`, "i");
+  const existingIndex = lines.findIndex((current) => pattern.test(current));
   if (existingIndex !== -1) {
-    lines[existingIndex] = cspLine;
+    lines[existingIndex] = line;
     return lines.join("\n").replace(/\n*$/, "\n");
   }
-  const wildcardIndex = lines.findIndex((line) => line.trim() === "/*");
-  if (wildcardIndex === -1) return `/*\n${cspLine}\n${headersContent.trim()}\n`;
+  const wildcardIndex = lines.findIndex((current) => current.trim() === "/*");
+  if (wildcardIndex === -1) return `/*\n${line}\n${headersContent.trim()}\n`;
   let insertIndex = wildcardIndex + 1;
   while (insertIndex < lines.length) {
     const current = lines[insertIndex] ?? "";
     if (current.trim() === "" || !/^\s+/.test(current)) break;
     insertIndex += 1;
   }
-  lines.splice(insertIndex, 0, cspLine);
+  lines.splice(insertIndex, 0, line);
   return lines.join("\n").replace(/\n*$/, "\n");
+}
+
+/** Inserts or replaces the CSP line inside the `/*` block of a Netlify `_headers` file. */
+export function upsertHeadersCsp(headersContent, cspValue) {
+  return upsertHeadersLine(headersContent, "Content-Security-Policy", cspValue);
+}
+
+/** The tokens of one directive of the CSP line in a `_headers` file. */
+export function extractCspDirectiveTokens(headersContent, directive) {
+  const cspMatch = headersContent.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im);
+  if (!cspMatch?.[1]) return [];
+  const found = cspMatch[1]
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.toLowerCase().startsWith(`${directive} `));
+  if (!found) return [];
+  return found.slice(directive.length).split(/\s+/).filter(Boolean);
 }
 
 /** The `script-src` tokens of the CSP line in a `_headers` file. */
 export function extractCspScriptSrcTokens(headersContent) {
-  const cspMatch = headersContent.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im);
-  if (!cspMatch?.[1]) return [];
-  const scriptSrc = cspMatch[1]
-    .split(";")
-    .map((directive) => directive.trim())
-    .find((directive) => /^script-src\s+/i.test(directive));
-  if (!scriptSrc) return [];
-  return scriptSrc
-    .replace(/^script-src\s+/i, "")
-    .split(/\s+/)
-    .filter(Boolean);
+  return extractCspDirectiveTokens(headersContent, "script-src");
+}
+
+/**
+ * Error tracking (D-24): the origin a Sentry DSN sends events to
+ * ("https://key@o1.ingest.us.sentry.io/2" gives "https://o1.ingest.us.sentry.io"), or null when no
+ * DSN is set. Each app adds it to connect-src only when its build has VITE_SENTRY_DSN.
+ */
+export function sentryIngestOrigin(dsn) {
+  const value = (dsn ?? "").trim();
+  if (!value) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("VITE_SENTRY_DSN is not a valid URL.");
+  }
+  if (url.protocol !== "https:") throw new Error("VITE_SENTRY_DSN must be an https URL.");
+  return url.origin;
+}
+
+/**
+ * The CSP check for that origin: connect-src names the build's Sentry ingest origin when it has
+ * a DSN, and names no Sentry host at all when it doesn't. Returns error strings.
+ */
+export function verifySentryConnectSrc(connectTokens, dsn) {
+  const expected = sentryIngestOrigin(dsn);
+  const sentryTokens = connectTokens.filter((token) => /sentry/i.test(token));
+  if (expected) {
+    if (!connectTokens.includes(expected)) return [`connect-src is missing Sentry ${expected}`];
+    const extra = sentryTokens.filter((token) => token !== expected);
+    return extra.length ? [`connect-src has another Sentry origin: ${extra.join(" ")}`] : [];
+  }
+  return sentryTokens.length
+    ? [`connect-src names Sentry (${sentryTokens.join(" ")}) but the build has no VITE_SENTRY_DSN`]
+    : [];
 }
 
 /**
  * Register AFTER `createIndexabilityPlugin`, whose closeBundle writes dist/_headers first.
- * Both hooks are synchronous, so they run in registration order.
+ * Both hooks are synchronous, so they run in registration order. `extraHeaders` adds more lines to
+ * the same `/*` block (apps/admin's X-Frame-Options).
  */
-export function createCspPlugin({ extraSources = {}, baseSources = {} } = {}) {
+export function createCspPlugin({ extraSources = {}, baseSources = {}, extraHeaders = {} } = {}) {
   let outDir = "dist";
   return {
     name: "static-csp-headers",
@@ -162,7 +206,11 @@ export function createCspPlugin({ extraSources = {}, baseSources = {} } = {}) {
         extraSources,
         baseSources,
       );
-      fs.writeFileSync(headersPath, upsertHeadersCsp(existingHeaders, cspValue), "utf8");
+      let headers = upsertHeadersCsp(existingHeaders, cspValue);
+      for (const [name, value] of Object.entries(extraHeaders)) {
+        headers = upsertHeadersLine(headers, name, value);
+      }
+      fs.writeFileSync(headersPath, headers, "utf8");
     },
   };
 }

@@ -105,3 +105,10 @@ services:
         sync: false
       - key: NETLIFY_AMBROS_BUILD_HOOK_URL
         sync: false
+      # D-24: the API's Sentry DSN. Unset: no error tracking (nothing is sent anywhere).
+      - key: SENTRY_DSN
+        sync: false
+      # D-26: who gets the job health alerts (comma-separated work addresses). The test site sends
+      # them to EMAIL_SANDBOX_TO instead; production sends none without it (logged as an error).
+      - key: OPS_ALERT_EMAIL
+        sync: false

@@ -8,7 +8,7 @@ import {
   assertIndexabilityGuard,
   createIndexabilityPlugin,
 } from "../../scripts/vite-indexability-plugin.mjs";
-import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
+import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 import {
   renderAppShellMain,
@@ -206,7 +206,11 @@ export default defineConfig(({ mode }) => {
         extraSources: {
           "script-src": ["https://challenges.cloudflare.com"],
           "frame-src": ["'self'", "https://challenges.cloudflare.com"],
-          "connect-src": ["https://challenges.cloudflare.com"],
+          "connect-src": [
+            "https://challenges.cloudflare.com",
+            // Error tracking (D-24): only when the build has VITE_SENTRY_DSN.
+            ...[sentryIngestOrigin(env.VITE_SENTRY_DSN)].filter((o): o is string => Boolean(o)),
+          ],
         },
       }),
     ],

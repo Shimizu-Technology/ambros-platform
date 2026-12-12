@@ -18,6 +18,7 @@
     "check:current-csp": "node scripts/check-current-csp.mjs",
     "check:current-production": "node scripts/check-current-production.mjs",
     "check:ambros-csp": "node scripts/check-ambros-csp.mjs",
+    "check:admin-csp": "node scripts/check-admin-csp.mjs",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
     "check:test-skips": "node scripts/check-test-skips.mjs",
     "check:netlify-ignore": "node scripts/check-netlify-ignore.mjs",

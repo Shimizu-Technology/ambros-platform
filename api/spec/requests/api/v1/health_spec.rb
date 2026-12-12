@@ -20,3 +20,48 @@ RSpec.describe "GET /api/v1/health", type: :request do
     end
   end
 end
+
+# D-25: the uptime monitor's deep check. Request specs run in a transaction, so the process rows
+# made here roll back.
+RSpec.describe "GET /up/deep", type: :request do
+  def beat!(*kinds, at: Time.current)
+    kinds.each do |kind|
+      SolidQueue::Process.create!(kind: kind, pid: 1, hostname: "spec", name: "spec-#{kind}-#{SecureRandom.hex(3)}",
+                                  last_heartbeat_at: at)
+    end
+  end
+
+  before { SolidQueue::Process.delete_all }
+
+  def body = JSON.parse(response.body)
+
+  it "is 200 with ok per check when the database answers and the queue's worker, dispatcher and scheduler beat" do
+    beat!("Worker", "Dispatcher", "Scheduler", "Supervisor")
+    get "/up/deep"
+
+    expect(response).to have_http_status(:ok)
+    expect(body).to eq("status" => "ok", "checks" => { "database" => "ok", "queue" => "ok" })
+    expect(response.headers["Cache-Control"]).to include("no-store")
+  end
+
+  it "is 503 when a queue part has no heartbeat within the alive threshold" do
+    beat!("Worker", "Dispatcher")
+    beat!("Scheduler", at: (SolidQueue.process_alive_threshold + 1.minute).ago)
+    get "/up/deep"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(body).to eq("status" => "fail", "checks" => { "database" => "ok", "queue" => "fail" })
+  end
+
+  it "is 503 with only ok/fail words when the database errors, never the error text" do
+    beat!("Worker", "Dispatcher", "Scheduler")
+    allow(ActiveRecord::Base.connection).to receive(:select_value).and_call_original
+    allow(ActiveRecord::Base.connection).to receive(:select_value).with("SELECT 1")
+                                                                 .and_raise(ActiveRecord::ConnectionNotEstablished, "host db.internal refused")
+    get "/up/deep"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(body).to eq("status" => "fail", "checks" => { "database" => "fail", "queue" => "ok" })
+    expect(response.body).not_to include("db.internal")
+  end
+end

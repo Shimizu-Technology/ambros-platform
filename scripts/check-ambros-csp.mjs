@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import {
   collectHtmlFiles,
   collectInlineScriptHashes,
+  extractCspDirectiveTokens,
   extractCspScriptSrcTokens,
+  verifySentryConnectSrc,
 } from "./vite-csp-plugin.mjs";
 
 /**
@@ -15,6 +17,7 @@ import {
  * 1. dist/_headers carries a CSP whose script-src never allows inline script by keyword
  *    ('unsafe-inline', 'unsafe-eval', '*', 'data:'), and whose hash list is EXACTLY the
  *    set of inline <script> hashes in the built HTML: no missing hash, no stale hash.
+ *    connect-src names Sentry's ingest origin exactly when the build has VITE_SENTRY_DSN (D-24).
  * 2. No built HTML or JS carries age-gate markup or state (#age-gate, #app[inert],
  *    data-age, the ambros_age cookie, "Reset age gate", "Verify age"), and no gated
  *    route shells (dist/brands/<division>/index.html) are emitted.
@@ -64,6 +67,13 @@ export function verifyAmbrosBuild(dir) {
   for (const forbidden of FORBIDDEN_SCRIPT_SRC_TOKENS) {
     if (tokens.includes(forbidden)) errors.push(`CSP script-src must not allow ${forbidden}`);
   }
+
+  errors.push(
+    ...verifySentryConnectSrc(
+      extractCspDirectiveTokens(headers, "connect-src"),
+      process.env.VITE_SENTRY_DSN ?? null,
+    ),
+  );
 
   const cspHashes = new Set(tokens.filter((token) => token.startsWith("'sha256-")));
   const inlineHashes = new Set(collectInlineScriptHashes(dir));
@@ -146,6 +156,18 @@ function main() {
             fs
               .readFileSync(file, "utf8")
               .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'"),
+          );
+        },
+      ],
+      [
+        "a Sentry origin the build's DSN doesn't name",
+        (dir) => {
+          const file = path.join(dir, "_headers");
+          fs.writeFileSync(
+            file,
+            fs
+              .readFileSync(file, "utf8")
+              .replace("connect-src 'self'", "connect-src 'self' https://o9.ingest.sentry.invalid"),
           );
         },
       ],

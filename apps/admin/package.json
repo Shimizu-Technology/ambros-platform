@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ambros/current-cards": "workspace:*",
+    "@ambros/error-tracking": "workspace:*",
     "@ambros/contact-links": "workspace:*",
     "@ambros/rich-text": "workspace:*",
     "@ambros/ui-tokens": "workspace:*",

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ambros/contact-links": "workspace:*",
+    "@ambros/error-tracking": "workspace:*",
     "@ambros/rich-text": "workspace:*",
     "@ambros/ui-tokens": "workspace:*",
     "@fontsource/oswald": "^5.3.1",

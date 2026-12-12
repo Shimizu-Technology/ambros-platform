@@ -2,7 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { collectHtmlFiles, collectInlineScriptHashes } from "./vite-csp-plugin.mjs";
+import {
+  collectHtmlFiles,
+  collectInlineScriptHashes,
+  verifySentryConnectSrc,
+} from "./vite-csp-plugin.mjs";
 
 /**
  * apps/current CSP gate (p2.01). The Rewards refresh token sits in sessionStorage, so the CSP is
@@ -13,6 +17,7 @@ import { collectHtmlFiles, collectInlineScriptHashes } from "./vite-csp-plugin.m
  *  - no directive allows 'unsafe-eval' or 'wasm-unsafe-eval' (the Scan tab's QR decoder is
  *    BarcodeDetector or jsQR, plain JS, so it needs neither);
  *  - Permissions-Policy is exactly camera=(self): the Scan tab's in-app camera, never other origins.
+ *  - connect-src names Sentry's ingest origin exactly when the build has VITE_SENTRY_DSN (D-24).
  * Self-checks prove each rule fails on a tampered copy.
  */
 
@@ -47,7 +52,10 @@ const originOf = (value) => {
   }
 };
 
-export function verifyCurrentCsp(dir, { apiOrigin = null, mediaOrigin = null } = {}) {
+export function verifyCurrentCsp(
+  dir,
+  { apiOrigin = null, mediaOrigin = null, sentryDsn = null } = {},
+) {
   const errors = [];
   const headersPath = path.join(dir, "_headers");
   const headers = fs.existsSync(headersPath) ? fs.readFileSync(headersPath, "utf8") : "";
@@ -88,6 +96,7 @@ export function verifyCurrentCsp(dir, { apiOrigin = null, mediaOrigin = null } =
   if (apiOrigin && !has("connect-src", apiOrigin))
     errors.push(`connect-src is missing ${apiOrigin}`);
   if (mediaOrigin && !has("img-src", mediaOrigin)) errors.push(`img-src is missing ${mediaOrigin}`);
+  errors.push(...verifySentryConnectSrc(csp["connect-src"] ?? [], sentryDsn));
   if (collectHtmlFiles(dir).length === 0) errors.push("no built HTML files");
   return errors;
 }
@@ -121,6 +130,13 @@ export function checkCurrentCspBuild(distDir, expected = {}) {
     [
       "a wildcard connect-src",
       (d) => editHeaders(d, (h) => h.replace("connect-src 'self'", "connect-src 'self' https:")),
+    ],
+    [
+      "a Sentry origin the build's DSN doesn't name",
+      (d) =>
+        editHeaders(d, (h) =>
+          h.replace("connect-src 'self'", "connect-src 'self' https://o9.ingest.sentry.invalid"),
+        ),
     ],
     [
       "a missing frame-ancestors",
@@ -170,6 +186,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const expected = {
     apiOrigin: originOf(process.env.VITE_API_BASE_URL),
     mediaOrigin: originOf(process.env.VITE_MEDIA_BASE_URL),
+    sentryDsn: process.env.VITE_SENTRY_DSN ?? null,
   };
   const failures = checkCurrentCspBuild(distDir, expected);
   if (failures.length > 0) {

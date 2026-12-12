@@ -1,5 +1,7 @@
 Rails.application.routes.draw do
   get "up" => "rails/health#show", as: :rails_health_check
+  # D-25: the external uptime monitor's check (database and job queue). See api/README.md.
+  get "up/deep" => "api/v1/health#deep", as: :deep_health_check
 
   namespace :api do
     namespace :v1 do

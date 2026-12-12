@@ -15,6 +15,8 @@
   # Images are served from the public-read preview bucket (poc-v1/current-guam/*), never the repo.
   VITE_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
   # VITE_TURNSTILE_SITE_KEY is set in the Netlify UI when the API has TURNSTILE_SECRET_KEY.
+  # VITE_SENTRY_DSN (Netlify UI) turns on error tracking (D-24) and adds its ingest origin to the
+  # CSP's connect-src. Unset: no Sentry code in the build.
 
 # Single-page app: every route (/, /events, /scan, /s/:code, /rewards, /terms, ...) serves the
 # shell, and the app renders the route (or its Not Found page). Real files win over this rule.
