@@ -312,7 +312,7 @@ export function ScanScreen() {
       setSayIn(prefersReducedMotion());
       setResult({
         kind: "ok",
-        code: __PLATFORM_MODE__ !== "production" ? code : undefined,
+        code: __DEMO_CONTENT__ ? code : undefined,
         points: res.points,
         before,
         balance,
@@ -492,7 +492,7 @@ export function ScanScreen() {
             {result.crossed ? "Get it" : "Rewards"}
           </Link>
         </div>
-        {__PLATFORM_MODE__ !== "production" && result.code ? (
+        {__DEMO_CONTENT__ && result.code ? (
           <button
             type="button"
             className="linkbtn"
@@ -569,7 +569,7 @@ export function ScanScreen() {
           ) : null}
           {/* The simulated camera makes fake codes, so it's offered only where claims are demo
               claims (the preview's demo member, or a build with no API). */}
-          {__PLATFORM_MODE__ !== "production" && app.scanClient.source === "demo" ? (
+          {__DEMO_CONTENT__ && app.scanClient.source === "demo" ? (
             <>
               <button
                 type="button"
