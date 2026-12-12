@@ -1800,6 +1800,27 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect(detail.textContent).not.toMatch(/\d+ (AM|PM)/);
   });
 
+  it("a sold-out item with no pickup times still offers Notify me when it's back", async () => {
+    const clients = createFixtureClients();
+    clients.pickup.windows = vi.fn(() => []);
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "bl-trucker" ? { ...i, soldOut: true, stockLeft: 0, numericId: 34 } : i,
+      ),
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    const detail = await screen.findByTestId("item-detail");
+    expect((within(detail).getByTestId("item-sold-out") as HTMLButtonElement).disabled).toBe(true);
+    expect(within(detail).getByTestId("item-notify-restock").textContent).toContain(
+      "Notify me when it’s back",
+    );
+    expect(within(detail).queryByTestId("pickup-unavailable")).toBeNull();
+    expect(within(detail).queryByRole("button", { name: /Redeem/ })).toBeNull();
+  });
+
   it("starts over at the store step if the chosen store leaves the list", async () => {
     let stores = (await createFixtureClients().pickup.listStores()).slice(0, 1);
     const clients = liveClients({

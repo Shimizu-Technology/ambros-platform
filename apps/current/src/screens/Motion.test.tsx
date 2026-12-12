@@ -153,10 +153,11 @@ describe("prize drawing winner reveal (slice D1)", () => {
     points_balance: 200,
   };
 
-  function renderWinner() {
+  function renderWinner({ noWindows = false } = {}) {
     const clients = createFixtureClients();
     clients.pickup = {
       ...clients.pickup,
+      ...(noWindows ? { windows: () => [] } : {}),
       source: "live",
       listRedemptions: vi.fn(async () => ({
         redemptions: [],
@@ -204,6 +205,28 @@ describe("prize drawing winner reveal (slice D1)", () => {
     // Coming back to the store step doesn't replay it.
     const again = await screen.findByTestId("prize-store");
     expect(within(again).queryByTestId("win-reveal")).toBeNull();
+  });
+
+  it("says no pickup times are set, and can't continue, when admin has set none", async () => {
+    window.localStorage.clear();
+    setReducedMotion(true);
+    renderWinner({ noWindows: true });
+    const store = await openWin();
+    const stores = within(store).getByRole("group", { name: "Pickup store" });
+    fireEvent.click(within(stores).getAllByRole("button")[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const day = await screen.findByTestId("prize-day");
+    const days = within(day).getByRole("group", { name: "Pickup day" });
+    fireEvent.click(within(days).getAllByRole("button")[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const win = await screen.findByTestId("prize-window");
+    expect(within(win).getByTestId("prize-no-windows").textContent).toContain(
+      "No pickup times are set right now.",
+    );
+    expect(within(win).queryAllByRole("button", { pressed: false })).toHaveLength(0);
+    expect(
+      (within(win).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it("under reduced motion, shows the You won heading and stores with no burst", async () => {

@@ -9,6 +9,7 @@ import {
   bundleText,
   DEMO_CONTROL_MARKERS,
   demoWordCopy,
+  demoWordSelfTest,
   FIXTURE_MARKERS,
   markersIn,
   repoRoot,
@@ -39,7 +40,8 @@ const DEV_ONLY_MARKERS = SANDBOX_MARKERS;
 const DEV_ONLY_SOURCE = path.join(repoRoot, "apps/current/src/flows/JoinFlow.tsx");
 const PREVIEW_ONLY_MARKERS = [...DEMO_CONTROL_MARKERS, ...FIXTURE_MARKERS];
 
-const failures = [];
+// The "demo"/"sample" copy scanner proves itself first (a quote in a regex literal, etc.).
+const failures = [...demoWordSelfTest()];
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "current-production-build-"));
 try {
   buildCurrent(outDir, {

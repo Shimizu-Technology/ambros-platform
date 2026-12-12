@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "acorn";
 
 /**
  * Shared by scripts/check-current-production.mjs and scripts/check-current-preview.mjs: the
@@ -64,25 +65,76 @@ export const DEMO_WORD_ALLOWED = [
   "This preview only accepts the reserved demo numbers.",
 ];
 
+const DEMO_WORD = /(?<![-\w])(demo|sample)(?![-\w])/i;
+
 /**
- * String literals in the bundle's scripts that say "demo" or "sample" as a word, in prose (with a
- * space, so `kind:"demo"` doesn't count; a hyphenated class name such as "demo-note pad" doesn't
- * either), minus the allowed ones.
+ * Every string a script can show: string literals and template-literal text, found by parsing
+ * with acorn (a regex over the source would let a quote inside a regex literal such as /"/g hide
+ * the strings after it). Throws when the script doesn't parse, so the check fails closed.
  */
-export function demoWordCopy(dir) {
-  const scripts = bundleText(dir, /\.m?js$/);
-  const literals =
-    scripts.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) ?? [];
-  const hits = literals.filter(
-    (s) =>
-      /(?<![-\w])(demo|sample)(?![-\w])/i.test(s) &&
-      /\s/.test(s) &&
-      !DEMO_WORD_ALLOWED.some((a) => s.includes(a)),
+export function stringsInScript(code) {
+  const found = [];
+  const visit = (node) => {
+    if (!node || typeof node.type !== "string") return;
+    if (node.type === "Literal" && typeof node.value === "string") found.push(node.value);
+    else if (node.type === "TemplateElement") found.push(node.value.cooked ?? node.value.raw);
+    for (const key of Object.keys(node)) {
+      const child = node[key];
+      if (Array.isArray(child)) child.forEach(visit);
+      else if (child && typeof child === "object") visit(child);
+    }
+  };
+  visit(parse(code, { ecmaVersion: "latest", sourceType: "module" }));
+  return found;
+}
+
+/**
+ * The strings in `code` that say "demo" or "sample" as a word, in prose (with a space, so
+ * `kind:"demo"` doesn't count; a hyphenated class name such as "demo-note pad" doesn't either),
+ * minus the allowed ones.
+ */
+export function demoWordStrings(code) {
+  return stringsInScript(code).filter(
+    (s) => DEMO_WORD.test(s) && /\s/.test(s) && !DEMO_WORD_ALLOWED.some((a) => s.includes(a)),
   );
+}
+
+/** `demoWordStrings` over every script of a build. */
+export function demoWordCopy(dir) {
+  const hits = [];
+  for (const file of filesIn(dir, /\.m?js$/)) {
+    try {
+      hits.push(...demoWordStrings(fs.readFileSync(file, "utf8")));
+    } catch (error) {
+      hits.push(`(${path.basename(file)} didn't parse: ${error.message})`);
+    }
+  }
   return [...new Set(hits)].map((s) => (s.length > 120 ? `${s.slice(0, 120)}…` : s));
 }
 
-export function bundleText(dir, pattern = /\.(m?js|html)$/) {
+/**
+ * The scanner's own cases, run by both checks before they trust it: a quote inside a regex
+ * literal must not hide a later string, and plain or allowed copy must not count.
+ */
+export function demoWordSelfTest() {
+  const cases = [
+    ['const re=/"/g;const label="Demo offer";', ["Demo offer"]],
+    ['const re=/"/g;const label="Offer";', []],
+    ['const t=`Winners are drawn ${d}${c?" (demo date)":""}.`;', [" (demo date)"]],
+    ['const s={kind:"demo",className:"demo-note pad"};', []],
+    ['const e="This preview only accepts the reserved demo numbers. Use one.";', []],
+  ];
+  const failures = [];
+  for (const [code, expected] of cases) {
+    const got = demoWordStrings(code);
+    if (JSON.stringify(got) !== JSON.stringify(expected)) {
+      failures.push(`scanner self-test: ${code} gave ${JSON.stringify(got)}`);
+    }
+  }
+  return failures;
+}
+
+function filesIn(dir, pattern) {
   const files = [];
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -92,7 +144,13 @@ export function bundleText(dir, pattern = /\.(m?js|html)$/) {
     }
   };
   walk(dir);
-  return files.map((f) => fs.readFileSync(f, "utf8")).join("\n");
+  return files;
+}
+
+export function bundleText(dir, pattern = /\.(m?js|html)$/) {
+  return filesIn(dir, pattern)
+    .map((f) => fs.readFileSync(f, "utf8"))
+    .join("\n");
 }
 
 /** Builds apps/current into `outDir`. Throws when the build fails; `quiet` hides its stderr. */

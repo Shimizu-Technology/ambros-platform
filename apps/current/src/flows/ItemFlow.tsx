@@ -175,6 +175,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const soldOut = item.soldOut === true;
   const liveBooking = pickup.source === "live";
   // No store taking pickups, or no pickup times set in admin: nothing to book (never invented).
+  // A sold-out item keeps its own footer (Notify me when it's back) ahead of the no-times one.
   const noStores = !raffle && app.data.stores.length === 0;
   const noWindows = !raffle && !noStores && windows.length === 0;
 
@@ -418,20 +419,6 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">No stores are taking pickups right now. Check back soon.</p>
         </>
       );
-    } else if (noWindows) {
-      footer = (
-        <>
-          <button
-            type="button"
-            className="btn btn-primary btn-block"
-            disabled
-            data-testid="pickup-unavailable"
-          >
-            Pickup unavailable
-          </button>
-          <p className="hint">No pickup times are set right now. Check back soon.</p>
-        </>
-      );
     } else if (soldOut) {
       footer = (
         <>
@@ -462,6 +449,20 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               ? "Tap again to stop waiting."
               : "This one’s all gone for now. Check back after the next restock."}
           </p>
+        </>
+      );
+    } else if (noWindows) {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="pickup-unavailable"
+          >
+            Pickup unavailable
+          </button>
+          <p className="hint">No pickup times are set right now. Check back soon.</p>
         </>
       );
     } else if (!app.isMember) {

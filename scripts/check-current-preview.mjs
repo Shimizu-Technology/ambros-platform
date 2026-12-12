@@ -8,6 +8,7 @@ import {
   bundleText,
   DEMO_CONTROL_MARKERS,
   demoWordCopy,
+  demoWordSelfTest,
   FIXTURE_MARKERS,
   markersIn,
   repoRoot,
@@ -46,7 +47,8 @@ function netlifyBuildEnv(toml) {
 }
 
 const netlifyEnv = netlifyBuildEnv(netlifyToml);
-const failures = [];
+// The "demo"/"sample" copy scanner proves itself first (a quote in a regex literal, etc.).
+const failures = [...demoWordSelfTest()];
 
 if (netlifyEnv.PLATFORM_MODE !== "preview") {
   failures.push(`netlify.toml PLATFORM_MODE is "${netlifyEnv.PLATFORM_MODE}", expected "preview"`);
