@@ -1,7 +1,8 @@
 require "rails_helper"
 require "stringio"
 
-# preview:demo_refresh (prod-readiness audit A1, A3, A6, B-01, B-04, B-07, B-08, C-01, C-02, LC-01).
+# preview:demo_refresh (prod-readiness audit A1, A3, A6, B-01, B-04, B-07, B-08, C-01, C-02, LC-01), and
+# "every piece of content on the preview is real or absent" (2026-12-12).
 RSpec.describe PreviewDemoRefresh do
   include ActiveJob::TestHelper
 
@@ -46,8 +47,33 @@ RSpec.describe PreviewDemoRefresh do
                         address: "Sample address, Route 3, Dededo", pickup_weekdays: (0..6).to_a, is_sample: true)
   end
   let!(:brand) { reward_brand }
+  # Another member's open pickup at a sample store: it must survive the store swap.
+  let!(:other_pickup) do
+    account = create_active_member!(demo_phone(5))
+    AdminMemberActions.adjust_points!(account: account, staff_user: owner, owner: true, points: 100, reason: "other",
+                                      note: "Spec points.", request_key: "spec-other-points", request_id: "spec")
+    RewardRedemptionCreator.call(account: account, item_ref: merch.id, pickup_store_ref: sample_store.id,
+                                 pickup_date: next_weekday(1).iso8601, pickup_window: "pm",
+                                 request_key: "spec-other-pickup").redemption
+  end
+  let!(:demo_desk) do
+    ContactDesk.create!(slug: "spec-beer-desk", name: "Spec Beer Desk", branch: hq, phone: demo_phone(20),
+                        whatsapp_e164: demo_phone(21), email: "spec-beer@example.test", is_demo_placeholder: true)
+  end
+  let!(:unflagged_desk) do
+    ContactDesk.create!(slug: "spec-wine-desk", name: "Spec Wine Desk", branch: hq, phone: demo_phone(22))
+  end
+  let!(:direct_desk) do
+    ContactDesk.create!(slug: "spec-spirits-desk", name: "Spec Spirits Desk", branch: hq, phone: "+1 671 477 0000")
+  end
 
   before { hq.update!(address: hq_address) }
+
+  # The next Guam date (after today) on that weekday, 0 = Sunday.
+  def next_weekday(wday)
+    today = now.in_time_zone("Pacific/Guam").to_date
+    (1..7).map { |offset| today + offset }.find { |day| day.wday == wday }
+  end
 
   def run(env = {})
     described_class.call(env: env, now: now, out: out)
@@ -71,10 +97,12 @@ RSpec.describe PreviewDemoRefresh do
       items: RewardItem.order(:id).pluck(:slug, :title, :short_name, :active, :stock_qty),
       categories: RewardCategory.order(:id).pluck(:id, :name, :active),
       promotions: Promotion.order(:id).pluck(:slug, :title, :starts_at, :ends_at, :active, :is_sample),
-      stores: PickupStore.order(:id).pluck(:slug, :name, :address),
+      stores: PickupStore.order(:id).pluck(:slug, :name, :address, :active, :pickup_weekdays),
+      desks: ContactDesk.order(:id).pluck(:slug, :phone, :whatsapp_e164, :uses_main_line, :is_demo_placeholder),
+      branches: Branch.order(:id).pluck(:slug, :phone),
       members: ConsumerAccount.order(:id).pluck(:public_reference, :status),
       ledger: RewardLedgerEntry.order(:id).pluck(:consumer_account_id, :delta_points),
-      redemptions: RewardRedemption.order(:id).pluck(:confirmation_code, :status)
+      redemptions: RewardRedemption.order(:id).pluck(:confirmation_code, :status, :pickup_store_id, :pickup_date)
     }
   end
 
@@ -111,17 +139,42 @@ RSpec.describe PreviewDemoRefresh do
       expect(out.string).to include("announcements: ended 1")
     end
 
-    it "fills This Week with 6 sample events over the next 7 days, evenings and daytime, none synthetic (B-01)" do
+    it "fills This Week with 6 tagged sample events over the next 7 days, at believable times and public places (B-01)" do
       ours = CuratedEvent.where(slug: described_class::THIS_WEEK_EVENTS.map { |spec| spec[:slug] })
       expect(ours.count).to eq(6)
       expect(ours.map(&:is_sample).uniq).to eq([ true ])
       expect(this_week_events.where(id: ours.select(:id)).count).to eq(6)
-      hours = ours.map { |event| event.starts_at.in_time_zone("Pacific/Guam").hour }
-      expect(hours).to include(be >= 17).and include(be < 17)
-      expect(this_week_events.map { |event| "#{event.title} #{event.venue}" }.join(" ")).not_to match(/synthetic/i)
+      guam = ours.map { |event| event.starts_at.in_time_zone("Pacific/Guam") }
+      expect(guam.map(&:to_date)).to all(be > now.in_time_zone("Pacific/Guam").to_date)
+      expect(guam.map(&:hour)).to include(be >= 17).and include(be < 12)
+      ours.each do |event|
+        hour = event.starts_at.in_time_zone("Pacific/Guam").hour
+        expect(hour).to be_between(6, 19)
+        expect(hour).to be < 12 if event.title.match?(/cleanup|sunrise|golf/i)
+        expect(hour).to be >= 17 if event.title.match?(/night/i)
+      end
+      words = ours.map { |event| [ event.title, event.venue, event.summary ].join(" ") }.join(" ")
+      expect(words).not_to match(/sample|demo|synthetic|budweiser|bud light|michelob|country club/i)
+      venues = ours.filter_map(&:venue)
+      expect(venues).to all(match(/Beach Park|Paseo de Susana|Skinner Plaza|Tumon Bay|Chamorro Village/))
       expect(synthetic_this_week.reload.active).to be(false)
-      golf = ours.find_by(source_kind: "hafagolf")
-      expect(golf.valid_partner_destination?).to be(true)
+      expect(ours.find_by(source_kind: "hafagolf").valid_partner_destination?).to be(true)
+    end
+
+    it "keeps the whole sample shop, tagged, and hides only the drawings" do
+      slugs = SampleRewardCatalog::ITEMS.map { |item| item[:slug] }
+      expect(RewardItem.where(slug: slugs, is_sample: true).count).to eq(slugs.size)
+      expect(RewardItem.publicly_visible.where(slug: slugs, kind: "merch").count)
+        .to eq(SampleRewardCatalog::ITEMS.count { |item| item.fetch(:kind, "merch") == "merch" })
+    end
+
+    it "says nothing about sample or demo data on any page it fills" do
+      promotion = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
+      text = [ promotion.title, promotion.summary, promotion.official_rules_markdown, promotion.sase_amoe_instructions ].join(" ")
+      expect(text).not_to match(/sample|demo|preview/i)
+      catalog = RewardItem.where(slug: SampleRewardCatalog::ITEMS.map { |item| item[:slug] })
+      expect(catalog.pluck(:title, :short_name, :image_alt).flatten.join(" ")).not_to match(/sample|demo/i)
+      expect(PickupStore.bookable.pluck(:name, :address, :hours_text).flatten.compact.join(" ")).not_to match(/sample|demo/i)
     end
 
     it "hides the sample Ambros events (A3) and the unconfirmed leadership card only (A6)" do
@@ -135,6 +188,11 @@ RSpec.describe PreviewDemoRefresh do
       expect(drawing.reload.active).to be(false)
       expect(RewardCategory.system_category.active).to be(false)
       expect(RewardItem.publicly_visible.where(kind: "raffle", is_sample: true)).to be_empty
+    end
+
+    it "notes in the log that the running promotion is sample data, and keeps it (B-08)" do
+      expect(out.string).to include("promotion: NOTE \"Holiday Umbrella Giveaway\" is sample data")
+      expect(Promotion.find_by!(slug: described_class::PROMOTION_SLUG)).to have_attributes(active: true, is_sample: true)
     end
 
     it "leaves exactly one running sample promotion with rules and free entry, ending about 10 days out (B-08)" do
@@ -153,10 +211,40 @@ RSpec.describe PreviewDemoRefresh do
       expect(raffle_named_item.short_name).to eq("prize drawing tee")
     end
 
-    it "puts the HQ address on the HQ village's store and clears the other sample addresses (B-07)" do
-      expect(sample_store.reload).to have_attributes(name: "Ambros HQ pickup, Tamuning", address: "100 Spec Road, Tamuning, Guam 96913")
-      expect(other_store.reload).to have_attributes(name: "Spec Dededo Point", address: nil)
-      expect(PickupStore.where("address ILIKE 'sample address%'")).to be_empty
+    it "puts the 7 real Current Guam stores in place of the sample stores (B-07)" do
+      real = PickupStore.bookable.ordered
+      expect(real.pluck(:name)).to eq(described_class::REAL_PICKUP_STORES.map { |spec| spec[:name] })
+      expect(real.pluck(:is_sample).uniq).to eq([ false ])
+      expect(PickupStore.where(is_sample: true, active: true)).to be_empty
+      expect([ sample_store, other_store ].map { |store| store.reload.active }).to all(be(false))
+      expect(PickupStore.find_by!(slug: "parks-market")).to have_attributes(
+        village: "Dededo", address: "Y-Sengsong Rd, Y Sengsong, Guam", pickup_weekdays: [ 2 ], hours_text: "Pickups 4 – 6 PM"
+      )
+      expect(PickupStore.find_by!(slug: "day-buy-day-piti")).to have_attributes(address: nil, pickup_weekdays: [ 1, 2, 3, 4, 5, 6 ])
+    end
+
+    it "moves an open pickup at a sample store to a real store open that day, keeping its code, day and window" do
+      before_move = other_pickup.attributes.slice("confirmation_code", "status", "pickup_date", "pickup_window",
+                                                  "pickup_window_ends_at", "consumer_account_id", "reward_item_id")
+      other_pickup.reload
+      expect(other_pickup.attributes).to include(before_move)
+      expect(other_pickup.pickup_store).to have_attributes(is_sample: false, active: true)
+      expect(other_pickup.pickup_store.pickup_on?(other_pickup.pickup_date)).to be(true)
+      expect(out.string).to include("pickup #{other_pickup.confirmation_code} moved from Spec Tamuning Point to #{other_pickup.pickup_store.name}")
+    end
+
+    it "leaves no 555 number or demo label on any desk, and shows the Ambros main line on each" do
+      ContactDesk.find_each do |desk|
+        expect(desk.is_demo_placeholder).to be(false)
+        expect([ desk.phone, desk.whatsapp_e164 ].compact.map { |number| number.gsub(/\D/, "")[4, 3] }).not_to include("555")
+        expect(desk.uses_main_line).to be(true)
+      end
+      expect(demo_desk.reload).to have_attributes(phone: nil, whatsapp_e164: nil, email: "spec-beer@example.test")
+      expect(unflagged_desk.reload.phone).to be_nil
+      expect(direct_desk.reload.phone).to eq("+1 671 477 0000")
+      expect(hq.reload.phone).to eq("(671) 477-1826")
+      expect(demo_desk.main_line_phone).to eq("(671) 477-1826")
+      expect(out.string).not_to include(demo_phone(20), demo_phone(20)[-7..])
     end
 
     it "makes one sample member with points and one waiting pickup, and prints its codes, not its phone (C-01, C-02)" do
@@ -164,8 +252,10 @@ RSpec.describe PreviewDemoRefresh do
       expect(member.phone_e164).to eq(described_class.member_phone)
       expect(ConsumerPhone.reserved_demo_number?(member.phone_e164)).to be(true)
       expect(member.email).to be_nil
+      expect(SampleRecord.exists?(record_type: "ConsumerAccount", record_id: member.id)).to be(true)
       pickup = RewardRedemption.pending_pickup.find_by!(consumer_account_id: member.id)
-      expect(pickup.pickup_store.name).to start_with("Ambros HQ pickup")
+      expect(pickup.pickup_store.is_sample).to be(false)
+      expect(pickup.pickup_window).to eq(described_class::REAL_PICKUP_STORES.find { |spec| spec[:slug] == pickup.pickup_store.slug }[:window])
       expect(pickup.pickup_window_ends_at).to be > now
       expect(RewardLedgerEntry.balance_for(member.id)).to eq(described_class::MEMBER_POINTS - pickup.points_spent)
       expect(out.string).to include("member code #{member.public_reference}", "pickup code #{pickup.confirmation_code}")
@@ -179,8 +269,7 @@ RSpec.describe PreviewDemoRefresh do
 
     it "prints the old value of every change it has no undo for" do
       expect(out.string).to include("Preview site: Ambros Inc., was ending #{announcement.ends_at.in_time_zone('Pacific/Guam').iso8601}")
-      expect(out.string).to include("Spec Tamuning Point was at \"Sample address, Spec Drive, Tamuning\"",
-                                    "Spec Dededo Point was at \"Sample address, Route 3, Dededo\"")
+      expect(out.string).to include("pickup #{other_pickup.confirmation_code} moved from Spec Tamuning Point")
       expect(out.string).to include("renames: item \"Raffle Night Tee\" (short name \"raffle tee\") -> \"Prize drawing Night Tee\"")
     end
 
@@ -188,7 +277,8 @@ RSpec.describe PreviewDemoRefresh do
       hidden = AuditLog.where(action: "preview.demo_hidden", request_id: "preview:demo_refresh")
       expect(hidden.pluck(:target_type, :target_id)).to include([ "LeadershipProfile", unconfirmed_leader.id.to_s ],
                                                                 [ "CuratedEvent", ambros_sample_event.id.to_s ],
-                                                                [ "RewardItem", drawing.id.to_s ])
+                                                                [ "RewardItem", drawing.id.to_s ],
+                                                                [ "PickupStore", sample_store.id.to_s ])
       expect(hidden.pluck(:actor_staff_user_id).uniq).to eq([ nil ])
     end
   end
@@ -200,9 +290,10 @@ RSpec.describe PreviewDemoRefresh do
     described_class.call(env: {}, now: now, out: second_output)
 
     expect(demo_state).to eq(first)
-    expect(second_output.string).to include("announcements: ended 0", "6 already current", "hid 0 sample Ambros",
+    expect(second_output.string).to include("announcements: ended 0", "6 already current", "shop: 0 sample items made", "hid 0 sample Ambros",
                                              "hid 0 unconfirmed", "hid 0 sample prize", "promotion: already current",
-                                             "no store shows a sample address")
+                                             "0 real Current Guam stores created", "moved 0 open pickups", "hid 0 sample stores",
+                                             "cleared 555 demo numbers on 0 desks", "Guam HQ main line already set")
     expect(second_output.string).not_to include("created sample member", "granted", "booked")
   end
 
@@ -211,9 +302,10 @@ RSpec.describe PreviewDemoRefresh do
     deliveries = ActionMailer::Base.deliveries.size
     notifications = NotificationDelivery.count
 
-    run
+    run("REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test")
 
-    jobs = enqueued_jobs.map { |job| job["job_class"] || job[:job].to_s } - [ "NetlifyRebuildHookJob" ]
+    # The QR batch's card file job only writes the card file to the private bucket, as in admin.
+    jobs = enqueued_jobs.map { |job| job["job_class"] || job[:job].to_s } - %w[NetlifyRebuildHookJob RewardQrPrintJob]
     expect(jobs).to be_empty
     expect(sandbox_outbox).to be_empty
     expect(ConsumerOtpChallenge.where(consumer_account_id: member.id)).to be_empty
@@ -234,15 +326,49 @@ RSpec.describe PreviewDemoRefresh do
       expect(announcement.reload.ends_at).to be_within(1.second).of(now)
     end
 
-    it "matches the HQ village as a whole word: Agat is not in Hagåtña" do
-      hq.update!(address: "1 Spec Road\nHagatna, Guam 96910")
-      agat = PickupStore.create!(slug: "spec-sample-agat", name: "Spec Agat Point", village: "Agat", sort_order: 0,
-                                 address: "Sample address, Route 2, Agat", pickup_weekdays: (0..6).to_a, is_sample: true)
-      hagatna = PickupStore.create!(slug: "spec-sample-hagatna", name: "Spec Hagatna Point", village: "Hagåtña", sort_order: 1,
-                                    address: "Sample address, Route 1, Hagatna", pickup_weekdays: (0..6).to_a, is_sample: true)
+    it "counts this week's HåfaPass events for staff to curate, and publishes none" do
+      ExternalEventSnapshot.create!(source: "hafapass", external_id: "spec-hp-1", payload_json: { "title" => "Spec Gig" },
+                                    synced_at: now, starts_at: now + 2.days, status: "candidate")
+      expect { run("HAFAPASS_API_BASE_URL" => "https://hafapass.example.test") }
+        .not_to(change { [ CuratedEvent.where(active: true, is_sample: false).count, ExternalEventSnapshot.candidates.count ] })
+      expect(out.string).to include("1 HåfaPass events this week waiting for staff", "HåfaPass feed on")
+    end
+
+    it "makes one tagged sample QR batch through the admin creator, and only one" do
+      env = { "REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test" }
+      run(env)
+      tagged = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch))
+      expect(tagged.count).to eq(1)
+      expect(tagged.first).to have_attributes(codes_count: described_class::QR_BATCH_CODES, print_status: "queued")
+      expect(AuditLog.where(action: "reward_qr_batch.created", target_id: tagged.first.id.to_s, request_id: "preview:demo_refresh")).to exist
+      run(env)
+      expect(RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch)).count).to eq(1)
+      tagged.first.update!(voided_at: now)
+      run(env)
+      expect(RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch), voided_at: nil).count).to eq(1)
+    end
+
+    it "skips the QR batch without a short-link base, and says why" do
       run
-      expect(agat.reload).to have_attributes(name: "Spec Agat Point", address: nil)
-      expect(hagatna.reload).to have_attributes(name: "Ambros HQ pickup, Hagåtña", address: "1 Spec Road, Hagatna, Guam 96910")
+      expect(out.string).to include("qr_batch: skipped, REWARD_QR_SHORT_LINK_BASE_URL unset")
+      expect(SampleRecord.where(record_type: "RewardQrBatch")).to be_empty
+    end
+
+    it "keeps a store staff already made under a real store's name, and makes no copy" do
+      staff_store = PickupStore.create!(name: "Parks Market", village: "Dededo", address: "Spec address", pickup_weekdays: [ 0 ])
+      run
+      expect(staff_store.reload).to have_attributes(address: "Spec address", pickup_weekdays: [ 0 ], active: true)
+      expect(PickupStore.where("name ILIKE 'park%market'").count).to eq(1)
+    end
+
+    it "replaces a 555 Guam HQ main line with the Ambros main line, and keeps a real one" do
+      hq.update!(phone: demo_phone(30))
+      run
+      expect(hq.reload.phone).to eq("(671) 477-1826")
+
+      hq.update!(phone: "(671) 477-9999")
+      run
+      expect(hq.reload.phone).to eq("(671) 477-9999")
     end
 
     it "skips a rename that would run past a length limit, and finishes the run" do
@@ -307,6 +433,15 @@ RSpec.describe PreviewDemoRefresh do
       expect(unconfirmed_leader.reload.active).to be(true)
     end
 
+    it "shows the sample stores again with SHOW_SAMPLE_STORES=1, and leaves moved pickups and the real stores" do
+      run
+      moved_to = other_pickup.reload.pickup_store_id
+      run("SHOW_SAMPLE_STORES" => "1")
+      expect([ sample_store, other_store ].map { |store| store.reload.active }).to all(be(true))
+      expect(other_pickup.reload.pickup_store_id).to eq(moved_to)
+      expect(PickupStore.where(slug: described_class::REAL_PICKUP_STORES.map { |spec| spec[:slug] }, active: true).count).to eq(7)
+    end
+
     it "shows the prize drawings and their category again with SHOW_DRAWINGS=1" do
       run
       run("SHOW_DRAWINGS" => "1")
@@ -338,13 +473,6 @@ RSpec.describe PreviewDemoRefresh do
       expect(drawing.reload.active).to be(false)
       run("SHOW_DRAWINGS" => "1")
       expect(drawing.reload.active).to be(true)
-    end
-
-    it "leaves the stores alone when the guam-hq branch has no real address" do
-      hq.update!(address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913")
-      run
-      expect(sample_store.reload.address).to eq("Sample address, Spec Drive, Tamuning")
-      expect(out.string).to include("guam-hq branch has no real address")
     end
   end
 

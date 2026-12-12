@@ -63,23 +63,53 @@ Run `preview:demo_refresh` on the preview API as a Render one-off job (Dashboard
 bin/rails preview:demo_refresh
 ```
 
-It puts the preview data in demo shape and is safe to run again before every demo: it ends any "Preview site" announcement, puts six sample events on This Week over the next 7 days, hides the sample Ambros events, the unconfirmed leadership card and the prize drawings, keeps one running sample promotion, puts the Guam HQ address on the HQ pickup store, renames "Raffle" to "Prize drawing" in shop names, and keeps one sample member (`CGR-SAMPLE0001`) with points and a waiting pickup. The log ends with that member's code and pickup code, for admin Members and the pickup desk.
+It puts the preview data in demo shape and is safe to run again before every demo. Everything it leaves on the preview is either real or sample data made through the same models and services admin uses, tagged as sample in the data only (`is_sample`, or a row in `sample_records` for the sample member and its QR batch). No page says "sample" or "demo". `sample_data:clear` removes the tagged set at go-live (see below).
+
+Real:
+
+- **Pickup stores**: the 7 Current Guam pickup stores from the public store locator (currentguam.com/store-locator): Park’s Market, NCS Market, Maxi Mart, Inarajan Papa Niyoc, Hafa Adai Market, Day Buy Day Piti and Agat Kimchee Store. An address is filled only where the locator names a road (Park’s Market, NCS Market); the rest show their village. Each store's pickup day and window are those of its listed pickup slot; Day Buy Day Piti isn't on the locator yet, so it gets Monday to Saturday, 10 AM to 6 PM. The stores are made once and then left to staff, and a store staff already made under the same name is used as it is. The sample stores are hidden, and any open pickup at one moves first to a real store open that day (same code, day and window). No pickup is deleted.
+- **Contact desks**: every 555 demo number and every "demo number" label goes. Each desk shows its island's main line; the Guam HQ main line is Ambros's public (671) 477-1826 (ambrosguam.com/contact) when the branch holds none or a placeholder. A desk's own number and WhatsApp stay empty until the family gives them; the Ambros site shows only the channels a desk has.
+
+Sample (tagged):
+
+- six events on This Week over the next 7 days, at public places (Ypao Beach Park, Paseo de Susana, Skinner Plaza, Tumon Bay, Chamorro Village) and sensible times, with no local business named as a host. Real events come from HåfaPass curation: the log counts the HåfaPass events this week waiting in admin, and the task publishes none;
+- one running promotion, "Holiday Umbrella Giveaway", which is the Drop tab's hero as the latest running promotion. The log notes it is sample data; it stays until Leon decides;
+- the sample shop items (`SampleRewardCatalog`, made again if a clear removed them);
+- one QR card batch, made like admin makes one (it queues the card file job). It needs `REWARD_QR_SHORT_LINK_BASE_URL`; without it the step is skipped and says so;
+- one sample member (`CGR-SAMPLE0001`) with points and a waiting pickup at a real store. The log ends with its member code and pickup code, for admin Members and the pickup desk.
+
+Hidden: the sample Ambros community events (the family runs those), the unconfirmed leadership card and the prize drawings. Any announcement saying "Preview site" is ended.
 
 - It refuses unless `PLATFORM_MODE` and the database marker are both `preview`, `development` or `test`.
 - It sends nothing: no OTP, receipt, email or staff alert.
-- `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `MEMBER`).
-- Only the three hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0` or `SHOW_DRAWINGS=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Two limits:
-  - An undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
-  - `HIDE_SAMPLE_AMBROS_EVENTS=0` runs before the This Week step, so a sample event shared with Current Guam whose title or venue says "Synthetic" is turned off again in the same run.
+- `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `SHOP`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `DESKS`, `QR_BATCH`, `MEMBER`).
+- The hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0`, `SHOW_DRAWINGS=1` or `SHOW_SAMPLE_STORES=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Showing the sample stores again leaves moved pickups where they are. One limit: an undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
 - The other changes have no undo flag. For each one the log prints what you'd need to put it back by hand in admin:
   - an ended announcement: its title and its old end time in full (Guam time), or that it had no end. One starting at the moment of the run is turned off instead, and a scheduled one is left alone;
-  - a pickup store: its old name and old address;
+  - a moved pickup: its code and its old store;
   - a rename: the old category name, or the item's old title and short name, plus its old description when that changes too. A rename that would break a rule (too long) is skipped and logged;
   - a refreshed This Week event: its old title and venue when they change (its dates are always moved to this week);
-  - turned-off sample events and promotions: their titles (turn them back on in admin).
+  - turned-off sample events and promotions: their titles (turn them back on in admin);
+  - a cleared desk number: the desk's name. The numbers come back only by reloading the private seed bundle.
 - If the sample member is paused, the member step is skipped: unpause it in admin Members, then run again.
 - The points are a staff adjustment recorded under the first active Owner, marked with the request id `preview:demo_refresh` in the activity log. It shows in that member's history.
 - Event days count from when it runs, so run it on the morning of the demo. After the pickup is collected at the desk, the next run books a fresh one.
+
+## Go-live: clear sample data
+
+At cutover, remove the sample data with `sample_data:clear`. It removes exactly the tagged records (sample events, promotions, shop items, pickup stores, the sample member and the sample QR batch) and what hangs off them: the sample member's points, pickups, drawing entries and wins, Notify me rows, consent rows, sign-in codes, sessions, campaign copies and member-list entries; every pickup, entry and win of a sample item; the codes of a sample QR batch and the points they gave; and Notify me rows on a sample item or promotion. Nothing staff entered without the tag is touched.
+
+```sh
+DRY_RUN=1 bin/rails sample_data:clear   # preview: count only
+bin/rails sample_data:clear             # preview: delete
+```
+
+- On preview, development and test it deletes; `DRY_RUN=1` only counts.
+- Anywhere else (production) it only counts unless `CONFIRM=clear-sample-data` is set. Even then it refuses, changing nothing, if it would touch any member's points, consent, pickups, entries, wins or Notify me rows: production keeps those append-only, and only tagged content (events, promotions, shop items, stores, unclaimed QR codes) can be cleared there.
+- It prints counts per table, and each record it keeps and why: a sample store still holding a kept pickup or a staff role, a sample event a HåfaPass decision points at, or a sample QR batch whose card file is still queued or stored (the hourly card-file cleanup deletes it within a day; run again after).
+- A waiting pickup it removes gives its item back to stock when the item stays.
+- A real clear writes one system entry to the activity log ("removed the sample data") with the counts.
+- It is safe to run twice. After it, `preview:demo_refresh` makes the sample data again.
 
 ## Current Guam Rewards consumer auth (Lane 2)
 

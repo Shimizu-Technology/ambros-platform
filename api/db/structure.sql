@@ -2857,6 +2857,37 @@ ALTER SEQUENCE public.reward_redemptions_id_seq OWNED BY public.reward_redemptio
 
 
 --
+-- Name: sample_records; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sample_records (
+    id bigint NOT NULL,
+    record_type character varying NOT NULL,
+    record_id bigint NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: sample_records_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sample_records_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sample_records_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sample_records_id_seq OWNED BY public.sample_records.id;
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3944,6 +3975,13 @@ ALTER TABLE ONLY public.reward_redemptions ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: sample_records id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sample_records ALTER COLUMN id SET DEFAULT nextval('public.sample_records_id_seq'::regclass);
+
+
+--
 -- Name: service_markets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4489,6 +4527,14 @@ ALTER TABLE ONLY public.reward_qr_codes
 
 ALTER TABLE ONLY public.reward_redemptions
     ADD CONSTRAINT reward_redemptions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sample_records sample_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sample_records
+    ADD CONSTRAINT sample_records_pkey PRIMARY KEY (id);
 
 
 --
@@ -5994,6 +6040,13 @@ CREATE UNIQUE INDEX index_reward_redemptions_one_live_prize_pickup ON public.rew
 --
 
 CREATE UNIQUE INDEX index_reward_redemptions_one_per_request_key ON public.reward_redemptions USING btree (consumer_account_id, request_key) WHERE (request_key IS NOT NULL);
+
+
+--
+-- Name: index_sample_records_on_record_type_and_record_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sample_records_on_record_type_and_record_id ON public.sample_records USING btree (record_type, record_id);
 
 
 --
@@ -7539,6 +7592,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261212370000'),
 ('20261212350000'),
 ('20261211320100'),
 ('20261211320000'),
