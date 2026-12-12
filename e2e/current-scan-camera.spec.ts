@@ -242,7 +242,8 @@ test.describe("a QR on a lookalike host", () => {
 
       await page.getByRole("link", { name: "Rewards" }).first().click();
       await expect(page).toHaveURL(/\/rewards$/);
-      expect((await streams(page)).flat()).toEqual(["ended"]);
+      // The URL changes before React unmounts the Scan tab; the unmount stops the track.
+      await expect.poll(async () => (await streams(page)).flat()).toEqual(["ended"]);
     } finally {
       await browser.close();
     }
