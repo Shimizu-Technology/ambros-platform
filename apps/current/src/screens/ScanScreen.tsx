@@ -186,6 +186,9 @@ export function ScanScreen() {
   const cameraRef = useRef<QrCamera | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const notOursTimer = useRef<number | undefined>(undefined);
+  /** Read by the camera's callback, which outlives the render it was made in. */
+  const sheetOpenRef = useRef(sheet.isOpen);
+  sheetOpenRef.current = sheet.isOpen;
   /** Bumped when the camera reads a code, so the pending-code effect below picks it up. */
   const [cameraReads, setCameraReads] = useState(0);
   useNoReferrer();
@@ -220,6 +223,11 @@ export function ScanScreen() {
         }
         // The camera stops itself on `true`; the code joins the printed-QR route's path.
         cameraRef.current = null;
+        if (sheetOpenRef.current) {
+          // Join or sign-in is open for a code already held: a later read never replaces it.
+          stopCamera();
+          return true;
+        }
         clearTimeout(notOursTimer.current);
         setNotOurs(false);
         setCamera("off");
@@ -244,6 +252,11 @@ export function ScanScreen() {
       clearTimeout(notOursTimer.current);
     };
   }, [stopCamera]);
+
+  // Any sheet (Join, sign-in, Type the code) covers the preview, so the camera stops under it.
+  useEffect(() => {
+    if (sheet.isOpen) stopCamera();
+  }, [sheet.isOpen, stopCamera]);
 
   // A result (from any route) takes the screen, so the camera has no reason to run under it.
   useEffect(() => {

@@ -208,6 +208,26 @@ describe("startQrCamera", () => {
     await vi.waitFor(() => expect(onFailure).toHaveBeenCalledWith(failure));
   });
 
+  it("a preview that won't play is a start failure: tracks stop, no reading", async () => {
+    const detect = stubDetector([CODE]);
+    const { track, mediaDevices } = fakeMedia();
+    const video = fakeVideo();
+    (video.play as ReturnType<typeof vi.fn>).mockRejectedValue(
+      Object.assign(new Error("no"), { name: "NotAllowedError" }),
+    );
+    const onFailure = vi.fn();
+    const onStarted = vi.fn();
+    const onValue = vi.fn(() => true);
+    startQrCamera({ getVideo: () => video, onValue, onFailure, onStarted, mediaDevices });
+    await vi.waitFor(() => expect(onFailure).toHaveBeenCalledWith("failed"));
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalled();
+    expect(video.srcObject).toBeNull();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(detect).not.toHaveBeenCalled();
+    expect(onValue).not.toHaveBeenCalled();
+  });
+
   it("reports unsupported when there's no getUserMedia", async () => {
     const onFailure = vi.fn();
     startQrCamera({

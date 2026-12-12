@@ -141,6 +141,45 @@ describe("Scan with camera", () => {
     expect(track.stop).toHaveBeenCalled();
   });
 
+  it("a held code stays put: the camera is stopped while Join is open, so a second read can't replace it", async () => {
+    const A = CODE;
+    const B = "0000000000000000000000000Z00";
+    renderScan({ status: "visitor" });
+    fireEvent.click(await startButton());
+    await screen.findByText("Point your camera at the QR on the code card.");
+    act(() => {
+      frames.push(A, B);
+    });
+    await vi.waitFor(() => expect(screen.getByTestId("sheet").className).toMatch(/\bopen\b/));
+    expect(track.stop).toHaveBeenCalled();
+    expect(screen.getByTestId("scan-cam").hidden).toBe(true);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(frames).toEqual([B]);
+    expect(peekPendingScanCode()).toBe(A);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Join", "Sign in"])("stops when the %s sheet opens", async (name) => {
+    renderScan({ status: "visitor" });
+    fireEvent.click(await startButton());
+    await screen.findByText("Point your camera at the QR on the code card.");
+    fireEvent.click(screen.getByRole("button", { name }));
+    await vi.waitFor(() => expect(track.stop).toHaveBeenCalled());
+    expect(screen.getByTestId("scan-cam").hidden).toBe(true);
+  });
+
+  it("a preview that won't play shows the fallback and stops the tracks", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new Error("no"));
+    renderScan();
+    fireEvent.click(await startButton());
+    expect((await screen.findByTestId("scan-cam-failed")).textContent).toContain(
+      "The camera didn’t start.",
+    );
+    expect(track.stop).toHaveBeenCalled();
+    expect(screen.getByTestId("scan-cam").hidden).toBe(true);
+    expect(screen.getByRole("button", { name: "Type the code instead" })).toBeTruthy();
+  });
+
   it("stops when the page is hidden", async () => {
     renderScan();
     fireEvent.click(await startButton());

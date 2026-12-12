@@ -8,7 +8,7 @@ import { stubCatalog } from "./fixtures/current-catalog";
 // generated video of a QR (our short link, or a lookalike host) as the camera. Hermetic like
 // current-scan-claims.spec.ts: the build's hosts are `.invalid`, every API call is stubbed or
 // aborted, and the code and account are synthetic. WebKit has no fake-camera flags, so the iPhone
-// check is Leon's manual run (steps in the PR).
+// check is a manual real-iPhone run (steps in the PR).
 
 const CODE = "7K2M9QXR4HTW3N8DPZ6V1BC5JE0A";
 const qr = JSON.parse(

@@ -192,7 +192,12 @@ export function startQrCamera({
       video = getVideo();
       if (!video) throw new Error("no preview");
       video.srcObject = s;
-      await video.play().catch(() => undefined);
+      try {
+        await video.play();
+      } catch {
+        // A preview that won't play is a camera that didn't start: fall back, don't read blind.
+        throw Object.assign(new Error("preview did not play"), { name: "PlayError" });
+      }
       const reader = await decoder;
       if (stopped) return;
       onStarted?.();
