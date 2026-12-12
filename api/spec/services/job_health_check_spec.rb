@@ -167,6 +167,76 @@ RSpec.describe JobHealthCheck do
     expect(outcome[:emailed]).to be_empty
   end
 
+  it "emails a failure again at once after it recovered, instead of waiting out the 6 hours" do
+    schedule_all!
+    failed!("StaffAlertJob", "Net::ReadTimeout", "x")
+    expect(run_at(now)[:emailed]).to eq([ "failed:StaffAlertJob" ])
+
+    SolidQueue::FailedExecution.delete_all
+    keep_running!(now + 30.minutes)
+    run_at(now + 30.minutes)
+    expect(DebounceToken.read("job_health:alerted:failed:StaffAlertJob")).to be_nil
+
+    failed!("StaffAlertJob", "Net::ReadTimeout", "x")
+    keep_running!(now + 1.hour)
+    expect(run_at(now + 1.hour)[:emailed]).to eq([ "failed:StaffAlertJob" ])
+    expect(sent.size).to eq(2)
+  end
+
+  it "refuses personal mail domains in OPS_ALERT_EMAIL, like every staff alert" do
+    schedule_all!
+    failed!("StaffAlertJob", "Net::ReadTimeout", "x")
+    run_at(now, env: live.merge("OPS_ALERT_EMAIL" => "someone@#{PlatformMode::PERSONAL_EMAIL_DOMAINS.first}, OPS@example.test"))
+    expect(sent.last[:to]).to eq([ "ops@example.test" ])
+
+    DebounceToken.where("key LIKE 'job_health:alerted:%'").delete_all
+    keep_running!(now + 15.minutes)
+    outcome = run_at(now + 15.minutes, env: live.merge("OPS_ALERT_EMAIL" => "someone@#{PlatformMode::PERSONAL_EMAIL_DOMAINS.first}"))
+    expect(outcome[:result].error_code).to eq("no_recipient")
+  end
+
+  describe "surfacing its own failures (Sentry and /up/deep)" do
+    it "marks a clean run for /up/deep, and doesn't when the alert can't be sent" do
+      schedule_all!
+      run_at(now)
+      expect(DebounceToken.read(described_class::LAST_OK_KEY)).to eq(now.iso8601)
+      expect(described_class.healthy?(now: now + 44.minutes)).to be(true)
+      expect(described_class.healthy?(now: now + 46.minutes)).to be(false)
+
+      failed!("StaffAlertJob", "Net::ReadTimeout", "x")
+      keep_running!(now + 15.minutes)
+      run_at(now + 15.minutes, env: live.except("OPS_ALERT_EMAIL"))
+      expect(DebounceToken.read(described_class::LAST_OK_KEY)).to eq(now.iso8601)
+    end
+
+    it "sends an unsent alert to Sentry when it's on" do
+      schedule_all!
+      failed!("StaffAlertJob", "Net::ReadTimeout", "x")
+      allow(Sentry).to receive(:initialized?).and_return(true)
+      allow(Sentry).to receive(:capture_message)
+      run_at(now, env: live.except("OPS_ALERT_EMAIL"))
+      expect(Sentry).to have_received(:capture_message)
+        .with("[JobHealthCheck] alert not sent: no_recipient (failed:StaffAlertJob)", level: :error)
+    end
+
+    it "with no marker yet, is healthy only while its own task was scheduled in the last 45 minutes" do
+      DebounceToken.where(key: described_class::LAST_OK_KEY).delete_all
+      expect(described_class.healthy?(now: now)).to be(false)
+      SolidQueue::RecurringTask.create!(key: "job_health_check", class_name: "JobHealthCheckJob",
+                                        schedule: "every 15 minutes", static: true, created_at: now - 10.minutes)
+      expect(described_class.healthy?(now: now)).to be(true)
+      expect(described_class.healthy?(now: now + 36.minutes)).to be(false)
+    end
+
+    it "reports a crash of the check to Sentry and still fails the job" do
+      allow(described_class).to receive(:run).and_raise(ActiveRecord::StatementInvalid, "boom")
+      allow(Sentry).to receive(:initialized?).and_return(true)
+      allow(Sentry).to receive(:capture_exception)
+      expect { JobHealthCheckJob.new.perform }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(Sentry).to have_received(:capture_exception).with(an_instance_of(ActiveRecord::StatementInvalid))
+    end
+  end
+
   it "runs from the recurring schedule every 15 minutes in every mode" do
     schedule = YAML.safe_load(ERB.new(Rails.root.join("config/recurring.yml").read).result, aliases: true)
     expect(schedule.dig("production", "job_health_check")).to include("class" => "JobHealthCheckJob", "schedule" => "every 15 minutes")

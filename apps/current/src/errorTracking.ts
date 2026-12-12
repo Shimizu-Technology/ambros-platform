@@ -4,7 +4,7 @@
 // origin only when it's set (scripts/vite-csp-plugin.mjs).
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 
-if (dsn) {
+if (dsn && dsn.trim()) {
   void import("@ambros/error-tracking")
     .then(({ initErrorTracking }) =>
       initErrorTracking({ dsn, app: "current", environment: __PLATFORM_MODE__ ?? "preview" }),

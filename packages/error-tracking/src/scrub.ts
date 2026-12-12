@@ -17,30 +17,45 @@ const MAX_DEPTH = 8;
 const SENSITIVE_KEY =
   /passw|email|secret|token|_key|^key$|crypt|salt|certificate|otp|ssn|cvv|cvc|contact|organization|message|details|applicant|answers|internal_notes|note|phone|address|birth|bday|dob|^(otp_)?code$|qr_code|turnstile|upload|member|pickup|claim|filename|csv|^file$|^q$|^arguments$|^args$|^data$|^body$|^cookies$/i;
 
+// Applied in order: the same patterns, in the same order, as TEXT_RULES in
+// api/app/services/error_tracking_scrubber.rb, and both test suites run ../scrub-vectors.json.
 const TEXT_RULES: Array<[RegExp, string]> = [
-  // The printed-QR short link and the Scan tab's fragment.
+  // The printed-QR short link, and signed or personal path segments: unsubscribe and email
+  // confirmation tokens, and a member's admin page (not its lookup or export routes).
   [/\/s\/[^/?#\s"']+/g, `/s/${FILTERED}`],
-  [/([#&?;]code=)[^&#\s"']*/gi, `$1${FILTERED}`],
-  // Any query or fragment value whose key looks secret (S3 presigned URLs included).
   [
-    /([?&#;][\w.-]*(?:token|secret|signature|credential|password|key|otp|email|phone|code)=)[^&#\s"']*/gi,
+    /(\/(?:unsubscribe|email_confirmation|members)\/)(?!lookup\b|export\.csv)[^/?#\s"']+/gi,
+    `$1${FILTERED}`,
+  ],
+  // Query and fragment values whose key is a search box (q), a member code or looks secret or
+  // personal (S3 presigned URLs included). Before the email and phone rules, so the whole value goes.
+  [
+    /([?&#;](?:q|[\w.-]*(?:token|secret|signature|credential|password|key|otp|email|phone|code|member|name))=)[^&#\s"']*/gi,
     `$1${FILTERED}`,
   ],
   [/\bBearer\s+[^\s"',]+/gi, `Bearer ${FILTERED}`],
   [/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, "[jwt]"],
-  [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]"],
-  [/\bCGR-?[A-Z0-9]{10}\b/gi, "[member code]"],
-  [/\bCG-?[A-Z0-9]{6}\b/gi, "[pickup code]"],
-  // A QR token in its grouped display form (7 groups of 4).
-  [/\b(?:[0-9A-Z]{4}-){6}[0-9A-Z]{4}\b/gi, "[token]"],
+  // Emails, plain or URL-encoded (%40).
+  [/[A-Z0-9._%+-]+(?:@|%40)[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]"],
+  // Member and pickup codes, typed with a dash, a space or nothing.
+  [/\bCGR[\s-]?[A-Z0-9]{10}\b/gi, "[member code]"],
+  [/\bCG[\s-]?[A-Z0-9]{6}\b/gi, "[pickup code]"],
+  // A QR token in 7 groups of 4 (dashes or spaces) from its Crockford alphabet (no I, L, O or U),
+  // with a digit in it, so plain words stay; the last 7 groups of a longer run.
+  [
+    /\b((?:[0-9A-HJKMNP-TV-Z]{4}[\s-])*?)(?=[A-Z\s-]{0,33}\d)(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]){6}[0-9A-HJKMNP-TV-Z]{4}\b(?![\s-][0-9A-HJKMNP-TV-Z]{4}\b)/gi,
+    "$1[token]",
+  ],
   // Long opaque strings: 20+ letters and digits mixed (QR tokens, API keys), or 32+ base64url
   // characters with upper case, lower case and digits (session and refresh tokens).
   [/\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{20,}\b/g, "[token]"],
   [/(^|[^\w-])(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{32,}(?![\w-])/g, "$1[token]"],
-  // Phone numbers: E.164, and 7 to 11 digits written with spaces, dots, dashes or brackets.
-  [/\+\d[\d\s().-]{6,17}\d/g, "[phone]"],
-  [/(^|[^\w.])(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]\d{4}(?![\w.])/g, "$1[phone]"],
-  [/(^|[^\w.:/-])\d{10,11}(?![\w.])/g, "$1[phone]"],
+  // Phone numbers: E.164 (+ or %2B), 7 to 11 digits written with spaces, dots, dashes or brackets,
+  // and 10 or 11 bare digits. A sentence-ending period or a "tel:" in front doesn't stop a match;
+  // a decimal or version (".5", "3.3.14") does.
+  [/(?:\+|%2B)\d[\d\s().-]{6,17}\d/gi, "[phone]"],
+  [/(^|[^\w.])(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]\d{4}(?!\w|[.-]\d)/g, "$1[phone]"],
+  [/(^|[^\w./-])\d{10,11}(?!\w|[.-]\d)/g, "$1[phone]"],
 ];
 
 export function scrubText<T>(value: T): T {
@@ -86,6 +101,7 @@ export interface ScrubbableEvent {
 }
 
 export interface ScrubbableBreadcrumb {
+  category?: string;
   message?: string;
   data?: Record<string, unknown>;
 }
@@ -107,7 +123,9 @@ export function scrubEvent<E extends ScrubbableEvent>(event: E): E {
   for (const single of event.exception?.values ?? []) {
     if (single.value) single.value = scrubText(single.value);
   }
-  for (const crumb of event.breadcrumbs ?? []) scrubBreadcrumb(crumb);
+  if (event.breadcrumbs) {
+    event.breadcrumbs = event.breadcrumbs.filter((crumb) => scrubBreadcrumb(crumb) !== null);
+  }
   if (event.extra) event.extra = scrubValue(event.extra) as Record<string, unknown>;
   // The trace context holds only Sentry's own ids, which must stay valid hex.
   if (event.contexts) {
@@ -125,7 +143,10 @@ export function scrubEvent<E extends ScrubbableEvent>(event: E): E {
  * Sentry beforeBreadcrumb. Fetch and XHR breadcrumbs keep their method, status and scrubbed URL;
  * navigation breadcrumbs their scrubbed from and to; everything else is filtered by key.
  */
-export function scrubBreadcrumb<B extends ScrubbableBreadcrumb>(crumb: B): B {
+export function scrubBreadcrumb<B extends ScrubbableBreadcrumb>(crumb: B): B | null {
+  // DOM breadcrumbs are off (index.ts); any ui.* one that still arrives names an element by its
+  // aria-label or title, which can be a customer's name or a file name, so it never leaves.
+  if (crumb.category?.startsWith("ui.")) return null;
   if (crumb.message) crumb.message = scrubText(crumb.message);
   if (crumb.data) {
     const data: Record<string, unknown> = {};

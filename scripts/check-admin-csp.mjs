@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// The admin's own key decoder (Node strips its types), so the check and the build can't drift.
+import { clerkFrontendApiOrigin } from "../apps/admin/csp.ts";
 import { parseCsp } from "./check-current-csp.mjs";
 import {
   collectHtmlFiles,
@@ -15,7 +17,7 @@ import {
  * apps/admin CSP gate (D-28). The staff console approves, sends and adjusts points, so it must not
  * be framed, and a script injected into it must have nowhere to load from or send to. dist/_headers
  * must carry X-Frame-Options: DENY and a CSP where:
- *  - frame-ancestors 'none', object-src 'none', base-uri 'self';
+ *  - frame-ancestors 'none', object-src 'none', base-uri 'self', form-action 'self';
  *  - script-src is 'self', the exact inline-script hashes, Clerk (Frontend API and Clerk Protect) and
  *    Turnstile only;
  *  - connect-src is 'self', the API, Clerk, the upload bucket, Turnstile and (with a DSN) Sentry only;
@@ -24,8 +26,9 @@ import {
  *
  * It checks the admin build already in apps/admin/dist against the env it was built with, then
  * builds twice more in temp folders: a production build with a Clerk key, a Sentry DSN and an
- * upload origin (checked the same way), and a production build with no upload origin, which must
- * fail. Self-checks prove each rule fails on a tampered copy.
+ * upload origin (checked the same way), then production builds that must fail: no upload origin,
+ * no API base (no localhost fallback), a test Clerk key, and a malformed Clerk key (that one in a
+ * preview build too). Self-checks prove each rule fails on a tampered copy.
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,18 +56,11 @@ const originOf = (value) => {
   }
 };
 
-/** Clerk's Frontend API origin from a publishable key (mirrors apps/admin/csp.ts). */
-export function clerkOrigin(publishableKey) {
-  const match = /^pk_(?:test|live)_([A-Za-z0-9+/=_-]+)$/.exec((publishableKey ?? "").trim());
-  if (!match) return null;
-  return `https://${Buffer.from(match[1], "base64").toString("utf8").replace(/\$$/, "")}`;
-}
-
 /** What a build made with `env` must allow, from the same env names as apps/admin/csp.ts. */
 export function expectedFromEnv(env) {
   return {
     api: originOf(env.VITE_API_BASE_URL) ?? "http://localhost:3000",
-    clerk: clerkOrigin(env.VITE_CLERK_PUBLISHABLE_KEY),
+    clerk: clerkFrontendApiOrigin(env.VITE_CLERK_PUBLISHABLE_KEY),
     upload: originOf(env.ADMIN_UPLOAD_ORIGIN) ?? PREVIEW_UPLOAD,
     media: [
       originOf(env.VITE_CURRENT_MEDIA_BASE_URL) ?? PREVIEW_MEDIA,
@@ -89,6 +85,7 @@ export function verifyAdminCsp(dir, expected) {
   if (!has("frame-ancestors", "'none'")) errors.push("frame-ancestors must be 'none'");
   if (!has("object-src", "'none'")) errors.push("object-src must be 'none'");
   if (!has("base-uri", "'self'")) errors.push("base-uri must be 'self'");
+  if (tokens("form-action").join(" ") !== "'self'") errors.push("form-action must be 'self' only");
   for (const [d, list] of Object.entries(csp)) {
     for (const token of WILDCARDS)
       if (list.includes(token)) errors.push(`${d} must not allow ${token}`);
@@ -228,14 +225,44 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     buildAdmin(outDir, prodEnv);
     failures.push(...checkAdminCspBuild(outDir, expectedFromEnv(prodEnv), "apps/admin production"));
 
-    let builtWithoutUpload = true;
-    try {
-      buildAdmin(outDir, { ...prodEnv, ADMIN_UPLOAD_ORIGIN: "" });
-    } catch {
-      builtWithoutUpload = false;
+    const mustFail = [
+      [
+        "PLATFORM_MODE=production built without ADMIN_UPLOAD_ORIGIN",
+        { ...prodEnv, ADMIN_UPLOAD_ORIGIN: "" },
+      ],
+      [
+        "PLATFORM_MODE=production built without VITE_API_BASE_URL",
+        { ...prodEnv, VITE_API_BASE_URL: "" },
+      ],
+      [
+        "PLATFORM_MODE=production built with a pk_test_ Clerk key",
+        {
+          ...prodEnv,
+          VITE_CLERK_PUBLISHABLE_KEY: prodEnv.VITE_CLERK_PUBLISHABLE_KEY.replace(
+            "pk_live_",
+            "pk_test_",
+          ),
+        },
+      ],
+      [
+        "a preview build accepted a malformed Clerk key",
+        {
+          SITE_INDEXABLE: "false",
+          PLATFORM_MODE: "preview",
+          VITE_PLATFORM_MODE: "",
+          VITE_CLERK_PUBLISHABLE_KEY: "pk_liv_typo",
+        },
+      ],
+    ];
+    for (const [label, env] of mustFail) {
+      let built = true;
+      try {
+        buildAdmin(outDir, env);
+      } catch {
+        built = false;
+      }
+      if (built) failures.push(label);
     }
-    if (builtWithoutUpload)
-      failures.push("PLATFORM_MODE=production built without ADMIN_UPLOAD_ORIGIN");
   } catch (error) {
     failures.push(
       `apps/admin production build failed: ${error.stderr?.toString() || error.message}`,

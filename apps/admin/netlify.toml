@@ -24,7 +24,8 @@
   #   MEDIA_CDN_BASE_URL   the API's MEDIA_CDN_BASE_URL, when photos come from a CDN other than
   #                        VITE_CURRENT_MEDIA_BASE_URL (img-src)
   #   VITE_SENTRY_DSN      the admin's Sentry DSN (D-24). Unset: no error tracking, no Sentry in the CSP.
-  # VITE_CLERK_PUBLISHABLE_KEY (Netlify UI) also sets the CSP's Clerk origin.
+  # VITE_CLERK_PUBLISHABLE_KEY (Netlify UI) also sets the CSP's Clerk origin. A production build
+  # (PLATFORM_MODE=production) fails without an https VITE_API_BASE_URL and a pk_live_ Clerk key.
 
 [[redirects]]
   from = "/*"

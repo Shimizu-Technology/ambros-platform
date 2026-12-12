@@ -6,7 +6,7 @@ declare const __PLATFORM_MODE__: string;
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 
-if (dsn) {
+if (dsn && dsn.trim()) {
   void import("@ambros/error-tracking")
     .then(({ initErrorTracking }) =>
       initErrorTracking({ dsn, app: "admin", environment: __PLATFORM_MODE__ ?? "preview" }),

@@ -4,6 +4,23 @@ require "sentry/test_helper"
 RSpec.describe ErrorTrackingScrubber do
   let(:qr_token) { RewardQrToken.generate }
 
+  # The vectors the TypeScript scrubber's tests run too (packages/error-tracking/src/index.test.ts).
+  VECTORS = JSON.parse(Rails.root.join("../packages/error-tracking/scrub-vectors.json").read)
+
+  describe ".text on the shared vectors" do
+    VECTORS.fetch("scrubbed").each do |vector|
+      it "scrubs #{vector['note']}: #{vector['in'].truncate(60)}" do
+        expect(described_class.text(vector["in"])).to eq(vector["out"])
+      end
+    end
+
+    VECTORS.fetch("unchanged").each do |text|
+      it "leaves readable text alone: #{text.truncate(60)}" do
+        expect(described_class.text(text)).to eq(text)
+      end
+    end
+  end
+
   describe ".text" do
     it "removes printed-QR codes from the /s/ path and #code= fragments" do
       expect(described_class.text("GET https://api.example.test/s/#{qr_token} failed"))
@@ -51,12 +68,14 @@ RSpec.describe ErrorTrackingScrubber do
         "phone" => "+16710000100",
         "nested" => { "member_code" => "CGR-AB12CD34EF", "note" => "call owner@example.test", "count" => 3 },
         "arguments" => [ 123, "seal" ],
+        "Body" => "raw",
         "list" => [ "/s/#{qr_token}", { "email" => "a@example.test" } ]
       }
       expect(described_class.value(data)).to eq(
         "phone" => "[FILTERED]",
         "nested" => { "member_code" => "[FILTERED]", "note" => "call [email]", "count" => 3 },
         "arguments" => "[Filtered]",
+        "Body" => "[Filtered]",
         "list" => [ "/s/[Filtered]", { "email" => "[FILTERED]" } ]
       )
     end

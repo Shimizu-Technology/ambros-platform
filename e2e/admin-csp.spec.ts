@@ -46,6 +46,7 @@ test("the built admin sends a strict CSP and X-Frame-Options", async ({ request 
   expect(response.headers()["x-frame-options"]).toBe("DENY");
   const csp = response.headers()["content-security-policy"] ?? "";
   expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).toContain("form-action 'self'");
   expect(csp).toMatch(/script-src 'self' https:\/\/clerk\.admin-e2e\.invalid /);
   expect(csp).toContain(sentryOrigin);
 });

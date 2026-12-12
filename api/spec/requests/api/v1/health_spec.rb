@@ -31,7 +31,10 @@ RSpec.describe "GET /up/deep", type: :request do
     end
   end
 
-  before { SolidQueue::Process.delete_all }
+  before do
+    SolidQueue::Process.delete_all
+    DebounceToken.write!(JobHealthCheck::LAST_OK_KEY, 5.minutes.ago.utc.iso8601)
+  end
 
   def body = JSON.parse(response.body)
 
@@ -40,7 +43,7 @@ RSpec.describe "GET /up/deep", type: :request do
     get "/up/deep"
 
     expect(response).to have_http_status(:ok)
-    expect(body).to eq("status" => "ok", "checks" => { "database" => "ok", "queue" => "ok" })
+    expect(body).to eq("status" => "ok", "checks" => { "database" => "ok", "queue" => "ok", "job_health" => "ok" })
     expect(response.headers["Cache-Control"]).to include("no-store")
   end
 
@@ -50,18 +53,54 @@ RSpec.describe "GET /up/deep", type: :request do
     get "/up/deep"
 
     expect(response).to have_http_status(:service_unavailable)
-    expect(body).to eq("status" => "fail", "checks" => { "database" => "ok", "queue" => "fail" })
+    expect(body).to eq("status" => "fail", "checks" => { "database" => "ok", "queue" => "fail", "job_health" => "ok" })
   end
 
-  it "is 503 with only ok/fail words when the database errors, never the error text" do
+  it "is 503 with only ok/fail words when the database errors, never the error text, and tries nothing else" do
     beat!("Worker", "Dispatcher", "Scheduler")
     allow(ActiveRecord::Base.connection).to receive(:select_value).and_call_original
     allow(ActiveRecord::Base.connection).to receive(:select_value).with("SELECT 1")
                                                                  .and_raise(ActiveRecord::ConnectionNotEstablished, "host db.internal refused")
+    allow(SolidQueue::Process).to receive(:where).and_call_original
+    allow(JobHealthCheck).to receive(:healthy?).and_call_original
     get "/up/deep"
 
     expect(response).to have_http_status(:service_unavailable)
-    expect(body).to eq("status" => "fail", "checks" => { "database" => "fail", "queue" => "ok" })
+    expect(body).to eq("status" => "fail", "checks" => { "database" => "fail", "queue" => "fail", "job_health" => "fail" })
     expect(response.body).not_to include("db.internal")
+    expect(SolidQueue::Process).not_to have_received(:where)
+    expect(JobHealthCheck).not_to have_received(:healthy?)
+  end
+
+  it "is 503 when the job health check hasn't finished cleanly in 45 minutes" do
+    beat!("Worker", "Dispatcher", "Scheduler")
+    DebounceToken.write!(JobHealthCheck::LAST_OK_KEY, 46.minutes.ago.utc.iso8601)
+    get "/up/deep"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(body["checks"]).to eq("database" => "ok", "queue" => "ok", "job_health" => "fail")
+  end
+
+  describe "its own throttle" do
+    around do |example|
+      original_store = Rack::Attack.cache.store
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      Rack::Attack.cache.store = original_store
+    end
+
+    it "allows a monitor's few checks and refuses a flood from one IP" do
+      stub_const("Rack::Attack::DEEP_HEALTH_THROTTLE_LIMIT", 3)
+      beat!("Worker", "Dispatcher", "Scheduler")
+      3.times do
+        get "/up/deep", headers: { "REMOTE_ADDR" => "203.0.113.80" }
+        expect(response).to have_http_status(:ok)
+      end
+      get "/up/deep", headers: { "REMOTE_ADDR" => "203.0.113.80" }
+      expect(response).to have_http_status(:too_many_requests)
+      get "/up/deep", headers: { "REMOTE_ADDR" => "203.0.113.81" }
+      expect(response).to have_http_status(:ok)
+    end
   end
 end

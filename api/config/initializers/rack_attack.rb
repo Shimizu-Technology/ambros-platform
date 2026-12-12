@@ -84,6 +84,13 @@ class Rack::Attack
     cache.count("admin_auth_failures:#{ip}", ADMIN_AUTH_FAILURE_PERIOD.to_i).to_i
   end
 
+  # D-25: the uptime monitor's deep check runs two database queries, so it has its own tight budget
+  # (an external monitor needs a few a minute at most) on top of the baseline.
+  DEEP_HEALTH_THROTTLE_LIMIT = positive_int_env("DEEP_HEALTH_RATE_LIMIT_MAX", 30)
+  throttle("health/deep/ip", limit: proc { DEEP_HEALTH_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if path_of(req) == "/up/deep"
+  end
+
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form
   # throttles are layered below. The admin API has its own budget (above).
   throttle("req/ip", limit: proc { BASELINE_THROTTLE_LIMIT }, period: 5.minutes) do |req|

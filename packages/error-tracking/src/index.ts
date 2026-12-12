@@ -43,6 +43,12 @@ export function initErrorTracking({
       urlQueryParams: false,
       stackFrameVariables: false,
     },
+    // No DOM (ui.click, ui.input) breadcrumbs: they record an element's aria-label and title,
+    // which in the admin can be a customer's or staff member's name or an upload's file name.
+    integrations: (defaults) => [
+      ...defaults.filter((integration) => integration.name !== "Breadcrumbs"),
+      Sentry.breadcrumbsIntegration({ dom: false }),
+    ],
     tracesSampleRate: 0,
     maxBreadcrumbs: 30,
     beforeSend: (event) => scrubEvent(event),

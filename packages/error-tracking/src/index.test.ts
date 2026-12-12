@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import * as Sentry from "@sentry/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { initErrorTracking, scrubBreadcrumb, scrubEvent, scrubText, scrubValue } from "./index";
@@ -17,6 +19,25 @@ const SECRETS = [
   "abc.def-ghi",
   "eyJhbGci",
 ];
+
+// The vectors the Ruby scrubber's spec runs too (api/spec/services/error_tracking_scrubber_spec.rb).
+// Vitest runs from this package (jsdom gives import.meta.url an http: scheme).
+const VECTORS = JSON.parse(
+  readFileSync(path.join(process.cwd(), "scrub-vectors.json"), "utf8"),
+) as { scrubbed: Array<{ note: string; in: string; out: string }>; unchanged: string[] };
+
+describe("scrubText on the shared vectors", () => {
+  for (const vector of VECTORS.scrubbed) {
+    it(`scrubs ${vector.note}: ${vector.in.slice(0, 60)}`, () => {
+      expect(scrubText(vector.in)).toBe(vector.out);
+    });
+  }
+  for (const text of VECTORS.unchanged) {
+    it(`leaves readable text alone: ${text.slice(0, 60)}`, () => {
+      expect(scrubText(text)).toBe(text);
+    });
+  }
+});
 
 describe("scrubText", () => {
   it("removes printed-QR codes from the /s/ path and #code= fragments", () => {
@@ -77,6 +98,15 @@ describe("scrubValue and scrubBreadcrumb", () => {
     });
   });
 
+  it("drops ui.* breadcrumbs, which name elements by aria-label or title", () => {
+    expect(
+      scrubBreadcrumb({
+        category: "ui.click",
+        message: 'button[aria-label="Open the inquiry from Jane Doe"]',
+      }),
+    ).toBeNull();
+  });
+
   it("keeps a fetch breadcrumb's method and status and scrubs its URL", () => {
     expect(
       scrubBreadcrumb({
@@ -127,6 +157,35 @@ describe("initErrorTracking", () => {
   it("starts nothing without a DSN", () => {
     expect(initErrorTracking({ dsn: "  ", app: "current", environment: "preview" })).toBe(false);
     expect(Sentry.isInitialized()).toBe(false);
+  });
+
+  it("records no DOM click breadcrumb, so a name in an aria-label or title never leaves", async () => {
+    const sent: string[] = [];
+    initErrorTracking({
+      dsn: "https://public@o1.ingest.sentry.example.test/1",
+      app: "admin",
+      environment: "preview",
+      transport: () => ({
+        send: async (envelope) => {
+          sent.push(JSON.stringify(envelope));
+          return {};
+        },
+        flush: async () => true,
+      }),
+    });
+    const row = document.createElement("button");
+    row.setAttribute("aria-label", "Open the inquiry from Jane Doe");
+    row.title = "Jane Doe";
+    document.body.appendChild(row);
+    row.click();
+    row.dispatchEvent(new KeyboardEvent("keypress", { bubbles: true }));
+    Sentry.captureException(new Error("after a click"));
+    await Sentry.flush(2000);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain("Jane Doe");
+    expect(sent[0]).not.toContain("ui.click");
+    expect(sent[0]).not.toContain("ui.input");
   });
 
   it("sends a scrubbed event with personal data collection off", async () => {

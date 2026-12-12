@@ -22,29 +22,40 @@ module ErrorTrackingScrubber
   DROPPED_KEYS = %w[arguments args data cookies body].freeze
   MAX_DEPTH = 8
 
+  # Applied in order. The same patterns, in the same order, are in packages/error-tracking/src/scrub.ts,
+  # and both specs run packages/error-tracking/scrub-vectors.json. No lookbehind (older Safari can't
+  # parse it); a captured leading character is put back instead.
   TEXT_RULES = [
-    # The printed-QR short link and the Scan tab's fragment.
+    # The printed-QR short link, and signed or personal path segments: unsubscribe and email
+    # confirmation tokens, and a member's admin page (not its lookup or export routes).
     [ %r{/s/[^/?#\s"']+}, "/s/#{FILTERED}" ],
-    [ /([#&?;]code=)[^&#\s"']*/i, "\\1#{FILTERED}" ],
-    # Any query or fragment value whose key looks secret (S3 presigned URLs included).
-    [ /([?&#;](?:[\w.-]*(?:token|secret|signature|credential|password|key|otp|email|phone|code))=)[^&#\s"']*/i,
+    [ %r{(/(?:unsubscribe|email_confirmation|members)/)(?!lookup\b|export\.csv)[^/?#\s"']+}i, "\\1#{FILTERED}" ],
+    # Query and fragment values whose key is a search box (q), a member code or looks secret or
+    # personal (S3 presigned URLs included). Before the email and phone rules, so the whole value goes.
+    [ /([?&#;](?:q|[\w.-]*(?:token|secret|signature|credential|password|key|otp|email|phone|code|member|name))=)[^&#\s"']*/i,
       "\\1#{FILTERED}" ],
     [ /\bBearer\s+[^\s"',]+/i, "Bearer #{FILTERED}" ],
     [ /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/, "[jwt]" ],
-    [ /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i, "[email]" ],
-    [ /\bCGR-?[A-Z0-9]{10}\b/i, "[member code]" ],
-    [ /\bCG-?[A-Z0-9]{6}\b/i, "[pickup code]" ],
-    # A QR token in its grouped display form (7 groups of 4).
-    [ /\b(?:[0-9A-Z]{4}-){6}[0-9A-Z]{4}\b/i, "[token]" ],
+    # Emails, plain or URL-encoded (%40).
+    [ /[A-Z0-9._%+-]+(?:@|%40)[A-Z0-9.-]+\.[A-Z]{2,}/i, "[email]" ],
+    # Member and pickup codes, typed with a dash, a space or nothing.
+    [ /\bCGR[\s-]?[A-Z0-9]{10}\b/i, "[member code]" ],
+    [ /\bCG[\s-]?[A-Z0-9]{6}\b/i, "[pickup code]" ],
+    # A QR token in 7 groups of 4 (dashes or spaces) from its Crockford alphabet (no I, L, O or U),
+    # with a digit in it, so plain words stay; the last 7 groups of a longer run.
+    [ /\b((?:[0-9A-HJKMNP-TV-Z]{4}[\s-])*?)(?=[A-Z\s-]{0,33}\d)(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]){6}[0-9A-HJKMNP-TV-Z]{4}\b(?![\s-][0-9A-HJKMNP-TV-Z]{4}\b)/i,
+      "\\1[token]" ],
     # Long opaque strings: 20+ letters and digits mixed (QR tokens, API keys), or 32+ base64url
     # characters with upper case, lower case and digits (session and refresh tokens). Plain
     # snake_case names, such as table names, stay readable.
     [ /\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{20,}\b/, "[token]" ],
-    [ /(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{32,}(?![\w-])/, "[token]" ],
-    # Phone numbers: E.164, and 7 to 11 digits written with spaces, dots, dashes or brackets.
-    [ /\+\d[\d\s().-]{6,17}\d/, "[phone]" ],
-    [ /(?<![\w.])(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]\d{4}(?![\w.])/, "[phone]" ],
-    [ /(?<![\w.:\/-])\d{10,11}(?![\w.])/, "[phone]" ]
+    [ /(^|[^\w-])(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{32,}(?![\w-])/, "\\1[token]" ],
+    # Phone numbers: E.164 (+ or %2B), 7 to 11 digits written with spaces, dots, dashes or brackets,
+    # and 10 or 11 bare digits. A sentence-ending period or a "tel:" in front doesn't stop a match;
+    # a decimal or version (".5", "3.3.14") does.
+    [ /(?:\+|%2B)\d[\d\s().-]{6,17}\d/i, "[phone]" ],
+    [ /(^|[^\w.])(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]\d{4}(?!\w|[.-]\d)/, "\\1[phone]" ],
+    [ %r{(^|[^\w./-])\d{10,11}(?!\w|[.-]\d)}, "\\1[phone]" ]
   ].freeze
 
   module_function
@@ -86,7 +97,7 @@ module ErrorTrackingScrubber
     case object
     when Hash
       parameter_filter.filter(object).to_h do |key, inner|
-        [ key, DROPPED_KEYS.include?(key.to_s) ? FILTERED : value(inner, depth + 1) ]
+        [ key, DROPPED_KEYS.include?(key.to_s.downcase) ? FILTERED : value(inner, depth + 1) ]
       end
     when Array then object.map { |inner| value(inner, depth + 1) }
     when String then text(object)

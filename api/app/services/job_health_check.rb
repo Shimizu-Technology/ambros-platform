@@ -13,7 +13,10 @@
 #
 # Each problem is emailed at most once per ALERT_EVERY while it lasts ("job_health:alerted:<problem>"
 # in debounce_tokens), and only marked once the email service accepted the email, so a failed send
-# is tried again on the next run. The email goes to OPS_ALERT_EMAIL (comma-separated) through the
+# is tried again on the next run; a problem that recovers forgets its email, so a new failure is
+# emailed at once. A send that fails is logged and reported to Sentry (when it's on), and GET
+# /up/deep fails once no run has finished cleanly in HEALTHY_WITHIN. The email goes to
+# OPS_ALERT_EMAIL (comma-separated work addresses; personal domains are refused) through the
 # staff-alert sender (StaffAlertEmail.deliver_content); on the test site it goes to the sandbox
 # inbox like every other email. Job errors are named by exception class only: their messages and
 # arguments can hold personal data.
@@ -25,6 +28,12 @@ class JobHealthCheck
   STALE_FLOOR = 10.minutes
   RECIPIENTS_ENV = "OPS_ALERT_EMAIL".freeze
   KEY_PREFIX = "job_health".freeze
+  TASK_KEY = "job_health_check".freeze
+  # Set when a run finishes with nothing left unsent. GET /up/deep fails once it's older than
+  # HEALTHY_WITHIN (three runs), so a check that keeps failing, or an alert that can't be sent,
+  # reaches the uptime monitor.
+  LAST_OK_KEY = "#{KEY_PREFIX}:last_ok".freeze
+  HEALTHY_WITHIN = 45.minutes
 
   # Recurring tasks whose silence matters most, named in the email with what they do (the purges
   # the law or our privacy promise requires say so). modes: where the task must be scheduled at all;
@@ -61,6 +70,16 @@ class JobHealthCheck
 
   def self.run(now: Time.current, env: ENV) = new(now: now, env: env).run
 
+  # For GET /up/deep. Without a marker yet (a new database), a job_health_check task scheduled
+  # less than HEALTHY_WITHIN ago counts as healthy; one never scheduled doesn't.
+  def self.healthy?(now: Time.current)
+    last_ok = DebounceToken.read(LAST_OK_KEY)
+    return Time.iso8601(last_ok) > now - HEALTHY_WITHIN if last_ok.present?
+
+    scheduled_at = SolidQueue::RecurringTask.where(key: TASK_KEY).pick(:created_at)
+    scheduled_at.present? && scheduled_at > now - HEALTHY_WITHIN
+  end
+
   def initialize(now: Time.current, env: ENV)
     @now = now
     @env = env
@@ -69,16 +88,17 @@ class JobHealthCheck
   # Returns { problems: [Problem], emailed: [keys], result: StaffAlertEmail::Result or nil }.
   def run
     found = problems
+    forget_recovered(found)
     due = found.reject { |problem| alerted_recently?(problem.key) }
-    return { problems: found, emailed: [], result: nil } if due.empty?
+    return finish(found, [], nil) if due.empty?
 
     result = send_alert(due, found - due)
     if result.delivered?
       due.each { |problem| DebounceToken.write!(alert_key(problem.key), @now.utc.iso8601) }
     else
-      Rails.logger.error("[JobHealthCheck] alert not sent: #{result.error_code} (#{due.map(&:key).join(', ')})")
+      report_unsent(result, due)
     end
-    { problems: found, emailed: result.delivered? ? due.map(&:key) : [], result: result }
+    finish(found, result.delivered? ? due.map(&:key) : [], result)
   end
 
   def problems
@@ -89,6 +109,26 @@ class JobHealthCheck
   private
 
   def mode = PlatformMode.current(env: @env)
+
+  def finish(found, emailed, result)
+    DebounceToken.write!(LAST_OK_KEY, @now.utc.iso8601) if result.nil? || result.delivered?
+    { problems: found, emailed: emailed, result: result }
+  end
+
+  # A problem that's gone (retried, discarded, or the task ran again) forgets its last email, so
+  # the next time it happens it's emailed at once rather than up to 6 hours later.
+  def forget_recovered(found)
+    open_keys = found.map { |problem| alert_key(problem.key) }
+    DebounceToken.where("key LIKE ?", "#{KEY_PREFIX}:alerted:%").where.not(key: open_keys).delete_all
+  end
+
+  # Logged, and sent to Sentry when it's on. The last_ok marker isn't moved, so /up/deep fails after
+  # HEALTHY_WITHIN if this keeps happening.
+  def report_unsent(result, due)
+    message = "[JobHealthCheck] alert not sent: #{result.error_code} (#{due.map(&:key).join(', ')})"
+    Rails.logger.error(message)
+    Sentry.capture_message(message, level: :error) if Sentry.initialized?
+  end
 
   def missing_problems(tasks)
     present = tasks.map(&:key)
@@ -174,8 +214,13 @@ class JobHealthCheck
     StaffAlertEmail.deliver_content({ subject: subject, text: lines.join("\n") }, recipients, env: @env, member: false)
   end
 
+  # Work addresses only, like every staff alert: a personal mail domain (gmail.com and the like,
+  # NotificationRecipient.personal_domain?) is refused and logged.
   def recipients
-    @env[RECIPIENTS_ENV].to_s.split(",").map(&:strip).reject(&:empty?)
+    addresses = @env[RECIPIENTS_ENV].to_s.split(",").map { |a| a.strip.downcase }.reject(&:empty?)
+    personal, work = addresses.partition { |a| NotificationRecipient.personal_domain?(a) }
+    Rails.logger.warn("[JobHealthCheck] #{RECIPIENTS_ENV}: #{personal.size} personal address(es) refused") if personal.any?
+    work
   end
 
   def parse_time(value)
