@@ -340,14 +340,10 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
   end
 
   if ENV["RBAC_PARITY_RECORD"] == "1"
-    it "records the golden matrix" do
-      if ParityStaff::MIGRATED
-        raise "Refusing to record: the golden matrix is the legacy five-role baseline. Record it on 44a7355."
-      end
-
-      matrix = PERSONAS.index_with { |persona| isolated { record_persona(persona) } }
-      FileUtils.mkdir_p(GOLDEN_PATH.dirname)
-      File.write(GOLDEN_PATH, JSON.pretty_generate(matrix) + "\n")
+    # The golden matrix is the legacy five-role baseline from before p2.09, so it is never
+    # re-recorded on this tree.
+    it "refuses to record the golden matrix" do
+      raise "Refusing to record: the golden matrix is the legacy five-role baseline. Record it on 44a7355."
     end
   else
     golden = JSON.parse(File.read(GOLDEN_PATH))
@@ -370,8 +366,7 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
     end
 
     it "lists exactly the intended differences: marketing gains ambros.homepage and needs two-step sign-in " \
-       "(QR batches, slice Q6), island managers their own uploads",
-       skip: (ParityStaff::MIGRATED ? false : "the golden file is recorded before the migration") do
+       "(QR batches, slice Q6), island managers their own uploads" do
       widened = ParityStaff::INTENDED_DIFFERENCES.flat_map do |persona, rows|
         rows.map { |key, entry| [ persona, key, golden.dig(persona, key, "status"), entry["status"] ] }
       end

@@ -1,5 +1,8 @@
 /* Two self-hosted variable fonts, latin + latin-ext subsets only (latin-ext covers "ō" in Fōkai).
-   Oswald: display, labels and numerals. Schibsted Grotesk: the modern body sans. */
+   Oswald: display, labels and numerals. Schibsted Grotesk: the modern body sans.
+   The macron faces at the end (ā ē ī ō ū and capitals, 2.7 KB each, scripts/subset-current-fonts.sh)
+   are declared last, so they win for those letters: a page that says "Fōkai" loads them instead
+   of the full latin-ext file, which still covers every other accented letter (p3.02). */
 @font-face {
   font-family: "Oswald";
   font-style: normal;
@@ -45,4 +48,20 @@
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
     U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
     U+A720-A7FF;
+}
+@font-face {
+  font-family: "Oswald";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 700;
+  src: url("./fonts/oswald-macron-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-0101, U+0112-0113, U+012A-012B, U+014C-014D, U+016A-016B;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("./fonts/schibsted-grotesk-macron-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-0101, U+0112-0113, U+012A-012B, U+014C-014D, U+016A-016B;
 }

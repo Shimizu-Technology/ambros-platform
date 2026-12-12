@@ -9,6 +9,8 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: /admin-.*\.spec\.ts$/,
   fullyParallel: false,
+  // A stray test.only would silently skip the rest of the suite in CI (p3.02).
+  forbidOnly: Boolean(process.env.CI),
   workers: 1,
   retries: 0,
   timeout: 60_000,

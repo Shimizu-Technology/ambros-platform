@@ -1582,8 +1582,9 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .viewas[aria-checked="true"] .sw::after {
   transform: translateX(14px);
 }
+/* Muted by color, not opacity: faded ink fell under 4.5:1 on white. */
 .viewas .k2 {
-  opacity: 0.65;
+  color: var(--muted);
 }
 
 /* Sheet (bottom sheet on phones; side sheet on desktop) */
@@ -2128,6 +2129,21 @@ body[data-view="scan"] .tab[aria-current="page"] {
   margin-top: 14px;
   border-radius: 4px;
   background: var(--sunlit);
+}
+/* The Drop's top slot holds a screen in every state (p3.02): the placeholder while promotions
+   load, and "Next drop soon" when they come back empty or fail, like the live hero it stands in
+   for. As an 18 px bar, the placeholder made the arriving hero push everything under it down a
+   hero's height (CLS about 1.0 on slow feeds); a short empty state would shift it back up. */
+.screen-drop > .rew:first-child {
+  min-height: 100svh;
+}
+.screen-drop > .sk:first-child {
+  margin-top: 0;
+}
+.screen-drop > .rew:first-child:not(.sk) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .sk-h {
   height: 48px;

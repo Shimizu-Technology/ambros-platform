@@ -65,9 +65,21 @@ jobs:
         working-directory: api
         run: bundle exec rails db:prepare
 
+      # Every spec runs, RBAC, compliance, fail-closed and concurrency included (no tag filters),
+      # and a skipped or pending example fails the job (p3.02).
       - name: Run RSpec
         working-directory: api
-        run: bundle exec rspec
+        run: mkdir -p tmp && bundle exec rspec --format progress --format json --out tmp/rspec.json
+
+      - name: Fail on skipped or pending specs
+        working-directory: api
+        run: |
+          ruby -rjson -e '
+            report = JSON.parse(File.read("tmp/rspec.json", encoding: "UTF-8"))
+            pending = report["examples"].select { |e| e["status"] == "pending" }
+            pending.each { |e| puts "#{e["file_path"]}:#{e["line_number"]} #{e["full_description"]}: #{e["pending_message"]}" }
+            abort "#{pending.size} skipped or pending example(s)" if pending.any?
+            puts "#{report["summary"]["example_count"]} examples, none skipped"'
 
       - name: Run RuboCop
         working-directory: api
@@ -102,7 +114,11 @@ jobs:
         run: pnpm typecheck
 
       - name: Test
-        run: pnpm test
+        # A skipped or todo Vitest test fails the job (p3.02); the log keeps the normal output.
+        run: |
+          set -o pipefail
+          pnpm test 2>&1 | tee vitest.log
+          node scripts/fail-on-skipped-tests.mjs vitest.log
 
       - name: Build preview apps
         env:
@@ -156,7 +172,11 @@ jobs:
         run: pnpm --filter @ambros/web... build
 
       - name: Run Playwright Ambros E2E suite (open brands / no age gate, hero, desks, polish)
-        run: pnpm test:e2e:ambros
+        # A skipped test fails the job (p3.02): the live-site and WebKit-only skips are off in CI.
+        run: |
+          set -o pipefail
+          pnpm test:e2e:ambros 2>&1 | tee playwright-ambros.log
+          node scripts/fail-on-skipped-tests.mjs playwright-ambros.log
 
   playwright-admin:
     name: Playwright Admin UI kit
@@ -188,7 +208,11 @@ jobs:
         run: pnpm --filter './packages/*' build
 
       - name: Run Playwright admin checks (Roles and Staff at 390-1440px on a synthetic API)
-        run: pnpm test:e2e:admin
+        # A skipped test fails the job (p3.02): the live-site and WebKit-only skips are off in CI.
+        run: |
+          set -o pipefail
+          pnpm test:e2e:admin 2>&1 | tee playwright-admin.log
+          node scripts/fail-on-skipped-tests.mjs playwright-admin.log
 
   playwright-current:
     name: Playwright Current Guam E2E
@@ -217,7 +241,11 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Run Playwright Current Guam E2E suite (no gate, tabs, chips, sheets, Join, drop states, scan)
-        run: pnpm test:e2e:current
+        # A skipped test fails the job (p3.02): the live-site and WebKit-only skips are off in CI.
+        run: |
+          set -o pipefail
+          pnpm test:e2e:current 2>&1 | tee playwright-current.log
+          node scripts/fail-on-skipped-tests.mjs playwright-current.log
 
       - name: Upload Playwright Current Guam results on failure
         if: failure()
@@ -226,6 +254,55 @@ jobs:
           name: playwright-current-results
           path: test-results/
           retention-days: 7
+
+  lighthouse:
+    name: Lighthouse ≥ 95 (Ambros & Current Guam, mobile & desktop)
+    if: github.event_name != 'workflow_dispatch' || inputs.pr_number == ''
+    # Pinned: Playwright's --with-deps can't install its font packages on the ubuntu-26.04 image (Dec 2026).
+    runs-on: ubuntu-24.04
+    # A hung preview server or browser stops here, not at the 6-hour default. 22 runs x 5 samples
+    # took about 10 minutes locally (round 1's single-sample CI run took 3.5); about 3x headroom.
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.9.0
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Lighthouse drives Playwright's Chromium (puppeteer-core), so no second browser download.
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Typecheck the Lighthouse runner
+        run: pnpm exec tsc -p e2e/lighthouse/tsconfig.json
+
+      - name: Build both preview apps against the synthetic API and run Lighthouse
+        run: pnpm test:lighthouse
+
+      # The Lighthouse median absorbs a harness-only whole-page shift; this makes sure a real
+      # one can't hide behind it (real Chrome loads, fails over CLS 0.1).
+      - name: Real Chrome layout-shift check (Current Drop and promo, cold and member)
+        run: node --experimental-strip-types --no-warnings e2e/lighthouse/real-chrome-cls.ts 10
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-results
+          path: lighthouse-results/
+          retention-days: 14
 
   secret-scan:
     name: Secret Scan (Gitleaks)
@@ -263,6 +340,17 @@ jobs:
 
       - name: Run structural public hygiene checks (all PRs including forks)
         run: node scripts/check-public-hygiene.mjs
+
+      - name: No unjustified skipped, focused or parked tests (RSpec, Playwright, Vitest)
+        run: node scripts/check-test-skips.mjs
+
+      # Lighthouse gaps only ratchet up: no new gap and no lowered floor against the base branch.
+      - name: Lighthouse known gaps only ratchet up
+        if: github.event_name == 'pull_request'
+        run: |
+          # The base commit this PR was opened against, not the moving tip of the base branch.
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          node --experimental-strip-types --no-warnings e2e/lighthouse/check-gaps-vs-base.ts "${{ github.event.pull_request.base.sha }}"
 
       - name: Run maintainer-only denylist hygiene check
         if: >-

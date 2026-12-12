@@ -94,7 +94,8 @@ export function EventDetailPage({
     return (
       <section
         data-testid="event-detail-loading"
-        className="ambros-wrap page-top pb-16 space-y-4"
+        // A screen tall so the footer starts below the fold and doesn't jump when the page loads.
+        className="ambros-wrap page-top pb-16 space-y-4 min-h-[100svh]"
         role="status"
         aria-live="polite"
       >
@@ -107,7 +108,7 @@ export function EventDetailPage({
 
   if (notFound) {
     return (
-      <section className="ambros-wrap page-top pb-16">
+      <section className="ambros-wrap page-top pb-16 min-h-[100svh]">
         <div className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Event not found.
@@ -126,7 +127,7 @@ export function EventDetailPage({
 
   if (error || !detail) {
     return (
-      <section className="ambros-wrap page-top pb-16">
+      <section className="ambros-wrap page-top pb-16 min-h-[100svh]">
         <div role="alert" className="max-w-xl">
           <h1 className="ambros-display m-0 text-[2rem] font-bold uppercase text-ink">
             Unable to load event

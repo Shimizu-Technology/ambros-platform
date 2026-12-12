@@ -9,7 +9,8 @@ RSpec.describe EmailCampaignSender, type: :request do
     stub_env("EMAIL_DELIVERY_MODE" => nil, "RESEND_API_KEY" => "re_spec_key", "PLATFORM_MODE" => nil,
              "EMAIL_CAMPAIGN_CAP_DAYS" => nil)
     hq = Branch.find_by(slug: MemberEmail::HQ_SLUG)
-    skip "needs the seeded guam-hq island" if hq.nil?
+    # A missing seed is a broken test database: fail, don't skip (p3.02).
+    raise "needs the seeded guam-hq island: run RAILS_ENV=test bin/rails db:seed" if hq.nil?
     hq.update_columns(address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913")
   end
 

@@ -88,7 +88,9 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(within(sheet).getByTestId("promo-brands").textContent).toBe(
       "Synthetic Lager · Synthetic Light",
     );
-    expect(within(sheet).getByTestId("promo-rules").querySelectorAll("p")).toHaveLength(2);
+    // The rules renderer loads on first use (components/RichText.tsx).
+    const rules = await within(sheet).findByTestId("promo-rules");
+    expect(rules.querySelectorAll("p")).toHaveLength(2);
     expect(within(sheet).getByText("NO PURCHASE NECESSARY TO ENTER OR WIN.").tagName).toBe(
       "STRONG",
     );

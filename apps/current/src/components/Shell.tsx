@@ -33,7 +33,9 @@ function HeaderRight() {
   const openJoin = useOpenJoin();
   if (isMember) {
     return (
-      <Link className="ptschip" to="/rewards" aria-label={`${points} points, open Rewards`}>
+      // The name starts with the visible "200 pts" (WCAG 2.5.3 label in name), so voice control
+      // users can say what they see.
+      <Link className="ptschip" to="/rewards" aria-label={`${points} pts, open Rewards`}>
         <b className="num">{points}</b> pts
       </Link>
     );

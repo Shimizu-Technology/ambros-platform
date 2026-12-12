@@ -8,12 +8,12 @@ RSpec.describe NotifyMeSender, type: :request do
 
   before do
     stub_env("EMAIL_DELIVERY_MODE" => nil, "RESEND_API_KEY" => "re_spec_key", "PLATFORM_MODE" => nil)
-    hq = Branch.find_or_initialize_by(slug: MemberEmail::HQ_SLUG)
-    if hq.persisted?
-      hq.update_columns(address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913")
-    else
-      skip "needs the seeded guam-hq island"
-    end
+    # The emails sign off with the HQ address from the seeded guam-hq island. A missing seed is a
+    # broken test database, so it fails here instead of quietly skipping (p3.02).
+    hq = Branch.find_by(slug: MemberEmail::HQ_SLUG)
+    raise "needs the seeded guam-hq island: run RAILS_ENV=test bin/rails db:seed" unless hq
+
+    hq.update_columns(address: "Sample address, Harmon Industrial Park\nTamuning, Guam 96913")
   end
 
   def deliveries = NotificationDelivery.where(alert_kind: "notify_me")
