@@ -31,7 +31,10 @@ type Result =
   | { kind: "fail"; reason: Exclude<ClaimFailure, "signed_out" | "stale"> };
 
 const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [string, string]> = {
-  format: ["Check the code", "It’s the letters and numbers printed on your card, under the QR."],
+  format: [
+    "Check the code",
+    "It’s the letters and numbers printed on the code card inside your 12-pack.",
+  ],
   not_found: ["We couldn’t find that code", "Check it and try again."],
   claimed_by_other: ["Already claimed", "Someone already used this code. Each code counts once."],
   expired: ["This code has expired", "Codes stop working after their end date."],
@@ -77,7 +80,7 @@ function CodeSheet({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!accepts(value)) {
-      setMsg("Check the code: it’s the 28 letters and numbers printed on your card.");
+      setMsg("Check the code: it’s the 28 letters and numbers printed on the code card.");
       return;
     }
     const code = value;
@@ -92,8 +95,8 @@ function CodeSheet({
         <p className="k">Scan</p>
         <h2 className="p-title">Type the code</h2>
         <p className="p-text">
-          It’s printed on your card under the QR, in groups of four like XXXX-XXXX-XXXX. Spaces and
-          dashes are fine.
+          It’s the code printed on the code card inside your 12-pack: 28 letters and numbers, in
+          groups of four. Spaces and dashes are fine.
         </p>
         <label className="vh" htmlFor="codeIn">
           12-pack code
@@ -416,8 +419,8 @@ export function ScanScreen() {
             Stack it.
           </h1>
           <p className="line">
-            Every Bud Family or Michelob Ultra 12-pack has a card inside with a QR under the silver
-            coating.
+            Every Bud Family or Michelob Ultra 12-pack has a code card inside, with a QR and a
+            printed code.
             {app.isMember ? "" : " Your first scan signs you up."}
           </p>
         </div>
@@ -478,7 +481,13 @@ const QR_MODULES = (
   .split(" ")
   .map((pair) => pair.split(",").map(Number) as [number, number]);
 
-/** Plain art of the 12-pack card: a QR, the silver coating and the code printed under it. */
+/** A made-up code in the real shape (seven groups of four), shown as an example on the card art. */
+const EXAMPLE_CODE = ["CG74 KD9Q", "X2M7 4HTW", "PZ6V 1BC5", "JE0A"];
+
+/**
+ * Plain art of the code card inside a 12-pack: a QR and a printed code beside it, labelled as an
+ * example. It makes no claim about the real card's layout (coating, placement).
+ */
 function ScanCardArt() {
   const finder = (x: number, y: number) => (
     <g key={`${x}-${y}`}>
@@ -488,10 +497,10 @@ function ScanCardArt() {
     </g>
   );
   return (
-    <svg className="scan-card" viewBox="0 0 160 200" aria-hidden="true">
-      <rect width="160" height="200" rx="10" fill="#fff" />
-      <rect x="0" y="0" width="160" height="10" rx="5" fill="#27CCC0" />
-      <g transform="translate(38 30) scale(4)">
+    <svg className="scan-card" viewBox="0 0 240 140" aria-hidden="true">
+      <rect width="240" height="140" rx="10" fill="#fff" />
+      <rect x="0" y="0" width="240" height="10" rx="5" fill="#27CCC0" />
+      <g transform="translate(16 32) scale(4)">
         {finder(0, 0)}
         {finder(14, 0)}
         {finder(0, 14)}
@@ -499,10 +508,22 @@ function ScanCardArt() {
           <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#161616" />
         ))}
       </g>
-      <rect x="22" y="128" width="116" height="26" rx="4" fill="#C9CDD1" />
-      <text x="80" y="176" textAnchor="middle" fontSize="13" fill="#161616" letterSpacing="1">
-        XXXX-XXXX-XXXX
+      <text x="120" y="42" fontSize="9" fontWeight="600" letterSpacing="1.2" fill="#5f6368">
+        EXAMPLE CODE
       </text>
+      {EXAMPLE_CODE.map((line, i) => (
+        <text
+          key={line}
+          x="120"
+          y={64 + i * 17}
+          fontSize="14"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          letterSpacing="0.5"
+          fill="#161616"
+        >
+          {line}
+        </text>
+      ))}
     </svg>
   );
 }

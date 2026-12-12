@@ -35,9 +35,17 @@ export function useOpenSignIn() {
 }
 
 function HeaderRight() {
-  const { isMember, points } = useAppState();
+  const { isMember, points, restoringMember } = useAppState();
   const openJoin = useOpenJoin();
   const openSignIn = useOpenSignIn();
+  if (restoringMember) {
+    // Holds the points chip's place while the stored session comes back.
+    return (
+      <span className="ptschip ptschip-wait" aria-hidden="true" data-testid="header-restoring">
+        <b className="num">0</b> pts
+      </span>
+    );
+  }
   if (isMember) {
     return (
       // The name starts with the visible "200 pts" (WCAG 2.5.3 label in name), so voice control

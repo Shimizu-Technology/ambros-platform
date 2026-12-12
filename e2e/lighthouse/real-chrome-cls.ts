@@ -5,8 +5,8 @@ import { chromium } from "@playwright/test";
 import { startMockApi } from "./mock-api.ts";
 
 // p3.02: real Chrome page loads (Playwright, no Lighthouse or puppeteer) of Current's Drop and
-// promo pages, cold and signed in, at phone and desktop sizes. Fails when any load's layout
-// shifts add up to more than 0.1 (Google's "good" CLS line).
+// promo pages (and Rewards for a returning member), cold and signed in, at phone and desktop
+// sizes. Fails when any load's layout shifts add up to more than 0.1 (Google's "good" CLS line).
 //
 // Why it exists: about 1 Lighthouse sample in 20 records a whole-page shift (CLS about 1.0) on
 // these routes, with every shift flagged as following input at 83 ms, input that only the
@@ -60,6 +60,9 @@ type Case = {
 };
 const CASES: Case[] = [
   { name: "Drop, member, phone", route: "/", member: true, viewport: PHONE },
+  // A returning member's Rewards header holds the points row while the session comes back, so the
+  // visitor pitch never paints and swaps out (PR #119).
+  { name: "Rewards, member, phone", route: "/rewards", member: true, viewport: PHONE },
   {
     name: "Drop, slow promotions feed, phone",
     route: "/",

@@ -28,6 +28,32 @@ function PointsHeader() {
     app.session.status === "member" && app.session.kind === "live"
       ? app.session.account.public_reference
       : null;
+  if (app.restoringMember) {
+    // A returning member: hold the points row's space (same parts, hidden) until the session is
+    // back, instead of showing the taller visitor pitch and then swapping (a layout shift).
+    return (
+      <div
+        className="slim slim-wait"
+        key="restoring"
+        aria-busy="true"
+        data-testid="rewards-restoring"
+      >
+        <span className="slim-n num">0</span>
+        <div className="slim-t">
+          pts · <b>Checking your points</b>
+          <div className="bar">
+            <i />
+          </div>
+          <p className="member-code">
+            Member code <b className="num">CGR-0000000</b>
+          </p>
+          <p className="member-code">
+            <span className="linkbtn">Texts, email and account</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (!app.isMember) {
     return (
       // Keyed apart from the points row, so the swap after a session restore replaces the row

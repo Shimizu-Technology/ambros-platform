@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
-import type { RewardsApi } from "../lib/rewardsApi";
+import { tokenStore, type RewardsApi } from "../lib/rewardsApi";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  tokenStore.writeRefresh(null);
+});
 
 const rewardsApi = {
   available: false,
@@ -72,11 +75,23 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(how.textContent).toContain(
       "Open your phone’s camera and point it at the QR on the card.",
     );
-    expect(how.querySelector("svg.scan-card")).toBeTruthy();
+    const art = how.querySelector("svg.scan-card");
+    expect(art).toBeTruthy();
+    // The art and both texts tell one neutral story: a code card with a QR and a printed code.
+    expect(art!.textContent).toContain("EXAMPLE CODE");
+    expect(art!.textContent).not.toContain("XXXX");
+    expect(screen.getByTestId("scan-stage").textContent).toContain(
+      "has a code card inside, with a QR and a printed code.",
+    );
+    expect(screen.getByTestId("scan-stage").textContent).not.toMatch(/silver|coating/i);
+    fireEvent.click(screen.getByRole("button", { name: "Type the code instead" }));
+    const help = (await screen.findByTestId("code-sheet")).textContent ?? "";
+    expect(help).toContain("printed on the code card inside your 12-pack");
+    expect(help).not.toMatch(/under the QR|silver|coating/i);
     const stage = screen.getByTestId("scan-stage");
     expect(stage.textContent).not.toContain("Line up the code");
     expect(stage.querySelector(".vf, .vf-box")).toBeNull();
-    const typeCode = screen.getByRole("button", { name: "Type the code instead" });
+    const typeCode = screen.getAllByRole("button", { name: "Type the code instead" })[0]!;
     expect(typeCode.className).toContain("btn");
     // The demo shutter stays on preview, where claims are demo claims.
     expect(screen.getByTestId("scan-shutter")).toBeTruthy();
@@ -106,5 +121,48 @@ describe("Sign in for returning members (B-15)", () => {
     const pitch = await screen.findByTestId("rewards-pitch");
     fireEvent.click(within(pitch).getByRole("button", { name: "Sign in" }));
     expect(await screen.findByTestId("join-signin")).toBeTruthy();
+  });
+});
+
+describe("Rewards header while a returning member's session comes back (B-15 review)", () => {
+  function restoringApi() {
+    let finish: (value: null) => void = () => {};
+    const api = {
+      available: true,
+      restore: vi.fn(() => new Promise<null>((resolve) => (finish = resolve))),
+    } as unknown as RewardsApi;
+    return { api, finish: (value: null) => finish(value) };
+  }
+
+  function renderRewards(api: RewardsApi) {
+    render(
+      <MemoryRouter initialEntries={["/rewards"]}>
+        <App clients={createFixtureClients()} rewardsApi={api} />
+      </MemoryRouter>,
+    );
+  }
+
+  it("holds the member's space, not the visitor pitch or Sign in, until the restore settles", async () => {
+    tokenStore.writeRefresh("cgr_synthetic");
+    const { api, finish } = restoringApi();
+    renderRewards(api);
+    expect(await screen.findByTestId("rewards-restoring")).toBeTruthy();
+    expect(screen.queryByTestId("rewards-pitch")).toBeNull();
+    const header = document.querySelector<HTMLElement>("header.top")!;
+    expect(within(header).getByTestId("header-restoring")).toBeTruthy();
+    expect(within(header).queryByRole("button", { name: "Sign in" })).toBeNull();
+
+    // The token turned out to be dead: now the visitor version shows.
+    await act(async () => finish(null));
+    expect(await screen.findByTestId("rewards-pitch")).toBeTruthy();
+    expect(screen.queryByTestId("rewards-restoring")).toBeNull();
+    expect(within(header).getByRole("button", { name: "Sign in" })).toBeTruthy();
+  });
+
+  it("shows a first-time visitor the pitch straight away (no stored session)", async () => {
+    const { api } = restoringApi();
+    renderRewards(api);
+    expect(await screen.findByTestId("rewards-pitch")).toBeTruthy();
+    expect(screen.queryByTestId("rewards-restoring")).toBeNull();
   });
 });
