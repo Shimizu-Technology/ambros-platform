@@ -154,6 +154,30 @@ describe("Rewards API client", () => {
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBeNull();
   });
 
+  it("gives up a stalled restore at its deadline, aborting the request and keeping the token", async () => {
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_slow");
+    let signal: AbortSignal | undefined;
+    // Honours the abort, like a real fetch.
+    const stalls = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init.signal ?? undefined;
+          init.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
+        }),
+    );
+    const api = createRewardsApi(BASE, stalls as unknown as typeof fetch, 30);
+    expect(await api.restore()).toBeNull();
+    expect(signal?.aborted).toBe(true);
+    expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_slow");
+
+    // Ignores the abort entirely: the deadline still settles the restore.
+    tokenStore.clear();
+    sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_slow");
+    const deaf = vi.fn(() => new Promise<Response>(() => {}));
+    const deafApi = createRewardsApi(BASE, deaf as unknown as typeof fetch, 30);
+    expect(await deafApi.restore()).toBeNull();
+  });
+
   it("signs out with the refresh token and clears both tokens", async () => {
     sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_x");
     tokenStore.access = "acc-x";

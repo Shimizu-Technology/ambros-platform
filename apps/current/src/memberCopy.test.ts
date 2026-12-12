@@ -15,6 +15,38 @@ import { describe, expect, it } from "vitest";
 const ROOTS = [join(__dirname), join(__dirname, "../../../packages/current-cards/src")];
 const CODE_LIKE = /^[a-z0-9_./:-]*$/;
 const VISIBLE_ATTRS = new Set(["aria-label", "title", "alt", "placeholder", "label"]);
+/** Data fields members read (catalog, fixtures, cards): their values are copy, even one word. */
+const MEMBER_FIELDS = new Set([
+  "label",
+  "name",
+  "title",
+  "shortName",
+  "short_name",
+  "kicker",
+  "headline",
+  "tagline",
+  "line",
+  "note",
+  "body",
+  "summary",
+  "description",
+  "text",
+  "message",
+  "alt",
+  "say",
+  "sub",
+]);
+
+/** True when the string is the value of a member-copy field, as in `{ label: "raffles" }`. */
+function memberField(node: ts.Node): boolean {
+  const parent = node.parent;
+  return (
+    Boolean(parent) &&
+    ts.isPropertyAssignment(parent) &&
+    parent.initializer === node &&
+    MEMBER_FIELDS.has(parent.name.getText().replace(/^["']|["']$/g, ""))
+  );
+}
 
 /** True when a string ends up on screen: JSX text, a JSX child expression or a visible attribute. */
 function rendered(node: ts.Node): boolean {
@@ -76,7 +108,7 @@ function raffleCopy(path: string, code: string): string[] {
     const member =
       text !== null &&
       /raffle/i.test(text) &&
-      (ts.isJsxText(node) || !CODE_LIKE.test(text.trim()) || rendered(node));
+      (ts.isJsxText(node) || memberField(node) || rendered(node) || !CODE_LIKE.test(text.trim()));
     if (member) {
       const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       found.push(`${relative(join(__dirname, "../../.."), path)}:${line} ${text!.trim()}`);
@@ -94,7 +126,7 @@ describe("member copy (LC-01)", () => {
     expect(files.flatMap((path) => raffleCopy(path, readFileSync(path, "utf8")))).toEqual([]);
   });
 
-  it("would catch a raffle heading or message, even in lowercase, but not a key", () => {
+  it("would catch a raffle heading, message or label, even in lowercase, but not a key", () => {
     const code = [
       "const a = <h2>Raffles</h2>;",
       "const b = `One raffle entry`;",
@@ -105,9 +137,11 @@ describe("member copy (LC-01)", () => {
       'if (item.category === "raffle") go();',
       'const f = { kind: "raffle", id: "raffle-canopy" };',
       '<div data-testid="raffle-legal" className="raffle-legal" />;',
+      'const g = { id: "raffle", label: "raffles" };',
+      'const h = { slug: "raffle", name: "raffle" };',
     ].join("\n");
     expect(
       raffleCopy(join(__dirname, "probe.tsx"), code).map((f) => f.split(" ").slice(1).join(" ")),
-    ).toEqual(["Raffles", "One raffle entry", "raffles", "raffles", "raffle"]);
+    ).toEqual(["Raffles", "One raffle entry", "raffles", "raffles", "raffle", "raffles", "raffle"]);
   });
 });

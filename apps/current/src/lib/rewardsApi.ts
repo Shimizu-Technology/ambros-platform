@@ -430,13 +430,23 @@ export interface RedeemInput {
   requestKey?: string;
 }
 
+/** How long the on-load session restore waits before falling back to signed out. */
+export const RESTORE_DEADLINE_MS = 9000;
+
 export function createRewardsApi(
   baseUrl: string = getApiBaseUrl(),
   fetchImpl: typeof fetch = (...args) => fetch(...args),
+  restoreDeadlineMs: number = RESTORE_DEADLINE_MS,
 ): RewardsApi {
   const available = /^https?:\/\//i.test(baseUrl);
 
-  async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+  async function call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    auth = false,
+    signal?: AbortSignal,
+  ): Promise<T> {
     if (!available) throw new RewardsApiError("unavailable", 0);
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -448,6 +458,7 @@ export function createRewardsApi(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         credentials: "omit",
+        signal,
       });
     } catch {
       throw new RewardsApiError("network", 0);
@@ -492,12 +503,17 @@ export function createRewardsApi(
   });
 
   /** The member and balance. Session-bound: an expired access token is refreshed and retried. */
-  async function me(): Promise<ConsumerSummary> {
-    const res = await authed<{ consumer: ConsumerSummary; points_balance?: unknown }>("GET", "/me");
+  async function me(signal?: AbortSignal): Promise<ConsumerSummary> {
+    const res = await authed<{ consumer: ConsumerSummary; points_balance?: unknown }>(
+      "GET",
+      "/me",
+      undefined,
+      signal,
+    );
     return toSummary(res.consumer, res.points_balance);
   }
 
-  function refresh(): Promise<RefreshOutcome> {
+  function refresh(signal?: AbortSignal): Promise<RefreshOutcome> {
     // Share a refresh only with callers in the same session: one started before a sign-out or
     // a new sign-in answers for the old session, so a caller in the new one starts its own.
     if (refreshInFlight && refreshInFlight.session === tokenStore.session) {
@@ -517,9 +533,13 @@ export function createRewardsApi(
       // the old session, so it neither keeps nor clears anything.
       const superseded = () => tokenStore.session !== session;
       try {
-        const res = await call<{ session: SessionPair }>("POST", "/token/refresh", {
-          refresh_token: token,
-        });
+        const res = await call<{ session: SessionPair }>(
+          "POST",
+          "/token/refresh",
+          { refresh_token: token },
+          false,
+          signal,
+        );
         if (superseded()) return "superseded";
         tokenStore.rotate(res.session.access_token, res.session.refresh_token);
         return "renewed";
@@ -550,11 +570,16 @@ export function createRewardsApi(
    * it stops with `session_changed` (status 0) instead of retrying under the next member's token,
    * and never reports a 401 that would end the new session.
    */
-  async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function authed<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const session = tokenStore.session;
     const changed = () => new RewardsApiError("session_changed", 0);
     const renew = async () => {
-      const outcome = await refresh();
+      const outcome = await refresh(signal);
       // "ended": this session's own refresh was refused and cleared it (which also bumps the
       // session counter): that's an expired session, not someone else's sign-in.
       if (outcome === "ended") throw new RewardsApiError("invalid_consumer_token", 401);
@@ -563,13 +588,13 @@ export function createRewardsApi(
     if (!tokenStore.access) await renew();
     try {
       if (tokenStore.session !== session) throw changed();
-      return await call<T>(method, path, body, true);
+      return await call<T>(method, path, body, true, signal);
     } catch (error) {
       if (!(error instanceof RewardsApiError) || error.status !== 401) throw error;
       if (tokenStore.session !== session) throw changed();
       await renew();
       try {
-        return await call<T>(method, path, body, true);
+        return await call<T>(method, path, body, true, signal);
       } catch (retryError) {
         // A late 401 on the retry after a sign-out or new sign-in belongs to the old session.
         if (
@@ -698,12 +723,30 @@ export function createRewardsApi(
     },
     async restore() {
       if (!tokenStore.readRefresh() || !available) return null;
+      // A stalled restore gives up at the deadline (aborting its requests), so the app falls back
+      // to signed out with Sign in available instead of waiting on the member forever. The stored
+      // token is kept: a reload or the next sign-in can still use it.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(null);
+        }, restoreDeadlineMs);
+      });
+      const work = (async () => {
+        try {
+          if ((await refresh(controller.signal)) !== "renewed") return null;
+          return await me(controller.signal);
+        } catch (error) {
+          if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();
+          return null;
+        }
+      })();
       try {
-        if ((await refresh()) !== "renewed") return null;
-        return await me();
-      } catch (error) {
-        if (error instanceof RewardsApiError && error.status === 401) tokenStore.clear();
-        return null;
+        return await Promise.race([work, deadline]);
+      } finally {
+        clearTimeout(timer);
       }
     },
     me,

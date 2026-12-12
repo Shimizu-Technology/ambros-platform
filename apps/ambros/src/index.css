@@ -2149,16 +2149,16 @@ h3.ambros-display {
   padding: 0;
   list-style: none;
 }
-/* Footer list links are 44px tap targets; the rows sit closer so the list keeps its rhythm. */
+/* Footer list links are 44px tap targets. The spare height sits above the name, so a place label
+   follows the name closely without overlapping the link's tap area. */
 .foot li > a {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-end;
   min-height: 44px;
+  padding-bottom: 2px;
 }
 .foot li span {
   display: block;
-  margin-top: -8px;
-  padding-bottom: 6px;
   font-size: 14px;
   color: rgba(244, 239, 230, 0.6);
 }
