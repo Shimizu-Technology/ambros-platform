@@ -60,3 +60,25 @@ describe("Drop fine print (B-03)", () => {
     expect(fine).not.toContain("draw");
   });
 });
+
+describe("Scan tab without a pretend camera (B-06)", () => {
+  it("shows the card art and the phone-camera instruction, with typing the code as a button", async () => {
+    render(
+      <MemoryRouter initialEntries={["/scan"]}>
+        <App clients={createFixtureClients()} rewardsApi={rewardsApi} />
+      </MemoryRouter>,
+    );
+    const how = await screen.findByTestId("scan-how");
+    expect(how.textContent).toContain(
+      "Open your phone’s camera and point it at the QR on the card.",
+    );
+    expect(how.querySelector("svg.scan-card")).toBeTruthy();
+    const stage = screen.getByTestId("scan-stage");
+    expect(stage.textContent).not.toContain("Line up the code");
+    expect(stage.querySelector(".vf, .vf-box")).toBeNull();
+    const typeCode = screen.getByRole("button", { name: "Type the code instead" });
+    expect(typeCode.className).toContain("btn");
+    // The demo shutter stays on preview, where claims are demo claims.
+    expect(screen.getByTestId("scan-shutter")).toBeTruthy();
+  });
+});

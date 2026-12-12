@@ -1155,60 +1155,29 @@ main {
   font-size: 15px;
   margin-top: 8px;
 }
-.vf {
-  position: relative;
+/* How to scan: the card art and one plain instruction, never a pretend viewfinder. */
+.scan-how {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 14px;
   min-height: 120px;
-}
-.vf-box {
-  position: relative;
-  width: min(70vw, 32dvh, 300px);
-  aspect-ratio: 1/1;
-  display: grid;
-  place-items: center;
-}
-.vf-box i {
-  position: absolute;
-  width: 46px;
-  height: 46px;
-  border: 4px solid var(--teal);
-}
-.vf-box i:nth-child(1) {
-  top: 0;
-  left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  border-top-left-radius: 8px;
-}
-.vf-box i:nth-child(2) {
-  top: 0;
-  right: 0;
-  border-left: 0;
-  border-bottom: 0;
-  border-top-right-radius: 8px;
-}
-.vf-box i:nth-child(3) {
-  bottom: 0;
-  left: 0;
-  border-right: 0;
-  border-top: 0;
-  border-bottom-left-radius: 8px;
-}
-.vf-box i:nth-child(4) {
-  bottom: 0;
-  right: 0;
-  border-left: 0;
-  border-top: 0;
-  border-bottom-right-radius: 8px;
-}
-.vf-box span {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.7);
+  margin: 16px 0;
   text-align: center;
-  max-width: 12em;
+}
+.scan-card {
+  width: min(42vw, 24dvh, 180px);
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.scan-how figcaption {
+  max-width: 20em;
+  font-size: 16px;
+  line-height: 1.35;
+  color: #fff;
 }
 .scan-ctl {
   display: flex;
@@ -1216,6 +1185,9 @@ main {
   align-items: center;
   gap: 2px;
   padding-bottom: 12px;
+}
+.scan-ctl > .btn-ghost-w {
+  margin-top: 10px;
 }
 .shutter {
   width: 76px;
@@ -1239,9 +1211,6 @@ main {
   margin: 8px 0 0;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.66);
-}
-.linkbtn.lt {
-  color: #fff;
 }
 .scan-held {
   display: flex;
@@ -2540,12 +2509,12 @@ body[data-view="scan"] .tab[aria-current="page"] {
     font-size: 18px;
     max-width: 26em;
   }
-  .vf {
+  .scan-how {
     grid-column: 2;
     grid-row: 1;
   }
-  .vf-box {
-    width: min(400px, 52dvh);
+  .scan-card {
+    width: min(240px, 32dvh);
   }
   .scan-ctl {
     grid-column: 2;

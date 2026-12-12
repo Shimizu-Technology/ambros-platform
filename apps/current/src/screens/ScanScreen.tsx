@@ -415,20 +415,18 @@ export function ScanScreen() {
             Stack it.
           </h1>
           <p className="line">
-            Open your phone’s camera and point it at the code under the silver coating in any Bud
-            Family or Michelob Ultra 12-pack. It opens right here.
+            Every Bud Family or Michelob Ultra 12-pack has a card inside with a QR under the silver
+            coating.
             {app.isMember ? "" : " Your first scan signs you up."}
           </p>
         </div>
-        <div className="vf">
-          <div className="vf-box" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-            <span>Line up the code inside the frame</span>
-          </div>
-        </div>
+        {/* No in-app camera: the phone's own camera reads the QR and opens Current Guam. */}
+        <figure className="scan-how" data-testid="scan-how">
+          <ScanCardArt />
+          <figcaption>
+            Open your phone’s camera and point it at the QR on the card. Your points land here.
+          </figcaption>
+        </figure>
         <div className="scan-ctl">
           {held && !app.isMember ? (
             <div className="scan-held" data-testid="scan-held">
@@ -459,7 +457,7 @@ export function ScanScreen() {
               <p className="shutter-l">Demo: tap to simulate a scan</p>
             </>
           ) : null}
-          <button type="button" className="linkbtn lt" onClick={openCode} disabled={busy}>
+          <button type="button" className="btn btn-ghost-w" onClick={openCode} disabled={busy}>
             Type the code instead
           </button>
         </div>
@@ -468,6 +466,43 @@ export function ScanScreen() {
         {overlay}
       </div>
     </div>
+  );
+}
+
+/** QR finder squares at three corners of a 21-module grid, plus a fixed scatter of modules. */
+const QR_MODULES = (
+  "9,1 11,2 9,4 12,5 10,7 1,9 4,9 7,10 9,9 11,10 13,9 16,9 19,10 2,12 5,11 " +
+  "10,12 14,12 17,13 9,14 12,15 15,15 19,14 9,17 11,18 14,17 16,19 18,17 10,20 13,19 19,19"
+)
+  .split(" ")
+  .map((pair) => pair.split(",").map(Number) as [number, number]);
+
+/** Plain art of the 12-pack card: a QR, the silver coating and the code printed under it. */
+function ScanCardArt() {
+  const finder = (x: number, y: number) => (
+    <g key={`${x}-${y}`}>
+      <rect x={x} y={y} width="7" height="7" fill="#161616" />
+      <rect x={x + 1} y={y + 1} width="5" height="5" fill="#fff" />
+      <rect x={x + 2} y={y + 2} width="3" height="3" fill="#161616" />
+    </g>
+  );
+  return (
+    <svg className="scan-card" viewBox="0 0 160 200" aria-hidden="true">
+      <rect width="160" height="200" rx="10" fill="#fff" />
+      <rect x="0" y="0" width="160" height="10" rx="5" fill="#27CCC0" />
+      <g transform="translate(38 30) scale(4)">
+        {finder(0, 0)}
+        {finder(14, 0)}
+        {finder(0, 14)}
+        {QR_MODULES.map(([x, y]) => (
+          <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#161616" />
+        ))}
+      </g>
+      <rect x="22" y="128" width="116" height="26" rx="4" fill="#C9CDD1" />
+      <text x="80" y="176" textAnchor="middle" fontSize="13" fill="#161616" letterSpacing="1">
+        XXXX-XXXX-XXXX
+      </text>
+    </svg>
   );
 }
 
