@@ -445,7 +445,9 @@ describe("MembersView changes (slice M2)", () => {
   });
 
   it("lets a non-Owner change exactly 250 points, and stops them at 251", async () => {
-    await openMember(apiWith({ adjustMemberPoints: vi.fn().mockResolvedValue(adjusted) }), { canAdjust: true });
+    await openMember(apiWith({ adjustMemberPoints: vi.fn().mockResolvedValue(adjusted) }), {
+      canAdjust: true,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Change points" }));
     fireEvent.click(screen.getByRole("radio", { name: "Add points" }));
     fill("points-reason", "goodwill");
