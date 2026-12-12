@@ -66,8 +66,10 @@ It puts the preview data in demo shape and is safe to run again before every dem
 - It refuses unless `PLATFORM_MODE` and the database marker are both `preview`, `development` or `test`.
 - It sends nothing: no OTP, receipt, email or staff alert.
 - `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `MEMBER`).
-- To undo a hide: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0` or `SHOW_DRAWINGS=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`.
-- The points are a staff adjustment by the first active Owner, so it shows in that member's history and the audit log.
+- Only the three hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0` or `SHOW_DRAWINGS=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam.
+- The other changes have no undo flag: the ended announcement, the store names and addresses, the renames, the This Week events it refreshes or turns off, and other running sample promotions it turns off. The log prints each old value first (the announcement's old end date, each store's old name and address, each old name), so you can put one back by hand in admin.
+- The points are a staff adjustment recorded under the first active Owner, marked with the request id `preview:demo_refresh` in the activity log. It shows in that member's history.
+- Event days count from when it runs, so run it on the morning of the demo. After the pickup is collected at the desk, the next run books a fresh one.
 
 ## Current Guam Rewards consumer auth (Lane 2)
 

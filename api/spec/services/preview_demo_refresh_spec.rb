@@ -169,6 +169,26 @@ RSpec.describe PreviewDemoRefresh do
       expect(out.string).to include("member code #{member.public_reference}", "pickup code #{pickup.confirmation_code}")
       expect(out.string).not_to include(member.phone_e164, member.phone_e164.delete("+"), member.phone_e164[-7..])
     end
+
+    it "marks the points adjustment's audit entry as the demo refresh, not an Owner by hand" do
+      entry = AuditLog.find_by!(action: "member.points_adjusted", target_type: "ConsumerAccount", target_id: member.id.to_s)
+      expect(entry.request_id).to eq("preview:demo_refresh")
+    end
+
+    it "prints the old value of every change it has no undo for" do
+      expect(out.string).to include("Preview site: Ambros Inc., was ending #{announcement.ends_at.in_time_zone('Pacific/Guam').strftime('%b %-d %Y')}")
+      expect(out.string).to include("Spec Tamuning Point was at \"Sample address, Spec Drive, Tamuning\"",
+                                    "Spec Dededo Point was at \"Sample address, Route 3, Dededo\"")
+      expect(out.string).to include("renames: item \"Raffle Night Tee\" (\"raffle tee\") -> \"Prize drawing Night Tee\"")
+    end
+
+    it "records each hidden row as a system audit entry for the undo flags" do
+      hidden = AuditLog.where(action: "preview.demo_hidden", request_id: "preview:demo_refresh")
+      expect(hidden.pluck(:target_type, :target_id)).to include([ "LeadershipProfile", unconfirmed_leader.id.to_s ],
+                                                                [ "CuratedEvent", ambros_sample_event.id.to_s ],
+                                                                [ "RewardItem", drawing.id.to_s ])
+      expect(hidden.pluck(:actor_staff_user_id).uniq).to eq([ nil ])
+    end
   end
 
   it "is idempotent: a second run leaves the same state" do
@@ -229,6 +249,32 @@ RSpec.describe PreviewDemoRefresh do
       run("SHOW_DRAWINGS" => "1")
       expect(drawing.reload.active).to be(true)
       expect(RewardCategory.system_category.active).to be(true)
+    end
+
+    it "shows again only the rows it hid, never ones that were already off" do
+      off_drawing = shop_item!(slug: "spec-off-drawing", kind: "raffle", points: 20, stock: 1, is_sample: true,
+                               title: "Spec Retired Drawing", draw_at: 30.days.from_now, active: false)
+      off_event = CuratedEvent.create!(slug: "spec-off-derby", title: "Spec Old Derby", site_scope: "ambros",
+                                       starts_at: 50.days.from_now, summary: "Spec summary.", is_sample: true, active: false)
+      off_leader = LeadershipProfile.create!(slug: "spec-off-gm", name: "Spec Former", position: 4, active: false,
+                                             title: "General Manager, SoPac (Samoa office)")
+      run
+      run("SHOW_DRAWINGS" => "1", "HIDE_SAMPLE_AMBROS_EVENTS" => "0", "HIDE_UNCONFIRMED_LEADERS" => "0")
+
+      expect([ drawing, ambros_sample_event, unconfirmed_leader ].map { |row| row.reload.active }).to all(be(true))
+      expect([ off_drawing, off_event, off_leader, synthetic_this_week ].map { |row| row.reload.active }).to all(be(false))
+      shown = AuditLog.where(action: "preview.demo_shown", target_type: "RewardItem").pluck(:target_id)
+      expect(shown).to include(drawing.id.to_s)
+      expect(shown).not_to include(off_drawing.id.to_s)
+    end
+
+    it "hides a row again after an undo, and its next undo shows it again" do
+      run
+      run("SHOW_DRAWINGS" => "1")
+      run
+      expect(drawing.reload.active).to be(false)
+      run("SHOW_DRAWINGS" => "1")
+      expect(drawing.reload.active).to be(true)
     end
 
     it "leaves the stores alone when the guam-hq branch has no real address" do

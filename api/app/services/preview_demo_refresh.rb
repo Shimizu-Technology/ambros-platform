@@ -5,7 +5,7 @@ require "securerandom"
 # dates are relative to now in Guam, and each step can be skipped with SKIP_<STEP>=1.
 #
 #   announcements  (A1)    ends any live "Preview site" announcement
-#   ambros_events  (A3)    hides the is_sample Ambros community events (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)
+#   ambros_events  (A3)    hides the is_sample Ambros events, site scope ambros or both (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)
 #   this_week      (B-01)  6 curated sample events over the next 7 days on Current Guam's This Week
 #   leaders        (A6)    hides the leadership card the family hasn't confirmed (HIDE_UNCONFIRMED_LEADERS=0 shows it)
 #   drawings       (B-04)  hides the sample prize drawings and their shop category (SHOW_DRAWINGS=1 shows them)
@@ -18,12 +18,19 @@ require "securerandom"
 # Sends nothing: no OTP (the member is made without ConsumerSignup), no receipt (made without the
 # redemptions controller), no email (the member has no email and no marketing opt-in). Prints
 # counts and record names only; never a phone number or other PII.
+#
+# Undo: the three hides write a system audit entry per row (preview.demo_hidden, with the step), and
+# their flags show again only the rows this task hid that nothing has shown since. A row staff or
+# the This Week cleanup turned off stays off. The other changes have no undo flag, so the log prints
+# the old value first: the announcement's old end, the store's old name and address, and each
+# rename's old name.
 class PreviewDemoRefresh
   OPERATION = "preview:demo_refresh".freeze
   GUAM = "Pacific/Guam".freeze
   STEPS = %w[announcements ambros_events this_week leaders drawings promotion renames stores member].freeze
 
   PREVIEW_SITE_PATTERN = "%preview site%".freeze
+  DEMO_AUDIT_ACTIONS = %w[preview.demo_hidden preview.demo_shown].freeze
 
   # B-01. Day offsets from today in Guam; a mix of evening and daytime. Venues are public places on
   # Guam. The HafaGolf card keeps the seed's slug, so this replaces its "Synthetic" venue.
@@ -134,19 +141,45 @@ class PreviewDemoRefresh
     @guam_hq ||= Branch.find_by(slug: "guam-hq")
   end
 
+  def guam_date(time)
+    time.in_time_zone(GUAM).strftime("%b %-d %Y")
+  end
+
+  def hide!(record, step)
+    record.update!(active: false)
+    AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_hidden", target_type: record.class.name,
+                     target_id: record.id, metadata: { step: step }, request_id: OPERATION)
+  end
+
+  def show!(record, step)
+    record.update!(active: true)
+    AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_shown", target_type: record.class.name,
+                     target_id: record.id, metadata: { step: step }, request_id: OPERATION)
+  end
+
+  # The rows of `model` this task hid in `step` and nothing has shown since: the row's latest
+  # demo-refresh entry is a hide, and the row is still off.
+  def hidden_by_this_task(model, step)
+    latest = AuditLog.where(action: DEMO_AUDIT_ACTIONS, target_type: model.name, request_id: OPERATION)
+                     .where("metadata_json ->> 'step' = ?", step).order(:id).pluck(:target_id, :action).to_h
+    model.where(id: latest.select { |_id, action| action == "preview.demo_hidden" }.keys, active: false).order(:id).to_a
+  end
+
   # A1
   def refresh_announcements
     live = Announcement.where(active: true).where("ends_at IS NULL OR ends_at > ?", @now)
                        .where("title ILIKE :q OR body ILIKE :q", q: PREVIEW_SITE_PATTERN).order(:id).to_a
-    live.each do |announcement|
+    ended = live.map do |announcement|
+      was = announcement.ends_at ? "was ending #{guam_date(announcement.ends_at)}" : "had no end date"
       # A scheduled one can't end before it starts, so it is turned off instead.
       if announcement.starts_at <= @now
         announcement.update!(ends_at: @now)
       else
         announcement.update!(active: false)
       end
+      "#{announcement.title}, #{was}"
     end
-    say "announcements: ended #{live.size} saying \"Preview site\"#{names(live)}"
+    say "announcements: ended #{live.size} saying \"Preview site\"#{ended.empty? ? '' : " (#{ended.join('; ')})"}"
   end
 
   # B-01
@@ -174,7 +207,14 @@ class PreviewDemoRefresh
       )
       next unless event.changed?
 
-      (event.new_record? ? created : refreshed) << event
+      if event.new_record?
+        created << event
+      else
+        refreshed << event
+        if event.title_changed? || event.venue_changed?
+          say "this_week: #{event.title} was \"#{event.title_was}\" at \"#{event.venue_was}\""
+        end
+      end
       event.save!
     end
 
@@ -193,9 +233,14 @@ class PreviewDemoRefresh
   # A3
   def refresh_ambros_events
     hide = flag?("HIDE_SAMPLE_AMBROS_EVENTS", default: true)
-    events = CuratedEvent.where(is_sample: true, site_scope: %w[ambros both], active: hide)
-                         .where.not(slug: THIS_WEEK_EVENTS.map { |spec| spec[:slug] }).order(:id).to_a
-    events.each { |event| event.update!(active: hide ? false : true) }
+    events =
+      if hide
+        CuratedEvent.where(is_sample: true, site_scope: %w[ambros both], active: true)
+                    .where.not(slug: THIS_WEEK_EVENTS.map { |spec| spec[:slug] }).order(:id).to_a
+      else
+        hidden_by_this_task(CuratedEvent, "ambros_events")
+      end
+    events.each { |event| hide ? hide!(event, "ambros_events") : show!(event, "ambros_events") }
     say "ambros_events: #{hide ? 'hid' : 'showed'} #{events.size} sample Ambros events#{names(events)}" \
         "#{hide ? ' (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)' : ''}"
   end
@@ -203,10 +248,15 @@ class PreviewDemoRefresh
   # A6
   def refresh_leaders
     hide = flag?("HIDE_UNCONFIRMED_LEADERS", default: true)
-    leaders = LeadershipProfile.where(active: hide).order(:id).select do |profile|
-      UNCONFIRMED_LEADER_TITLES.any? { |pattern| pattern.match?(profile.title) }
-    end
-    leaders.each { |profile| profile.update!(active: hide ? false : true) }
+    leaders =
+      if hide
+        LeadershipProfile.where(active: true).order(:id).select do |profile|
+          UNCONFIRMED_LEADER_TITLES.any? { |pattern| pattern.match?(profile.title) }
+        end
+      else
+        hidden_by_this_task(LeadershipProfile, "leaders")
+      end
+    leaders.each { |profile| hide ? hide!(profile, "leaders") : show!(profile, "leaders") }
     # The title only: a person's name is PII.
     say "leaders: #{hide ? 'hid' : 'showed'} #{leaders.size} unconfirmed leadership cards#{names(leaders)}" \
         "#{hide ? ' (HIDE_UNCONFIRMED_LEADERS=0 shows them)' : ''}"
@@ -215,11 +265,16 @@ class PreviewDemoRefresh
   # B-04
   def refresh_drawings
     show = flag?("SHOW_DRAWINGS")
-    drawings = RewardItem.where(kind: "raffle", is_sample: true, active: !show).order(:id).to_a
-    drawings.each { |item| item.update!(active: show) }
-    category = RewardCategory.system_category
-    category_changed = category.present? && category.active != show
-    category.update!(active: show) if category_changed
+    if show
+      drawings = hidden_by_this_task(RewardItem, "drawings")
+      categories = hidden_by_this_task(RewardCategory, "drawings")
+      (drawings + categories).each { |record| show!(record, "drawings") }
+    else
+      drawings = RewardItem.where(kind: "raffle", is_sample: true, active: true).order(:id).to_a
+      categories = RewardCategory.where(system: true, active: true).to_a
+      (drawings + categories).each { |record| hide!(record, "drawings") }
+    end
+    category_changed = categories.any?
     say "drawings: #{show ? 'showed' : 'hid'} #{drawings.size} sample prize drawings#{names(drawings)}; " \
         "Prize drawings category #{category_changed ? (show ? 'shown' : 'hidden') : 'unchanged'}" \
         "#{show ? '' : ' (SHOW_DRAWINGS=1 shows them)'}"
@@ -306,12 +361,14 @@ class PreviewDemoRefresh
         say "renames: kept category \"#{category.name}\": \"#{name}\" is already taken"
         next
       end
+      say "renames: category \"#{category.name}\" -> \"#{name}\""
       category.update!(name: name)
       category
     end
 
     items = RewardItem.where("title ILIKE :q OR short_name ILIKE :q OR description ILIKE :q", q: "%raffle%").order(:id).to_a
     items.each do |item|
+      say "renames: item \"#{item.title}\" (\"#{item.short_name}\") -> \"#{drawing_words(item.title)}\""
       item.update!(title: drawing_words(item.title), short_name: drawing_words(item.short_name),
                    description: item.description && drawing_words(item.description))
     end
@@ -343,6 +400,7 @@ class PreviewDemoRefresh
     # The store in the HQ's village becomes the HQ pickup; the others lose only the made-up address.
     hq_store = sample_stores.find { |store| address.downcase.include?(store.village.to_s.downcase) }
     sample_stores.each do |store|
+      say "stores: #{store.name} was at \"#{store.address}\""
       if store == hq_store
         store.update!(name: "#{HQ_STORE_PREFIX}, #{store.village}", address: address)
       else
@@ -417,7 +475,7 @@ class PreviewDemoRefresh
     end
 
     AdminMemberActions.adjust_points!(account: account, staff_user: owner, owner: true, points: MEMBER_POINTS,
-                                      reason: "other", note: POINTS_NOTE, request_key: key)
+                                      reason: "other", note: POINTS_NOTE, request_key: key, request_id: OPERATION)
     say "member: granted #{MEMBER_POINTS} sample points"
   rescue AdminMemberActions::Refused => e
     say "member: no points granted (#{e.code})"
