@@ -48,6 +48,9 @@ describe("apps/current shell", () => {
       within(footer).getByRole("link", { name: "responsibility.org" }).getAttribute("href"),
     ).toBe("https://www.responsibility.org/");
     expect(within(footer).getByTestId("demo-data-label")).toBeTruthy();
+    expect(within(footer).getByTestId("footer-shimizu-credit").getAttribute("href")).toBe(
+      "https://shimizu-technology.com/?utm_source=current-guam&utm_medium=referral&utm_campaign=site-credit",
+    );
   });
 
   it("builds media URLs from the media base under poc-v1/current-guam", () => {

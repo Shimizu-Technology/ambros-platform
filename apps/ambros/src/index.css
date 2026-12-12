@@ -2179,6 +2179,20 @@ h3.ambros-display {
   display: grid;
   gap: 2px;
 }
+.foot-copy {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+.foot-credit a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: rgba(244, 239, 230, 0.85);
+  text-decoration: underline;
+  text-decoration-color: rgba(244, 239, 230, 0.35);
+  text-underline-offset: 3px;
+}
 .foot-links {
   display: flex;
   flex-wrap: nowrap;

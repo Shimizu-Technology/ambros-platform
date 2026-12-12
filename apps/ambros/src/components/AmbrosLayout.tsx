@@ -336,7 +336,22 @@ export function AmbrosLayout({
             className="foot-base"
             style={{ paddingBottom: "max(0px, env(safe-area-inset-bottom))" }}
           >
-            <span>© {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia.</span>
+            <span className="foot-copy">
+              <span>
+                © {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia.
+              </span>
+              <span className="foot-credit">
+                Built by{" "}
+                <a
+                  href="https://shimizu-technology.com/?utm_source=ambros&utm_medium=referral&utm_campaign=site-credit"
+                  target="_blank"
+                  rel="noopener"
+                  data-testid="footer-shimizu-credit"
+                >
+                  Shimizu Technology
+                </a>
+              </span>
+            </span>
             {/* Notice on its own line, then the legal links on one line (never a ragged wrap). */}
             <span className="foot-legal">
               <a
