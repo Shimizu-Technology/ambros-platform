@@ -36,7 +36,7 @@ class CareersApplicationPdfBuilder
   PAPER = "0.922 0.890 0.839".freeze # #EBE3D6
 
   FALLBACK_NOTICE = "Information on this application is seen only by Ambros Inc. Human Resources staff and is kept " \
-                    "for 12 months after the later of the date you apply or the date we make a decision.".freeze
+                    "for 12 months after the date you apply, our hiring decision or the job posting closing, whichever is latest.".freeze
   CONSENT_TEXT = "I've read the applicant notice and the Privacy Policy, and the information I'm giving is true and complete.".freeze
   DEV_SITE_URL = "http://localhost:5173".freeze
 

@@ -129,4 +129,45 @@ describe("InquiryDetail retention and legal hold (LC-19)", () => {
       true,
     );
   });
+
+  it("says the details are gone before mentioning a hold placed on a cleared inquiry", () => {
+    renderDetail({
+      ...CLOSED,
+      contact_name: null,
+      contact_email: null,
+      message: null,
+      anonymized_at: "2028-12-13T00:00:00Z",
+      details_removed_after: null,
+      legal_hold: true,
+      legal_hold_at: "2029-01-05T00:00:00Z",
+      legal_hold_reason: "Synthetic records request",
+    });
+    expect(screen.getByTestId("inquiry-retention-301").textContent).toBe(
+      "Its details are already removed. A legal hold has been on what's left of the record since Jan 5, 2029 (Synthetic records request).",
+    );
+  });
+
+  it("uses the configured retention period and doesn't let a hold overlap a save", async () => {
+    let finish: (value: { inquiry: AdminInquiry }) => void = () => {};
+    const updateInquiry = vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    renderDetail({ ...CLOSED, retention_months: 36 }, { updateInquiry });
+    expect(screen.getByTestId("inquiry-retention-301").textContent).toContain(
+      "36 months after it was closed",
+    );
+    fireEvent.change(screen.getByLabelText("Reason for a legal hold"), {
+      target: { value: "Synthetic letter" },
+    });
+    fireEvent.click(screen.getByTestId("inquiry-hold-btn-301"));
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("inquiry-triage-fields-301") as HTMLFieldSetElement).disabled,
+      ).toBe(true),
+    );
+    finish({ inquiry: CLOSED });
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("inquiry-triage-fields-301") as HTMLFieldSetElement).disabled,
+      ).toBe(false),
+    );
+  });
 });

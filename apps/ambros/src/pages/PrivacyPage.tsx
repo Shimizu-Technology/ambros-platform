@@ -81,10 +81,10 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
                   className="m-0 text-[14px] leading-[1.55] text-ink-2"
                   data-testid="privacy-applicant-retention"
                 >
-                  We keep each application for 12 months after our hiring decision. If there's no
-                  decision on it, we keep it for 12 months after you applied, or, if the job posting
-                  closes before then, for 12 months after it closes (29 CFR 1602.14). Then it's
-                  deleted automatically. We keep it longer only while a legal hold requires it.
+                  We keep each application for 12 months after the date you applied, our hiring
+                  decision or the job posting closing, whichever is latest (29 CFR 1602.14). A
+                  decision on any applicant for the same job counts too. Then it's deleted
+                  automatically. We keep it longer only while a legal hold requires it.
                 </p>
               </div>
             </div>

@@ -151,6 +151,10 @@ function ApplicationDetail({
   useEffect(() => onSavingChange(saving), [saving, onSavingChange]);
   useEffect(() => () => onSavingChange(false), [onSavingChange]);
 
+  // Saving only extends how long it's kept when the decision itself is new or changed.
+  const decisionChanges =
+    draft.status === "closed" &&
+    (app.status !== "closed" || draft.decision !== (app.closed_reason ?? ""));
   const email = mailtoHref(app.applicant_email);
   const call = telHref(app.applicant_phone);
   const id = app.id;
@@ -367,9 +371,13 @@ function ApplicationDetail({
               label="How did it end?"
               id={`app-decision-${id}`}
               help={
-                draft.decision === "hired"
-                  ? "Hiring someone is a decision about everyone who applied for this job: we keep all of their applications for 12 months from today."
-                  : "Closing it is the hiring decision: we keep the application for 12 months from today."
+                decisionChanges
+                  ? draft.decision === "hired"
+                    ? "Hiring someone is a decision about everyone who applied for this job: we keep all of their applications for 12 months from today."
+                    : "Closing it is the hiring decision: we keep the application for 12 months from today."
+                  : app.decided_at
+                    ? `Decision recorded ${formatDay(app.decided_at)}. Kept until ${formatDay(app.retain_until)} unless something later moves that date out.`
+                    : undefined
               }
             >
               <Select

@@ -36,6 +36,7 @@ class JobApplication < ApplicationRecord
   before_validation :assign_creation_defaults, on: :create
   before_validation :normalize_fields
   before_save :record_hiring_decision
+  after_save :extend_own_retention
   after_save :extend_siblings_after_hire
 
   validates :public_reference, presence: true, uniqueness: true
@@ -83,9 +84,10 @@ class JobApplication < ApplicationRecord
   # every applicant to it (29 CFR 1602.14, "all other candidates for the same position"), so each
   # application to it is kept at least 12 months from `at`. Never shortens a date.
   def self.extend_retention_for_posting!(job_posting_id, at: Time.current)
+    keep_until = at + DEFAULT_RETENTION_PERIOD
     where(job_posting_id: job_posting_id)
-      .where("retain_until < ?", at + DEFAULT_RETENTION_PERIOD)
-      .update_all([ "retain_until = ?, updated_at = ?", at + DEFAULT_RETENTION_PERIOD, Time.current ])
+      .where("retain_until < ?", keep_until)
+      .update_all([ "retain_until = GREATEST(retain_until, ?), updated_at = ?", keep_until, Time.current ])
   end
 
   def paper?
@@ -108,8 +110,24 @@ class JobApplication < ApplicationRecord
 
     now = Time.current
     self.decided_at = now
-    self.retain_until = [ retain_until, now + DEFAULT_RETENTION_PERIOD ].compact.max
+    if new_record?
+      self.retain_until = [ retain_until, now + DEFAULT_RETENTION_PERIOD ].compact.max
+    else
+      # Moved in SQL after the save (extend_own_retention), so a later date that a job closing or
+      # another hire wrote meanwhile is never overwritten by the date this copy loaded.
+      @extend_retention_to = now + DEFAULT_RETENTION_PERIOD
+    end
     @hired_for_posting = closed_reason == "hired"
+  end
+
+  def extend_own_retention
+    keep_until = @extend_retention_to
+    return if keep_until.nil?
+
+    @extend_retention_to = nil
+    self.class.where(id: id).update_all([ "retain_until = GREATEST(retain_until, ?)", keep_until ])
+    self[:retain_until] = self.class.where(id: id).pick(:retain_until)
+    clear_attribute_changes([ :retain_until ])
   end
 
   def extend_siblings_after_hire

@@ -1717,4 +1717,27 @@ describe("Legal rules on careers (LC-16, LC-17)", () => {
     expect(screen.getByText("Question to fix")).toBeTruthy();
     expect(api.updateApplicationFormTemplate).not.toHaveBeenCalled();
   });
+
+  it("doesn't promise a new 12 months when the saved decision isn't changing", async () => {
+    const decided: AdminJobApplication = {
+      ...SAMPLE_APPLICATION,
+      status: "closed",
+      closed_reason: "hired",
+      decided_at: "2026-06-12T01:00:00Z",
+      retain_until: "2027-06-12T01:00:00Z",
+    };
+    const api = buildMockApi({
+      listJobApplications: vi.fn().mockResolvedValue({
+        job_applications: [decided],
+        jobs: [],
+        meta: { page: 1, per_page: 25, total_count: 1, total_pages: 1 },
+      }),
+    });
+    render(<CareersView api={api} me={buildMe("hr_manager")} initialTab="applications" />);
+    await openApplication();
+    expect(document.body.textContent).not.toContain("12 months from today");
+    expect(document.body.textContent).toContain("Decision recorded");
+    fireEvent.change(screen.getByLabelText(/^How did it end\?/), { target: { value: "withdrew" } });
+    expect(document.body.textContent).toContain("we keep the application for 12 months from today");
+  });
 });

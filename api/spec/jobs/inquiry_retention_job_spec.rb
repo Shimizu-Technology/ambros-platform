@@ -74,6 +74,33 @@ RSpec.describe InquiryRetentionJob, type: :request do
     expect(entry.metadata_json.to_json).not_to include("INQ-", "Synthetic")
   end
 
+  it "writes each batch's counts in that batch's transaction, and the legal-hold count once" do
+    stub_const("InquiryRetentionJob::BATCH", 1)
+    2.times { inquiry!(status: "closed", closed_at: 25.months.ago) }
+    held = inquiry!(status: "closed", closed_at: 25.months.ago)
+    held.update!(legal_hold_at: Time.current, legal_hold_reason: "Synthetic hold")
+
+    expect(described_class.perform_now).to include(anonymized_count: 2, skipped_legal_hold_count: 1)
+    entries = AuditLog.where(action: "inquiry.retention_purge").order(:id).map(&:metadata_json)
+    expect(entries.map { |m| m["anonymized_count"] }).to eq([ 1, 1 ])
+    expect(entries.map { |m| m["skipped_legal_hold_count"] }).to eq([ 1, 0 ])
+  end
+
+  it "keeps a batch's removals only together with its audit entry" do
+    inquiry = inquiry!(status: "closed", closed_at: 25.months.ago)
+    allow(AuditLog).to receive(:record!).and_raise(ActiveRecord::RecordInvalid)
+    expect { described_class.perform_now }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(inquiry.reload.anonymized_at).to be_nil
+    expect(inquiry.contact_name).to eq("Synthetic Buyer")
+  end
+
+  it "shows the removal date from the configured period" do
+    stub_const("ENV", ENV.to_h.merge("INQUIRY_RETENTION_MONTHS" => "36"))
+    inquiry = inquiry!(status: "closed")
+    expect(inquiry.details_removed_after).to be_within(5.seconds).of(36.months.from_now)
+    expect(Inquiry.retention_months).to eq(36)
+  end
+
   it "can lengthen the period but never shorten it below 24 months" do
     expect(described_class.retention_period(env: { "INQUIRY_RETENTION_MONTHS" => "36" })).to eq(36.months)
     expect(described_class.retention_period(env: { "INQUIRY_RETENTION_MONTHS" => "6" })).to eq(24.months)
@@ -151,6 +178,21 @@ RSpec.describe InquiryRetentionJob, type: :request do
 
       patch_inquiry(inquiry, legal_hold: true, legal_hold_reason: "Synthetic charge")
       expect(response).to have_http_status(:ok)
+    end
+
+    it "refuses a note that would land on an inquiry cleared while the request waited for its lock" do
+      inquiry = inquiry!(status: "closed", closed_at: 25.months.ago)
+      allow_any_instance_of(Inquiry).to receive(:lock!).and_wrap_original do |original, *args|
+        # The retention job commits first: the row is cleared by the time the lock is granted.
+        Inquiry.where(id: inquiry.id).update_all(anonymized_at: Time.current, contact_name: nil, contact_email: nil, message: nil)
+        original.call(*args)
+      end
+      expect do
+        post "/api/v1/admin/inquiries/#{inquiry.id}/notes", params: { note: { body: "Late note" } }, as: :json,
+                                                            headers: staff_headers(owner)
+      end.not_to change(InquiryNote, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("inquiry_details_removed")
     end
 
     it "lists cleared inquiries and still finds them by reference" do

@@ -108,7 +108,7 @@ export function InquiryDetail({
   const [holdReason, setHoldReason] = useState(inquiry.legal_hold_reason ?? "");
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdError, setHoldError] = useState<unknown>(null);
-  // LC-19: its details were removed 24 months after it was closed. Only a legal hold can change.
+  // LC-19: its details were removed after the retention period. Only a legal hold can change.
   const cleared = Boolean(inquiry.anonymized_at);
 
   const reply = replyHref(inquiry);
@@ -122,7 +122,10 @@ export function InquiryDetail({
     draft.assigneeId !== stored.assigneeId ||
     (draft.status === "closed" && draft.outcome !== stored.outcome);
   useUnsavedChangesWarning(dirty || noteText.trim().length > 0);
-  const busy = saving || claiming;
+  // One change at a time: a hold, a save, a claim or a note each send back the whole inquiry, so
+  // an older answer arriving last could otherwise show a stale status.
+  const busy = saving || claiming || holdBusy;
+  const months = inquiry.retention_months ?? 24;
 
   // Remember unsaved choices and note text for this inquiry until they're saved.
   useEffect(() => {
@@ -274,7 +277,7 @@ export function InquiryDetail({
     }
   }
 
-  // LC-19: a legal hold keeps its details past the 24 months. Saved straight away, with its reason.
+  // LC-19: a legal hold keeps its details past the retention period. Saved straight away, with its reason.
   async function setLegalHold(hold: boolean) {
     setHoldBusy(true);
     setHoldError(null);
@@ -329,8 +332,8 @@ export function InquiryDetail({
         {cleared ? (
           <InlineStatus tone="info" data-testid={`inquiry-cleared-${id}`}>
             We removed this inquiry's contact details, message and notes on{" "}
-            {dayWords(inquiry.anonymized_at ?? "")}, 24 months after it was closed. Its reference,
-            kind, island and how it ended are kept.
+            {dayWords(inquiry.anonymized_at ?? "")}, {months} months after it was closed. Its
+            reference, kind, island and how it ended are kept.
           </InlineStatus>
         ) : (
           <>
@@ -524,17 +527,23 @@ export function InquiryDetail({
           Keeping its details
         </h3>
         <p className="text-[15px] text-neutral-800" data-testid={`inquiry-retention-${id}`}>
-          {inquiry.legal_hold
-            ? `On legal hold since ${dayWords(inquiry.legal_hold_at ?? "")}${
-                inquiry.legal_hold_reason ? ` (${inquiry.legal_hold_reason})` : ""
-              }. Its details stay until the hold is released.`
-            : cleared
-              ? "Its details are already removed."
+          {cleared
+            ? `Its details are already removed.${
+                inquiry.legal_hold
+                  ? ` A legal hold has been on what's left of the record since ${dayWords(
+                      inquiry.legal_hold_at ?? "",
+                    )}${inquiry.legal_hold_reason ? ` (${inquiry.legal_hold_reason})` : ""}.`
+                  : ""
+              }`
+            : inquiry.legal_hold
+              ? `On legal hold since ${dayWords(inquiry.legal_hold_at ?? "")}${
+                  inquiry.legal_hold_reason ? ` (${inquiry.legal_hold_reason})` : ""
+                }. Its details stay until the hold is released.`
               : inquiry.details_removed_after
                 ? `Its contact details, message and notes will be removed on ${dayWords(
                     inquiry.details_removed_after,
-                  )}, 24 months after it was closed.`
-                : "We keep its contact details, message and notes until 24 months after it's closed or marked as spam."}
+                  )}, ${months} months after it was closed.`
+                : `We keep its contact details, message and notes until ${months} months after it's closed or marked as spam.`}
         </p>
         {canManage && (
           <div className="space-y-3">
@@ -557,7 +566,9 @@ export function InquiryDetail({
               onClick={() => void setLegalHold(!inquiry.legal_hold)}
               loading={holdBusy}
               loadingLabel="Saving…"
-              disabled={!inquiry.legal_hold && !holdReason.trim()}
+              disabled={
+                (!inquiry.legal_hold && !holdReason.trim()) || saving || claiming || noteBusy
+              }
               fullWidthOnMobile
               data-testid={`inquiry-hold-btn-${id}`}
             >
@@ -624,7 +635,7 @@ export function InquiryDetail({
               icon={<StickyNote className="h-4 w-4" aria-hidden="true" />}
               loading={noteBusy}
               loadingLabel="Adding…"
-              disabled={!noteText.trim()}
+              disabled={!noteText.trim() || holdBusy}
               fullWidthOnMobile
               data-testid={`inquiry-add-note-${id}`}
             >

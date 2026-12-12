@@ -1273,9 +1273,9 @@ export function JobApplyPage({
                       className="rich-text text-[13.5px] leading-[1.55] text-ink-2"
                     />
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
-                      We keep applications for 12 months after the later of the date you apply or
-                      the date we make a decision, then delete them, unless a legal matter requires
-                      longer.{" "}
+                      We keep applications for 12 months after the date you apply, our hiring
+                      decision or the job posting closing, whichever is latest, then delete them,
+                      unless a legal matter requires longer.{" "}
                       <Link
                         to="/privacy"
                         className="font-semibold text-ink underline underline-offset-4"

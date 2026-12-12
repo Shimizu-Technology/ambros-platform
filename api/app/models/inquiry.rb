@@ -148,7 +148,12 @@ class Inquiry < ApplicationRecord
   def details_removed_after
     return nil if closed_at.nil? || anonymized? || legal_hold?
 
-    closed_at + RETENTION_PERIOD
+    closed_at + InquiryRetentionJob.retention_period
+  end
+
+  # The period InquiryRetentionJob uses (INQUIRY_RETENTION_MONTHS, never under 24), in months.
+  def self.retention_months
+    (InquiryRetentionJob.retention_period / 1.month).round
   end
 
   private
@@ -166,7 +171,7 @@ class Inquiry < ApplicationRecord
     return unless anonymized_at_in_database.present?
     return if (changed - %w[legal_hold_at legal_hold_reason updated_at]).empty?
 
-    errors.add(:base, "This inquiry's details were removed after 24 months, so it can't be changed.")
+    errors.add(:base, "This inquiry's details were removed under our retention rule, so it can't be changed.")
   end
 
   def normalize_fields

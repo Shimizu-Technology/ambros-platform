@@ -81,7 +81,7 @@ describe("Careers equal opportunity statement (LC-18)", () => {
       "Synthetic Ambros equal opportunity words.",
     );
     expect(document.body.textContent).toContain(
-      "We keep applications for 12 months after the later of the date you apply or the date we make a decision",
+      "We keep applications for 12 months after the date you apply, our hiring decision or the job posting closing, whichever is latest",
     );
   });
 
@@ -101,8 +101,9 @@ describe("Careers equal opportunity statement (LC-18)", () => {
       </MemoryRouter>,
     );
     const card = screen.getByTestId("privacy-applicant-retention").textContent ?? "";
-    expect(card).toContain("12 months after our hiring decision");
-    expect(card).toContain("if the job posting closes before then, for 12 months after it closes");
+    expect(card).toContain(
+      "12 months after the date you applied, our hiring decision or the job posting closing, whichever is latest",
+    );
     expect(card).toContain("longer only while a legal hold requires it");
     expect(document.body.textContent).not.toMatch(/at least 12 months/i);
   });

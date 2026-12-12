@@ -159,7 +159,15 @@ module Api
           # Only note[body] (filtered from the logs as "note.body"); a bare top-level body isn't read.
           body = params[:note].is_a?(ActionController::Parameters) ? params[:note][:body] : nil
           note = InquiryNote.new(inquiry: inquiry, body: body, author_staff_user: current_staff_user, source: "staff")
+          removed = false
           ActiveRecord::Base.transaction do
+            # Under the inquiry's row lock: InquiryRetentionJob locks the same row before removing
+            # its details and notes, so a note can't land on an inquiry it has just cleared.
+            inquiry.lock!
+            if inquiry.anonymized?
+              removed = true
+              raise ActiveRecord::Rollback
+            end
             note.save!
             AuditLog.record!(
               actor: current_staff_user,
@@ -170,6 +178,7 @@ module Api
               request_id: request.request_id
             )
           end
+          return render_details_removed if removed
 
           render json: { note: note.admin_payload, inquiry: serialize_admin_inquiry(reload_inquiry(inquiry)) },
                  status: :created
@@ -543,7 +552,8 @@ module Api
           render json: {
             error: "validation_failed",
             code: "inquiry_details_removed",
-            message: "This inquiry's details were removed 24 months after it was closed, so there's nothing to add to or print."
+            message: "This inquiry's details were removed #{Inquiry.retention_months} months after it was closed, " \
+                     "so there's nothing to add to or print."
           }, status: :unprocessable_content
         end
 
@@ -598,6 +608,7 @@ module Api
             closing_outcome: inquiry.closing_outcome,
             # LC-19: when it was closed, when its details go (nil while open or held), and the hold.
             closed_at: inquiry.closed_at&.iso8601,
+            retention_months: Inquiry.retention_months,
             details_removed_after: inquiry.details_removed_after&.iso8601,
             anonymized_at: inquiry.anonymized_at&.iso8601,
             legal_hold: inquiry.legal_hold?,

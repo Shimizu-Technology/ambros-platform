@@ -87,7 +87,13 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
     "Are you in the National Guard or reserve unit?",
     "Have you served in the military?",
     "Have you ever served?",
-    "Armed forces experience"
+    "Armed forces experience",
+    "Are you currently serving in the military?",
+    "Are you a reservist?",
+    "Are you in the Army Reserve?",
+    "Are you a member of the National Guard?",
+    "Do you have any military obligations that affect your schedule?",
+    "Have you ever enlisted?"
   ].freeze
 
   it "refuses every criminal-history phrasing with the §6102 sentence" do
@@ -124,6 +130,8 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
     expect(CareersFieldValidator.detect_prohibited_category(key: "", label: "Have you ever served time?")).to eq("criminal_history")
     [
       "Time served as a manager (years)",
+      "Have you ever served as a team leader?",
+      "Have you served as a shift supervisor?",
       "Does your experience warrant a higher starting rate?",
       "Describe your best shift in one sentence",
       "Do you have a warranty claims background?"
@@ -141,7 +149,10 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
   it "looks in the help text, the section, the choices and the key too" do
     expect(errors_for("Anything else?", field_type: "text", help_text: "Include any arrests.").join).to include("§6102")
     expect(errors_for("Pick one", field_type: "select", options: [ "No record", "Felony" ]).join).to include("§6102")
-    expect(errors_for("Tell us more", field_type: "text", key: "instagram_password").join).to include("§3501")
+    # A stored key is checked too; on save, a question refused only by its key gets a fresh one.
+    stored = [ { "key" => "instagram_password", "label" => "Tell us more", "field_type" => "text", "required" => false } ]
+    expect(CareersFieldValidator.flagged_questions(stored).first[:reason]).to include("§3501")
+    expect(errors_for("Tell us more", field_type: "text", key: "instagram_password")).to eq([])
   end
 
   it "refuses the not-allowed kinds of answer by name, with the law's sentence, whatever the words" do
@@ -256,6 +267,27 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
       flags = response.parsed_body["job_postings"].find { |j| j["id"] == job.id }["flagged_questions"]
       expect(flags.map { |q| q["key"] }).to contain_exactly("convictions", "job_pw")
       expect(form.reload.fields_json).to eq([ ok_question, required_old ])
+    end
+
+    it "gives a rewritten question a fresh key when only its old key is refused, so the fix saves" do
+      form = ApplicationFormTemplate.create!(name: "Synthetic Key Form", fields_json: [ ok_question ], active: true)
+      legacy = { "key" => "what_is_your_credit_score", "label" => "What is your credit score?", "field_type" => "number", "required" => false }
+      form.update_columns(fields_json: [ ok_question, legacy ])
+
+      rewritten = legacy.merge("label" => "How many years have you worked in retail?")
+      expect(form.reload.update(fields_json: [ ok_question, rewritten ])).to be(true)
+      keys = form.reload.fields_json.map { |f| f["key"] }
+      expect(keys.first).to eq("weekend")
+      expect(keys.last).not_to eq("what_is_your_credit_score")
+      expect(keys.last).to start_with("how_many_years")
+      expect(form.flagged_questions).to eq([])
+
+      # A lawful question keeps its key on every save.
+      license = { "label" => "Do you have a valid driver's license?", "field_type" => "yes_no", "required" => false }
+      form.update!(fields_json: form.fields_json + [ license ])
+      key = form.reload.fields_json.last["key"]
+      form.update!(fields_json: form.fields_json)
+      expect(form.reload.fields_json.last["key"]).to eq(key)
     end
 
     it "refuses switching a flagged form back on" do

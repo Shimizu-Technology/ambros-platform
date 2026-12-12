@@ -1375,6 +1375,8 @@ export interface AdminInquiry {
   closing_outcome: InquiryClosingOutcome | null;
   /** LC-19: when it was closed or marked spam, when its details go, and when they went. */
   closed_at?: string | null;
+  /** How long details are kept after closing (INQUIRY_RETENTION_MONTHS, at least 24). */
+  retention_months?: number;
   details_removed_after?: string | null;
   anonymized_at?: string | null;
   legal_hold?: boolean;

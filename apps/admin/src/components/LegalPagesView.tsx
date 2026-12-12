@@ -205,6 +205,7 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
     ? GUAM_DATE.format(new Date(saved.age_gate_last_asked_at))
     : null;
   const readOnly = !canEdit;
+  const eeoSupported = "eeo_statement" in saved;
 
   return (
     <form
@@ -299,40 +300,47 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
         />
       </Section>
 
-      <Section
-        id="legal-eeo"
-        headingLevel="h3"
-        title="Equal opportunity statement"
-        description="Shown on the Careers page, on every job's application and on the printed application."
-      >
-        <Field label="Statement" id="legal-eeo-statement">
-          <TextArea
-            rows={6}
-            maxLength={1500}
-            value={draft.eeo_statement}
-            onChange={(event) => update("eeo_statement", event.target.value)}
-            disabled={readOnly}
-            data-testid="legal-eeo-statement"
-          />
-        </Field>
-        <Field
-          label="How to ask for an accommodation"
-          id="legal-eeo-contact"
-          help={`Shown after "To ask for an accommodation:". For example, an HR email and phone. Leave it empty to show: ${
-            saved.accommodation_contact
-              ? "the headquarters phone"
-              : (saved.accommodation_contact_line ?? "the headquarters phone")
-          }`}
-        >
-          <TextInput
-            value={draft.accommodation_contact}
-            maxLength={200}
-            onChange={(event) => update("accommodation_contact", event.target.value)}
-            disabled={readOnly}
-            data-testid="legal-eeo-contact"
-          />
-        </Field>
-      </Section>
+      {/* Only when the server has the fields (LC-18); an older one would drop the edits. */}
+      {eeoSupported && (
+        <>
+          <Section
+            id="legal-eeo"
+            headingLevel="h3"
+            title="Equal opportunity statement"
+            description="Shown on the Careers page, on every job's application and on the printed application."
+          >
+            <Field label="Statement" id="legal-eeo-statement">
+              <TextArea
+                rows={6}
+                maxLength={1500}
+                value={draft.eeo_statement}
+                onChange={(event) => update("eeo_statement", event.target.value)}
+                disabled={readOnly}
+                required
+                aria-required="true"
+                data-testid="legal-eeo-statement"
+              />
+            </Field>
+            <Field
+              label="How to ask for an accommodation"
+              id="legal-eeo-contact"
+              help={`Shown after "To ask for an accommodation:". For example, an HR email and phone. Leave it empty to show: ${
+                saved.accommodation_contact
+                  ? "the headquarters phone"
+                  : (saved.accommodation_contact_line ?? "the headquarters phone")
+              }`}
+            >
+              <TextInput
+                value={draft.accommodation_contact}
+                maxLength={200}
+                onChange={(event) => update("accommodation_contact", event.target.value)}
+                disabled={readOnly}
+                data-testid="legal-eeo-contact"
+              />
+            </Field>
+          </Section>
+        </>
+      )}
 
       <Section
         id="legal-drinking"

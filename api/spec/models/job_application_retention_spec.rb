@@ -64,6 +64,17 @@ RSpec.describe "Job application retention from the hiring decision (LC-16)", typ
     expect(application.reload.retain_until).to be_within(1.second).of(far)
   end
 
+  it "never loses a later date another save wrote while this one was open" do
+    application = application!
+    stale = JobApplication.find(application.id)
+    later = 4.years.from_now
+    JobApplication.where(id: application.id).update_all(retain_until: later)
+
+    stale.update!(status: "closed", closed_reason: "not_selected")
+    expect(stale.retain_until).to be_within(1.second).of(later)
+    expect(application.reload.retain_until).to be_within(1.second).of(later)
+  end
+
   it "treats a hire as a decision about every applicant to the job" do
     submitted = Time.zone.parse("2027-02-01 09:00")
     chosen = application!(at: submitted, name: "Synthetic Chosen")

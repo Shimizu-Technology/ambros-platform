@@ -172,6 +172,15 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
       delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
       expect(response.parsed_body).to include("code" => "job_recently_public")
 
+      # Moving it back to draft and clearing its publish date doesn't make it deletable.
+      patch "/api/v1/admin/job_postings/#{posted.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { status: "draft", published_at: nil } }
+      expect(response).to have_http_status(:ok)
+      expect(posted.reload.published_at).to be_present
+      delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
+      expect(response.parsed_body).to include("code" => "job_recently_public")
+
+      posted.update!(status: "closed")
       posted.update_columns(closed_at: 13.months.ago)
       delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
       expect(response).to have_http_status(:ok)

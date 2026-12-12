@@ -201,4 +201,23 @@ describe("LegalPagesView", () => {
       accommodation_contact: null,
     });
   });
+
+  it("hides the equal opportunity fields when the server doesn't have them, and marks the statement required when it does", async () => {
+    render(<LegalPagesView api={mockApi()} />);
+    await screen.findByRole("textbox", { name: "Terms of use text" });
+    expect(screen.queryByRole("textbox", { name: "Statement" })).toBeNull();
+    cleanup();
+
+    const withEeo = { ...SETTINGS, eeo_statement: "Synthetic words.", accommodation_contact: null };
+    render(
+      <LegalPagesView
+        api={mockApi({ getSiteSettings: vi.fn().mockResolvedValue({ site_settings: withEeo }) })}
+      />,
+    );
+    const statement = await screen.findByRole("textbox", { name: "Statement" });
+    expect(statement.getAttribute("aria-required")).toBe("true");
+    expect((statement as HTMLTextAreaElement).required).toBe(true);
+    const contact = screen.getByRole("textbox", { name: "How to ask for an accommodation" });
+    expect((contact as HTMLInputElement).required).toBe(false);
+  });
 });

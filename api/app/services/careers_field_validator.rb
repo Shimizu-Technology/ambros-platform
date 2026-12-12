@@ -140,9 +140,16 @@ class CareersFieldValidator
       /\bactive\s+duty\b/i,
       /\breserv(?:e|es|ist|ists)\s+(?:status|duty|member|unit|service)\b/i,
       /\bmilitary\s+reserves?\b/i,
+      # Current service or membership, however it's asked.
+      /\b(?:serving|enlisted|stationed|deployed|drilling)\s+(?:in|with)\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces)\b/i,
+      /\b(?:are|were)\s+you\s+(?:currently\s+|now\s+|ever\s+)?(?:in|a\s+member\s+of)\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces)\b/i,
+      /\b(?:currently|now)\s+(?:serving|enlisted|on\s+active\s+duty)\b/i,
+      /\breservists?\b/i,
+      /\benlist(?:ed|ment)\b/i,
+      /\bmilitary\s+(?:member|personnel|obligations?|commitments?|duty|deployments?|orders|leave)\b/i,
       /\bserved\s+in\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|reserves?)\b/i,
       # "Have you served?" asks about military service unless it's plainly about serving customers.
-      /\bhave\s+you\s+(?:ever\s+)?served\b(?!\s+(?:(?:any\s+)?time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i
+      /\bhave\s+you\s+(?:ever\s+)?served\b(?!\s+(?:as\b|(?:any\s+)?time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i
     ],
     # 22 GCA §6102: no criminal-history question (or police or court clearance) before a conditional
     # job offer, and never about arrests or sealed or dismissed cases (LC-17).
@@ -291,7 +298,9 @@ class CareersFieldValidator
       /dd214/,
       /honorablydischarged/,
       /nationalguard/,
-      /armedforces/
+      /armedforces/,
+      /reservist/,
+      /servinginthemilitary/
     ],
     "criminal_history" => [
       /criminal/,
@@ -388,6 +397,7 @@ class CareersFieldValidator
 
       stringified = entry.transform_keys(&:to_s)
       key = stringified["key"].to_s.strip.downcase
+      key = "" if key.present? && only_key_refused?(stringified, key)
       key = generate_key(stringified["label"], taken, prefix: prefix) if key.empty?
       normalized = {
         "key" => key,
@@ -411,6 +421,19 @@ class CareersFieldValidator
 
       normalized
     end
+  end
+
+  # A question saved before LC-17 keeps its key when staff change its words, and the key still
+  # carries the old words ("what_is_your_credit_score"). When the key is now the only thing refused,
+  # the question gets a fresh key from its new words. The old key stays retired (never handed out
+  # again), and answers already given keep their own copy of the old key and words.
+  def self.only_key_refused?(field, key)
+    return false if detect_prohibited_category(key: key, label: "", field_type: field["field_type"].to_s).nil?
+
+    detect_prohibited_category(
+      key: "", label: field["label"].to_s.strip, field_type: field["field_type"].to_s,
+      help_text: field["help_text"].to_s.strip, section: field["section"].to_s.strip, options: field["options"]
+    ).nil?
   end
 
   # "Do you have a valid driver's license?" -> "do_you_have_a_valid_driver_s_license": always a

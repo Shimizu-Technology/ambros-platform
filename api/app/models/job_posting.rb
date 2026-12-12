@@ -181,7 +181,10 @@ class JobPosting < ApplicationRecord
                       "Fix it on the Application forms screen before opening this job.")
   end
 
+  # Once a job has been public, it stays marked as published (LC-16): clearing the date, or moving
+  # the job back to draft, can't make it deletable. Staff close it instead.
   def sync_published_at
+    self.published_at = published_at_in_database if published_at.nil? && published_at_in_database.present?
     self.published_at = Time.current if status == "open" && published_at.nil?
   end
 
