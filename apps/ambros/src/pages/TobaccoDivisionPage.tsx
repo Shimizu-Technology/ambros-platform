@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
 import { TOBACCO_STATUTORY_NOTICE, fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
+import { applyNoindex } from "../lib/noindex";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
 
 export interface TobaccoDivisionPageProps {
@@ -34,6 +35,9 @@ export function TobaccoDivisionPage({
       ogImage: null,
     });
   }, []);
+
+  // Tobacco stays out of search (AGENTS.md rule 3), production included.
+  useEffect(() => applyNoindex(document), []);
 
   // Corporate manufacturer names only (the API never sends tobacco imagery).
   useEffect(() => {

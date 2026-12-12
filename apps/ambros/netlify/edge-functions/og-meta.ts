@@ -68,7 +68,10 @@ export function injectOgMetaIntoHtml(html: string, meta: OgMetaPayload): string 
 
   // Strip any existing OG/Twitter/description tags we are about to replace so unfurlers never see duplicates
   let output = html
-    .replace(/<meta\s+[^>]*property=["']og:(?:title|description|image|type)["'][^>]*>\s*/gi, "")
+    .replace(
+      /<meta\s+[^>]*property=["']og:(?:title|description|image(?::[a-z]+)?|type)["'][^>]*>\s*/gi,
+      "",
+    )
     .replace(/<meta\s+[^>]*name=["']twitter:(?:card|title|description|image)["'][^>]*>\s*/gi, "")
     .replace(/<meta\s+[^>]*name=["']description["'][^>]*>\s*/gi, "");
 

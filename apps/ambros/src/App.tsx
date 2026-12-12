@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ScrollManager } from "./components/ScrollManager";
+import { RouteMeta } from "./components/RouteMeta";
 import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
 import {
@@ -186,6 +187,7 @@ export function AmbrosAppRoutes({
     >
       {/* One app-wide scroll policy: new pages start at the top, Back restores, #hash scrolls. */}
       <ScrollManager />
+      <RouteMeta />
       <Routes>
         <Route
           path="/"

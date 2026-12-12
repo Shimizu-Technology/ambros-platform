@@ -7,6 +7,8 @@
   NODE_VERSION = "22"
   PLATFORM_MODE = "preview"
   VITE_PLATFORM_MODE = "preview"
+  # Preview stays out of search. Production indexing needs SITE_INDEXABLE=true together with
+  # PLATFORM_MODE=production and SITE_URL=https://ambrosguam.com (see apps/ambros/SEO.md).
   SITE_INDEXABLE = "false"
   SITE_URL = "https://ambros.shimizu-technology.com"
   VITE_API_BASE_URL = "https://ambros-api.shimizu-technology.com"
@@ -28,74 +30,345 @@
   status = 302
   force = true
 
-# Un-prerendered inner routes get a neutral shell (no homepage hero) until React renders.
-# "/" still serves the prerendered index.html (a real file wins over these rewrites).
-# Known app routes answer 200; anything else gets the same shell with a 404 status, and
-# the app renders its Not Found page. Detail routes match exactly one segment, so a
-# malformed path such as /brands/a/b is a 404 too. Add a rule here when a route ships.
+# ---------------------------------------------------------------------------------------------
+# Old ambrosguam.com (WordPress) URLs, for the day the domain points here (A10 / D-09). Page list
+# from the 2026-12-08 dossier and the 2026-12-10 security check. Every rule matches a path the new
+# site never serves, so on the preview host they are inert apart from tidying a stray old link.
+# Netlify ignores the trailing slash, so "/products" also catches "/products/". The first matching
+# rule wins: each exact 301 sits above the 410 for anything under that old page. /careers/ and
+# /contact/ need no rule (same path on the new site). After cutover, ask Search Console to drop
+# the 410 paths.
+# ---------------------------------------------------------------------------------------------
+
+[[redirects]]
+  from = "/products"
+  to = "/brands"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/history"
+  to = "/about"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/beer"
+  to = "/brands/beer"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/liquor"
+  to = "/brands/liquor"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/corporate-responsibility"
+  to = "/community"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/registration"
+  to = "/events"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/bread-butter-wine-soiree"
+  to = "/events"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/bread-n-butter-wine-tasting-notes"
+  to = "/brands/wine"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/ironstone-wine-tasting-notes"
+  to = "/brands/wine"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/portfolio_category/beer"
+  to = "/brands/beer"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/portfolio_category/*"
+  to = "/brands"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/portfolio-items/*"
+  to = "/brands"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-content/uploads/2021/04/Ambros-Application-Form.pdf"
+  to = "/careers"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/sitemap_index.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-posts-page-1.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-posts-avada_portfolio-1.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-taxonomies-portfolio_category-1.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+# 410 Gone for the injected casino pages and anything else under an old page or WordPress path:
+# Google drops a 410 faster than a 404. Known spam: /history/slot-online/ and /careers/mpo-slot/
+# (cloaked pages served by planted code). The new site has no one-segment /careers/<slug> page
+# (jobs live at /careers/<slug>/apply), so that pattern is safe. Also gone: the 2017 theme demo
+# (/home/), the 2019 test page with old contacts (/home-test/), the author archive and wp-* paths.
+
+[[redirects]]
+  from = "/history/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/careers/:slug"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/products/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/beer/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/liquor/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/corporate-responsibility/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/registration/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/bread-butter-wine-soiree/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/bread-n-butter-wine-tasting-notes/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/ironstone-wine-tasting-notes/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home-test"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home-test/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/author/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-users-1.xml"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-content/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-includes/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-admin/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-json/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-login.php"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/xmlrpc.php"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/feed/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+# Each known route gets its own prerendered shell (dist/shells/, written by vite.config.ts) with
+# that page's title, description, sharing tags and canonical link in <head>, so links shared on
+# WhatsApp or iMessage unfurl properly without JavaScript. "/" serves the prerendered index.html
+# (a real file wins over these rewrites). Anything else gets the neutral app-shell with a 404
+# status, and the app renders its Not Found page. Detail routes match exactly one segment, so a
+# malformed path such as /brands/a/b is a 404 too. Add a rule here, and a row in
+# src/lib/routeMeta.ts, when a route ships.
+
 [[redirects]]
   from = "/about"
-  to = "/app-shell.html"
+  to = "/shells/about.html"
   status = 200
 
 [[redirects]]
   from = "/brands"
-  to = "/app-shell.html"
+  to = "/shells/brands.html"
+  status = 200
+
+# Tobacco stays out of search: its shell is noindex in every build (listed before /brands/:slug).
+[[redirects]]
+  from = "/brands/tobacco"
+  to = "/shells/tobacco.html"
   status = 200
 
 [[redirects]]
   from = "/brands/:slug"
-  to = "/app-shell.html"
+  to = "/shells/brand.html"
   status = 200
 
 [[redirects]]
   from = "/oceania"
-  to = "/app-shell.html"
+  to = "/shells/oceania.html"
   status = 200
 
 [[redirects]]
   from = "/oceania/:slug"
-  to = "/app-shell.html"
+  to = "/shells/hub.html"
   status = 200
 
 [[redirects]]
   from = "/careers"
-  to = "/app-shell.html"
+  to = "/shells/careers.html"
   status = 200
 
 [[redirects]]
   from = "/careers/:slug/apply"
-  to = "/app-shell.html"
+  to = "/shells/job.html"
   status = 200
 
 [[redirects]]
   from = "/community"
-  to = "/app-shell.html"
+  to = "/shells/community.html"
   status = 200
 
 [[redirects]]
   from = "/events"
-  to = "/app-shell.html"
+  to = "/shells/events.html"
   status = 200
 
 [[redirects]]
   from = "/events/:slug"
-  to = "/app-shell.html"
+  to = "/shells/event.html"
   status = 200
 
 [[redirects]]
   from = "/contact"
-  to = "/app-shell.html"
+  to = "/shells/contact.html"
   status = 200
 
 [[redirects]]
   from = "/privacy"
-  to = "/app-shell.html"
+  to = "/shells/privacy.html"
   status = 200
 
 [[redirects]]
   from = "/terms"
-  to = "/app-shell.html"
+  to = "/shells/terms.html"
   status = 200
 
 [[redirects]]
@@ -108,8 +381,11 @@
   # frame-src, and connect-src plus the exact sha256 hash of any inline script) is emitted
   # solely into apps/ambros/dist/_headers by scripts/vite-csp-plugin.mjs during build.
   # The Ambros site has no age gate (spec v8 §4.0); `pnpm check:ambros-csp` verifies the build.
+  # X-Robots-Tag is deliberately NOT set here: headers in this file apply to every deploy and
+  # would keep a production site out of search. The build writes it into dist/_headers while
+  # SITE_INDEXABLE is off (scripts/vite-indexability-plugin.mjs); `pnpm check:indexability`
+  # fails if it goes missing from a preview build or reappears in this file.
   for = "/*"
   [headers.values]
-    X-Robots-Tag = "noindex, nofollow, noarchive"
     Permissions-Policy = "camera=()"
     X-Content-Type-Options = "nosniff"
