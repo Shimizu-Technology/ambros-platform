@@ -30,6 +30,17 @@ module LegalPageDefaults
                              "accessible only to authorized Human Resources staff, and retained in accordance with " \
                              "applicable employment recordkeeping requirements.".freeze
 
+  # LC-18 (legal-compliance §6.6): on the Careers page, every apply page and the printable
+  # application. The contact for accommodations is its own setting (SiteSetting#accommodation_contact).
+  EEO_STATEMENT = "Ambros Inc. is an equal opportunity employer. We hire and promote based on qualifications and merit, " \
+                  "without regard to race, color, religion, sex (including pregnancy, gender identity or expression), " \
+                  "sexual orientation, national origin, ancestry, age, disability, genetic information, or honorably " \
+                  "discharged veteran or military status, or any other status protected by federal or Guam law. We don't " \
+                  "ask about criminal history on our application; any criminal-history check happens only after a " \
+                  "conditional job offer, as Guam law requires. We never ask for your social media or personal email " \
+                  "passwords. If you need an accommodation to apply or interview because of a disability, pregnancy or " \
+                  "religious practice, contact us.".freeze
+
   # Points carry no expiry promise: nothing expires them (decision 1, until year 2).
   CURRENT_TERMS = <<~MARKDOWN.strip.freeze
     # Who can join

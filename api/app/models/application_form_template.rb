@@ -22,6 +22,11 @@ class ApplicationFormTemplate < ApplicationRecord
   scope :active, -> { where(active: true) }
   scope :ordered, -> { order(Arel.sql("branch_id IS NOT NULL"), :name, :id) }
 
+  # The questions today's rules don't allow (LC-17), for the screen to flag. Never changed here.
+  def flagged_questions
+    CareersFieldValidator.flagged_questions(fields_json)
+  end
+
   def active_job_postings_attached?
     job_postings.where(status: ACTIVE_POSTING_STATUSES).exists?
   end
@@ -66,7 +71,10 @@ class ApplicationFormTemplate < ApplicationRecord
   end
 
   def validate_fields_json
-    CareersFieldValidator.validate_fields(fields_json, errors: errors, attribute: :fields_json)
+    # A save that leaves the questions alone (renaming, switching it off) isn't refused for one a
+    # newer rule flags (LC-17); changing them, or switching the form on, is.
+    check = new_record? || will_save_change_to_fields_json? || (active? && will_save_change_to_active?)
+    CareersFieldValidator.validate_fields(fields_json, errors: errors, attribute: :fields_json, check_prohibited: check)
     return unless fields_json.is_a?(Array) && persisted?
 
     # A key sent back that a job using this form already asks under would make that job's

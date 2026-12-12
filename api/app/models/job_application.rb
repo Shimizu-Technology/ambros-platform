@@ -8,6 +8,9 @@ class JobApplication < ApplicationRecord
   # SiteSetting.next_applicant_notice_version's shape: the Guam month, then a count.
   NOTICE_VERSION_FORMAT = /\A\d{4}-\d{2}-v\d+\z/
   DEFAULT_RETENTION_PERIOD = 12.months
+  # How a closed application ended (LC-16). Each is a hiring decision: the keep-until date becomes
+  # at least 12 months after it.
+  CLOSED_REASONS = %w[hired not_selected withdrew].freeze
   SHA256_HEX_REGEX = /\A[0-9a-f]{64}\z/
   # A whole reference as generate_public_reference makes it: APP-20261209-AB12CD (6 letters or
   # digits), or the rare 8-character hex fallback. Any case, so a pasted lowercase one matches.
@@ -32,6 +35,9 @@ class JobApplication < ApplicationRecord
 
   before_validation :assign_creation_defaults, on: :create
   before_validation :normalize_fields
+  before_save :record_hiring_decision
+  after_save :extend_own_retention
+  after_save :extend_siblings_after_hire
 
   validates :public_reference, presence: true, uniqueness: true
   validates :applicant_full_name, presence: true, length: { maximum: 160 }
@@ -47,6 +53,7 @@ class JobApplication < ApplicationRecord
   validates :privacy_notice_version, format: { with: NOTICE_VERSION_FORMAT, message: "must look like 2026-12-v1" }, if: :paper?
   validates :retain_until, presence: true
   validates :submitted_ip_hash, format: { with: SHA256_HEX_REGEX }, allow_nil: true
+  validates :closed_reason, inclusion: { in: CLOSED_REASONS }, allow_nil: true
 
   validate :validate_branch_matches_posting
   validate :validate_answers_snapshot
@@ -73,6 +80,16 @@ class JobApplication < ApplicationRecord
     OpenSSL::HMAC.hexdigest("SHA256", salt, cleaned)
   end
 
+  # LC-16: a personnel action about a job (it closed, or someone was hired for it) is one about
+  # every applicant to it (29 CFR 1602.14, "all other candidates for the same position"), so each
+  # application to it is kept at least 12 months from `at`. Never shortens a date.
+  def self.extend_retention_for_posting!(job_posting_id, at: Time.current)
+    keep_until = at + DEFAULT_RETENTION_PERIOD
+    where(job_posting_id: job_posting_id)
+      .where("retain_until < ?", keep_until)
+      .update_all([ "retain_until = GREATEST(retain_until, ?), updated_at = ?", keep_until, Time.current ])
+  end
+
   def paper?
     source == "paper"
   end
@@ -82,6 +99,43 @@ class JobApplication < ApplicationRecord
   end
 
   private
+
+  # Closing an application, or changing how it ended, is a hiring decision (LC-16): it's dated now
+  # and the application is kept at least 12 months from it. Reopening one keeps its dates; closing it
+  # again is a new decision. A hire is a decision about everyone who applied for that job.
+  def record_hiring_decision
+    self.closed_reason = nil unless status == "closed"
+    return unless status == "closed"
+    return unless new_record? || will_save_change_to_status? || will_save_change_to_closed_reason?
+
+    now = Time.current
+    self.decided_at = now
+    if new_record?
+      self.retain_until = [ retain_until, now + DEFAULT_RETENTION_PERIOD ].compact.max
+    else
+      # Moved in SQL after the save (extend_own_retention), so a later date that a job closing or
+      # another hire wrote meanwhile is never overwritten by the date this copy loaded.
+      @extend_retention_to = now + DEFAULT_RETENTION_PERIOD
+    end
+    @hired_for_posting = closed_reason == "hired"
+  end
+
+  def extend_own_retention
+    keep_until = @extend_retention_to
+    return if keep_until.nil?
+
+    @extend_retention_to = nil
+    self.class.where(id: id).update_all([ "retain_until = GREATEST(retain_until, ?)", keep_until ])
+    self[:retain_until] = self.class.where(id: id).pick(:retain_until)
+    clear_attribute_changes([ :retain_until ])
+  end
+
+  def extend_siblings_after_hire
+    return unless @hired_for_posting
+
+    @hired_for_posting = false
+    self.class.extend_retention_for_posting!(job_posting_id, at: decided_at)
+  end
 
   def assign_creation_defaults
     self.branch_id ||= job_posting&.branch_id
@@ -101,6 +155,7 @@ class JobApplication < ApplicationRecord
     self.applicant_phone = applicant_phone.to_s.strip if applicant_phone.present?
     self.applicant_address = applicant_address.to_s.strip.presence
     self.status = status.to_s.strip.downcase if status.present?
+    self.closed_reason = closed_reason.to_s.strip.downcase.presence
     self.legal_hold_reason = legal_hold_reason.to_s.strip.presence
     self.internal_notes = internal_notes.to_s.strip.presence
   end

@@ -90,6 +90,9 @@ module Api
           attrs = application_update_params
           updates = {}
           updates[:status] = attrs[:status] if attrs.key?(:status)
+          # How a closed application ended (LC-16); the model dates the decision and moves the
+          # keep-until date out.
+          updates[:closed_reason] = attrs[:closed_reason].presence if attrs.key?(:closed_reason)
           updates[:internal_notes] = attrs[:internal_notes] if attrs.key?(:internal_notes)
 
           if attrs.key?(:legal_hold)
@@ -121,6 +124,8 @@ module Api
                 public_reference: application.public_reference,
                 branch_id: application.branch_id,
                 status: application.status,
+                closed_reason: application.closed_reason,
+                retain_until: application.retain_until.iso8601,
                 legal_hold: application.legal_hold?,
                 updated_fields: changed_fields
               },
@@ -212,7 +217,7 @@ module Api
 
         def application_update_params
           source = params[:job_application].is_a?(ActionController::Parameters) ? params[:job_application] : params
-          source.permit(:status, :internal_notes, :legal_hold, :legal_hold_reason)
+          source.permit(:status, :closed_reason, :internal_notes, :legal_hold, :legal_hold_reason)
         end
 
         def serialize_application(application)
@@ -237,6 +242,8 @@ module Api
             entered_by_name: application.entered_by_staff_user&.full_name,
             status: application.status,
             internal_notes: application.internal_notes,
+            closed_reason: application.closed_reason,
+            decided_at: application.decided_at&.iso8601,
             retain_until: application.retain_until.iso8601,
             legal_hold: application.legal_hold?,
             legal_hold_at: application.legal_hold_at&.iso8601,

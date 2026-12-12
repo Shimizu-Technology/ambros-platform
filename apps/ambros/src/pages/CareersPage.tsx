@@ -12,6 +12,7 @@ import {
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { ChipRow } from "../components/ChipRow";
+import { EqualOpportunityNotice } from "../components/EqualOpportunityNotice";
 import { usePageTitle } from "../lib/pageTitle";
 
 const BRANCH_FILTER_CHIPS = [
@@ -407,6 +408,13 @@ export function CareersPage({
           </section>
         )}
 
+        <section
+          aria-label="Equal opportunity employer"
+          className="rounded-[10px] border border-line bg-paper-2 p-6"
+        >
+          <EqualOpportunityNotice siteSettings={siteSettings} />
+        </section>
+
         {/* Applicant privacy notice */}
         <section
           aria-labelledby="careers-privacy-heading"
@@ -434,7 +442,7 @@ export function CareersPage({
               to="/privacy"
               className="font-semibold text-ink underline underline-offset-4 hover:text-red-ink"
             >
-              Read our full Privacy &amp; 12-Month Retention Notice
+              Read our full Privacy Policy, including how long we keep applications
             </Link>
           </p>
         </section>

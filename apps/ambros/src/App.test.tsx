@@ -1548,7 +1548,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // Verify /privacy explains the 12-month minimum retention and automatic deletion
     renderAtRoute("/privacy");
-    expect(screen.getByText(/At least 12 months, then deleted/i)).toBeTruthy();
+    expect(screen.getByText(/12 months after the decision, then deleted/i)).toBeTruthy();
     expect(screen.getByText(/29 CFR 1602\.14/i)).toBeTruthy();
   });
 

@@ -125,7 +125,100 @@ class CareersFieldValidator
       /\bcitizenship\b/i,
       /\bu\s*s\s+citizen\b/i,
       /\bcitizen\s+of\b/i,
-      /\bimmigration\s+status\b/i
+      /\bimmigration\s+status\b/i,
+      # 22 GCA §5201(a), (c): "honorably discharged veteran and military status" (LC-17).
+      /\bveterans?\b/i,
+      /\bmilitary\s+(?:status|service|history|record|branch|discharge|background|experience)\b/i,
+      /\bdischarge\s+(?:type|status|papers?)\b/i,
+      /\btype\s+of\s+discharge\b/i,
+      /\b(?:honorabl[ey]|dishonorabl[ey])\s+discharged?\b/i,
+      /\bdd\s*214\b/i,
+      /\bservice\s+branch\b/i,
+      /\bbranch\s+of\s+(?:the\s+)?(?:service|military|armed\s+forces)\b/i,
+      /\barmed\s+forces\b/i,
+      /\bnational\s+guard\b/i,
+      /\bactive\s+duty\b/i,
+      /\breserv(?:e|es|ist|ists)\s+(?:status|duty|member|unit|service)\b/i,
+      /\bmilitary\s+reserves?\b/i,
+      # Current service or membership, however it's asked.
+      /\b(?:serve|served|serving|enlisted|stationed|deployed|drilling)\s+(?:in|with)\s+(?:the\s+guard\b|(?:the\s+)?(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces))\b/i,
+      /\b(?:are|were)\s+you\s+(?:currently\s+|now\s+|ever\s+|still\s+)?(?:in|a\s+member\s+of)\s+(?:the\s+guard\b|(?:the\s+)?(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces))\b/i,
+      /\b(?:currently|now)\s+(?:serving|enlisted|on\s+active\s+duty)\b/i,
+      /\bactive\s+(?:military|duty)\b/i,
+      /\bservice\s*members?\b/i,
+      /\b(?:upcoming|military|overseas)\s+deployments?\b/i,
+      # "Did you serve?" asks about military service unless it's plainly about serving customers or a job.
+      /\b(?:did|do)\s+you\s+(?:ever\s+|still\s+|currently\s+)?serve\b(?!\s+(?:as\b|(?:any\s+)?time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i,
+      /\breservists?\b/i,
+      /\benlistment\b/i,
+      /\b(?:you|ever)\s+enlisted\b/i,
+      /\bmilitary\s+(?:member|personnel|obligations?|commitments?|duty|deployments?|orders|leave)\b/i,
+      /\bserved\s+in\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|reserves?)\b/i,
+      # "Have you served?" asks about military service unless it's plainly about serving customers.
+      /\bhave\s+you\s+(?:ever\s+)?served\b(?!\s+(?:as\b|(?:any\s+)?time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i
+    ],
+    # 22 GCA §6102: no criminal-history question (or police or court clearance) before a conditional
+    # job offer, and never about arrests or sealed or dismissed cases (LC-17).
+    "criminal_history" => [
+      /\bcriminal\b/i,
+      /\bcrimes?\b/i,
+      /\bconvict(?:ed|ion|ions|s)?\b/i,
+      /\barrest(?:ed|s)?\b/i,
+      /\bfelon(?:y|ies|s)?\b/i,
+      /\bmisdemeanou?rs?\b/i,
+      /\boffen[cs]es?\b/i,
+      /\bpolice\s+(?:clearance|record|report)s?\b/i,
+      /\bcourt\s+(?:clearance|record)s?\b/i,
+      /\bbackground\s+(?:check|screening|investigation)s?\b/i,
+      /\bpending\s+(?:criminal\s+|court\s+)?(?:charges?|cases?)\b/i,
+      /\bcharged\s+with\b/i,
+      /\b(?:found|pleaded|pled)\s+guilty\b/i,
+      /\bno\s+contest\b/i,
+      /\bnolo\s+contendere\b/i,
+      /\bexpunged\b/i,
+      /\bsealed\s+(?:record|case)s?\b/i,
+      /\bjail\b/i,
+      /\bprison\b/i,
+      /\bincarcerat(?:ed|ion)\b/i,
+      # "Probation" is a criminal sentence; a new hire's "probation period" isn't.
+      /\bprobation\b(?!\s+period)/i,
+      /\bparole\b/i,
+      /\bdui\b/i,
+      /\bdwi\b/i,
+      # "Served time" means a jail or prison sentence, not military service or time in a job.
+      /\bserved\s+(?:any\s+)?time\b/i,
+      /\bsentenc(?:ed|ing)\b/i,
+      # A warrant for someone's arrest or a search; "warrants a raise" is left alone.
+      /\b(?:outstanding|arrest|bench|active|open|pending|search)\s+warrants?\b/i,
+      /\b(?:any|a)\s+warrants?\s+(?:out\b|for\b|against\b|issued\b)/i,
+      /\bwarrants?\s+(?:out\s+)?(?:for|against)\s+(?:you|your)\b/i
+    ],
+    # 22 GCA §5201(h): credit history only where it's substantially related to the job, with
+    # disclosure and written consent first (LC-17).
+    "credit_history" => [
+      /\bcredit\s+(?:history|report|score|check|rating|record)s?\b/i,
+      /\bfico\b/i,
+      /\bbankrupt(?:cy|cies)?\b/i,
+      /\bdebts?\b/i,
+      /\bliens?\b/i,
+      /\bgarnish(?:ed|ment|ments)?\b/i,
+      /\bforeclos(?:ed|ure|ures)\b/i,
+      /\bcollections?\s+agenc(?:y|ies)\b/i,
+      /\b(?:defaulted|default)\s+on\s+(?:a\s+)?loans?\b/i
+    ],
+    # 22 GCA §3501(b), (d): never ask for a username, password or other account details for social
+    # media or a personal email account (LC-17).
+    "account_credentials" => [
+      /\bpass\s*words?\b/i,
+      /\bpass\s*codes?\b/i,
+      /\bpass\s*phrases?\b/i,
+      /\blog\s*ins?\b/i,
+      /\bsign\s*in\s+(?:details|info|information|credentials|passwords?)\b/i,
+      /\bsign\s*in\s+with\s+(?:your\s+)?(?:facebook|google|instagram|tik\s*tok|twitter|snap\s*chat|linked\s*in|social\s+media|e\s*mail|gmail|yahoo|outlook)\b/i,
+      /\b(?:login|log\s*in|account|social\s+media|e\s*mail)\s+credentials\b/i,
+      /\baccount\s+access\b/i,
+      /\baccess\s+to\s+your\s+(?:own\s+|personal\s+)?(?:e\s*mail|facebook|instagram|tik\s*tok|twitter|snap\s*chat|linked\s*in|social\s+media)/i,
+      /\b(?:user\s*names?|handles?)\s+and\s+pass\s*words?\b/i
     ]
   }.freeze
 
@@ -205,7 +298,39 @@ class CareersFieldValidator
       /countryoforigin/,
       /citizenshipstatus/,
       /immigrationstatus/,
-      /geneticinfo/
+      /geneticinfo/,
+      /veteran/,
+      /militarystatus/,
+      /militaryservice/,
+      /dd214/,
+      /honorablydischarged/,
+      /nationalguard/,
+      /armedforces/,
+      /reservist/,
+      /servinginthemilitary/
+    ],
+    "criminal_history" => [
+      /criminal/,
+      /convict/,
+      /felon/,
+      /misdemean/,
+      /policeclearance/,
+      /courtclearance/,
+      /backgroundcheck/,
+      /pendingcharge/
+    ],
+    "credit_history" => [
+      /credithistory/,
+      /creditreport/,
+      /creditscore/,
+      /creditcheck/,
+      /bankrupt/,
+      /garnish/
+    ],
+    "account_credentials" => [
+      /password/,
+      /passcode/,
+      /(?:facebook|instagram|tiktok|twitter|snapchat|linkedin|socialmedia|email)login/
     ]
   }.freeze
 
@@ -224,7 +349,33 @@ class CareersFieldValidator
     "date_of_birth_or_age" => "for their birth date or age",
     "government_id_or_immigration_number" => "for an ID, license, passport or immigration document number",
     "financial_or_banking" => "for bank or card details",
-    "protected_class" => "about race, sex, religion, health, family, citizenship or other protected traits"
+    "protected_class" => "about race, sex, religion, health, family, citizenship, military or veteran status or other protected traits"
+  }.freeze
+
+  # The question kinds a builder could be asked for that are never allowed, whatever their words
+  # (LC-17). Checked before the general "kind we don't support" message, so staff see why.
+  DENIED_FIELD_TYPES = {
+    "criminal_history" => "criminal_history",
+    "criminal_record" => "criminal_history",
+    "background_check" => "criminal_history",
+    "police_clearance" => "criminal_history",
+    "court_clearance" => "criminal_history",
+    "conviction" => "criminal_history",
+    "credit_check" => "credit_history",
+    "credit_history" => "credit_history",
+    "credit_report" => "credit_history",
+    "social_media_login" => "account_credentials",
+    "account_login" => "account_credentials",
+    "password" => "account_credentials"
+  }.freeze
+
+  # Categories that come straight from a Guam statute get its own sentence, in place of the
+  # "we never ask applicants ..." one (LC-17).
+  LEGAL_REFUSALS = {
+    "criminal_history" => "Guam law (22 GCA §6102) doesn't allow criminal-history questions before a conditional job offer.",
+    "credit_history" => "Guam law (22 GCA §5201(h)) limits credit checks to certain jobs, with written consent. Ask HR.",
+    "account_credentials" => "Guam law (22 GCA §3501) doesn't allow asking for a social media or personal email password or login. " \
+                             "Asking for a public profile link or handle is fine."
   }.freeze
 
   # A question with no key gets one made from its words (slice C1-HR): staff never type keys.
@@ -253,6 +404,7 @@ class CareersFieldValidator
 
       stringified = entry.transform_keys(&:to_s)
       key = stringified["key"].to_s.strip.downcase
+      key = "" if key.present? && only_key_refused?(stringified, key)
       key = generate_key(stringified["label"], taken, prefix: prefix) if key.empty?
       normalized = {
         "key" => key,
@@ -278,6 +430,19 @@ class CareersFieldValidator
     end
   end
 
+  # A question saved before LC-17 keeps its key when staff change its words, and the key still
+  # carries the old words ("what_is_your_credit_score"). When the key is now the only thing refused,
+  # the question gets a fresh key from its new words. The old key stays retired (never handed out
+  # again), and answers already given keep their own copy of the old key and words.
+  def self.only_key_refused?(field, key)
+    return false if detect_prohibited_category(key: key, label: "", field_type: field["field_type"].to_s).nil?
+
+    detect_prohibited_category(
+      key: "", label: field["label"].to_s.strip, field_type: field["field_type"].to_s,
+      help_text: field["help_text"].to_s.strip, section: field["section"].to_s.strip, options: field["options"]
+    ).nil?
+  end
+
   # "Do you have a valid driver's license?" -> "do_you_have_a_valid_driver_s_license": always a
   # valid KEY_FORMAT key, unique among `taken` (which it joins).
   # A one-letter or number-first label ("A", "123 Shift?") gets "question_" in front, and a job's
@@ -300,7 +465,11 @@ class CareersFieldValidator
 
   # Every message names the question by its words (or, with none yet, its number) so HR staff
   # can find it; the admin shows these sentences as they are (slice C1-HR).
-  def self.validate_fields(fields, errors:, attribute:, reserved_keys: [], max_total: MAX_FIELDS)
+  #
+  # check_prohibited: false skips the not-allowed-question checks, for a save that doesn't touch the
+  # questions (closing a job, renaming a form). A question that a newer rule refuses stays where it
+  # is, flagged on the screen (flagged_questions), until staff change or remove it.
+  def self.validate_fields(fields, errors:, attribute:, reserved_keys: [], max_total: MAX_FIELDS, check_prohibited: true)
     unless fields.is_a?(Array)
       errors.add(attribute, "The questions aren't set up right. Reload the page and try again.")
       return
@@ -349,7 +518,10 @@ class CareersFieldValidator
         errors.add(attribute, "#{subject} is too long. Keep it under #{MAX_LABEL_LENGTH} characters.")
       end
 
-      unless ALLOWED_FIELD_TYPES.include?(field_type)
+      denied_category = DENIED_FIELD_TYPES[field_type.downcase]
+      if denied_category
+        errors.add(attribute, refusal_message(subject, denied_category)) if check_prohibited
+      elsif !ALLOWED_FIELD_TYPES.include?(field_type)
         errors.add(attribute, "#{subject} has a kind of answer we don't support. Pick another kind.")
       end
 
@@ -367,6 +539,8 @@ class CareersFieldValidator
         errors.add(attribute, "#{subject} has choices, but only \"Pick one from a list\" questions can.")
       end
 
+      next if !check_prohibited || denied_category
+
       prohibited_category = detect_prohibited_category(
         key: key,
         label: label,
@@ -375,14 +549,53 @@ class CareersFieldValidator
         section: section,
         options: options
       )
-      if prohibited_category
-        errors.add(
-          attribute,
-          "#{subject} can't be asked: we never ask applicants " \
-          "#{PROHIBITED_MESSAGES.fetch(prohibited_category)}. Change or remove it."
-        )
-      end
+      errors.add(attribute, refusal_message(subject, prohibited_category)) if prohibited_category
     end
+  end
+
+  def self.refusal_message(subject, category)
+    if LEGAL_REFUSALS.key?(category)
+      "#{subject} can't be asked. #{LEGAL_REFUSALS.fetch(category)} Change or remove it."
+    else
+      "#{subject} can't be asked: we never ask applicants #{PROHIBITED_MESSAGES.fetch(category)}. Change or remove it."
+    end
+  end
+
+  # The stored questions that aren't allowed under today's rules (LC-17): saved before a rule was
+  # added, so they're shown to staff to fix, never changed for them. [{ key, label, reason }].
+  def self.flagged_questions(fields)
+    return [] unless fields.is_a?(Array)
+
+    fields.each_with_index.filter_map do |field, index|
+      category = flagged_category(field)
+      next unless category
+
+      stringified = field.transform_keys(&:to_s)
+      label = stringified["label"].to_s.strip
+      { key: stringified["key"].to_s, label: label, reason: refusal_message(question_subject(label, index), category) }
+    end
+  end
+
+  # The questions applicants may see: a flagged one (above) is left out of the apply page, the
+  # printable application and the answers checked at submit, until staff change it.
+  def self.servable(fields)
+    Array(fields).reject { |field| flagged_category(field) }
+  end
+
+  # The refused category of one stored question, or nil.
+  def self.flagged_category(field)
+    return nil unless field.is_a?(Hash)
+
+    stringified = field.transform_keys(&:to_s)
+    field_type = stringified["field_type"].to_s.strip
+    DENIED_FIELD_TYPES[field_type.downcase] || detect_prohibited_category(
+      key: stringified["key"].to_s.strip,
+      label: stringified["label"].to_s.strip,
+      field_type: field_type,
+      help_text: stringified["help_text"].to_s.strip,
+      section: stringified["section"].to_s.strip,
+      options: stringified["options"]
+    )
   end
 
   QUESTION_ATTRIBUTES = %i[fields_json custom_fields_json].freeze

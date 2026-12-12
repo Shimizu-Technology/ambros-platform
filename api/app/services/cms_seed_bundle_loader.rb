@@ -766,6 +766,8 @@ class CmsSeedBundleLoader
       terms_markdown
       privacy_markdown
       applicant_privacy_notice
+      eeo_statement
+      accommodation_contact
       footer_greeting
       hero_mosaic_caption
       team_media_caption

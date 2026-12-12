@@ -1,5 +1,8 @@
 # Recurring background jobs schedule (Solid Queue / cron reference).
-# - careers_retention_purge: 12-month applicant retention purge per 29 CFR 1602.14 (skips legal_hold_at rows).
+# - careers_retention_purge: applicant retention purge per 29 CFR 1602.14: past each keep-until date, which is
+#   12 months after the later of the application and the hiring decision (LC-16). Skips legal_hold_at rows.
+# - inquiry_retention: daily; removes the personal details of inquiries closed or marked spam over 24 months
+#   ago (LC-19). Skips legal holds; keeps reference, kind, island, status and dates. Every mode.
 # - preview_pii_purge: daily 14-day preview PII purge (hard-refuses unless BOTH PLATFORM_MODE=preview
 #   and platform_runtime_markers.platform_environment='preview').
 # - consumer_auth_retention: daily prune of revoked/expired Rewards sessions (+ refresh tokens), old
@@ -19,6 +22,10 @@ production:
     class: CareersRetentionPurgeJob
     queue: default
     schedule: every day at 3am
+  inquiry_retention:
+    class: InquiryRetentionJob
+    queue: default
+    schedule: every day at 3:30am
   # Deletes Solid Queue's finished-job rows (and their recurring-execution rows) older than
   # SolidQueue.clear_finished_jobs_after (1 day), so job arguments don't pile up in Postgres.
   clear_solid_queue_finished_jobs:

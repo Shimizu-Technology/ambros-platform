@@ -505,6 +505,9 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(sent.first[:from]).to eq("Current Guam <noreply@shimizu-technology.com>")
       code = response.parsed_body.dig("redemption", "confirmation_code")
       expect(sent.first[:text]).to include(code, "21+ · Enjoy responsibly · Do not forward to anyone under 21", "photo ID")
+      # LC-28: the account holds no name to match an ID against.
+      expect(sent.first[:text]).to include("Bring this code and a valid photo ID showing you're 21 or older.")
+      expect(sent.first[:text]).not_to include("match your account")
       expect(member.reload.email).to be_nil
       expect(RewardRedemption.column_names.grep(/email/)).to be_empty
     end

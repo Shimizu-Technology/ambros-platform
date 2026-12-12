@@ -75,12 +75,16 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
               <div className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5">
                 <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
                   <Clock className="h-4 w-4 text-red-ink" aria-hidden="true" />
-                  <span>At least 12 months, then deleted</span>
+                  <span>12 months after the decision, then deleted</span>
                 </p>
-                <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  We keep each application for at least 12 months, as federal employment
-                  recordkeeping rules require (29 CFR 1602.14), then delete it automatically unless
-                  a legal hold requires us to keep it.
+                <p
+                  className="m-0 text-[14px] leading-[1.55] text-ink-2"
+                  data-testid="privacy-applicant-retention"
+                >
+                  We keep each application for 12 months after the date you applied, our hiring
+                  decision or the job posting closing, whichever is latest (29 CFR 1602.14). A
+                  decision on any applicant for the same job counts too. Then it's deleted
+                  automatically. We keep it longer only while a legal hold requires it.
                 </p>
               </div>
             </div>

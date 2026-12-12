@@ -27,7 +27,7 @@ import {
   Toast,
   useUnsavedChangesWarning,
 } from "../ui";
-import { FormPreview, QuestionsEditor } from "./CareerQuestions";
+import { FlaggedQuestionsNotice, FormPreview, QuestionsEditor } from "./CareerQuestions";
 
 // The Forms tab (slice C1-HR): reusable sets of questions for jobs. Each form says how many jobs
 // use it, can be previewed as applicants see it, and can't be deleted while an open or draft job
@@ -182,6 +182,11 @@ function TemplateEditor({
             onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
           />
         </Field>
+        <FlaggedQuestionsNotice
+          flagged={template?.flagged_questions}
+          what="This form"
+          testId="template-editor-flagged"
+        />
         <QuestionsEditor
           title="Questions on this form"
           questions={draft.questions}
@@ -417,6 +422,9 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge>{template.branch_name ?? "All islands"}</Badge>
                         {!template.active && <Badge tone="warning">Turned off</Badge>}
+                        {(template.flagged_questions?.length ?? 0) > 0 && (
+                          <Badge tone="warning">Question to fix</Badge>
+                        )}
                       </div>
                       <p className="text-[15px] font-semibold break-words text-neutral-950">
                         {template.name}
@@ -433,6 +441,11 @@ export function CareersFormTemplates({ api, me }: CareersFormTemplatesProps) {
                         {plural(template.fields_json.length, "question", "questions")} ·{" "}
                         {usedByWords(template.jobs_count ?? 0)}
                       </p>
+                      <FlaggedQuestionsNotice
+                        flagged={template.flagged_questions}
+                        what="This form"
+                        testId={`template-flagged-${template.id}`}
+                      />
                     </div>
                     <div className="flex flex-wrap items-start gap-2">
                       <Button

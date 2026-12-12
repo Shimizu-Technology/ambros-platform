@@ -36,6 +36,10 @@ module Api
             privacy_markdown: setting.privacy_markdown,
             applicant_privacy_notice: setting.applicant_privacy_notice,
             applicant_notice_version: setting.applicant_notice_version,
+            eeo_statement: setting.eeo_statement,
+            accommodation_contact: setting.accommodation_contact,
+            # What applicants see while the contact is empty (the headquarters phone).
+            accommodation_contact_line: setting.accommodation_contact_line,
             current_terms_markdown: setting.current_terms_markdown,
             current_privacy_markdown: setting.current_privacy_markdown,
             current_official_rules_markdown: setting.current_official_rules_markdown,

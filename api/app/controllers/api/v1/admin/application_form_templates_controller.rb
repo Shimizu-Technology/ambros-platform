@@ -306,6 +306,8 @@ module Api
             name: template.name,
             description: template.description,
             fields_json: template.fields_json || [],
+            # LC-17: questions saved before a rule refused them. Shown to fix, never changed for staff.
+            flagged_questions: template.flagged_questions,
             active: template.active,
             created_at: template.created_at.iso8601,
             updated_at: template.updated_at.iso8601

@@ -177,4 +177,47 @@ describe("LegalPagesView", () => {
     ).toBeNull();
     expect(screen.getByText("You can read these pages but not change them.")).toBeTruthy();
   });
+
+  it("edits the equal opportunity statement and the accommodation contact, which may be left empty (LC-18)", async () => {
+    const withEeo = {
+      ...SETTINGS,
+      eeo_statement: "Synthetic equal opportunity words.",
+      accommodation_contact: null,
+      accommodation_contact_line: "Call Ambros Inc. at (671) 000-0100 and ask for Human Resources.",
+    };
+    const api = mockApi({ getSiteSettings: vi.fn().mockResolvedValue({ site_settings: withEeo }) });
+    render(<LegalPagesView api={api} />);
+    const statement = await screen.findByRole("textbox", { name: "Statement" });
+    expect((statement as HTMLTextAreaElement).value).toBe("Synthetic equal opportunity words.");
+    expect(document.body.textContent).toContain(
+      "Leave it empty to show: Call Ambros Inc. at (671) 000-0100 and ask for Human Resources.",
+    );
+    fireEvent.change(statement, { target: { value: "  New equal opportunity words.  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save legal pages" }));
+    await waitFor(() => expect(api.updateSiteSettings).toHaveBeenCalledTimes(1));
+    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(payload).toMatchObject({
+      eeo_statement: "New equal opportunity words.",
+      accommodation_contact: null,
+    });
+  });
+
+  it("hides the equal opportunity fields when the server doesn't have them, and marks the statement required when it does", async () => {
+    render(<LegalPagesView api={mockApi()} />);
+    await screen.findByRole("textbox", { name: "Terms of use text" });
+    expect(screen.queryByRole("textbox", { name: "Statement" })).toBeNull();
+    cleanup();
+
+    const withEeo = { ...SETTINGS, eeo_statement: "Synthetic words.", accommodation_contact: null };
+    render(
+      <LegalPagesView
+        api={mockApi({ getSiteSettings: vi.fn().mockResolvedValue({ site_settings: withEeo }) })}
+      />,
+    );
+    const statement = await screen.findByRole("textbox", { name: "Statement" });
+    expect(statement.getAttribute("aria-required")).toBe("true");
+    expect((statement as HTMLTextAreaElement).required).toBe(true);
+    const contact = screen.getByRole("textbox", { name: "How to ask for an accommodation" });
+    expect((contact as HTMLInputElement).required).toBe(false);
+  });
 });

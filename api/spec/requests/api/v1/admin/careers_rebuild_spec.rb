@@ -153,10 +153,38 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
             params: { job_posting: { status: "closed" } }
       expect(response.parsed_body["job_posting"]).to include("status" => "closed", "applications_count" => 1)
 
-      empty = job!(guam)
+      empty = job!(guam, status: "draft")
       delete "/api/v1/admin/job_postings/#{empty.id}", headers: staff_headers(guam_hr)
       expect(response).to have_http_status(:ok)
       expect(JobPosting.exists?(empty.id)).to be(false)
+    end
+
+    # LC-16: a job that was on the website is a job advertisement, kept 12 months after it closes.
+    it "keeps a job that was posted publicly until 12 months after it closes, even with no applications" do
+      posted = job!(guam)
+      delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "job_recently_public")
+      expect(response.parsed_body["message"]).to include("12 months after it closes")
+
+      posted.update!(status: "closed")
+      expect(posted.reload.closed_at).to be_within(5.seconds).of(Time.current)
+      delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
+      expect(response.parsed_body).to include("code" => "job_recently_public")
+
+      # Moving it back to draft and clearing its publish date doesn't make it deletable.
+      patch "/api/v1/admin/job_postings/#{posted.id}", as: :json, headers: staff_headers(guam_hr),
+            params: { job_posting: { status: "draft", published_at: nil } }
+      expect(response).to have_http_status(:ok)
+      expect(posted.reload.published_at).to be_present
+      delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
+      expect(response.parsed_body).to include("code" => "job_recently_public")
+
+      posted.update!(status: "closed")
+      posted.update_columns(closed_at: 13.months.ago)
+      delete "/api/v1/admin/job_postings/#{posted.id}", headers: staff_headers(guam_hr)
+      expect(response).to have_http_status(:ok)
+      expect(JobPosting.exists?(posted.id)).to be(false)
     end
   end
 
@@ -556,7 +584,7 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
     end
 
     it "a job delete stopped by the applications foreign key is the same plain refusal" do
-      job = job!(guam)
+      job = job!(guam, status: "draft")
       allow_any_instance_of(JobPosting).to receive(:destroy!).and_raise(ActiveRecord::InvalidForeignKey, "fk_rails_f327a576fa")
       delete "/api/v1/admin/job_postings/#{job.id}", headers: staff_headers(guam_hr)
       expect(response).to have_http_status(:unprocessable_content)

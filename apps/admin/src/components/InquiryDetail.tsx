@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Mail, Phone, Printer, StickyNote, UserCheck } from "lucide-react";
+import { Mail, Phone, Printer, Scale, StickyNote, UserCheck } from "lucide-react";
 import { telHref } from "@ambros/contact-links";
 import type { AdminApiClient } from "../lib/api";
 import {
@@ -28,6 +28,7 @@ import {
   Select,
   StatusSlot,
   TextArea,
+  TextInput,
   buttonClasses,
   useUnsavedChangesWarning,
 } from "../ui";
@@ -44,6 +45,19 @@ function draftFrom(inquiry: AdminInquiry): Draft {
     assigneeId: inquiry.assigned_to_staff_user_id ? String(inquiry.assigned_to_staff_user_id) : "",
     outcome: inquiry.closing_outcome ?? (inquiry.status === "closed" ? "done" : ""),
   };
+}
+
+const DAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Pacific/Guam",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** "Mar 4, 2029" in Guam time. */
+function dayWords(iso: string): string {
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? iso : DAY.format(parsed);
 }
 
 export interface InquiryDetailProps {
@@ -91,6 +105,11 @@ export function InquiryDetail({
   const [printError, setPrintError] = useState<unknown>(null);
   const [handoff, setHandoff] = useState<AdminInquiryHandoff | null>(null);
   const [claiming, setClaiming] = useState(false);
+  const [holdReason, setHoldReason] = useState(inquiry.legal_hold_reason ?? "");
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdError, setHoldError] = useState<unknown>(null);
+  // LC-19: its details were removed after the retention period. Only a legal hold can change.
+  const cleared = Boolean(inquiry.anonymized_at);
 
   const reply = replyHref(inquiry);
   const call = telHref(inquiry.contact_phone);
@@ -103,7 +122,11 @@ export function InquiryDetail({
     draft.assigneeId !== stored.assigneeId ||
     (draft.status === "closed" && draft.outcome !== stored.outcome);
   useUnsavedChangesWarning(dirty || noteText.trim().length > 0);
-  const busy = saving || claiming;
+  // One change at a time: a hold, a save, a claim and a note each send back the whole inquiry, so
+  // an older answer arriving last could otherwise show a stale status. Each is disabled while any
+  // other is on its way.
+  const busy = saving || claiming || holdBusy || noteBusy;
+  const months = inquiry.retention_months ?? 24;
 
   // Remember unsaved choices and note text for this inquiry until they're saved.
   useEffect(() => {
@@ -255,6 +278,24 @@ export function InquiryDetail({
     }
   }
 
+  // LC-19: a legal hold keeps its details past the retention period. Saved straight away, with its reason.
+  async function setLegalHold(hold: boolean) {
+    setHoldBusy(true);
+    setHoldError(null);
+    try {
+      const { inquiry: updated } = await api.updateInquiry(id, {
+        legal_hold: hold,
+        legal_hold_reason: hold ? holdReason.trim() || null : null,
+      });
+      setHoldReason(updated.legal_hold_reason ?? "");
+      onUpdated(updated);
+    } catch (err) {
+      setHoldError(err);
+    } finally {
+      setHoldBusy(false);
+    }
+  }
+
   async function print() {
     setPrintBusy(true);
     setPrintError(null);
@@ -289,66 +330,78 @@ export function InquiryDetail({
         <h3 id={`inquiry-contact-${id}`} className="text-base font-bold text-neutral-950">
           Contact
         </h3>
-        <div className="space-y-1 text-[15px] text-neutral-900">
-          <p className="font-semibold break-words">{inquiry.contact_name}</p>
-          {inquiry.organization_name && <p className="break-words">{inquiry.organization_name}</p>}
-          <p className="break-all text-neutral-700">{inquiry.contact_email}</p>
-          {inquiry.contact_phone && (
-            <p className="tabular-nums text-neutral-700">{inquiry.contact_phone}</p>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {reply && (
-            <a
-              href={reply}
-              data-testid={`inquiry-email-${id}`}
-              className={buttonClasses({ variant: "primary", fullWidthOnMobile: true })}
-            >
-              <Mail className="h-4 w-4" aria-hidden="true" />
-              Reply by email
-            </a>
-          )}
-          {call && (
-            <a
-              href={call}
-              data-testid={`inquiry-call-${id}`}
-              className={buttonClasses({ fullWidthOnMobile: true })}
-            >
-              <Phone className="h-4 w-4" aria-hidden="true" />
-              Call
-            </a>
-          )}
-          <Button
-            icon={<Printer className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => void print()}
-            loading={printBusy}
-            loadingLabel="Getting it ready…"
-            fullWidthOnMobile
-            data-testid={`inquiry-print-${id}`}
-          >
-            Print for a sales rep
-          </Button>
-        </div>
-        <ApiErrorMessage error={printError} fallback="That didn't print. Try again." />
+        {cleared ? (
+          <InlineStatus tone="info" data-testid={`inquiry-cleared-${id}`}>
+            We removed this inquiry's contact details, message and notes on{" "}
+            {dayWords(inquiry.anonymized_at ?? "")}, {months} months after it was closed. Its
+            reference, kind, island and how it ended are kept.
+          </InlineStatus>
+        ) : (
+          <>
+            <div className="space-y-1 text-[15px] text-neutral-900">
+              <p className="font-semibold break-words">{inquiry.contact_name}</p>
+              {inquiry.organization_name && (
+                <p className="break-words">{inquiry.organization_name}</p>
+              )}
+              <p className="break-all text-neutral-700">{inquiry.contact_email}</p>
+              {inquiry.contact_phone && (
+                <p className="tabular-nums text-neutral-700">{inquiry.contact_phone}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {reply && (
+                <a
+                  href={reply}
+                  data-testid={`inquiry-email-${id}`}
+                  className={buttonClasses({ variant: "primary", fullWidthOnMobile: true })}
+                >
+                  <Mail className="h-4 w-4" aria-hidden="true" />
+                  Reply by email
+                </a>
+              )}
+              {call && (
+                <a
+                  href={call}
+                  data-testid={`inquiry-call-${id}`}
+                  className={buttonClasses({ fullWidthOnMobile: true })}
+                >
+                  <Phone className="h-4 w-4" aria-hidden="true" />
+                  Call
+                </a>
+              )}
+              <Button
+                icon={<Printer className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => void print()}
+                loading={printBusy}
+                loadingLabel="Getting it ready…"
+                fullWidthOnMobile
+                data-testid={`inquiry-print-${id}`}
+              >
+                Print for a sales rep
+              </Button>
+            </div>
+            <ApiErrorMessage error={printError} fallback="That didn't print. Try again." />
 
-        {details.length > 0 && (
-          <dl className="grid grid-cols-1 gap-3 border-t border-hairline pt-3 text-[15px] sm:grid-cols-2">
-            {details.map(([key, val]) => (
-              <div key={key}>
-                <dt className="text-sm text-neutral-600">{detailLabel(key)}</dt>
-                <dd className="font-medium break-words text-neutral-900">
-                  {detailValue(key, val)}
-                </dd>
-              </div>
-            ))}
-          </dl>
+            {details.length > 0 && (
+              <dl className="grid grid-cols-1 gap-3 border-t border-hairline pt-3 text-[15px] sm:grid-cols-2">
+                {details.map(([key, val]) => (
+                  <div key={key}>
+                    <dt className="text-sm text-neutral-600">{detailLabel(key)}</dt>
+                    <dd className="font-medium break-words text-neutral-900">
+                      {detailValue(key, val)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <div className="space-y-1 border-t border-hairline pt-3">
+              <p className="text-sm text-neutral-600">Their message</p>
+              <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-neutral-900">
+                {inquiry.message}
+              </p>
+            </div>
+          </>
         )}
-        <div className="space-y-1 border-t border-hairline pt-3">
-          <p className="text-sm text-neutral-600">Their message</p>
-          <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-neutral-900">
-            {inquiry.message}
-          </p>
-        </div>
       </section>
 
       {/* Who has it and where it stands */}
@@ -358,7 +411,7 @@ export function InquiryDetail({
         className="rounded-lg border border-hairline bg-white p-4"
       >
         <fieldset
-          disabled={!canManage || busy}
+          disabled={!canManage || busy || cleared}
           data-testid={`inquiry-triage-fields-${id}`}
           className="m-0 min-w-0 space-y-4 border-0 p-0"
         >
@@ -391,7 +444,7 @@ export function InquiryDetail({
                   onClick={() => void claim()}
                   loading={claiming}
                   loadingLabel="Saving…"
-                  disabled={saving}
+                  disabled={busy}
                   data-testid={`inquiry-take-${id}`}
                 >
                   Give it to me
@@ -450,7 +503,7 @@ export function InquiryDetail({
               </p>
             )}
           </StatusSlot>
-          {canManage && (
+          {canManage && !cleared && (
             <Button
               type="submit"
               variant="primary"
@@ -465,6 +518,66 @@ export function InquiryDetail({
           )}
         </fieldset>
       </form>
+
+      {/* How long its details are kept, and the legal hold that keeps them longer (LC-19). */}
+      <section
+        aria-labelledby={`inquiry-keeping-${id}`}
+        className="space-y-3 rounded-lg border border-hairline bg-white p-4"
+      >
+        <h3 id={`inquiry-keeping-${id}`} className="text-base font-bold text-neutral-950">
+          Keeping its details
+        </h3>
+        <p className="text-[15px] text-neutral-800" data-testid={`inquiry-retention-${id}`}>
+          {cleared
+            ? `Its details are already removed.${
+                inquiry.legal_hold
+                  ? ` A legal hold has been on what's left of the record since ${dayWords(
+                      inquiry.legal_hold_at ?? "",
+                    )}${inquiry.legal_hold_reason ? ` (${inquiry.legal_hold_reason})` : ""}.`
+                  : ""
+              }`
+            : inquiry.legal_hold
+              ? `On legal hold since ${dayWords(inquiry.legal_hold_at ?? "")}${
+                  inquiry.legal_hold_reason ? ` (${inquiry.legal_hold_reason})` : ""
+                }. Its details stay until the hold is released.`
+              : inquiry.details_removed_after
+                ? `Its contact details, message and notes will be removed on ${dayWords(
+                    inquiry.details_removed_after,
+                  )}, ${months} months after it was closed.`
+                : `We keep its contact details, message and notes until ${months} months after it's closed or marked as spam.`}
+        </p>
+        {canManage && (
+          <div className="space-y-3">
+            {!inquiry.legal_hold && (
+              <Field
+                label="Reason for a legal hold"
+                help="Use a hold for a lawyer's letter, a lawsuit, a government records request or a threat of legal action."
+                id={`inquiry-hold-reason-${id}`}
+              >
+                <TextInput
+                  value={holdReason}
+                  maxLength={500}
+                  onChange={(e) => setHoldReason(e.target.value)}
+                />
+              </Field>
+            )}
+            <ApiErrorMessage error={holdError} fallback="That didn't save. Try again." />
+            <Button
+              icon={<Scale className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => void setLegalHold(!inquiry.legal_hold)}
+              loading={holdBusy}
+              loadingLabel="Saving…"
+              disabled={
+                (!inquiry.legal_hold && !holdReason.trim()) || saving || claiming || noteBusy
+              }
+              fullWidthOnMobile
+              data-testid={`inquiry-hold-btn-${id}`}
+            >
+              {inquiry.legal_hold ? "Release the legal hold" : "Put on legal hold"}
+            </Button>
+          </div>
+        )}
+      </section>
 
       {/* Notes: a timeline, newest at the bottom. Nobody's note is ever replaced. */}
       <section
@@ -496,7 +609,7 @@ export function InquiryDetail({
             ))}
           </ol>
         )}
-        {canManage && (
+        {canManage && !cleared && (
           <form onSubmit={(event) => void addNote(event)} className="space-y-3">
             <Field label="Add a note" id={`inquiry-note-input-${id}`}>
               <TextArea
@@ -523,7 +636,7 @@ export function InquiryDetail({
               icon={<StickyNote className="h-4 w-4" aria-hidden="true" />}
               loading={noteBusy}
               loadingLabel="Adding…"
-              disabled={!noteText.trim()}
+              disabled={!noteText.trim() || saving || claiming || holdBusy}
               fullWidthOnMobile
               data-testid={`inquiry-add-note-${id}`}
             >

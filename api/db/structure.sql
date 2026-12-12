@@ -519,6 +519,11 @@ BEGIN
     RETURN OLD;
   END IF;
 
+IF TG_OP = 'DELETE' AND current_setting('ambros.inquiry_retention', true) = 'on'
+   AND EXISTS (SELECT 1 FROM public.inquiries WHERE id = OLD.inquiry_id AND anonymized_at IS NOT NULL) THEN
+  RETURN OLD;
+END IF;
+
   SELECT platform_environment INTO marker_env FROM public.platform_runtime_markers LIMIT 1;
   IF current_setting('ambros.inquiry_notes_purge', true) = 'on'
      AND marker_env IN ('preview', 'development', 'test') THEN
@@ -1636,11 +1641,11 @@ CREATE TABLE public.inquiries (
     kind character varying NOT NULL,
     assigned_team character varying NOT NULL,
     branch_id bigint NOT NULL,
-    contact_name text NOT NULL,
-    contact_email text NOT NULL,
+    contact_name text,
+    contact_email text,
     contact_phone text,
     organization_name text,
-    message text NOT NULL,
+    message text,
     details_json text,
     attested_21_plus boolean DEFAULT false NOT NULL,
     is_individual_team_request boolean DEFAULT false NOT NULL,
@@ -1652,7 +1657,12 @@ CREATE TABLE public.inquiries (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     closing_outcome character varying,
+    closed_at timestamp(6) without time zone,
+    legal_hold_at timestamp(6) without time zone,
+    legal_hold_reason text,
+    anonymized_at timestamp(6) without time zone,
     CONSTRAINT inquiries_bulk_event_requires_21_plus CHECK ((((kind)::text <> 'bulk_event'::text) OR (attested_21_plus = true))),
+    CONSTRAINT inquiries_details_present_until_anonymized CHECK (((anonymized_at IS NOT NULL) OR ((contact_name IS NOT NULL) AND (contact_email IS NOT NULL) AND (message IS NOT NULL)))),
     CONSTRAINT inquiries_closing_outcome CHECK (((closing_outcome IS NULL) OR ((closing_outcome)::text = ANY ((ARRAY['done'::character varying, 'approved'::character varying, 'declined'::character varying, 'referred'::character varying])::text[])))),
     CONSTRAINT inquiries_valid_assigned_team CHECK (((assigned_team)::text = ANY ((ARRAY['sales_accounts'::character varying, 'events_orders'::character varying, 'marketing_community'::character varying, 'brand_partnerships'::character varying, 'island_desk'::character varying])::text[]))),
     CONSTRAINT inquiries_valid_kind CHECK (((kind)::text = ANY ((ARRAY['new_account'::character varying, 'bulk_event'::character varying, 'sponsorship'::character varying, 'brand_partner'::character varying, 'general'::character varying])::text[]))),
@@ -1782,7 +1792,10 @@ CREATE TABLE public.job_applications (
     updated_at timestamp(6) without time zone NOT NULL,
     source character varying DEFAULT 'online'::character varying NOT NULL,
     entered_by_staff_user_id bigint,
+    decided_at timestamp(6) without time zone,
+    closed_reason character varying,
     CONSTRAINT job_applications_consent_required CHECK ((consent_attested = true)),
+    CONSTRAINT job_applications_valid_closed_reason CHECK (((closed_reason IS NULL) OR ((closed_reason)::text = ANY ((ARRAY['hired'::character varying, 'not_selected'::character varying, 'withdrew'::character varying])::text[])))),
     CONSTRAINT job_applications_valid_source CHECK (((source)::text = ANY ((ARRAY['online'::character varying, 'paper'::character varying])::text[]))),
     CONSTRAINT job_applications_valid_status CHECK (((status)::text = ANY ((ARRAY['new'::character varying, 'reviewing'::character varying, 'interview'::character varying, 'closed'::character varying])::text[])))
 );
@@ -1833,6 +1846,7 @@ CREATE TABLE public.job_postings (
     is_sample boolean DEFAULT false NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    closed_at timestamp(6) without time zone,
     CONSTRAINT job_postings_non_negative_sort_order CHECK ((sort_order >= 0)),
     CONSTRAINT job_postings_valid_employment_type CHECK (((employment_type)::text = ANY ((ARRAY['full_time'::character varying, 'part_time'::character varying, 'seasonal'::character varying, 'temporary'::character varying])::text[]))),
     CONSTRAINT job_postings_valid_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'open'::character varying, 'closed'::character varying])::text[])))
@@ -3024,6 +3038,8 @@ CREATE TABLE public.site_settings (
     current_privacy_updated_at timestamp(6) without time zone,
     current_official_rules_updated_at timestamp(6) without time zone,
     rewards_daily_points_cap integer,
+    eeo_statement text,
+    accommodation_contact character varying,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
@@ -5305,6 +5321,13 @@ CREATE INDEX index_history_milestones_on_media_id ON public.history_milestones U
 --
 
 CREATE INDEX index_history_milestones_on_photo_media_id ON public.history_milestones USING btree (photo_media_id);
+
+
+--
+-- Name: index_inquiries_due_for_retention; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_inquiries_due_for_retention ON public.inquiries USING btree (closed_at) WHERE ((anonymized_at IS NULL) AND (legal_hold_at IS NULL));
 
 
 --
@@ -7669,6 +7692,9 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261212390200'),
+('20261212390100'),
+('20261212390000'),
 ('20261212370000'),
 ('20261212360000'),
 ('20261212350000'),
