@@ -24,6 +24,7 @@ RSpec.configure do |config|
     ClerkStaffJwtVerifier.reset_cache!
     TurnstileVerifier.custom_verifier = nil
     ConsumerOtpDelivery.sandbox_sender = nil
+    ConsumerOtpDelivery.email_sender = nil
     ConsumerOtpDelivery.sms_adapter = nil
     StaffAlertEmail.custom_sender = nil
     CareersRetentionPurgeJob.attachment_cleanup_hook = nil

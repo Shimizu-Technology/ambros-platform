@@ -1038,14 +1038,16 @@ CREATE TABLE public.consumer_accounts (
     email_verified_at timestamp(6) without time zone,
     sms_consent_version character varying,
     email_consent_version character varying,
-    CONSTRAINT consumer_accounts_active_requires_verified_phone CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL))),
+    email_digest character varying,
+    CONSTRAINT consumer_accounts_active_requires_verified_contact CHECK ((((status)::text <> 'active'::text) OR (phone_verified_at IS NOT NULL) OR (email_verified_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_closed_is_anonymized CHECK ((((status)::text <> 'closed'::text) OR ((phone_e164 IS NULL) AND (email IS NULL) AND (closed_at IS NOT NULL) AND (anonymized_at IS NOT NULL) AND (sms_marketing_opt_in = false) AND (email_marketing_opt_in = false)))),
+    CONSTRAINT consumer_accounts_email_digest_matches_email CHECK (((email IS NULL) = (email_digest IS NULL))),
     CONSTRAINT consumer_accounts_email_opt_in_requires_consent_at CHECK (((email_marketing_opt_in = false) OR (email_consent_at IS NOT NULL))),
-    CONSTRAINT consumer_accounts_open_requires_phone CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL))),
+    CONSTRAINT consumer_accounts_open_requires_contact CHECK ((((status)::text = 'closed'::text) OR (phone_e164 IS NOT NULL) OR (email IS NOT NULL))),
     CONSTRAINT consumer_accounts_sms_opt_in_requires_consent_at CHECK (((sms_marketing_opt_in = false) OR (sms_consent_at IS NOT NULL))),
     CONSTRAINT consumer_accounts_suspension_shape CHECK (
 CASE
-    WHEN ((status)::text = 'suspended'::text) THEN ((suspended_at IS NOT NULL) AND (phone_verified_at IS NOT NULL) AND (suspended_reason IS NOT NULL) AND ((char_length(btrim(suspended_reason)) >= 1) AND (char_length(btrim(suspended_reason)) <= 300)))
+    WHEN ((status)::text = 'suspended'::text) THEN ((suspended_at IS NOT NULL) AND ((phone_verified_at IS NOT NULL) OR (email_verified_at IS NOT NULL)) AND (suspended_reason IS NOT NULL) AND ((char_length(btrim(suspended_reason)) >= 1) AND (char_length(btrim(suspended_reason)) <= 300)))
     ELSE ((suspended_at IS NULL) AND (suspended_reason IS NULL) AND (suspended_by_staff_user_id IS NULL))
 END),
     CONSTRAINT consumer_accounts_valid_age_verification_method CHECK (((age_verification_method)::text = 'self_attested_dob'::text)),
@@ -1073,13 +1075,49 @@ ALTER SEQUENCE public.consumer_accounts_id_seq OWNED BY public.consumer_accounts
 
 
 --
+-- Name: consumer_email_guards; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.consumer_email_guards (
+    id bigint NOT NULL,
+    email_digest character varying NOT NULL,
+    otp_request_times timestamp(6) without time zone[] DEFAULT '{}'::timestamp without time zone[] NOT NULL,
+    failed_attempt_times timestamp(6) without time zone[] DEFAULT '{}'::timestamp without time zone[] NOT NULL,
+    locked_until timestamp(6) without time zone,
+    last_verified_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT consumer_email_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 10) AND (cardinality(failed_attempt_times) <= 5)))
+);
+
+
+--
+-- Name: consumer_email_guards_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.consumer_email_guards_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: consumer_email_guards_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.consumer_email_guards_id_seq OWNED BY public.consumer_email_guards.id;
+
+
+--
 -- Name: consumer_otp_challenges; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.consumer_otp_challenges (
     id bigint NOT NULL,
     consumer_account_id bigint NOT NULL,
-    phone_e164 text NOT NULL,
+    phone_e164 text,
     purpose character varying NOT NULL,
     delivery_mode character varying NOT NULL,
     code_hash character varying NOT NULL,
@@ -1091,9 +1129,12 @@ CREATE TABLE public.consumer_otp_challenges (
     requested_ip_hash character varying,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
+    channel character varying DEFAULT 'phone'::character varying NOT NULL,
+    email_digest character varying,
     CONSTRAINT consumer_otp_challenges_attempts_range CHECK (((attempts >= 0) AND (attempts <= 5))),
+    CONSTRAINT consumer_otp_challenges_channel_contact CHECK (((((channel)::text = 'phone'::text) AND (phone_e164 IS NOT NULL) AND (email_digest IS NULL) AND ((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying])::text[]))) OR (((channel)::text = 'email'::text) AND (phone_e164 IS NULL) AND (email_digest IS NOT NULL) AND ((delivery_mode)::text = 'email'::text)))),
     CONSTRAINT consumer_otp_challenges_failed_delivery_is_unusable CHECK (((delivery_failed_at IS NULL) OR ((consumed_at IS NOT NULL) AND (verified_at IS NULL)))),
-    CONSTRAINT consumer_otp_challenges_valid_delivery_mode CHECK (((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying])::text[]))),
+    CONSTRAINT consumer_otp_challenges_valid_delivery_mode CHECK (((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying, 'email'::character varying])::text[]))),
     CONSTRAINT consumer_otp_challenges_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['signup'::character varying, 'sign_in'::character varying])::text[]))),
     CONSTRAINT consumer_otp_challenges_verified_is_consumed CHECK (((verified_at IS NULL) OR (consumed_at IS NOT NULL)))
 );
@@ -3695,6 +3736,13 @@ ALTER TABLE ONLY public.consumer_accounts ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: consumer_email_guards id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_email_guards ALTER COLUMN id SET DEFAULT nextval('public.consumer_email_guards_id_seq'::regclass);
+
+
+--
 -- Name: consumer_otp_challenges id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4199,6 +4247,14 @@ ALTER TABLE ONLY public.consent_events
 
 ALTER TABLE ONLY public.consumer_accounts
     ADD CONSTRAINT consumer_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: consumer_email_guards consumer_email_guards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.consumer_email_guards
+    ADD CONSTRAINT consumer_email_guards_pkey PRIMARY KEY (id);
 
 
 --
@@ -4944,6 +5000,20 @@ CREATE INDEX index_consent_events_on_contact ON public.consent_events USING btre
 
 
 --
+-- Name: index_consumer_accounts_on_email_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_consumer_accounts_on_email_digest ON public.consumer_accounts USING btree (email_digest) WHERE (email_digest IS NOT NULL);
+
+
+--
+-- Name: index_consumer_accounts_on_email_only_sign_in; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_accounts_on_email_only_sign_in ON public.consumer_accounts USING btree (email_digest) WHERE ((phone_e164 IS NULL) AND ((status)::text <> 'closed'::text));
+
+
+--
 -- Name: index_consumer_accounts_on_phone_e164; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4969,6 +5039,13 @@ CREATE INDEX index_consumer_accounts_on_status_and_created_at ON public.consumer
 --
 
 CREATE INDEX index_consumer_accounts_on_suspended_by_staff_user_id ON public.consumer_accounts USING btree (suspended_by_staff_user_id) WHERE (suspended_by_staff_user_id IS NOT NULL);
+
+
+--
+-- Name: index_consumer_email_guards_on_email_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_consumer_email_guards_on_email_digest ON public.consumer_email_guards USING btree (email_digest);
 
 
 --
@@ -7593,6 +7670,7 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261212370000'),
+('20261212360000'),
 ('20261212350000'),
 ('20261211320100'),
 ('20261211320000'),

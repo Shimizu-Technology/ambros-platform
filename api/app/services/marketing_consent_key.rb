@@ -4,8 +4,9 @@ require "openssl"
 #
 # consent_events are keyed by an HMAC of the phone or email, and unsubscribe links are encrypted,
 # both under subkeys of this secret, never SECRET_KEY_BASE: rotating that would otherwise
-# un-suppress every opted-out contact and break every unsubscribe link already sent. Treat this
-# key as permanent. PlatformMode.verify! refuses to boot preview or production without a real one.
+# un-suppress every opted-out contact and break every unsubscribe link already sent. The Rewards
+# email sign-in digest (ConsumerEmail.digest) lives here for the same reason: rotating
+# SECRET_KEY_BASE must not lock email members out. Treat this key as permanent. PlatformMode.verify! refuses to boot preview or production without a real one.
 module MarketingConsentKey
   class ConfigurationError < StandardError; end
 
@@ -18,7 +19,9 @@ module MarketingConsentKey
     contact_hmac: "ambros-platform/marketing-consent/contact-hmac/v1",
     unsubscribe_token: "ambros-platform/marketing-consent/unsubscribe-token/v1",
     # Slice N3: the "Confirm your email" link (EmailConfirmation).
-    email_confirmation: "ambros-platform/marketing-consent/email-confirmation/v1"
+    email_confirmation: "ambros-platform/marketing-consent/email-confirmation/v1",
+    # Rewards email sign-in: consumer_accounts.email_digest, the email guard key and lock key.
+    email_sign_in_digest: "ambros-platform/consumer-email-sign-in-digest/v1"
   }.freeze
 
   module_function

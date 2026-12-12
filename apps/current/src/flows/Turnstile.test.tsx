@@ -132,7 +132,7 @@ describe("Turnstile in Join and Sign in", () => {
     await solve(last(), "tok-1");
     fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
     await screen.findByTestId("join-otp");
-    expect(api.requestCode).toHaveBeenCalledWith("+16710000000", "tok-1");
+    expect(api.requestCode).toHaveBeenCalledWith({ phone: "+16710000000" }, "tok-1");
     // The widget is removed when the Sign in step unmounts (an effect cleanup), which can land a
     // moment after the code step appears: wait for it rather than checking at once (CI flake).
     await waitFor(() => expect(removed).toContain("w2"));
@@ -148,7 +148,7 @@ describe("Turnstile in Join and Sign in", () => {
     expect(send).toHaveProperty("disabled", false);
     fireEvent.click(send);
     await screen.findByTestId("join-otp");
-    expect(api.requestCode).toHaveBeenLastCalledWith("+16710000000", "tok-2");
+    expect(api.requestCode).toHaveBeenLastCalledWith({ phone: "+16710000000" }, "tok-2");
 
     // Change: the same, with a fourth widget.
     fireEvent.click(screen.getByRole("button", { name: "Change" }));

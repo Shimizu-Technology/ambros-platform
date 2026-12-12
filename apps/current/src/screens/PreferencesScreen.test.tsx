@@ -261,3 +261,31 @@ describe("Preferences (slice N2)", () => {
     expect(screen.queryByText(/Signed in as/)).toBeNull();
   });
 });
+
+describe("Preferences for a member who signs in by email", () => {
+  const EMAIL_MEMBER: ConsumerSummary = {
+    ...MEMBER,
+    phone_masked: null,
+    email: "member@example.test",
+    email_verified: true,
+  };
+
+  it("shows the sign-in address without a way to change it, and keeps texts off", async () => {
+    const api = fakeApi({ me: vi.fn(async () => EMAIL_MEMBER) });
+    renderPrefs(api, { status: "member", kind: "live", account: EMAIL_MEMBER });
+
+    expect((await screen.findByTestId("prefs-email-signin")).textContent).toBe(
+      "You sign in with member@example.test. To change it, contact Current Guam.",
+    );
+    expect(screen.queryByTestId("prefs-email-form")).toBeNull();
+    const sms = screen.getByTestId("prefs-sms");
+    expect(within(sms).getByRole("switch", { name: "Marketing texts" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(sms.textContent).toContain("Texts need a mobile number on your account.");
+    expect(screen.getByTestId("site-footer").textContent).toContain(
+      "Signed in as member@example.test",
+    );
+  });
+});

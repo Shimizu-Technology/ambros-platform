@@ -17,6 +17,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     post path, params: payload.to_json, headers: json_headers(headers)
   end
 
+  # A new code during Join is a new Join submission (/otp sends nothing to a signup that hasn't
+  # entered its code; Neon r3 B-1).
+  def resend_signup(target_phone = phone)
+    post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: target_phone)
+  end
+
   def request_code(target_phone = phone)
     post_json "/api/v1/rewards/otp", { phone: target_phone }
   end
@@ -297,12 +303,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       verify(code)
       expect(response).to have_http_status(:too_many_requests)
 
-      request_code
+      resend_signup
       expect(response).to have_http_status(:too_many_requests)
       expect(ConsumerAccount.sole.status).to eq("pending_verification")
 
       travel 16.minutes do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:accepted)
         verify(response.parsed_body["sandbox_otp"])
         expect(response).to have_http_status(:ok)
@@ -312,7 +318,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "only the newest code works after a resend" do
       post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
       first = response.parsed_body["sandbox_otp"]
-      request_code
+      resend_signup
       second = response.parsed_body["sandbox_otp"]
 
       verify(first) unless first == second
@@ -352,11 +358,11 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     it "allows at most 3 codes per number per 15 minutes" do
       post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
       2.times do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:accepted)
       end
 
-      request_code
+      resend_signup
       expect(response).to have_http_status(:too_many_requests)
       expect(response.parsed_body).to include("error" => "rate_limited", "code" => "otp_rate_limited")
       expect(ConsumerOtpChallenge.count).to eq(3)
@@ -739,7 +745,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
       # The miss window (from 00:00) has ended, but the lockout runs until 29:55.
       travel_to(t0 + 15.minutes) do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:too_many_requests)
         expect(response.parsed_body["code"]).to eq("otp_locked")
         verify(code)
@@ -747,12 +753,12 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       end
 
       travel_to(t0 + 29.minutes + 54.seconds) do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:too_many_requests)
       end
 
       travel_to(t0 + 29.minutes + 56.seconds) do
-        request_code
+        resend_signup
         expect(response).to have_http_status(:accepted)
         verify(response.parsed_body["sandbox_otp"])
         expect(response).to have_http_status(:ok)
@@ -766,7 +772,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
       expect(response).to have_http_status(:too_many_requests)
 
       travel 16.minutes do
-        request_code
+        resend_signup
         fresh = response.parsed_body["sandbox_otp"]
         4.times do
           verify(wrong_code_for(fresh))
@@ -795,7 +801,7 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
     it "keeps verified_at separate from consumed_at (a superseded code is consumed, never verified)" do
       post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
-      request_code
+      resend_signup
 
       first, second = ConsumerOtpChallenge.order(:id).to_a
       expect(first.consumed_at).to be_present

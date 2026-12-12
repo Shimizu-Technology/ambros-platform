@@ -61,15 +61,13 @@ class PreviewPiiPurgeJob < ApplicationJob
       # Rewards consumers, in ConsumerAuthLock order. First claim the account rows (FOR UPDATE, id
       # order): a request already holding one finishes first, and none can add a challenge to a
       # claimed account afterwards, so the counts below are exact and an overlapping purge run
-      # waits instead of double-counting. Then per-number guards, then challenges (counted as they
+      # waits instead of double-counting. Then per-number and per-address guards, then challenges (counted as they
       # are deleted), then the claimed accounts (sessions and refresh tokens cascade).
       old_accounts = purge_all_flag ? ConsumerAccount.all : ConsumerAccount.where("created_at < ?", effective_cutoff)
       claimed_account_ids = old_accounts.order(:id).lock("FOR UPDATE").pluck(:id)
 
-      if purge_all_flag
-        ConsumerPhoneGuard.delete_all
-      else
-        ConsumerPhoneGuard.where("updated_at < ?", effective_cutoff).delete_all
+      [ ConsumerPhoneGuard, ConsumerEmailGuard ].each do |guard|
+        purge_all_flag ? guard.delete_all : guard.where("updated_at < ?", effective_cutoff).delete_all
       end
 
       old_challenges = purge_all_flag ? ConsumerOtpChallenge.all : ConsumerOtpChallenge.where("created_at < ?", effective_cutoff)

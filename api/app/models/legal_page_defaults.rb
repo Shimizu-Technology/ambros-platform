@@ -60,15 +60,15 @@ module LegalPageDefaults
   CURRENT_PRIVACY = <<~MARKDOWN.strip.freeze
     # What we collect
 
-    Your mobile number, an optional email for receipts, the date and method of your age check, your points and your pickups. We never store your date of birth, birth year or age.
+    The mobile number or email address you sign in with, an optional email for receipts and messages, the date and method of your age check, your points and your pickups. We never store your date of birth, birth year or age.
 
     # Browsing
 
     Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, this browser tab keeps a sign-in token until you close it or sign out.
 
-    # Texts
+    # Sign-in codes, texts and emails
 
-    We text a one-time code to sign you in. Marketing texts are separate and only sent if you opt in; reply STOP to cancel at any time.
+    We text or email a one-time code to sign you in, to the number or address you choose. A sign-in code is never marketing, and confirming your email doesn’t sign you up for emails. Marketing texts and emails are separate and only sent if you opt in; reply STOP to cancel texts, or use the unsubscribe link in any marketing email.
 
     # Under 21
 

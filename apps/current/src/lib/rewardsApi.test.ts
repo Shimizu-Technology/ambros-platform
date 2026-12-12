@@ -27,9 +27,38 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const signup = { birthDate: "1990-01-15", phone: "+16710000000", attested: true, smsOptIn: false };
+const signup = {
+  birthDate: "1990-01-15",
+  contact: { phone: "+16710000000" },
+  attested: true,
+  smsOptIn: false,
+};
 
 describe("Rewards API client", () => {
+  it("joins and signs in by email: the address in place of the phone, and no optional email", async () => {
+    const fetchImpl = reply(202, {
+      status: "otp_sent",
+      message: "",
+      preview_mode: true,
+      expires_in_seconds: 600,
+    });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await api.signup({
+      ...signup,
+      contact: { email: "member@example.test" },
+      email: "ignored@example.test",
+      emailOptIn: true,
+      emailConsentVersion: "v1",
+    });
+    await api.requestCode({ email: "member@example.test" }, "tok");
+    const bodies = fetchImpl.mock.calls.map((c) =>
+      JSON.parse(String((c as unknown as [string, RequestInit])[1].body)),
+    );
+    expect(bodies[0]).toMatchObject({ email: "member@example.test", email_marketing_opt_in: true });
+    expect(bodies[0]).not.toHaveProperty("phone");
+    expect(bodies[1]).toEqual({ email: "member@example.test", turnstile_token: "tok" });
+  });
+
   it("posts the signup shape the API permits", async () => {
     const fetchImpl = reply(202, {
       status: "otp_sent",
@@ -106,7 +135,7 @@ describe("Rewards API client", () => {
       BASE,
       reply(200, { session, consumer, age_verified: true }) as unknown as typeof fetch,
     );
-    const account = await api.verify("+16710000000", "123456");
+    const account = await api.verify({ phone: "+16710000000" }, "123456");
     expect(account.public_reference).toBe("cg_1");
     expect(tokenStore.access).toBe("acc-1");
     expect(sessionStorage.getItem("cg_rewards_refresh_v1")).toBe("cgr_1");

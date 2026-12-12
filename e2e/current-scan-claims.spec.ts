@@ -307,10 +307,7 @@ test.describe("signed-out visitor", () => {
     await page.getByLabel("Year, 4 digits").fill("1990");
     await page.getByText("I’m 21 or older and live in Guam.").click();
     await page.getByRole("button", { name: "Text me a code" }).click();
-    await page
-      .getByTestId("sandbox-otp-banner")
-      .getByRole("button", { name: "Fill it in" })
-      .click();
+    await page.getByLabel("6-digit code").fill("246810");
     await page.getByRole("button", { name: "Verify" }).click();
 
     // No extra tap: the claim fires as soon as the member is in.

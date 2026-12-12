@@ -2,10 +2,13 @@
 #
 # Any of these, in one request, under the member's lock:
 #   email                     a new address (or "" to remove it). Saved unconfirmed (email_verified_at
-#                             cleared), and a "Confirm your email" link goes to it (slice N3).
+#                             cleared), and a "Confirm your email" link goes to it (slice N3). A
+#                             member with no phone signs in with their address, so theirs can't be
+#                             changed or removed here (email_is_sign_in).
 #   email_marketing_opt_in    true needs email_consent_text_version and an address on file.
 #   sms_marketing_opt_in      true needs sms_consent_text_version: the app showed the full §6.4 words
-#                             with the masked number and the member tapped "Yes, text me".
+#                             with the masked number and the member tapped "Yes, text me". And a
+#                             number: an email-only member gets phone_required.
 # Turning either off needs nothing and takes effect at once, and is applied before anything else in
 # the request. Moving to a new address while emails stay on opts the old address out and the new
 # one in (so the request needs the email words too); removing the address turns emails off.
@@ -49,6 +52,8 @@ module ConsumerPreferences
 
     email = normalized_email(params[:email])
     return if email == account.email
+    # An email-only member signs in with this address: losing it would lock them out.
+    raise ConsumerAuthError.new(:email_is_sign_in) if account.email_only?
 
     old = account.email
     emails_on = account.email_marketing_opt_in
@@ -82,6 +87,8 @@ module ConsumerPreferences
 
       text = ConsentWording.text!("email", version)
     else
+      raise ConsumerAuthError.new(:phone_required) if account.phone_e164.blank?
+
       text = ConsentWording.text!("sms_app", version, phone_masked: account.masked_phone)
     end
     ConsentRecorder.opt_in!(account: account, channel: channel, source: "preferences", version: version,
@@ -90,11 +97,7 @@ module ConsumerPreferences
 
   def normalized_email(raw)
     return nil if raw.nil? || (raw.is_a?(String) && raw.strip.empty?)
-    raise ConsumerAuthError.new(:invalid_email) unless raw.is_a?(String)
 
-    email = raw.strip.downcase
-    raise ConsumerAuthError.new(:invalid_email) unless email.length <= 254 && ConsumerAccount::EMAIL_FORMAT.match?(email)
-
-    email
+    ConsumerEmail.normalize(raw) || raise(ConsumerAuthError.new(:invalid_email))
   end
 end

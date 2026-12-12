@@ -14,6 +14,15 @@ class ConsumerAuthError < StandardError
                             "Confirm the eligibility and Guam residency statements to join." ],
     invalid_email: [ :unprocessable_content, "validation_failed",
                      "Enter a valid email address or leave it blank." ],
+    # Email sign-in: the address is the sign-in, so it can't be left blank.
+    invalid_sign_in_email: [ :unprocessable_content, "invalid_sign_in_email",
+                             "Enter a valid email address." ],
+    sandbox_email_not_allowed: [ :unprocessable_content, "sandbox_email_not_allowed",
+                                 "This preview only sends codes to approved email addresses." ],
+    phone_required: [ :unprocessable_content, "phone_required",
+                      "Texts need a mobile number. Join with your number to get them." ],
+    email_is_sign_in: [ :unprocessable_content, "email_is_sign_in",
+                        "You sign in with this email, so it can’t be changed or removed here. Contact Current Guam to change it." ],
     # Slice N2: marketing consent needs the wording the member saw, and an address for email.
     consent_text_outdated: [ :unprocessable_content, "consent_text_outdated",
                              "This page is out of date. Refresh it and try again." ],

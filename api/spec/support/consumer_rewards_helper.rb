@@ -36,6 +36,24 @@ module ConsumerRewardsHelper
     end
   end
 
+  def email_outbox
+    @email_outbox ||= []
+  end
+
+  # Email sign-in codes (ConsumerOtpDelivery.email_sender) land here instead of Resend.
+  def capture_email_codes!
+    outbox = email_outbox
+    ConsumerOtpDelivery.email_sender = lambda do |envelope|
+      outbox << envelope
+      { delivered: true, status: "delivered" }
+    end
+  end
+
+  # The code in the newest email sign-in email.
+  def last_email_code
+    email_outbox.last&.fetch(:text)&.[](/\b(\d{6})\b/, 1)
+  end
+
   # A ticked marketing box carries the current wording version (slice N2) unless a spec sets one.
   def signup_payload(birth_date:, phone: demo_phone(1), **overrides)
     payload = {
@@ -107,9 +125,13 @@ RSpec.configure do |config|
   config.include ConsumerRewardsHelper
   # OTP delivery is enqueued after commit; run it inline in specs so sends are observable. Specs
   # that need to see the enqueue itself switch this to :test.
-  config.before { ConsumerOtpDeliveryJob.queue_adapter = :inline }
+  config.before do
+    ConsumerOtpDeliveryJob.queue_adapter = :inline
+    ConsumerEmailNoticeJob.queue_adapter = :inline
+  end
   config.after do
     ConsumerOtpDeliveryJob.queue_adapter = ActiveJob::Base.queue_adapter
+    ConsumerEmailNoticeJob.queue_adapter = ActiveJob::Base.queue_adapter
     restore_consumer_env!
   end
 end

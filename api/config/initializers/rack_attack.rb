@@ -212,7 +212,8 @@ class Rack::Attack
     req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
   end
 
-  # Current Guam Rewards (Lane 2). Per-number send and lockout limits live in ConsumerPhoneGuard
+  # Current Guam Rewards (Lane 2). Per-number and per-address send and lockout limits live in
+  # ConsumerPhoneGuard and ConsumerEmailGuard
   # (counted under ConsumerAuthLock); these per-IP limits sit in front of them. Settings are parsed
   # once at boot with positive_int_env (blank = default, zero/garbage = boot failure).
   #
@@ -242,6 +243,13 @@ class Rack::Attack
     throttle(name, limit: limit, period: REWARDS_RATE_PERIOD) do |req|
       req.ip if req.post? && path_of(req).match?(path_pattern)
     end
+  end
+
+  # Codes asked for (signup or sign-in, by phone or email) from one connection in a day. Each one
+  # can cost a text or an email, and the per-contact guards only see one number or address.
+  REWARDS_CODE_SEND_PATH = %r{\A/api/v1/rewards/(?:signup|otp)#{REWARDS_PATH_END}}
+  throttle("rewards/code_sends/ip/day", limit: positive_int_env("REWARDS_CODE_SENDS_PER_IP_PER_DAY", 30), period: 1.day) do |req|
+    req.ip if req.post? && path_of(req).match?(REWARDS_CODE_SEND_PATH)
   end
 
   throttle("rewards/writes/ip", limit: REWARDS_WRITE_LIMIT, period: REWARDS_RATE_PERIOD) do |req|

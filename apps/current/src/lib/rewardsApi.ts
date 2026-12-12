@@ -1,8 +1,8 @@
 /**
  * Live client for the consumer Rewards API (p2.04, `api/app/controllers/api/v1/rewards`):
- *   POST   /api/v1/rewards/signup          birth_date, phone, attestations → 202 otp_sent
- *   POST   /api/v1/rewards/otp             phone → 202 otp_sent (sign-in code)
- *   POST   /api/v1/rewards/otp/verify      phone, code → 200 { session, consumer, age_verified }
+ *   POST   /api/v1/rewards/signup          birth_date, phone or email, attestations → 202 otp_sent
+ *   POST   /api/v1/rewards/otp             phone or email → 202 otp_sent (sign-in code)
+ *   POST   /api/v1/rewards/otp/verify      phone or email, code → 200 { session, consumer, age_verified }
  *   POST   /api/v1/rewards/token/refresh   refresh_token → 200 { session } (rotates)
  *   GET    /api/v1/rewards/me              Bearer → 200 { consumer, age_verified, points_balance }
  *   DELETE /api/v1/rewards/session         refresh_token → 204 (signs this device out)
@@ -67,9 +67,15 @@ export interface OtpSent {
   message: string;
   preview_mode: boolean;
   expires_in_seconds: number;
-  /** Present only in sandbox preview mode, for the preview code banner. */
+  /**
+   * Phone codes in the sandbox only. Shown only in a local dev build with VITE_SHOW_SANDBOX_OTP
+   * (never in a preview or production build): the member reads the code from the email or text.
+   */
   sandbox_otp?: string;
 }
+
+/** Where a code goes: a mobile number (+1 and ten digits) or an email address. */
+export type SignInContact = { phone: string } | { email: string };
 
 interface SessionPair {
   access_token: string;
@@ -80,11 +86,13 @@ interface SessionPair {
 
 export interface SignupInput {
   birthDate: string;
-  phone: string;
+  /** Joining by phone (with an optional `email` for receipts and emails) or by email alone. */
+  contact: SignInContact;
   attested: boolean;
   smsOptIn: boolean;
   /** The version of the texts wording the form showed (required when smsOptIn). */
   smsConsentVersion?: string;
+  /** A phone join's optional email. */
   email?: string;
   emailOptIn?: boolean;
   emailConsentVersion?: string;
@@ -109,6 +117,10 @@ export type RewardsErrorCode =
   | "sandbox_number_not_allowed"
   | "attestation_required"
   | "invalid_email"
+  | "invalid_sign_in_email"
+  | "sandbox_email_not_allowed"
+  | "phone_required"
+  | "email_is_sign_in"
   | "turnstile_failed"
   | "otp_rate_limited"
   | "rate_limited"
@@ -160,12 +172,18 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
     "This preview only accepts the reserved demo numbers. Use one from your test list.",
   attestation_required: "Check the box to confirm you’re 21+, live in Guam and aren’t excluded.",
   invalid_email: "Enter a valid email address or leave it blank.",
+  invalid_sign_in_email: "Enter a valid email address.",
+  sandbox_email_not_allowed:
+    "This preview only sends codes to approved email addresses. Use one from your test list.",
+  phone_required: "Texts need a mobile number. Join with your number to get them.",
+  email_is_sign_in:
+    "You sign in with this email, so it can’t be changed or removed here. Contact Current Guam to change it.",
   turnstile_failed: "We couldn’t confirm you’re human. Try again.",
   otp_rate_limited: "Too many codes requested. Wait a few minutes, then try again.",
   rate_limited: "Too many tries. Wait a few minutes, then try again.",
   service_unavailable: "Rewards is busy right now. Try again in a minute.",
   otp_locked: "Too many wrong codes. Wait 15 minutes, then ask for a new code.",
-  otp_invalid: "That code doesn’t match or has expired. Check the text or send a new code.",
+  otp_invalid: "That code doesn’t match or has expired. Check it, or send a new code.",
   signup_conflict: "We couldn’t finish signing you up. Try again.",
   // Staff paused this account (slice M2). The same words the API sends.
   account_suspended: "This account is paused. Contact Current Guam.",
@@ -291,8 +309,8 @@ export type RefreshOutcome = "renewed" | "ended" | "superseded";
 export interface RewardsApi {
   readonly available: boolean;
   signup(input: SignupInput): Promise<OtpSent>;
-  requestCode(phone: string, turnstileToken?: string): Promise<OtpSent>;
-  verify(phone: string, code: string): Promise<ConsumerSummary>;
+  requestCode(contact: SignInContact, turnstileToken?: string): Promise<OtpSent>;
+  verify(contact: SignInContact, code: string): Promise<ConsumerSummary>;
   restore(): Promise<ConsumerSummary | null>;
   me(): Promise<ConsumerSummary>;
   /**
@@ -690,12 +708,12 @@ export function createRewardsApi(
       // The birth date goes to the server once; nothing here stores or logs it.
       return call<OtpSent>("POST", "/signup", {
         birth_date: input.birthDate,
-        phone: input.phone,
+        ...input.contact,
         exclusion_attested: input.attested,
         guam_residency_attested: input.attested,
         sms_marketing_opt_in: input.smsOptIn,
         ...(input.smsConsentVersion ? { sms_consent_text_version: input.smsConsentVersion } : {}),
-        ...(input.email ? { email: input.email } : {}),
+        ...(input.email && "phone" in input.contact ? { email: input.email } : {}),
         ...(input.emailOptIn ? { email_marketing_opt_in: true } : {}),
         ...(input.emailOptIn && input.emailConsentVersion
           ? { email_consent_text_version: input.emailConsentVersion }
@@ -703,20 +721,17 @@ export function createRewardsApi(
         ...(input.turnstileToken ? { turnstile_token: input.turnstileToken } : {}),
       });
     },
-    requestCode(phone, turnstileToken) {
+    requestCode(contact, turnstileToken) {
       return call<OtpSent>("POST", "/otp", {
-        phone,
+        ...contact,
         ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
       });
     },
-    async verify(phone, code) {
+    async verify(contact, code) {
       const res = await call<{ session: SessionPair; consumer: ConsumerSummary }>(
         "POST",
         "/otp/verify",
-        {
-          phone,
-          code,
-        },
+        { ...contact, code },
       );
       keep(res.session);
       return toSummary(res.consumer);

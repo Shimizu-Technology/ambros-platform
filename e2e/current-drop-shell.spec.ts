@@ -265,7 +265,7 @@ test.describe("Join (live API, stubbed)", () => {
     expect(stored).not.toContain("2010");
   });
 
-  test("21+ joins with the sandbox preview code banner", async ({ page }) => {
+  test("21+ joins by typing the code they were sent; no code is ever shown", async ({ page }) => {
     await page.route("**/api/v1/rewards/signup", (route) =>
       route.fulfill({
         status: 202,
@@ -310,13 +310,90 @@ test.describe("Join (live API, stubbed)", () => {
       .click();
     await fillJoin(page, ["01", "15", "1990"]);
     await page.getByRole("button", { name: "Text me a code" }).click();
-    const banner = page.getByTestId("sandbox-otp-banner");
-    await expect(banner).toContainText("246810");
-    await banner.getByRole("button", { name: "Fill it in" }).click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+    await expect(page.getByTestId("sandbox-otp-banner")).toHaveCount(0);
+    await expect(page.getByTestId("join-otp")).not.toContainText("246810");
+    await page.getByLabel("6-digit code").fill("246810");
     await page.getByRole("button", { name: "Verify" }).click();
     await expect(page.getByTestId("join-done")).toBeVisible();
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByTestId("rewards-points")).toBeVisible();
+  });
+
+  test("joins by email: no texts box, code by email, no phone sent", async ({ page }) => {
+    const bodies: Record<string, unknown>[] = [];
+    const sent = {
+      status: "otp_sent",
+      message: "If this email can get a code, we sent one. It expires in 10 minutes.",
+      preview_mode: true,
+      expires_in_seconds: 600,
+    };
+    for (const path of ["signup", "otp"]) {
+      await page.route(`**/api/v1/rewards/${path}`, (route) => {
+        bodies.push({ path, ...route.request().postDataJSON() });
+        return route.fulfill({
+          status: 202,
+          contentType: "application/json",
+          body: JSON.stringify(sent),
+        });
+      });
+    }
+    await page.route("**/api/v1/rewards/otp/verify", (route) => {
+      bodies.push({ path: "verify", ...route.request().postDataJSON() });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          session: {
+            token_type: "Bearer",
+            access_token: "synthetic-access",
+            access_token_expires_at: "2099-01-01T00:00:00Z",
+            expires_in: 900,
+            refresh_token: "cgr_synthetic",
+            refresh_token_expires_at: "2099-01-01T00:00:00Z",
+          },
+          consumer: {
+            public_reference: "cg_synthetic",
+            status: "active",
+            phone_masked: null,
+            email: "member@example.test",
+            email_verified: true,
+            age_verified: true,
+            sms_marketing_opt_in: false,
+          },
+          age_verified: true,
+        }),
+      });
+    });
+    await page.goto("/rewards");
+    await page
+      .getByTestId("rewards-pitch")
+      .getByRole("button", { name: "Join, it’s free" })
+      .click();
+    await sheetSettled(page);
+    await page.getByTestId("join-method-email").click();
+    await expect(page.getByTestId("join-sms-opt-in")).toHaveCount(0);
+    await page.getByLabel("Email", { exact: true }).fill("member@example.test");
+    await page.getByLabel("Month, 2 digits").fill("01");
+    await page.getByLabel("Day, 2 digits").fill("15");
+    await page.getByLabel("Year, 4 digits").fill("1990");
+    await page.getByText("I’m 21 or older and live in Guam.").click();
+    await page.getByRole("button", { name: "Email me a code" }).click();
+    await expect(page.getByTestId("join-otp")).toContainText("member@example.test");
+    await page.getByLabel("6-digit code").fill("135790");
+    await page.getByRole("button", { name: "Verify" }).click();
+    await expect(page.getByTestId("join-done")).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByTestId("site-footer")).toContainText("Signed in as member@example.test");
+
+    expect(bodies[0]).toMatchObject({
+      path: "signup",
+      email: "member@example.test",
+      birth_date: "1990-01-15",
+    });
+    expect(bodies[0]).not.toHaveProperty("phone");
+    expect(bodies[0]).not.toHaveProperty("sms_marketing_opt_in", true);
+    expect(bodies[1]).toEqual({ path: "verify", email: "member@example.test", code: "135790" });
   });
 });
 

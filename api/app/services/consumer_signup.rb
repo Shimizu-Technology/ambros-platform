@@ -30,40 +30,45 @@ class ConsumerSignup
     raise ConsumerAuthError.new(age.code) unless age.ok?
 
     verify_turnstile!
-    phone = ConsumerPhone.normalize(params[:phone])
-    raise ConsumerAuthError.new(:invalid_phone) if phone.nil?
-    raise ConsumerAuthError.new(:sandbox_number_not_allowed) unless ConsumerOtpDelivery.phone_permitted?(phone)
+    # Joining by phone (an email is then optional, for receipts and emails) or by email alone.
+    contact = ConsumerOtpContact.from_params(params)
+    contact.ensure_permitted!
     unless BOOLEAN.cast(params[:exclusion_attested]) == true && BOOLEAN.cast(params[:guam_residency_attested]) == true
       raise ConsumerAuthError.new(:attestation_required)
     end
 
-    email = normalized_email
+    email = contact.email? ? contact.value : normalized_email
     sms_opt_in = BOOLEAN.cast(params[:sms_marketing_opt_in]) == true
     email_opt_in = BOOLEAN.cast(params[:email_marketing_opt_in]) == true
     raise ConsumerAuthError.new(:email_required) if email_opt_in && email.nil?
+    # Texts need a number; joining by email has none.
+    raise ConsumerAuthError.new(:phone_required) if sms_opt_in && contact.email?
 
     # Slice N2: a ticked box must come with the version of the words the form showed. The consent
     # events themselves are written once the number is verified (ConsentRecorder.record_signup!).
     sms_version = consent_version!("sms_signup", :sms_consent_text_version) if sms_opt_in
     email_version = consent_version!("email", :email_consent_text_version) if email_opt_in
 
-    ConsumerOtpDelivery.ensure_configured!
+    contact.ensure_delivery_configured!
 
     # `at` is read after the lock is held (the age check above already used the arrival time).
-    pending = ConsumerAuthLock.for_phone(phone, now: pinned_now) do |account, at|
-      # Counted under the lock, so simultaneous requests cannot exceed the per-number limit.
-      ConsumerPhoneGuard.for_phone!(phone).register_otp_request!(now: at)
+    pending = contact.lock(now: pinned_now) do |account, at, resolution|
+      # Counted under the lock, so simultaneous requests cannot exceed the per-contact limit.
+      contact.guard!.register_otp_request!(now: at)
+      # Joining with an address several members verified: answered like any join, nothing is
+      # created, and the address is told to use the phone (ConsumerEmailSignIn).
+      next ConsumerOtpIssuer.ambiguous_email(resolution, contact.value) if resolution&.ambiguous?
       purpose = "signup"
       # A paused account (slice M2) can't sign up again over itself: that would reset it to
-      # pending and let the code reactivate it. Returned, not raised, so the request still counts.
-      next :suspended if account&.suspended?
+      # pending and let the code reactivate it. It gets nothing, and the same answer as anyone.
+      next nil if account&.suspended?
 
       if account&.active?
         # Existing member: send a sign-in code and change nothing, so the response does not reveal
-        # whether the number is already registered.
+        # whether the number or address is already registered.
         purpose = "sign_in"
       else
-        account ||= ConsumerAccount.new(phone_e164: phone)
+        account ||= contact.email? ? ConsumerAccount.new : ConsumerAccount.new(phone_e164: contact.value)
         account.assign_attributes(
           status: "pending_verification",
           email: email,
@@ -82,15 +87,13 @@ class ConsumerSignup
         account.save!
       end
 
-      ConsumerOtpIssuer.create_challenge!(account: account, phone_e164: phone, purpose: purpose,
+      ConsumerOtpIssuer.create_challenge!(account: account, contact: contact, purpose: purpose,
                                           remote_ip: remote_ip, now: at)
     end
-    raise ConsumerAuthError.new(:account_suspended) if pending == :suspended
-
     Outcome.new(issued: ConsumerOtpIssuer.dispatch(pending))
   rescue ActiveRecord::RecordNotUnique
-    # The advisory lock serializes signups per number, so this should not happen; if it does, the
-    # caller gets a clean retryable 409, never a 500.
+    # The advisory lock serializes signups per number or address, so this should not happen; if it
+    # does, the caller gets a clean retryable 409, never a 500.
     raise ConsumerAuthError.new(:signup_conflict)
   rescue ActiveRecord::RecordInvalid => e
     raise unless e.record.is_a?(ConsumerAccount) && e.record.errors.of_kind?(:phone_e164, :taken)
@@ -118,11 +121,7 @@ class ConsumerSignup
   def normalized_email
     raw = params[:email]
     return nil if raw.blank?
-    raise ConsumerAuthError.new(:invalid_email) unless raw.is_a?(String)
 
-    email = raw.strip.downcase
-    raise ConsumerAuthError.new(:invalid_email) unless email.length <= 254 && ConsumerAccount::EMAIL_FORMAT.match?(email)
-
-    email
+    ConsumerEmail.normalize(raw) || raise(ConsumerAuthError.new(:invalid_email))
   end
 end

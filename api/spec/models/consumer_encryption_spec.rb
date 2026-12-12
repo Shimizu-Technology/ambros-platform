@@ -81,8 +81,32 @@ RSpec.describe "Consumer PII encryption at rest and row invariants" do
   describe "database constraints" do
     let(:account) { create_account(phone: demo_phone(1)) }
 
-    it "refuses an active account without a verified phone" do
-      expect { account.update_columns(status: "active") }.to raise_error(ActiveRecord::StatementInvalid, /active_requires_verified_phone/)
+    it "refuses an active account without a verified phone or email" do
+      expect { account.update_columns(status: "active") }.to raise_error(ActiveRecord::StatementInvalid, /active_requires_verified_contact/)
+    end
+
+    it "allows an active email-only account once its email is verified" do
+      account.update!(email: "member@example.test")
+      expect { account.update_columns(phone_e164: nil, status: "active", email_verified_at: Time.current) }.not_to raise_error
+    end
+
+    it "keeps email_digest in step with the email" do
+      account.update!(email: "member@example.test")
+      expect(account.email_digest).to eq(ConsumerEmail.digest("member@example.test"))
+      account.update!(email: nil)
+      expect(account.email_digest).to be_nil
+      expect { account.update_columns(email_digest: "0" * 64) }.to raise_error(ActiveRecord::StatementInvalid, /email_digest_matches_email/)
+    end
+
+    it "lets phone accounts share a verified email, but not two open email-only accounts" do
+      account.update!(email: "member@example.test", email_verified_at: Time.current)
+      other = create_account(phone: demo_phone(2))
+      expect { other.update!(email: "member@example.test", email_verified_at: Time.current) }.not_to raise_error
+
+      first_only = create_account(phone: demo_phone(3), email: "only@example.test")
+      first_only.update_columns(phone_e164: nil)
+      second_only = create_account(phone: demo_phone(4), email: "only@example.test")
+      expect { second_only.update_columns(phone_e164: nil) }.to raise_error(ActiveRecord::RecordNotUnique)
     end
 
     it "refuses a closed account that still holds PII" do
@@ -90,8 +114,9 @@ RSpec.describe "Consumer PII encryption at rest and row invariants" do
         .to raise_error(ActiveRecord::StatementInvalid, /closed_is_anonymized/)
     end
 
-    it "refuses an open account without a phone" do
-      expect { account.update_columns(phone_e164: nil) }.to raise_error(ActiveRecord::StatementInvalid, /open_requires_phone/)
+    it "refuses an open account with neither a phone nor an email" do
+      expect { account.update_columns(phone_e164: nil, email: nil, email_digest: nil) }
+        .to raise_error(ActiveRecord::StatementInvalid, /open_requires_contact/)
     end
 
     it "refuses any account without age_verified_at" do

@@ -51,7 +51,7 @@ RSpec.describe ConsumerAuthRetentionJob do
 
     result = described_class.perform_now(now: now)
 
-    expect(result).to eq(sessions: 2, otp_challenges: 2, phone_guards: 1)
+    expect(result).to eq(sessions: 2, otp_challenges: 2, phone_guards: 1, email_guards: 0, pending_accounts: 0)
     expect(ConsumerSession.where(id: [ old_revoked.id, old_expired.id ])).to be_empty
     expect(ConsumerRefreshToken.where(consumer_session_id: [ old_revoked.id, old_expired.id ])).to be_empty
     expect(ConsumerSession.where(id: [ recent_revoked.id, live.id ]).count).to eq(2)
@@ -111,5 +111,36 @@ RSpec.describe ConsumerAuthRetentionJob do
       .to output(/Consumer auth retention complete: sessions=\d+ otp_challenges=\d+ phone_guards=\d+/).to_stdout
   ensure
     Rake.application = previous_app
+  end
+
+  describe "pending signups (Neon r2 SF-1)" do
+    def pending!(email, at:)
+      travel_to(at) do
+        ConsumerAccount.create!(email: email, status: "pending_verification", age_verified_at: at,
+                                exclusion_attested_at: at, residency_attested_at: at)
+      end
+    end
+
+    it "removes a signup whose code was never entered after a day, and keeps fresh and active ones" do
+      now = Time.current
+      stale = pending!("stale@example.test", at: now - 2.days)
+      fresh = pending!("fresh@example.test", at: now - 1.hour)
+      active = create_active_member!(demo_phone(40))
+      active.update_columns(updated_at: now - 30.days)
+
+      mid_signup = pending!("mid@example.test", at: now - 2.days)
+      mid_signup.consumer_otp_challenges.create!(
+        channel: "email", email_digest: mid_signup.email_digest, purpose: "signup", delivery_mode: "email",
+        code_hash: ConsumerOtpChallenge.digest_code("123456"), expires_at: now + 5.minutes
+      )
+
+      result = described_class.perform_now(now: now)
+
+      expect(result[:pending_accounts]).to eq(1)
+      expect(ConsumerAccount.exists?(mid_signup.id)).to be(true)
+      expect(ConsumerAccount.exists?(stale.id)).to be(false)
+      expect(ConsumerAccount.exists?(fresh.id)).to be(true)
+      expect(ConsumerAccount.exists?(active.id)).to be(true)
+    end
   end
 end

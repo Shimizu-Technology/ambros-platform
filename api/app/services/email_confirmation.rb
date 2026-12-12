@@ -17,7 +17,9 @@
 #
 #   GET  /api/v1/public/email_confirmation/:token  a page with one "Confirm" button (a mail scanner
 #                                                  opening the link changes nothing)
-#   POST /api/v1/public/email_confirmation/:token  sets email_verified_at (active members only)
+#   POST /api/v1/public/email_confirmation/:token  sets email_verified_at (active members only). A
+#                                                  confirmed address may also sign in
+#                                                  (ConsumerEmailSignIn).
 module EmailConfirmation
   PURPOSE = "email_confirmation".freeze
   TOKEN_TTL = 48.hours
