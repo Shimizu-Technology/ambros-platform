@@ -10,7 +10,8 @@
   # VITE_PLATFORM_MODE: the build fails if it disagrees.
   PLATFORM_MODE = "preview"
   # Preview infrastructure, production content: no fixture drops or events and no demo controls.
-  # Only the e2e suite and the dev server turn this on (`pnpm check:current-preview`).
+  # Only the e2e suite and the dev server turn this on (`pnpm check:current-preview`). Values in
+  # this file win over Netlify UI variables, so a UI VITE_DEMO_CONTENT can't turn it back on.
   VITE_DEMO_CONTENT = "false"
   SITE_INDEXABLE = "false"
   SITE_URL = "https://current.shimizu-technology.com"

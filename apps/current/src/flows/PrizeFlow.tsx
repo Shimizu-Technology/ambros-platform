@@ -273,6 +273,11 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         <p className="lbl">
           Pick a time{chosenDay ? ` on ${chosenDay.dow} ${chosenDay.label}` : ""}
         </p>
+        {windows.length === 0 ? (
+          <p className="hint" data-testid="prize-no-windows">
+            No pickup times are set right now. Check back soon.
+          </p>
+        ) : null}
         <div className="opts" role="group" aria-label="Pickup time">
           {windows.map((w) => (
             <button

@@ -1787,6 +1787,19 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     expect(detail.textContent).not.toMatch(/one of \d+ stores/);
   });
 
+  it("says pickup is unavailable when admin has set no pickup times (none are invented)", async () => {
+    const clients = createFixtureClients();
+    clients.pickup.windows = vi.fn(() => []);
+    renderApp("/rewards", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    const detail = await screen.findByTestId("item-detail");
+    expect((within(detail).getByTestId("pickup-unavailable") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(detail.textContent).toContain("No pickup times are set right now.");
+    expect(detail.textContent).not.toMatch(/\d+ (AM|PM)/);
+  });
+
   it("starts over at the store step if the chosen store leaves the list", async () => {
     let stores = (await createFixtureClients().pickup.listStores()).slice(0, 1);
     const clients = liveClients({

@@ -11,7 +11,7 @@ import {
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
 import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
-import { DEMO_MEMBER_POINTS, PICKUP_WINDOWS } from "../data/fixtures";
+import { DEMO_MEMBER_POINTS } from "../data/fixtures";
 import {
   createFixturePickupClient,
   type MemberRedemption,
@@ -559,7 +559,7 @@ export function AppStateProvider({
   }, [clients]);
 
   const demoPickup = useMemo(
-    () => createFixturePickupClient(data.stores, clients.pickup.windows() ?? PICKUP_WINDOWS),
+    () => createFixturePickupClient(data.stores, clients.pickup.windows()),
     [data.stores, clients],
   );
 

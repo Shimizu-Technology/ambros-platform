@@ -7,6 +7,7 @@ import {
   buildCurrent,
   bundleText,
   DEMO_CONTROL_MARKERS,
+  demoWordCopy,
   FIXTURE_MARKERS,
   markersIn,
   repoRoot,
@@ -17,8 +18,11 @@ import {
  * Builds apps/current exactly as Netlify builds the preview site (apps/current/netlify.toml
  * [build.environment]) into a temp folder and checks that it has production content on preview
  * infrastructure:
- *  - no fixture content (src/data/fixtures.ts: the demo drop, past drops, events, catalog) and no
- *    demo control (drop-state strip, Member view, ?as= / ?drop=, simulated scan, "scan again");
+ *  - no fixture content (src/data/fixtures.ts: the demo drop, past drops, events, catalog, pickup
+ *    windows) and no demo control (drop-state strip, Member view, ?as= / ?drop=, simulated scan,
+ *    "scan again", demo raffle and booking notes);
+ *  - no user-visible string that says "demo" or "sample" (scripts/current-build-markers.mjs lists
+ *    the preview-infrastructure exceptions);
  *  - the preview infrastructure stays: PLATFORM_MODE=preview (the sandbox OTP banner), noindex
  *    headers, and a CSP naming the preview API and media origins;
  *  - netlify.toml sets VITE_DEMO_CONTENT = "false" explicitly;
@@ -58,6 +62,9 @@ try {
   for (const m of markersIn(preview, [...DEMO_CONTROL_MARKERS, ...FIXTURE_MARKERS])) {
     failures.push(`preview build still contains "${m}"`);
   }
+  for (const s of demoWordCopy(outDir)) {
+    failures.push(`preview build shows "demo"/"sample" copy: ${s}`);
+  }
   for (const m of markersIn(preview, SANDBOX_MARKERS, { present: false })) {
     failures.push(`preview build lost the sandbox OTP banner ("${m}")`);
   }
@@ -79,6 +86,11 @@ try {
     present: false,
   })) {
     failures.push(`self-check: demo-content build lacks "${m}", so its absence proves nothing`);
+  }
+  if (demoWordCopy(outDir).length === 0) {
+    failures.push(
+      'self-check: the "demo"/"sample" copy scan finds nothing in a demo-content build',
+    );
   }
 
   // Fail closed: demo content never builds into production, and a typo never builds at all.

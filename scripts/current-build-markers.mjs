@@ -15,7 +15,8 @@ export const repoRoot = path.resolve(__dirname, "..");
 /**
  * Demo controls (`__DEMO_CONTENT__`): the drop-state strip, the Member view switch, the ?as= and
  * ?drop= links, the fixture scan client, the simulated scan shutter and its "scan again" link,
- * and the footer's demo-data note. Off in the preview and production builds.
+ * the footer's demo-data note, and the demo raffle and booking notes. Off in the preview and
+ * production builds.
  */
 export const DEMO_CONTROL_MARKERS = [
   "demo-member-switch",
@@ -28,10 +29,19 @@ export const DEMO_CONTROL_MARKERS = [
   'get("as")',
   "fixture-scan-client",
   "demo-data-label",
+  "Demo booking: no text or email is sent",
+  "Demo — Official Rules",
+  " (demo date)",
+  "Draw dates are demo dates",
 ];
 
-/** Copy that only exists in src/data/fixtures.ts: the fixture drop, past drops, events, catalog. */
+/**
+ * Copy that only exists for fixtures: the fixture drop (and its item sheet line), past drops,
+ * events, catalog, and the invented pickup windows (real ones come from the API).
+ */
 export const FIXTURE_MARKERS = [
+  "Red camo, double canopy",
+  "1 – 3 PM",
   "The Fōkai",
   "Red camo beach gear, made for Guam",
   "Gone in 2 days",
@@ -44,13 +54,41 @@ export const FIXTURE_MARKERS = [
 /** The preview's sandbox OTP banner (PLATFORM_MODE=preview infrastructure, not demo content). */
 export const SANDBOX_MARKERS = ["sandbox-otp-banner", "Preview: no text is sent", "Fill it in"];
 
-export function bundleText(dir) {
+/**
+ * User-visible strings that say "demo" or "sample" and are allowed anyway, with why. Leon's rule:
+ * no on-page demo or sample labels; content is real or a tagged record from the API.
+ */
+export const DEMO_WORD_ALLOWED = [
+  // lib/rewardsApi.ts: the preview API's sandbox refusing a phone number (preview infrastructure,
+  // like the sandbox OTP banner; a production API never sends sandbox_number_not_allowed).
+  "This preview only accepts the reserved demo numbers.",
+];
+
+/**
+ * String literals in the bundle's scripts that say "demo" or "sample" as a word, in prose (with a
+ * space, so `kind:"demo"` doesn't count; a hyphenated class name such as "demo-note pad" doesn't
+ * either), minus the allowed ones.
+ */
+export function demoWordCopy(dir) {
+  const scripts = bundleText(dir, /\.m?js$/);
+  const literals =
+    scripts.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) ?? [];
+  const hits = literals.filter(
+    (s) =>
+      /(?<![-\w])(demo|sample)(?![-\w])/i.test(s) &&
+      /\s/.test(s) &&
+      !DEMO_WORD_ALLOWED.some((a) => s.includes(a)),
+  );
+  return [...new Set(hits)].map((s) => (s.length > 120 ? `${s.slice(0, 120)}…` : s));
+}
+
+export function bundleText(dir, pattern = /\.(m?js|html)$/) {
   const files = [];
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(m?js|html)$/.test(e.name)) files.push(p);
+      else if (pattern.test(e.name)) files.push(p);
     }
   };
   walk(dir);

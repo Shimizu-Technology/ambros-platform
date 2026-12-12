@@ -39,7 +39,8 @@ export function createFixtureClients(now: number = Date.now()): DataClients {
   const shop = createShopClients({
     catalog: fx.catalog,
     stores: fx.stores,
-    windows: PICKUP_WINDOWS,
+    // Pickup times come from the API; only demo-content builds invent them.
+    windows: __DEMO_CONTENT__ ? PICKUP_WINDOWS : [],
   });
 
   return {

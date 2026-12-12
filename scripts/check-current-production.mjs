@@ -8,6 +8,7 @@ import {
   buildCurrent,
   bundleText,
   DEMO_CONTROL_MARKERS,
+  demoWordCopy,
   FIXTURE_MARKERS,
   markersIn,
   repoRoot,
@@ -52,6 +53,9 @@ try {
   const prod = bundleText(outDir);
   for (const marker of markersIn(prod, [...DEV_ONLY_MARKERS, ...PREVIEW_ONLY_MARKERS])) {
     failures.push(`production build still contains "${marker}"`);
+  }
+  for (const s of demoWordCopy(outDir)) {
+    failures.push(`production build shows "demo"/"sample" copy: ${s}`);
   }
   failures.push(
     ...checkCurrentCspBuild(outDir, {

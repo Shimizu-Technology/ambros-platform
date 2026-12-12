@@ -412,7 +412,7 @@ export function RewardsScreen() {
               );
             })}
           </ul>
-          {raffles.some((r) => r.raffleNotice !== null) ? (
+          {__DEMO_CONTENT__ && raffles.some((r) => r.raffleNotice !== null) ? (
             <p className="demo-note" data-testid="raffle-rules-note">
               {DEMO_RULES_LABEL}. Draw dates are demo dates.
             </p>
