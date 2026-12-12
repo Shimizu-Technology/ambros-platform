@@ -149,8 +149,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   }
 
   const raffle = isRaffle(item);
-  // Demo copy only for a demo raffle; a live one (rules and AMOE published) carries none.
-  const demoRaffle = raffle && item.raffleNotice !== null;
+  // Demo copy only for a demo raffle, and only in demo-content builds (dev, e2e): the preview and
+  // production show no "demo" wording, whatever the API flags.
+  const demoRaffle = __DEMO_CONTENT__ && raffle && item.raffleNotice !== null;
   const demoDate = demoRaffle ? " (demo date)" : "";
   const drop = hero.kind === "drop" ? hero.drop : null;
   const isLead = Boolean(drop && drop.leadItemId === item.id);
@@ -173,7 +174,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const sizes = item.sizes ?? [];
   const soldOut = item.soldOut === true;
   const liveBooking = pickup.source === "live";
+  // No store taking pickups, or no pickup times set in admin: nothing to book (never invented).
+  // A sold-out item keeps its own footer (Notify me when it's back) ahead of the no-times one.
   const noStores = !raffle && app.data.stores.length === 0;
+  const noWindows = !raffle && !noStores && windows.length === 0;
 
   /**
    * A calm, specific line for a refused booking; ends the session on a 401. A refusal the server
@@ -447,6 +451,20 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           </p>
         </>
       );
+    } else if (noWindows) {
+      footer = (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            disabled
+            data-testid="pickup-unavailable"
+          >
+            Pickup unavailable
+          </button>
+          <p className="hint">No pickup times are set right now. Check back soon.</p>
+        </>
+      );
     } else if (!app.isMember) {
       footer = (
         <>
@@ -525,7 +543,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           : shopItemKicker({ drawing: raffle, drawWhen, isNew: item.isNew });
     const text = isDraw
       ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, told here in Rewards, and pick up at a store with ID.`
-      : isLead && drop && !raffle
+      : __DEMO_CONTENT__ && isLead && drop && !raffle
         ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} ${pickupWhereLine(app.data.stores.length)} Bring a valid 21+ photo ID and your pickup code.`
         : shopItemText({
             drawing: raffle,
@@ -886,9 +904,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               Your pickup is booked, but we couldn’t send the receipt email. Keep the code above.
             </p>
           ) : null
-        ) : (
+        ) : __DEMO_CONTENT__ ? (
           <p className="fine pad">Demo booking: no text or email is sent from this preview.</p>
-        )}
+        ) : null}
         <div className="pfoot">
           <button type="button" className="btn btn-primary btn-block" onClick={sheet.close}>
             Done

@@ -11,7 +11,7 @@ import {
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
 import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
-import { DEMO_MEMBER_POINTS, PICKUP_WINDOWS } from "../data/fixtures";
+import { DEMO_MEMBER_POINTS } from "../data/fixtures";
 import {
   createFixturePickupClient,
   type MemberRedemption,
@@ -239,11 +239,8 @@ export function AppStateProvider({
 }) {
   const clients = useMemo(() => injectedClients ?? createFixtureClients(), [injectedClients]);
   const rewardsApi = useMemo(() => injectedApi ?? createRewardsApi(), [injectedApi]);
-  // The demo member's fixture claims exist only outside production (compiled out there).
-  const demoScan = useMemo(
-    () => (__PLATFORM_MODE__ !== "production" ? createFixtureScanClient() : null),
-    [],
-  );
+  // The demo member's fixture claims exist only in demo-content builds (compiled out elsewhere).
+  const demoScan = useMemo(() => (__DEMO_CONTENT__ ? createFixtureScanClient() : null), []);
   const [data, setData] = useState<AppData>(EMPTY);
   const [attempt, setAttempt] = useState(0);
   const [session, setSession] = useState<Session>(initialSession ?? { status: "visitor" });
@@ -562,7 +559,7 @@ export function AppStateProvider({
   }, [clients]);
 
   const demoPickup = useMemo(
-    () => createFixturePickupClient(data.stores, clients.pickup.windows() ?? PICKUP_WINDOWS),
+    () => createFixturePickupClient(data.stores, clients.pickup.windows()),
     [data.stores, clients],
   );
 

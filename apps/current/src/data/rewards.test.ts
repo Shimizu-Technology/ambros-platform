@@ -319,6 +319,39 @@ describe("catalog cache after bookings (p2.06 round 2)", () => {
     expect(modes).toEqual(["default", "no-cache"]);
   });
 
+  it("drops pickup times admin removed: an empty list replaces the old one", async () => {
+    const empty = () =>
+      new Response(JSON.stringify({ ...catalog([row()]), pickup_windows: [] }), { status: 200 });
+    const fetchImpl = vi
+      .fn()
+      .mockImplementationOnce(async () => body())
+      .mockImplementation(async () => empty());
+    const api = {
+      redeem: vi.fn(async () => ({
+        redemption: { confirmation_code: "CG-AAA234" },
+        points_balance: 1,
+        receipt_queued: false,
+      })),
+    } as unknown as RewardsApi;
+    const shop = createShopClients(
+      fixtures,
+      "https://api.example.test",
+      api,
+      fetchImpl as unknown as typeof fetch,
+    );
+    await shop.catalog.getCatalog();
+    expect(shop.pickup.windows()).toEqual([{ id: "am", label: "10 AM – 12 PM" }]);
+    // A booking invalidates the catalog, so the next read reloads it, now with no times.
+    await shop.pickup.bookPickup({
+      itemId: "spec-hat",
+      storeId: "spec-store",
+      day: "2027-01-04",
+      windowId: "am",
+    });
+    await shop.catalog.getCatalog();
+    expect(shop.pickup.windows()).toEqual([]);
+  });
+
   it("an older load failing late doesn't drop the newer one", async () => {
     let failOld: (e: unknown) => void = () => {};
     const fetchImpl = vi

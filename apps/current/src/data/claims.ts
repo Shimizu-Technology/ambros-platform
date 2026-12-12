@@ -235,15 +235,13 @@ function createUnavailableScanClient(): ScanClient {
 }
 
 /**
- * Live when the build has an API base. Without one, preview and dev builds use the fixture;
- * a production build never does (and `vite.config.ts` refuses to build production without one).
+ * Live when the build has an API base. Without one, demo-content builds (dev, e2e) use the
+ * fixture; no other build does (and `vite.config.ts` refuses to build production without one).
  */
 export function createScanClient(baseUrl: string = getApiBaseUrl()): ScanClient {
   const api = createRewardsApi(baseUrl);
   if (!api.available) {
-    return __PLATFORM_MODE__ !== "production"
-      ? createFixtureScanClient()
-      : createUnavailableScanClient();
+    return __DEMO_CONTENT__ ? createFixtureScanClient() : createUnavailableScanClient();
   }
   return createLiveScanClient({ baseUrl, tokens: tokenStore, refresh: () => api.refresh() });
 }

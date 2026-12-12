@@ -207,13 +207,13 @@ export function Footer() {
           Shimizu Technology
         </a>
       </p>
-      {demoData ? (
+      {__DEMO_CONTENT__ && demoData ? (
         <p className="foot-demo" data-testid="demo-data-label">
           Preview for Ambros Inc. Events, drops
           {scanClient.source === "live" ? "" : ", scans"} and the shop show demo data.
         </p>
       ) : null}
-      {__PLATFORM_MODE__ !== "production" ? <DemoSwitch /> : null}
+      {__DEMO_CONTENT__ ? <DemoSwitch /> : null}
     </footer>
   );
 }

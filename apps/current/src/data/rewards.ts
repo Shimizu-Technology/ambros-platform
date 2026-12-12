@@ -458,7 +458,8 @@ export function createShopClients(
         undefined,
         revalidate ? "no-cache" : "default",
       ).then((result) => {
-        if (result.windows.length) windows = result.windows;
+        // The API's times, even none: times admin removed must not stay on offer.
+        windows = result.windows;
         return result;
       });
       revalidate = false;

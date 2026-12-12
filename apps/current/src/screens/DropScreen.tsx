@@ -247,7 +247,7 @@ export function DropScreen() {
             {/* A draw item missing from the catalog says nothing rather than "The draw item…". */}
             {drawItem ? ` The ${drawItem.shortName} is a draw.` : ""}
           </p>
-          {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase={phase} /> : null}
+          {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase={phase} /> : null}
         </section>
       </div>
     );
@@ -301,7 +301,7 @@ export function DropScreen() {
               </button>
             )}
           </div>
-          {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase="over" /> : null}
+          {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
         </section>
       </div>
     );
@@ -314,7 +314,7 @@ export function DropScreen() {
         <p className="k">Current Guam</p>
         <h1 className="dh">Next drop soon</h1>
         <p className="line">Scan your 12-packs now and you’ll be ready when it lands.</p>
-        {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase="over" /> : null}
+        {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
       </div>
     );
   }
