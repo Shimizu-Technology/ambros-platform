@@ -125,14 +125,20 @@ export function renderRobotsTxt({ isIndexable, sitemapUrl = null }) {
 /**
  * dist/_headers: the X-Robots-Tag noindex header on every path while indexing is off.
  * `noindexPaths` (pages that stay out of search even in production, and the raw shell files)
- * always get their own noindex block.
+ * always get their own noindex block. `permissionsPolicy` is the `/*` Permissions-Policy: every
+ * app blocks the camera (`camera=()`) except Current Guam, whose Scan tab reads QR codes in-app
+ * after a tap (`camera=(self)`).
  */
-export function renderHeadersFile({ isIndexable, noindexPaths = [] }) {
+export function renderHeadersFile({
+  isIndexable,
+  noindexPaths = [],
+  permissionsPolicy = "camera=()",
+}) {
   const headerLines = ["/*"];
   if (!isIndexable) {
     headerLines.push("  X-Robots-Tag: noindex, nofollow, noarchive");
   }
-  headerLines.push("  Permissions-Policy: camera=()");
+  headerLines.push(`  Permissions-Policy: ${permissionsPolicy}`);
   headerLines.push("  X-Content-Type-Options: nosniff");
   for (const noindexPath of noindexPaths) {
     headerLines.push("", noindexPath, "  X-Robots-Tag: noindex, nofollow");
@@ -153,6 +159,7 @@ export function createIndexabilityPlugin({
   sitemapUrl = null,
   noindexPaths = [],
   env = process.env,
+  permissionsPolicy = "camera=()",
 }) {
   let outDir = "dist";
   let isIndexable = false;
@@ -176,7 +183,7 @@ export function createIndexabilityPlugin({
       );
       fs.writeFileSync(
         path.join(outDir, "_headers"),
-        renderHeadersFile({ isIndexable, noindexPaths }),
+        renderHeadersFile({ isIndexable, noindexPaths, permissionsPolicy }),
         "utf8",
       );
     },

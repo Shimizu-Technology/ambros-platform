@@ -77,9 +77,9 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     );
     const art = how.querySelector("svg.scan-card");
     expect(art).toBeTruthy();
-    // The art and both texts tell one neutral story: a code card with a QR and a printed code.
-    expect(art!.textContent).toContain("EXAMPLE CODE");
-    expect(art!.textContent).not.toContain("XXXX");
+    // The art is the QR only: no printed sample code or "example" label (no labelled-fake content).
+    expect(art!.textContent).toBe("");
+    expect(art!.querySelector("text")).toBeNull();
     expect(screen.getByTestId("scan-stage").textContent).toContain(
       "has a code card inside, with a QR and a printed code.",
     );

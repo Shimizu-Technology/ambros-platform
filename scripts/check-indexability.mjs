@@ -20,6 +20,8 @@ const APPS = [
   {
     name: "apps/current",
     forceNoIndex: false,
+    // The Scan tab's in-app QR camera (after a tap); every other app blocks the camera.
+    camera: "camera=(self)",
     previewHost: "https://current.shimizu-technology.com",
   },
   {
@@ -40,6 +42,7 @@ function check(condition, message) {
 for (const app of APPS) {
   const appDir = path.join(repoRoot, app.name);
   const distDir = path.join(appDir, "dist");
+  const camera = app.camera ?? "camera=()";
 
   // 0. The admin Playwright harness (apps/admin/e2e-harness.html, a synthetic in-memory API) is
   // dev-server only and must never ship in a build.
@@ -83,8 +86,8 @@ for (const app of APPS) {
       `${app.name}: dist/_headers missing X-Robots-Tag: noindex, nofollow, noarchive`,
     );
     check(
-      headers.includes("Permissions-Policy: camera=()"),
-      `${app.name}: dist/_headers missing Permissions-Policy: camera=()`,
+      headers.includes(`Permissions-Policy: ${camera}\n`),
+      `${app.name}: dist/_headers missing Permissions-Policy: ${camera}`,
     );
   }
 
@@ -108,8 +111,8 @@ for (const app of APPS) {
       );
     }
     check(
-      netlifyToml.includes('Permissions-Policy = "camera=()"'),
-      `${app.name}: netlify.toml missing Permissions-Policy: camera=()`,
+      netlifyToml.includes(`Permissions-Policy = "${camera}"`),
+      `${app.name}: netlify.toml missing Permissions-Policy: ${camera}`,
     );
   }
 

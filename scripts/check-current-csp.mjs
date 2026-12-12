@@ -9,7 +9,10 @@ import { collectHtmlFiles, collectInlineScriptHashes } from "./vite-csp-plugin.m
  * the XSS backstop. dist/_headers must carry a CSP where:
  *  - script-src is 'self', Turnstile and exactly the inline-script hashes (no keyword escapes);
  *  - img-src and connect-src name their origins (no `https:` or `*` wildcards);
- *  - object-src 'none', base-uri 'self', frame-ancestors 'none'; frame-src allows Turnstile.
+ *  - object-src 'none', base-uri 'self', frame-ancestors 'none'; frame-src allows Turnstile;
+ *  - no directive allows 'unsafe-eval' or 'wasm-unsafe-eval' (the Scan tab's QR decoder is
+ *    BarcodeDetector or jsQR, plain JS, so it needs neither);
+ *  - Permissions-Policy is exactly camera=(self): the Scan tab's in-app camera, never other origins.
  * Self-checks prove each rule fails on a tampered copy.
  */
 
@@ -18,6 +21,12 @@ const repoRoot = path.resolve(__dirname, "..");
 const TURNSTILE = "https://challenges.cloudflare.com";
 const WILDCARDS = ["*", "https:", "http:", "data:", "blob:"];
 const FORBIDDEN_SCRIPT_TOKENS = ["'unsafe-inline'", "'unsafe-eval'", ...WILDCARDS];
+const EVAL_TOKENS = ["'unsafe-eval'", "'wasm-unsafe-eval'"];
+const CAMERA_POLICY = "camera=(self)";
+
+export function parsePermissionsPolicy(headers) {
+  return headers.match(/^\s*Permissions-Policy\s*:\s*(.+)$/im)?.[1]?.trim() ?? null;
+}
 
 export function parseCsp(headers) {
   const match = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im);
@@ -41,7 +50,8 @@ const originOf = (value) => {
 export function verifyCurrentCsp(dir, { apiOrigin = null, mediaOrigin = null } = {}) {
   const errors = [];
   const headersPath = path.join(dir, "_headers");
-  const csp = fs.existsSync(headersPath) ? parseCsp(fs.readFileSync(headersPath, "utf8")) : null;
+  const headers = fs.existsSync(headersPath) ? fs.readFileSync(headersPath, "utf8") : "";
+  const csp = parseCsp(headers);
   if (!csp) return ["dist/_headers has no Content-Security-Policy"];
 
   const has = (d, token) => (csp[d] ?? []).includes(token);
@@ -55,6 +65,15 @@ export function verifyCurrentCsp(dir, { apiOrigin = null, mediaOrigin = null } =
   const inlineHashes = new Set(collectInlineScriptHashes(dir));
   for (const h of inlineHashes) if (!cspHashes.has(h)) errors.push(`inline script ${h} not in CSP`);
   for (const h of cspHashes) if (!inlineHashes.has(h)) errors.push(`stale CSP hash ${h}`);
+
+  for (const [d, tokens] of Object.entries(csp)) {
+    for (const token of EVAL_TOKENS)
+      if (tokens.includes(token)) errors.push(`${d} allows ${token}`);
+  }
+  const permissions = parsePermissionsPolicy(headers);
+  if (permissions !== CAMERA_POLICY) {
+    errors.push(`Permissions-Policy must be ${CAMERA_POLICY} (got ${permissions ?? "none"})`);
+  }
 
   if (!has("object-src", "'none'")) errors.push("object-src must be 'none'");
   if (!has("base-uri", "'self'")) errors.push("base-uri must be 'self'");
@@ -118,6 +137,22 @@ export function checkCurrentCspBuild(distDir, expected = {}) {
       },
     ],
     [
+      "'wasm-unsafe-eval' in script-src",
+      (d) =>
+        editHeaders(d, (h) =>
+          h.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"),
+        ),
+    ],
+    [
+      "'unsafe-eval' in default-src",
+      (d) =>
+        editHeaders(d, (h) => h.replace("default-src 'self'", "default-src 'self' 'unsafe-eval'")),
+    ],
+    [
+      "a camera open to every origin",
+      (d) => editHeaders(d, (h) => h.replace("camera=(self)", "camera=*")),
+    ],
+    [
       "no CSP at all",
       (d) => editHeaders(d, (h) => h.replace(/^\s*Content-Security-Policy:.*$/m, "")),
     ],
@@ -142,5 +177,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const f of failures) console.error(`  - ${f}`);
     process.exit(1);
   }
-  console.log("Current Guam CSP verification passed (named origins, no inline-script keywords).");
+  console.log(
+    "Current Guam CSP verification passed (named origins, no inline-script or eval keywords, camera=(self)).",
+  );
 }

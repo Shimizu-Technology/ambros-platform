@@ -29,10 +29,11 @@
   # The build also writes these into dist/_headers (scripts/vite-indexability-plugin.mjs), and
   # the Content-Security-Policy is added there by scripts/vite-csp-plugin.mjs (named API, media
   # and Turnstile origins; checked by `pnpm check:current-csp`). No age gate (spec v9 §4.0b).
+  # camera=(self): the Scan tab reads QR codes in-app, only after "Scan with camera" is tapped.
   for = "/*"
   [headers.values]
     X-Robots-Tag = "noindex, nofollow, noarchive"
-    Permissions-Policy = "camera=()"
+    Permissions-Policy = "camera=(self)"
     X-Content-Type-Options = "nosniff"
 
 [[headers]]

@@ -44,9 +44,9 @@ export function currentCspSources(env: Record<string, string | undefined>) {
 }
 
 /**
- * `vite preview` (and so the e2e suite) serves the exact CSP the build wrote to dist/_headers,
- * the same one Netlify serves, so a CSP that breaks the app fails the tests. Read per request:
- * the preview server outlives a single build.
+ * `vite preview` (and so the e2e suite) serves the exact CSP and Permissions-Policy the build
+ * wrote to dist/_headers, the same ones Netlify serves, so a header that breaks the app fails the
+ * tests. Read per request: the preview server outlives a single build.
  */
 function previewHeadersFromBuild(): Plugin {
   let outDir = path.join(APP_ROOT, "dist");
@@ -66,6 +66,9 @@ function previewHeadersFromBuild(): Plugin {
           const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
           const csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1];
           if (csp) res.setHeader("Content-Security-Policy", csp.trim());
+          // The camera policy too, so the Scan tab's in-app camera e2e runs under the real header.
+          const permissions = headers.match(/^\s*Permissions-Policy\s*:\s*(.+)$/im)?.[1];
+          if (permissions) res.setHeader("Permissions-Policy", permissions.trim());
         } catch {
           // No build yet: serve without a CSP.
         }
@@ -167,7 +170,8 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
-      createIndexabilityPlugin({ appName: "apps/current" }),
+      // The Scan tab's in-app QR camera, only after a tap (camera=(self); every other app keeps camera=()).
+      createIndexabilityPlugin({ appName: "apps/current", permissionsPolicy: "camera=(self)" }),
       // After the indexability plugin, whose closeBundle writes dist/_headers first.
       createCspPlugin(csp),
       previewHeadersFromBuild(),
