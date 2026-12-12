@@ -6,17 +6,20 @@
 //   floor of 95 or more, a key that matches no run).
 // - WARN (exit 0): a median clears its floor by more than WARN_MARGIN (raise the floor) or
 //   reaches MIN_SCORE (remove the entry; the gate is then 95 for that run).
-// Floors are set at the CI median minus WARN_MARGIN. No dependencies, so the hygiene job runs
+// Floors are the lowest CI median across at least 3 runs of one head, minus FLOOR_OFFSET. No dependencies, so the hygiene job runs
 // check-gaps-vs-base.ts with plain Node.
 
 export const MIN_SCORE = 95;
+/** Floors sit this far under the lowest CI median across at least 3 runs of one head. */
+export const FLOOR_OFFSET = 2;
+/** The widest spread of one route's median across those CI runs (3 runs of 29d1ed9: 0-2). */
+export const RUN_SPREAD = 2;
 /**
- * How far a median may clear its floor before the runner asks for a higher floor, and how far
- * under the CI median floors are set. Post-HTTPS data: medians of 5 samples moved at most 2
- * points between full runs and between CI and a Mac (Ambros /brands 87 in CI, 85-86 locally;
- * Current /rewards member 93 in CI, 91-92 locally), so 2 holds without failing on noise.
+ * How far a median may clear its floor before the runner asks for a higher floor: the floor
+ * offset plus the normal run-to-run spread. Anything less is noise around the floor, and
+ * "raise it" would point at a floor the next low run fails.
  */
-export const WARN_MARGIN = 2;
+export const WARN_MARGIN = FLOOR_OFFSET + RUN_SPREAD;
 
 export interface KnownGap {
   performance: number;
@@ -63,7 +66,7 @@ export function gapVerdict(gaps: Gaps, measured: Measured[], fullRun: boolean): 
       );
     } else if (score - gap.performance > WARN_MARGIN) {
       warnings.push(
-        `"${key}" scored ${score}: raise its floor in known-gaps.json from ${gap.performance} to ${score - WARN_MARGIN}.`,
+        `"${key}" scored ${score}: raise its floor in known-gaps.json from ${gap.performance} to ${score - WARN_MARGIN} (or re-measure: lowest of 3 CI medians minus ${FLOOR_OFFSET}).`,
       );
     }
   }
@@ -119,8 +122,8 @@ export function selfCheck(): string[] {
     }
   };
   expectVerdict("at floor", verdict(89, 89), 0, 0);
-  expectVerdict("within margin", verdict(89, 91), 0, 0);
-  expectVerdict("clears floor by 3: warn, never fail", verdict(88, 91), 0, 1);
+  expectVerdict("within margin", verdict(89, 93), 0, 0);
+  expectVerdict("clears floor by 5: warn, never fail", verdict(88, 93), 0, 1);
   expectVerdict("under floor: fail", verdict(90, 89), 1, 0);
   expectVerdict("reaches 95: warn", verdict(93, 95), 0, 1);
   expectVerdict("reaches 99: warn", verdict(88, 99), 0, 1);

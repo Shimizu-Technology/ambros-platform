@@ -6,7 +6,15 @@ import { chromium } from "@playwright/test";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 import puppeteer, { type Browser } from "puppeteer-core";
-import { MIN_SCORE, WARN_MARGIN, gapVerdict, parseSamples, selfCheck, type Gaps } from "./gaps.ts";
+import {
+  FLOOR_OFFSET,
+  MIN_SCORE,
+  WARN_MARGIN,
+  gapVerdict,
+  parseSamples,
+  selfCheck,
+  type Gaps,
+} from "./gaps.ts";
 import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 
 // p3.02 Lighthouse gate: both public apps, preview builds, hermetic (synthetic API and media on
@@ -410,7 +418,7 @@ async function main() {
       ...rows,
     ].join("\n");
     const bench = median(results.map((r) => r.benchmarkIndex));
-    const note = `\nMedian of ${SAMPLES} samples per run. Machine benchmark index (median): ${bench}. Mobile runs use Lighthouse's default 4x CPU slowdown. Gap floors sit ${WARN_MARGIN} under the CI median; a run under its floor fails, one more than ${WARN_MARGIN} over it (or at ${MIN_SCORE}) warns.\n`;
+    const note = `\nMedian of ${SAMPLES} samples per run. Machine benchmark index (median): ${bench}. Mobile runs use Lighthouse's default 4x CPU slowdown. Gap floors sit ${FLOOR_OFFSET} under the lowest of 3 CI medians; a run under its floor fails, one more than ${WARN_MARGIN} over it (or at ${MIN_SCORE}) warns.\n`;
     fs.writeFileSync(path.join(OUT_DIR, "summary.md"), `${table}\n${note}`);
     fs.writeFileSync(path.join(OUT_DIR, "summary.json"), JSON.stringify(results, null, 2));
     if (process.env.GITHUB_STEP_SUMMARY) {
