@@ -1,7 +1,7 @@
 [build]
   base = "."
   command = "pnpm --filter @ambros/admin... build"
-  ignore = "bash scripts/netlify-ignore.sh apps/admin packages/contact-links packages/current-cards packages/rich-text packages/ui-tokens scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
+  ignore = "bash scripts/netlify-ignore.sh apps/admin packages/contact-links packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh"
   publish = "apps/admin/dist"
 
 [build.environment]
