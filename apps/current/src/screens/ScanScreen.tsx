@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
@@ -9,6 +9,12 @@ import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { prefersReducedMotion, tapHaptic } from "../lib/motion";
 import { pickupWhereLine } from "../lib/pickup";
+import {
+  acceptScannedValue,
+  startQrCamera,
+  type CameraFailure,
+  type QrCamera,
+} from "../lib/qrScan";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
@@ -42,6 +48,19 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
   rate_limited: ["Too many tries", "Wait a few minutes, then try again."],
   network: ["We couldn’t reach Rewards", "Check your connection and try again."],
 };
+
+type CameraState = "off" | "starting" | "on" | CameraFailure;
+
+/** Calm words for a camera that can't run; the phone-camera and typed-code ways stay below. */
+const CAMERA_FAILURE_COPY: Record<CameraFailure, string> = {
+  denied: "Camera access is off for this site, so we can’t scan here.",
+  no_camera: "We couldn’t find a camera on this device.",
+  unsupported: "This browser can’t use the camera here.",
+  failed: "The camera didn’t start.",
+};
+
+/** How long "That’s not a Current Guam code" stays after the last foreign QR is seen (ms). */
+const NOT_OURS_MS = 2500;
 
 /** When the "+10" count-up lands (ms); the burst, the tap and the bar all key off it. */
 const SCAN_LAND_MS = 480;
@@ -162,7 +181,87 @@ export function ScanScreen() {
   const barRef = useRef<HTMLElement | null>(null);
   const [sayIn, setSayIn] = useState(true);
   const resultActionRef = useRef<HTMLButtonElement | null>(null);
+  const [camera, setCamera] = useState<CameraState>("off");
+  const [notOurs, setNotOurs] = useState(false);
+  const cameraRef = useRef<QrCamera | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const notOursTimer = useRef<number | undefined>(undefined);
+  /** Read by the camera's callback, which outlives the render it was made in. */
+  const sheetOpenRef = useRef(sheet.isOpen);
+  sheetOpenRef.current = sheet.isOpen;
+  /** Bumped when the camera reads a code, so the pending-code effect below picks it up. */
+  const [cameraReads, setCameraReads] = useState(0);
   useNoReferrer();
+
+  const stopCamera = useCallback(() => {
+    cameraRef.current?.stop();
+    cameraRef.current = null;
+    clearTimeout(notOursTimer.current);
+    setNotOurs(false);
+    setCamera((c) => (c === "starting" || c === "on" ? "off" : c));
+  }, []);
+
+  /** Runs from the tap: the camera is never asked for before it. */
+  function startCamera() {
+    cameraRef.current?.stop();
+    setNotOurs(false);
+    setCamera("starting");
+    cameraRef.current = startQrCamera({
+      getVideo: () => videoRef.current,
+      onStarted: () => setCamera("on"),
+      onFailure: (failure) => {
+        cameraRef.current = null;
+        setCamera(failure);
+      },
+      onValue: (value) => {
+        const code = acceptScannedValue(value);
+        if (!code) {
+          setNotOurs(true);
+          clearTimeout(notOursTimer.current);
+          notOursTimer.current = window.setTimeout(() => setNotOurs(false), NOT_OURS_MS);
+          return false;
+        }
+        // The camera stops itself on `true`; the code joins the printed-QR route's path.
+        cameraRef.current = null;
+        if (sheetOpenRef.current) {
+          // Join or sign-in is open for a code already held: a later read never replaces it.
+          stopCamera();
+          return true;
+        }
+        clearTimeout(notOursTimer.current);
+        setNotOurs(false);
+        setCamera("off");
+        tapHaptic();
+        setPendingScanCode(code);
+        setCameraReads((n) => n + 1);
+        return true;
+      },
+    });
+  }
+
+  // No background camera: stop when the page is hidden and when the member leaves the tab.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") stopCamera();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      cameraRef.current?.stop();
+      cameraRef.current = null;
+      clearTimeout(notOursTimer.current);
+    };
+  }, [stopCamera]);
+
+  // Any sheet (Join, sign-in, Type the code) covers the preview, so the camera stops under it.
+  useEffect(() => {
+    if (sheet.isOpen) stopCamera();
+  }, [sheet.isOpen, stopCamera]);
+
+  // A result (from any route) takes the screen, so the camera has no reason to run under it.
+  useEffect(() => {
+    if (result) stopCamera();
+  }, [result, stopCamera]);
 
   /** Keeps the code in memory and asks the visitor to Join or sign in; it's claimed after. */
   function holdForJoin(code: string, sessionEnded = false) {
@@ -231,8 +330,8 @@ export function ScanScreen() {
     }
   }
 
-  // A printed-QR code (captured from `#code=` or `/s/:code` before React started) or a code held
-  // for a visitor waits in memory until the stored session and the data are ready. A member's is
+  // A printed-QR code (captured from `#code=` or `/s/:code` before React started, or read by the
+  // in-app camera) or a code held for a visitor waits in memory until the stored session and the data are ready. A member's is
   // claimed once; a visitor is asked to Join or sign in, and it's claimed as soon as they're in.
   useEffect(() => {
     if (app.restoring || app.data.status !== "ready" || busyRef.current) return;
@@ -247,7 +346,7 @@ export function ScanScreen() {
     setHeld(null);
     void doScan(code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.restoring, app.data.status, app.isMember, location.key, busy]);
+  }, [app.restoring, app.data.status, app.isMember, location.key, busy, cameraReads]);
 
   // The "+10" moment, about 1.1 s in all: count up, land with a burst and a tap, then fill the
   // bar and roll the balance, then the copy reacts. Reduced motion shows the settled state at once.
@@ -291,11 +390,15 @@ export function ScanScreen() {
     if (!sheet.isOpen) setHeld(peekPendingScanCode());
   }, [sheet.isOpen]);
 
-  const openCode = () =>
+  const openCode = () => {
+    stopCamera();
     sheet.open(
       <CodeSheet onCode={(c) => void doScan(c)} accepts={app.scanClient.accepts} />,
       "Type the code",
     );
+  };
+  const cameraLive = camera === "starting" || camera === "on";
+  const cameraFailure = cameraLive || camera === "off" ? null : camera;
 
   let overlay = null;
   if (result && result.kind !== "ok") {
@@ -424,12 +527,32 @@ export function ScanScreen() {
             {app.isMember ? "" : " Your first scan signs you up."}
           </p>
         </div>
-        {/* No in-app camera: the phone's own camera reads the QR and opens Current Guam. */}
+        {/* The in-app camera runs only after "Scan with camera"; the phone's own camera and the
+            typed code stay as the other ways in. */}
         <figure className="scan-how" data-testid="scan-how">
-          <ScanCardArt />
+          {/* Always in the page so the stream has somewhere to land; hidden until it runs. */}
+          <div className="scan-cam" hidden={!cameraLive} data-testid="scan-cam">
+            <video ref={videoRef} muted playsInline aria-hidden="true" />
+            <span className="scan-cam-f" aria-hidden="true" />
+          </div>
+          {cameraLive ? null : <ScanCardArt />}
+          {cameraFailure ? (
+            <p className="scan-cam-msg" role="status" data-testid="scan-cam-failed">
+              {CAMERA_FAILURE_COPY[cameraFailure]}
+            </p>
+          ) : null}
           <figcaption>
-            Open your phone’s camera and point it at the QR on the card. Your points land here.
+            {cameraLive
+              ? camera === "on"
+                ? "Point your camera at the QR on the code card."
+                : "Starting the camera…"
+              : "Open your phone’s camera and point it at the QR on the card. Your points land here."}
           </figcaption>
+          {cameraLive ? (
+            <p className="scan-cam-hint" role="status" data-testid="scan-not-ours">
+              {notOurs ? "That’s not a Current Guam code." : ""}
+            </p>
+          ) : null}
         </figure>
         <div className="scan-ctl">
           {held && !app.isMember ? (
@@ -461,6 +584,21 @@ export function ScanScreen() {
               <p className="shutter-l">Demo: tap to simulate a scan</p>
             </>
           ) : null}
+          {cameraLive ? (
+            <button type="button" className="btn btn-teal" onClick={stopCamera}>
+              Stop camera
+            </button>
+          ) : camera === "unsupported" ? null : (
+            <button
+              type="button"
+              className="btn btn-teal"
+              onClick={startCamera}
+              disabled={busy}
+              data-testid="scan-camera"
+            >
+              {cameraFailure ? "Try the camera again" : "Scan with camera"}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost-w" onClick={openCode} disabled={busy}>
             Type the code instead
           </button>
@@ -481,13 +619,7 @@ const QR_MODULES = (
   .split(" ")
   .map((pair) => pair.split(",").map(Number) as [number, number]);
 
-/** A made-up code in the real shape (seven groups of four), shown as an example on the card art. */
-const EXAMPLE_CODE = ["CG74 KD9Q", "X2M7 4HTW", "PZ6V 1BC5", "JE0A"];
-
-/**
- * Plain art of the code card inside a 12-pack: a QR and a printed code beside it, labelled as an
- * example. It makes no claim about the real card's layout (coating, placement).
- */
+/** Plain art of the code card inside a 12-pack: a QR, nothing printed beside it. */
 function ScanCardArt() {
   const finder = (x: number, y: number) => (
     <g key={`${x}-${y}`}>
@@ -497,10 +629,10 @@ function ScanCardArt() {
     </g>
   );
   return (
-    <svg className="scan-card" viewBox="0 0 240 140" aria-hidden="true">
-      <rect width="240" height="140" rx="10" fill="#fff" />
-      <rect x="0" y="0" width="240" height="10" rx="5" fill="#27CCC0" />
-      <g transform="translate(16 32) scale(4)">
+    <svg className="scan-card" viewBox="0 0 140 140" aria-hidden="true">
+      <rect width="140" height="140" rx="10" fill="#fff" />
+      <rect x="0" y="0" width="140" height="10" rx="5" fill="#27CCC0" />
+      <g transform="translate(28 36) scale(4)">
         {finder(0, 0)}
         {finder(14, 0)}
         {finder(0, 14)}
@@ -508,22 +640,6 @@ function ScanCardArt() {
           <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#161616" />
         ))}
       </g>
-      <text x="120" y="42" fontSize="9" fontWeight="600" letterSpacing="1.2" fill="#5f6368">
-        EXAMPLE CODE
-      </text>
-      {EXAMPLE_CODE.map((line, i) => (
-        <text
-          key={line}
-          x="120"
-          y={64 + i * 17}
-          fontSize="14"
-          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-          letterSpacing="0.5"
-          fill="#161616"
-        >
-          {line}
-        </text>
-      ))}
     </svg>
   );
 }
