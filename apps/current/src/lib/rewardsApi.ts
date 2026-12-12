@@ -138,6 +138,7 @@ export type RewardsErrorCode =
   | "insufficient_points"
   | "out_of_stock"
   | "per_member_limit"
+  | "daily_points_limit"
   | "size_required"
   | "item_unavailable"
   | "invalid_pickup_store"
@@ -199,6 +200,10 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   insufficient_points: "You don’t have enough points for that yet. Your points weren’t used.",
   out_of_stock: "That one just ran out. Your points weren’t used.",
   per_member_limit: "You’ve already got the most this item allows per member.",
+  // The optional daily points limit (#122). The API's own message names the limit and what's
+  // left today (API_WORDED_CODES); this is the fallback when it doesn't send one.
+  daily_points_limit:
+    "You’ve reached today’s points limit. Your points weren’t used. You can redeem again tomorrow.",
   size_required: "Pick a size first.",
   item_unavailable: "That item isn’t available right now. Your points weren’t used.",
   invalid_pickup_store: "That store isn’t taking pickups right now. Pick another store.",
@@ -231,14 +236,35 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   unknown: "Something went wrong. Try again.",
 };
 
+/**
+ * Refusals whose API message carries details the fixed copy can't (the daily limit's "You can use
+ * up to 500 points a day. You have 100 left today."). Only these show the API's words; every other
+ * code shows ERROR_COPY.
+ */
+const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set(["daily_points_limit"]);
+const MAX_API_MESSAGE = 300;
+
 export class RewardsApiError extends Error {
   readonly code: RewardsErrorCode;
   readonly status: number;
-  constructor(code: RewardsErrorCode, status: number) {
-    super(ERROR_COPY[code]);
+  /** `apiMessage`: the API's own message, kept only for API_WORDED_CODES. */
+  constructor(code: RewardsErrorCode, status: number, apiMessage?: unknown) {
+    const worded =
+      API_WORDED_CODES.has(code) &&
+      typeof apiMessage === "string" &&
+      apiMessage.trim() !== "" &&
+      apiMessage.length <= MAX_API_MESSAGE
+        ? apiMessage.trim()
+        : null;
+    super(worded ?? ERROR_COPY[code]);
     this.code = code;
     this.status = status;
   }
+}
+
+/** What to tell the member about a refusal: the API's words for API_WORDED_CODES, else ERROR_COPY. */
+export function errorCopy(error: RewardsApiError): string {
+  return API_WORDED_CODES.has(error.code) ? error.message : ERROR_COPY[error.code];
 }
 
 const KNOWN = new Set(Object.keys(ERROR_COPY));
@@ -513,8 +539,8 @@ export function createRewardsApi(
       payload = null;
     }
     if (!response.ok) {
-      const code = (payload as { code?: unknown } | null)?.code;
-      throw new RewardsApiError(errorCodeFor(response.status, code), response.status);
+      const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
+      throw new RewardsApiError(errorCodeFor(response.status, code), response.status, message);
     }
     return payload as T;
   }

@@ -4,6 +4,7 @@ import {
   createRewardsApi,
   ERROR_COPY,
   errorCodeFor,
+  errorCopy,
   parseNotifyKey,
   REFRESH_RETRY_MS,
   RewardsApiError,
@@ -741,5 +742,50 @@ describe("the balance read renews an expired token (p2.06 round 3)", () => {
     });
     const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
     expect((await api.me()).points_balance).toBe(120);
+  });
+});
+
+describe("the daily points limit (#122)", () => {
+  const redeem = { itemId: "17", storeId: "1", day: "2026-12-14", windowId: "am" };
+
+  it("shows the API's words, with the limit and what's left, and the points weren't used", async () => {
+    tokenStore.access = "acc-d";
+    const message =
+      "You can use up to 500 points a day. You have 100 left today. Your points weren't used.";
+    const api = createRewardsApi(
+      BASE,
+      reply(422, {
+        error: "unprocessable_content",
+        code: "daily_points_limit",
+        message,
+      }) as unknown as typeof fetch,
+    );
+    const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
+    expect(error).toBeInstanceOf(RewardsApiError);
+    expect(error.code).toBe("daily_points_limit");
+    expect(errorCopy(error)).toBe(message);
+  });
+
+  it("falls back to plain copy when the API sends no usable message", async () => {
+    tokenStore.access = "acc-d";
+    for (const message of [undefined, "", "x".repeat(301), 42]) {
+      const api = createRewardsApi(
+        BASE,
+        reply(422, { code: "daily_points_limit", message }) as unknown as typeof fetch,
+      );
+      const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
+      expect(errorCopy(error)).toBe(ERROR_COPY.daily_points_limit);
+    }
+    expect(ERROR_COPY.daily_points_limit).toContain("You can redeem again tomorrow.");
+  });
+
+  it("never shows the API's words for other codes", async () => {
+    tokenStore.access = "acc-d";
+    const api = createRewardsApi(
+      BASE,
+      reply(409, { code: "out_of_stock", message: "Server words" }) as unknown as typeof fetch,
+    );
+    const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
+    expect(errorCopy(error)).toBe(ERROR_COPY.out_of_stock);
   });
 });
