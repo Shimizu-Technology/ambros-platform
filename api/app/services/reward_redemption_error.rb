@@ -12,7 +12,7 @@ class RewardRedemptionError < StandardError
     invalid_pickup_day: [ :unprocessable_content, "invalid_pickup_day", "Pick a pickup day that store is open for pickups." ],
     invalid_pickup_window: [ :unprocessable_content, "invalid_pickup_window", "Pick one of the pickup times." ],
     raffle_rules_required: [ :unprocessable_content, "raffle_rules_required",
-                             "Raffle entries open once the official rules and free-entry (AMOE) method are published." ],
+                             "Drawing entries open once the official rules and free-entry (AMOE) method are published." ],
     raffle_closed: [ :unprocessable_content, "raffle_closed", "This draw has closed." ],
     item_changed: [ :conflict, "item_changed", "This item changed since you opened it. Refresh and try again." ],
     price_changed: [ :conflict, "price_changed", "The points price changed since you confirmed. Check the new price." ],
@@ -22,7 +22,7 @@ class RewardRedemptionError < StandardError
     invalid_email: [ :unprocessable_content, "validation_failed", "Enter a valid email address or leave it blank." ],
     redemption_not_found: [ :not_found, "not_found", "We couldn't find that pickup." ],
     not_pending: [ :conflict, "redemption_not_pending", "This pickup was already cancelled, expired or picked up." ],
-    not_cancellable: [ :unprocessable_content, "not_cancellable", "Raffle entries can't be cancelled." ],
+    not_cancellable: [ :unprocessable_content, "not_cancellable", "Drawing entries can't be cancelled." ],
     # The pickup desk (p2.07). already_collected and the closed states carry a more specific
     # message (who collected it and when) from RewardPickupDesk. wrong_store never names the store.
     already_collected: [ :conflict, "already_collected", "This pickup was already collected." ],

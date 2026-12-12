@@ -11,6 +11,12 @@ import {
 
 const EMPTY_ANNOUNCEMENTS: PublicAnnouncement[] = [];
 
+/** The title as one sentence: "Ambros Inc." stays as it is instead of becoming "Inc..". */
+function announcementTitleSentence(title: string): string {
+  const trimmed = title.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 interface AnnouncementBannerProps {
   apiBaseUrl?: string;
   branchSlug?: string | null;
@@ -82,7 +88,8 @@ export function AnnouncementBanner({
     >
       <div className="wrap notice-in">
         <p className="notice-text">
-          <span className="notice-kicker">{kicker}</span> <strong>{primary.title}.</strong>{" "}
+          <span className="notice-kicker">{kicker}</span>{" "}
+          <strong>{announcementTitleSentence(primary.title)}</strong>{" "}
           <span className="notice-body">{primary.body}</span>
         </p>
         {/* The link sits outside the clamped text so a long notice never clips or hides it. */}

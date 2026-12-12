@@ -4,7 +4,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
 import { ScreenState } from "../components/ScreenState";
-import { Footer, useOpenJoin } from "../components/Shell";
+import { Footer, useOpenJoin, useOpenSignIn } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
@@ -22,25 +22,59 @@ function PointsHeader() {
   const app = useAppState();
   const { goal } = useDrop();
   const openJoin = useOpenJoin();
+  const openSignIn = useOpenSignIn();
   // The CGR- code store staff can look a member up by. Read it out at the counter or on a call.
   const memberCode =
     app.session.status === "member" && app.session.kind === "live"
       ? app.session.account.public_reference
       : null;
+  if (app.restoringMember) {
+    // A returning member: hold the points row's space (same parts, hidden) until the session is
+    // back, instead of showing the taller visitor pitch and then swapping (a layout shift).
+    return (
+      <div
+        className="slim slim-wait"
+        key="restoring"
+        aria-busy="true"
+        data-testid="rewards-restoring"
+      >
+        <span className="slim-n num">0</span>
+        <div className="slim-t">
+          pts · <b>Checking your points</b>
+          <div className="bar">
+            <i />
+          </div>
+          <p className="member-code">
+            Member code <b className="num">CGR-0000000</b>
+          </p>
+          <p className="member-code">
+            <span className="linkbtn">Texts, email and account</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (!app.isMember) {
     return (
-      <div className="slim" data-testid="rewards-pitch">
+      // Keyed apart from the points row, so the swap after a session restore replaces the row
+      // instead of moving its children (a layout shift under a slow phone).
+      <div className="slim" key="pitch" data-testid="rewards-pitch">
         <p className="slim-t">
           <b>Join to start earning.</b> 1 twelve-pack = 10 pts.
         </p>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
-          Join, it’s free
-        </button>
+        <div className="slim-acts">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
+            Join, it’s free
+          </button>
+          <button type="button" className="linkbtn" onClick={openSignIn}>
+            Sign in
+          </button>
+        </div>
       </div>
     );
   }
   return (
-    <div className="slim" data-testid="rewards-points">
+    <div className="slim" key="points" data-testid="rewards-points">
       <span className="slim-n num">{app.points}</span>
       <div className="slim-t">
         pts · <b data-testid="rewards-to-next">{goal.say}</b>
@@ -278,7 +312,7 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
           <span className="rc-n">
             <b className="num">{item.points}</b> pts
           </span>
-          <span className="rc-name">{raffle ? "One raffle entry" : item.name}</span>
+          <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
         </span>
       </button>
     </li>
@@ -344,7 +378,7 @@ export function RewardsScreen() {
         <section className="rs" aria-labelledby="h-dr">
           <div className="sh-row">
             <h2 className="sh" id="h-dr">
-              Raffles
+              Prize drawings
             </h2>
           </div>
           <ul className="draws">

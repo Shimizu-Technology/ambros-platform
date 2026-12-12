@@ -112,6 +112,11 @@ const EMPTY: AppData = {
 interface AppStateValue {
   /** True while a stored Rewards session is being restored on load. */
   restoring: boolean;
+  /**
+   * True while restoring a member this tab has a refresh token for. Screens that differ for
+   * members hold the member's space instead of flashing the visitor version (no layout shift).
+   */
+  restoringMember: boolean;
   clients: DataClients;
   /** The claim client for this session: live for members, the fixture for the demo member. */
   scanClient: ScanClient;
@@ -370,6 +375,7 @@ export function AppStateProvider({
   // A refresh token from earlier in this tab restores the live session. Screens that act for
   // the member on arrival (the /scan claim) wait until this settles.
   const [restoring, setRestoring] = useState(() => !initialSession && rewardsApi.available);
+  const [hadStoredSession] = useState(() => tokenStore.readRefresh() !== null);
   const restored = useRef(false);
   useEffect(() => {
     if (restored.current || initialSession || !rewardsApi.available) return;
@@ -597,6 +603,7 @@ export function AppStateProvider({
     ].some((c) => c.source === "demo");
     return {
       restoring,
+      restoringMember: restoring && hadStoredSession,
       clients,
       scanClient:
         demoScan &&
@@ -817,6 +824,7 @@ export function AppStateProvider({
     };
   }, [
     restoring,
+    hadStoredSession,
     clients,
     demoScan,
     rewardsApi,

@@ -1,5 +1,5 @@
 import type { CurrentEvent, EventSource } from "../data/types";
-import { DAY_MS, startOfGuamDay, weekendFriday } from "./time";
+import { DAY_MS, guamDaysBetween, startOfGuamDay, weekdayShort, weekendFriday } from "./time";
 
 /**
  * The This Week filters (p2.02). Time filters are Guam calendar days (Pacific/Guam, UTC+10 with no
@@ -41,7 +41,32 @@ export function filterWindow(filter: EventFilter, now: number): [number, number]
   return null;
 }
 
-/** Events for a filter, soonest first. Past Guam days drop off. */
+/** True once an event with a known end time has finished. */
+export function eventHasEnded(e: CurrentEvent, now: number): boolean {
+  const end = e.endsAt ? Date.parse(e.endsAt) : NaN;
+  return !Number.isNaN(end) && end <= now;
+}
+
+/** True while an event with a known end time is running. */
+export function eventIsHappening(e: CurrentEvent, now: number): boolean {
+  return Date.parse(e.startsAt) <= now && Boolean(e.endsAt) && !eventHasEnded(e, now);
+}
+
+/** Guam hour (0–23) of an instant. Guam is UTC+10 with no daylight saving. */
+const guamHour = (at: number) => new Date(at + 10 * 3600 * 1000).getUTCHours();
+
+/**
+ * The row's day word: "Now" while it runs (the 58px column has no room for "Happening now"),
+ * "Today" before 5 PM Guam time, "Tonight" from 5 PM, or the weekday ("Fri").
+ */
+export function eventDayLabel(e: CurrentEvent, now: number): string {
+  const at = Date.parse(e.startsAt);
+  if (eventIsHappening(e, now)) return "Now";
+  if (guamDaysBetween(now, at) === 0) return guamHour(at) >= 17 ? "Tonight" : "Today";
+  return weekdayShort(at);
+}
+
+/** Events for a filter, soonest first. Past Guam days and finished events drop off. */
 export function filterEvents(
   events: CurrentEvent[],
   filter: EventFilter,
@@ -53,6 +78,7 @@ export function filterEvents(
     .filter((e) => {
       const at = Date.parse(e.startsAt);
       if (Number.isNaN(at)) return false;
+      if (eventHasEnded(e, now)) return false;
       if (range) return at >= range[0] && at < range[1];
       if (at < today) return false;
       if (filter === "hafapass") return eventSource(e) === "hafapass" && e.adultOnly;

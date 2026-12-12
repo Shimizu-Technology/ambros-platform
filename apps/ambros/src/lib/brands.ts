@@ -117,6 +117,27 @@ export type FetchBrandDetailResult =
   | { status: "not_found" }
   | { status: "error"; message: string };
 
+/**
+ * Folds text for brand search: accents and punctuation drop out and spaces close up, so
+ * "patron" finds Patrón, "nutrl" finds NÜTRL and "jp chenet" finds JP. Chenet.
+ */
+export function foldSearchText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** True when the brand's name, supplier, family or summary contains the folded query. */
+export function brandMatchesQuery(brand: PublicBrandItem, query: string): boolean {
+  const needle = foldSearchText(query);
+  if (!needle) return true;
+  return [brand.name, brand.supplier_name, brand.brand_family_id, brand.summary].some((field) =>
+    foldSearchText(field ?? "").includes(needle),
+  );
+}
+
 export interface FetchBrandsFilters {
   category?: string | null;
   q?: string | null;

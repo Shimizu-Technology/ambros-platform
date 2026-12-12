@@ -97,6 +97,9 @@ export function eventFromApi(
     id: String(row.id),
     title: row.title,
     startsAt: new Date(startsAt).toISOString(),
+    ...(endsAt !== null && !Number.isNaN(endsAt) && endsAt > startsAt
+      ? { endsAt: new Date(endsAt).toISOString() }
+      : {}),
     timeLabel: timeRangeLabel(startsAt, endsAt !== null && !Number.isNaN(endsAt) ? endsAt : null),
     venue: row.venue?.trim() || "Guam",
     adultOnly: row.age_gate_21 === true,

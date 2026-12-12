@@ -2149,8 +2149,13 @@ h3.ambros-display {
   padding: 0;
   list-style: none;
 }
-.foot li + li {
-  margin-top: 10px;
+/* Footer list links are 44px tap targets. The spare height sits above the name, so a place label
+   follows the name closely without overlapping the link's tap area. */
+.foot li > a {
+  display: inline-flex;
+  align-items: flex-end;
+  min-height: 44px;
+  padding-bottom: 2px;
 }
 .foot li span {
   display: block;

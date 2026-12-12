@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentEvent } from "../data/types";
-import { filterEvents, filterWindow, parseFilter, type EventFilter } from "./events";
+import { eventDayLabel, filterEvents, filterWindow, parseFilter, type EventFilter } from "./events";
 import { guamTime } from "./time";
 
 // Tonight and This Weekend are Guam calendar days (Pacific/Guam, UTC+10, no daylight saving).
@@ -141,5 +141,32 @@ describe("the filter in the URL", () => {
     ["when=week", "all"],
   ])("?%s → %s", (query, expected) => {
     expect(parseFilter(new URLSearchParams(query))).toBe(expected);
+  });
+});
+
+describe("Row day labels and finished events (B-02)", () => {
+  const golf = ev("golf", SUN(7), { endsAt: new Date(SUN(12)).toISOString() });
+  const party = ev("party", SUN(19), { endsAt: new Date(SUN(23)).toISOString() });
+  const open = ev("open", SUN(9));
+
+  it("says Today before 5 PM Guam time and Tonight from 5 PM", () => {
+    expect(eventDayLabel(open, SUN(6))).toBe("Today");
+    expect(eventDayLabel(golf, SUN(6))).toBe("Today");
+    expect(eventDayLabel(party, SUN(6))).toBe("Tonight");
+    expect(eventDayLabel(ev("five", SUN(17)), SUN(6))).toBe("Tonight");
+    expect(eventDayLabel(ev("late", SUN(16, 59)), SUN(6))).toBe("Today");
+    expect(eventDayLabel(party, FRI(12))).toBe("Sun");
+  });
+
+  it("says Now while an event with an end time is running", () => {
+    expect(eventDayLabel(golf, SUN(8))).toBe("Now");
+    expect(eventDayLabel(open, SUN(10))).toBe("Today");
+  });
+
+  it("drops an event once its end time has passed", () => {
+    const list = [golf, party, open];
+    expect(ids(filterEvents(list, "all", SUN(8)))).toEqual(["golf", "open", "party"]);
+    expect(ids(filterEvents(list, "all", SUN(13)))).toEqual(["open", "party"]);
+    expect(ids(filterEvents(list, "tonight", SUN(23)))).toEqual(["open"]);
   });
 });

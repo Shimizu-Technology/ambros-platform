@@ -1,14 +1,13 @@
 import type { CurrentEvent } from "../data/types";
 import { EventMarker, EventSheet } from "../flows/EventSheet";
-import { eventWhere } from "../lib/events";
-import { clockLabel, guamDaysBetween, weekdayShort } from "../lib/time";
+import { eventDayLabel, eventWhere } from "../lib/events";
+import { clockLabel } from "../lib/time";
 import { IconOut } from "./Icons";
 import { useSheet } from "./Sheet";
 
 export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
   const sheet = useSheet();
   const at = Date.parse(event.startsAt);
-  const tonight = guamDaysBetween(now, at) === 0;
   return (
     <li>
       <button
@@ -18,7 +17,7 @@ export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
         data-testid={`event-row-${event.id}`}
       >
         <span className="ev-when">
-          <span>{tonight ? "Tonight" : weekdayShort(at)}</span>
+          <span>{eventDayLabel(event, now)}</span>
           <b>{clockLabel(at)}</b>
         </span>
         <span className="ev-m">

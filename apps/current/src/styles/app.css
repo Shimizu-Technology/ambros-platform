@@ -245,6 +245,31 @@ body[data-view="drop"] .top {
 .hd-r {
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+/* Returning members: a quiet text button beside Join, in the header's own colour. */
+.hd-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-btn);
+  font-weight: 600;
+  font-size: 15px;
+  color: inherit;
+  transition: transform 140ms var(--ease-out);
+}
+.hd-signin:active {
+  transform: scale(0.96);
+}
+/* Over the Drop hero's sky: a dark pill keeps white text at AA (about 5.7:1 on pure white). */
+.top.over .hd-signin {
+  background: rgba(22, 22, 22, 0.6);
+}
+/* A returning member's chip and points row, held in place while the session comes back. */
+.ptschip-wait,
+.slim-wait > * {
+  visibility: hidden;
 }
 .ptschip {
   display: inline-flex;
@@ -536,6 +561,11 @@ main {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   margin-top: 18px;
+}
+.slim-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 .slim-n {
   font: 600 34px/1 var(--fl);
@@ -1155,60 +1185,29 @@ main {
   font-size: 15px;
   margin-top: 8px;
 }
-.vf {
-  position: relative;
+/* How to scan: the card art and one plain instruction, never a pretend viewfinder. */
+.scan-how {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 14px;
   min-height: 120px;
-}
-.vf-box {
-  position: relative;
-  width: min(70vw, 32dvh, 300px);
-  aspect-ratio: 1/1;
-  display: grid;
-  place-items: center;
-}
-.vf-box i {
-  position: absolute;
-  width: 46px;
-  height: 46px;
-  border: 4px solid var(--teal);
-}
-.vf-box i:nth-child(1) {
-  top: 0;
-  left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  border-top-left-radius: 8px;
-}
-.vf-box i:nth-child(2) {
-  top: 0;
-  right: 0;
-  border-left: 0;
-  border-bottom: 0;
-  border-top-right-radius: 8px;
-}
-.vf-box i:nth-child(3) {
-  bottom: 0;
-  left: 0;
-  border-right: 0;
-  border-top: 0;
-  border-bottom-left-radius: 8px;
-}
-.vf-box i:nth-child(4) {
-  bottom: 0;
-  right: 0;
-  border-left: 0;
-  border-top: 0;
-  border-bottom-right-radius: 8px;
-}
-.vf-box span {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.7);
+  margin: 16px 0;
   text-align: center;
-  max-width: 12em;
+}
+.scan-card {
+  width: min(72vw, 40dvh, 280px);
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.scan-how figcaption {
+  max-width: 20em;
+  font-size: 16px;
+  line-height: 1.35;
+  color: #fff;
 }
 .scan-ctl {
   display: flex;
@@ -1216,6 +1215,9 @@ main {
   align-items: center;
   gap: 2px;
   padding-bottom: 12px;
+}
+.scan-ctl > .btn-ghost-w {
+  margin-top: 10px;
 }
 .shutter {
   width: 76px;
@@ -1239,9 +1241,6 @@ main {
   margin: 8px 0 0;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.66);
-}
-.linkbtn.lt {
-  color: #fff;
 }
 .scan-held {
   display: flex;
@@ -2540,12 +2539,12 @@ body[data-view="scan"] .tab[aria-current="page"] {
     font-size: 18px;
     max-width: 26em;
   }
-  .vf {
+  .scan-how {
     grid-column: 2;
     grid-row: 1;
   }
-  .vf-box {
-    width: min(400px, 52dvh);
+  .scan-card {
+    width: min(340px, 52dvh);
   }
   .scan-ctl {
     grid-column: 2;

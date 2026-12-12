@@ -141,6 +141,7 @@ export function DropScreen() {
   if (hero.kind === "drop") {
     const { drop, phase } = hero;
     const lead = app.itemById(drop.leadItemId);
+    const drawItem = drop.drawItemId ? app.itemById(drop.drawItemId) : undefined;
     const release = Date.parse(drop.startsAt);
     const notified = app.notified.has(drop.id);
     const owned = app.orders.some((o) => o.item.id === drop.leadItemId);
@@ -243,9 +244,8 @@ export function DropScreen() {
               ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${lead.points} pts · `
               : ""}
             {drop.perMemberLimit} per member · {drop.stockTotal} on island.
-            {drop.drawItemId
-              ? ` The ${app.itemById(drop.drawItemId)?.shortName ?? "draw item"} is a draw.`
-              : ""}
+            {/* A draw item missing from the catalog says nothing rather than "The draw item…". */}
+            {drawItem ? ` The ${drawItem.shortName} is a draw.` : ""}
           </p>
           {__PLATFORM_MODE__ !== "production" ? <DemoPhaseSwitch phase={phase} /> : null}
         </section>

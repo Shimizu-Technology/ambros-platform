@@ -16,7 +16,7 @@ import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { RewardItem } from "../data/types";
 import { isRaffle } from "../lib/ladder";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
-import { pickupDays, storeDaysLabel } from "../lib/pickup";
+import { pickupDays, pickupWhereLine, storeDaysLabel } from "../lib/pickup";
 import { dropWhenLong, dropWhenShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
@@ -525,7 +525,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     const text = isDraw
       ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, told here in Rewards, and pick up at a store with ID.`
       : isLead && drop && !raffle
-        ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} Pick it up at one of 7 stores. Bring a valid 21+ photo ID and your pickup code.`
+        ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} ${pickupWhereLine(app.data.stores.length)} Bring a valid 21+ photo ID and your pickup code.`
         : shopItemText({
             drawing: raffle,
             description: item.description,

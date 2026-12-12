@@ -269,6 +269,22 @@ test.describe("p1.16 final Phase 1 polish", () => {
 
     await page.goto("/");
     expect(await heightOf(page, '[data-testid="home-phone-link"]')).toBeGreaterThanOrEqual(44);
+    // Footer list links (island companies, Explore) and the Shimizu credit are 44px tall too.
+    const footerLinks = await page
+      .locator('footer li > a, footer [data-testid="footer-shimizu-credit"]')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(footerLinks.length).toBeGreaterThan(0);
+    for (const h of footerLinks) expect(h).toBeGreaterThanOrEqual(44);
+    // A place label under an island-company link never covers part of the link's tap area.
+    const overlaps = await page.locator("footer li:has(> span)").evaluateAll((items) =>
+      items.map((li) => {
+        const a = li.querySelector(":scope > a")!.getBoundingClientRect();
+        const label = li.querySelector(":scope > span")!.getBoundingClientRect();
+        return Math.round(a.bottom - label.top);
+      }),
+    );
+    expect(overlaps.length).toBeGreaterThan(0);
+    for (const o of overlaps) expect(o).toBeLessThanOrEqual(0);
 
     await page.goto("/brands");
     await expect(page.locator(".b-div-head h2 a").first()).toBeVisible();

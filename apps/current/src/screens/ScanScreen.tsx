@@ -8,6 +8,7 @@ import { demoClaimCode, TYPED_CODE_MAX_LENGTH } from "../data/claims";
 import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { prefersReducedMotion, tapHaptic } from "../lib/motion";
+import { pickupWhereLine } from "../lib/pickup";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
 import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
@@ -30,7 +31,10 @@ type Result =
   | { kind: "fail"; reason: Exclude<ClaimFailure, "signed_out" | "stale"> };
 
 const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [string, string]> = {
-  format: ["Check the code", "It’s the letters and numbers printed on your card, under the QR."],
+  format: [
+    "Check the code",
+    "It’s the letters and numbers printed on the code card inside your 12-pack.",
+  ],
   not_found: ["We couldn’t find that code", "Check it and try again."],
   claimed_by_other: ["Already claimed", "Someone already used this code. Each code counts once."],
   expired: ["This code has expired", "Codes stop working after their end date."],
@@ -76,7 +80,7 @@ function CodeSheet({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!accepts(value)) {
-      setMsg("Check the code: it’s the 28 letters and numbers printed on your card.");
+      setMsg("Check the code: it’s the 28 letters and numbers printed on the code card.");
       return;
     }
     const code = value;
@@ -91,8 +95,8 @@ function CodeSheet({
         <p className="k">Scan</p>
         <h2 className="p-title">Type the code</h2>
         <p className="p-text">
-          It’s printed on your card under the QR, in groups of four like XXXX-XXXX-XXXX. Spaces and
-          dashes are fine.
+          It’s the code printed on the code card inside your 12-pack: 28 letters and numbers, in
+          groups of four. Spaces and dashes are fine.
         </p>
         <label className="vh" htmlFor="codeIn">
           12-pack code
@@ -328,7 +332,7 @@ export function ScanScreen() {
           : `Redeem it ${dropWhenLong(Date.parse(drop.drop.startsAt))}.`;
     } else if (result.crossed) {
       say = `You can get the ${result.crossed.shortName}`;
-      sub = "Pick it up at one of 7 stores.";
+      sub = pickupWhereLine(app.data.stores.length);
     } else if (result.goal) {
       const g = goalCopy(result.balance, rungs, { dropLeadId, dropVoice: true });
       say = g.say;
@@ -415,20 +419,18 @@ export function ScanScreen() {
             Stack it.
           </h1>
           <p className="line">
-            Open your phone’s camera and point it at the code under the silver coating in any Bud
-            Family or Michelob Ultra 12-pack. It opens right here.
+            Every Bud Family or Michelob Ultra 12-pack has a code card inside, with a QR and a
+            printed code.
             {app.isMember ? "" : " Your first scan signs you up."}
           </p>
         </div>
-        <div className="vf">
-          <div className="vf-box" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-            <span>Line up the code inside the frame</span>
-          </div>
-        </div>
+        {/* No in-app camera: the phone's own camera reads the QR and opens Current Guam. */}
+        <figure className="scan-how" data-testid="scan-how">
+          <ScanCardArt />
+          <figcaption>
+            Open your phone’s camera and point it at the QR on the card. Your points land here.
+          </figcaption>
+        </figure>
         <div className="scan-ctl">
           {held && !app.isMember ? (
             <div className="scan-held" data-testid="scan-held">
@@ -459,7 +461,7 @@ export function ScanScreen() {
               <p className="shutter-l">Demo: tap to simulate a scan</p>
             </>
           ) : null}
-          <button type="button" className="linkbtn lt" onClick={openCode} disabled={busy}>
+          <button type="button" className="btn btn-ghost-w" onClick={openCode} disabled={busy}>
             Type the code instead
           </button>
         </div>
@@ -468,6 +470,61 @@ export function ScanScreen() {
         {overlay}
       </div>
     </div>
+  );
+}
+
+/** QR finder squares at three corners of a 21-module grid, plus a fixed scatter of modules. */
+const QR_MODULES = (
+  "9,1 11,2 9,4 12,5 10,7 1,9 4,9 7,10 9,9 11,10 13,9 16,9 19,10 2,12 5,11 " +
+  "10,12 14,12 17,13 9,14 12,15 15,15 19,14 9,17 11,18 14,17 16,19 18,17 10,20 13,19 19,19"
+)
+  .split(" ")
+  .map((pair) => pair.split(",").map(Number) as [number, number]);
+
+/** A made-up code in the real shape (seven groups of four), shown as an example on the card art. */
+const EXAMPLE_CODE = ["CG74 KD9Q", "X2M7 4HTW", "PZ6V 1BC5", "JE0A"];
+
+/**
+ * Plain art of the code card inside a 12-pack: a QR and a printed code beside it, labelled as an
+ * example. It makes no claim about the real card's layout (coating, placement).
+ */
+function ScanCardArt() {
+  const finder = (x: number, y: number) => (
+    <g key={`${x}-${y}`}>
+      <rect x={x} y={y} width="7" height="7" fill="#161616" />
+      <rect x={x + 1} y={y + 1} width="5" height="5" fill="#fff" />
+      <rect x={x + 2} y={y + 2} width="3" height="3" fill="#161616" />
+    </g>
+  );
+  return (
+    <svg className="scan-card" viewBox="0 0 240 140" aria-hidden="true">
+      <rect width="240" height="140" rx="10" fill="#fff" />
+      <rect x="0" y="0" width="240" height="10" rx="5" fill="#27CCC0" />
+      <g transform="translate(16 32) scale(4)">
+        {finder(0, 0)}
+        {finder(14, 0)}
+        {finder(0, 14)}
+        {QR_MODULES.map(([x, y]) => (
+          <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#161616" />
+        ))}
+      </g>
+      <text x="120" y="42" fontSize="9" fontWeight="600" letterSpacing="1.2" fill="#5f6368">
+        EXAMPLE CODE
+      </text>
+      {EXAMPLE_CODE.map((line, i) => (
+        <text
+          key={line}
+          x="120"
+          y={64 + i * 17}
+          fontSize="14"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          letterSpacing="0.5"
+          fill="#161616"
+        >
+          {line}
+        </text>
+      ))}
+    </svg>
   );
 }
 
