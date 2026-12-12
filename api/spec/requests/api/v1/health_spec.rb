@@ -119,5 +119,20 @@ RSpec.describe "GET /up/deep", type: :request do
       get "/up/deep", headers: { "REMOTE_ADDR" => "203.0.113.81" }
       expect(response).to have_http_status(:ok)
     end
+
+    it "counts a format suffix or trailing slash as the same path, so they can't step around it" do
+      stub_const("Rack::Attack::DEEP_HEALTH_THROTTLE_LIMIT", 3)
+      beat!("Worker", "Dispatcher", "Scheduler")
+      ip = { "REMOTE_ADDR" => "203.0.113.82" }
+      # The route takes no format: a suffix is a 404 that never reaches the database.
+      get "/up/deep.json", headers: ip
+      expect(response).to have_http_status(:not_found)
+      get "/up/deep.xml", headers: ip
+      get "/up/deep/", headers: ip
+      %w[/up/deep /up/deep.json /up/deep.xml /up/deep/].each do |path|
+        get path, headers: ip
+        expect(response).to have_http_status(:too_many_requests), "#{path} wasn't throttled"
+      end
+    end
   end
 end

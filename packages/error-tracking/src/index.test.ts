@@ -24,12 +24,24 @@ const SECRETS = [
 // Vitest runs from this package (jsdom gives import.meta.url an http: scheme).
 const VECTORS = JSON.parse(
   readFileSync(path.join(process.cwd(), "scrub-vectors.json"), "utf8"),
-) as { scrubbed: Array<{ note: string; in: string; out: string }>; unchanged: string[] };
+) as {
+  scrubbed: Array<{ note: string; in: string; out: string }>;
+  unchanged: string[];
+  linear: Array<{ note: string; repeat: string; times: number; suffix: string; max_ms: number }>;
+};
 
 describe("scrubText on the shared vectors", () => {
   for (const vector of VECTORS.scrubbed) {
     it(`scrubs ${vector.note}: ${vector.in.slice(0, 60)}`, () => {
       expect(scrubText(vector.in)).toBe(vector.out);
+    });
+  }
+  for (const vector of VECTORS.linear) {
+    it(`stays fast on long input: ${vector.note}`, () => {
+      const text = vector.repeat.repeat(vector.times) + vector.suffix;
+      const started = performance.now();
+      expect(scrubText(text)).toBe(text);
+      expect(performance.now() - started).toBeLessThan(vector.max_ms);
     });
   }
   for (const text of VECTORS.unchanged) {

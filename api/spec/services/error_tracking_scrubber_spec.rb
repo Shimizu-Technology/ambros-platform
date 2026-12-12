@@ -14,6 +14,16 @@ RSpec.describe ErrorTrackingScrubber do
       end
     end
 
+    VECTORS.fetch("linear").each do |vector|
+      it "stays fast on long input: #{vector['note']}" do
+        text = (vector["repeat"] * vector["times"]) + vector["suffix"]
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        expect(described_class.text(text)).to eq(text)
+        elapsed_ms = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000
+        expect(elapsed_ms).to be < vector["max_ms"]
+      end
+    end
+
     VECTORS.fetch("unchanged").each do |text|
       it "leaves readable text alone: #{text.truncate(60)}" do
         expect(described_class.text(text)).to eq(text)

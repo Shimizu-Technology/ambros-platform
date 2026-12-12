@@ -87,9 +87,11 @@ class Rack::Attack
   # D-25: the deep check queries the database, and anything that polls the database often keeps Neon
   # awake (PRODUCTION_RUNTIME_AND_COST_GUIDE §3). It's meant for an hourly monitor or a check by hand,
   # so one IP gets a few an hour; the frequent uptime monitor polls the database-free /up instead.
+  # A format suffix or trailing slash counts too, so it can't step around the limit.
+  DEEP_HEALTH_PATH = %r{\A/up/deep(?:\.[^/]+)?/?\z}
   DEEP_HEALTH_THROTTLE_LIMIT = positive_int_env("DEEP_HEALTH_RATE_LIMIT_MAX", 10)
   throttle("health/deep/ip", limit: proc { DEEP_HEALTH_THROTTLE_LIMIT }, period: 1.hour) do |req|
-    req.ip if path_of(req) == "/up/deep"
+    req.ip if path_of(req).match?(DEEP_HEALTH_PATH)
   end
 
   # Baseline IP throttle for writes and non-public reads; endpoint-specific OTP and form

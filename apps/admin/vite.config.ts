@@ -52,6 +52,8 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       __PLATFORM_MODE__: JSON.stringify(platformMode),
+      // Trimmed here so a blank DSN folds away and the Sentry chunk isn't emitted (src/errorTracking.ts).
+      "import.meta.env.VITE_SENTRY_DSN": JSON.stringify((env.VITE_SENTRY_DSN ?? "").trim()),
     },
     plugins: [
       react(),

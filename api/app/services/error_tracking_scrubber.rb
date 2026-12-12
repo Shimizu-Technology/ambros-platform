@@ -41,9 +41,12 @@ module ErrorTrackingScrubber
     # Member and pickup codes, typed with a dash, a space or nothing.
     [ /\bCGR[\s-]?[A-Z0-9]{10}\b/i, "[member code]" ],
     [ /\bCG[\s-]?[A-Z0-9]{6}\b/i, "[pickup code]" ],
-    # A QR token in 7 groups of 4 (dashes or spaces) from its Crockford alphabet (no I, L, O or U),
-    # with a digit in it, so plain words stay; the last 7 groups of a longer run.
-    [ /\b((?:[0-9A-HJKMNP-TV-Z]{4}[\s-])*?)(?=[A-Z\s-]{0,33}\d)(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]){6}[0-9A-HJKMNP-TV-Z]{4}\b(?![\s-][0-9A-HJKMNP-TV-Z]{4}\b)/i,
+    # A QR token in 7 groups of 4 from its Crockford alphabet (no I, L, O or U), with a digit in it
+    # so plain words stay. Dash-grouped as printed; space-grouped as typed, where up to 3 letter-only
+    # 4-letter words in front can be skipped and a following word without a digit ("sent", "data")
+    # ends the token instead of shifting it. Bounded, so long text stays linear.
+    [ /\b(?=[A-Z0-9-]{0,33}\d)(?:[0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}\b/i, "[token]" ],
+    [ /\b((?:[A-HJKMNP-TV-Z]{4}\s){0,3}?)(?=[A-Z\s]{0,33}\d)(?:[0-9A-HJKMNP-TV-Z]{4}\s){6}[0-9A-HJKMNP-TV-Z]{4}\b(?!\s(?=[A-Z]{0,3}\d)[0-9A-HJKMNP-TV-Z]{4}\b)/i,
       "\\1[token]" ],
     # Long opaque strings: 20+ letters and digits mixed (QR tokens, API keys), or 32+ base64url
     # characters with upper case, lower case and digits (session and refresh tokens). Plain

@@ -2,7 +2,7 @@ Rails.application.routes.draw do
   get "up" => "rails/health#show", as: :rails_health_check
   # D-25: database, job queue and job health; polled at most hourly, since it queries the database.
   # The frequent uptime monitor and Render's health check use the database-free /up. See api/README.md.
-  get "up/deep" => "api/v1/health#deep", as: :deep_health_check
+  get "up/deep" => "api/v1/health#deep", as: :deep_health_check, format: false
 
   namespace :api do
     namespace :v1 do
