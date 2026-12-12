@@ -24,7 +24,7 @@ import {
  *    "scan again", demo raffle and booking notes);
  *  - no user-visible string that says "demo" or "sample" (scripts/current-build-markers.mjs lists
  *    the preview-infrastructure exceptions);
- *  - the preview infrastructure stays: PLATFORM_MODE=preview (the sandbox OTP banner), noindex
+ *  - the preview infrastructure stays: PLATFORM_MODE=preview (preview API and media), noindex
  *    headers, and a CSP naming the preview API and media origins;
  *  - netlify.toml sets VITE_DEMO_CONTENT = "false" explicitly;
  *  - VITE_DEMO_CONTENT=true with PLATFORM_MODE=production, or a value other than true/false,
@@ -67,8 +67,8 @@ try {
   for (const s of demoWordCopy(outDir)) {
     failures.push(`preview build shows "demo"/"sample" copy: ${s}`);
   }
-  for (const m of markersIn(preview, SANDBOX_MARKERS, { present: false })) {
-    failures.push(`preview build lost the sandbox OTP banner ("${m}")`);
+  for (const m of markersIn(preview, SANDBOX_MARKERS)) {
+    failures.push(`preview build contains the dev-only sandbox OTP banner ("${m}")`);
   }
   const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
   if (!headers.includes("X-Robots-Tag: noindex, nofollow, noarchive")) {
@@ -120,5 +120,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  "Current Guam preview build check passed: no fixture content or demo controls, sandbox banner, noindex and CSP kept, demo content refused in production.",
+  "Current Guam preview build check passed: no fixture content, demo controls, demo copy or sandbox banner; noindex and CSP kept; demo content refused in production.",
 );

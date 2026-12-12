@@ -52,7 +52,7 @@ export const FIXTURE_MARKERS = [
   "Budweiser 10′ × 10′ Canopy",
 ];
 
-/** The preview's sandbox OTP banner (PLATFORM_MODE=preview infrastructure, not demo content). */
+/** The sandbox OTP banner: `vite dev` only (VITE_SHOW_SANDBOX_OTP), in no build, preview included. */
 export const SANDBOX_MARKERS = ["sandbox-otp-banner", "Preview: no text is sent", "Fill it in"];
 
 /**
@@ -60,8 +60,8 @@ export const SANDBOX_MARKERS = ["sandbox-otp-banner", "Preview: no text is sent"
  * no on-page demo or sample labels; content is real or a tagged record from the API.
  */
 export const DEMO_WORD_ALLOWED = [
-  // lib/rewardsApi.ts: the preview API's sandbox refusing a phone number (preview infrastructure,
-  // like the sandbox OTP banner; a production API never sends sandbox_number_not_allowed).
+  // lib/rewardsApi.ts: the preview API's sandbox refusing a phone number (preview infrastructure;
+  // a production API never sends sandbox_number_not_allowed).
   "This preview only accepts the reserved demo numbers.",
 ];
 
