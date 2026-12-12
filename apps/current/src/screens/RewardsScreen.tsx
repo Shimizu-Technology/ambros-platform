@@ -30,7 +30,9 @@ function PointsHeader() {
       : null;
   if (!app.isMember) {
     return (
-      <div className="slim" data-testid="rewards-pitch">
+      // Keyed apart from the points row, so the swap after a session restore replaces the row
+      // instead of moving its children (a layout shift under a slow phone).
+      <div className="slim" key="pitch" data-testid="rewards-pitch">
         <p className="slim-t">
           <b>Join to start earning.</b> 1 twelve-pack = 10 pts.
         </p>
@@ -46,7 +48,7 @@ function PointsHeader() {
     );
   }
   return (
-    <div className="slim" data-testid="rewards-points">
+    <div className="slim" key="points" data-testid="rewards-points">
       <span className="slim-n num">{app.points}</span>
       <div className="slim-t">
         pts · <b data-testid="rewards-to-next">{goal.say}</b>
