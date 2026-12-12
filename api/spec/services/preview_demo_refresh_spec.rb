@@ -211,7 +211,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(raffle_named_item.short_name).to eq("prize drawing tee")
     end
 
-    it "puts the 7 real Current Guam stores in place of the sample stores (B-07)" do
+    it "puts exactly the 6 stores the public locator lists in place of the sample stores (B-07)" do
       real = PickupStore.bookable.ordered
       expect(real.pluck(:name)).to eq(described_class::REAL_PICKUP_STORES.map { |spec| spec[:name] })
       expect(real.pluck(:is_sample).uniq).to eq([ false ])
@@ -220,7 +220,9 @@ RSpec.describe PreviewDemoRefresh do
       expect(PickupStore.find_by!(slug: "parks-market")).to have_attributes(
         village: "Dededo", address: "Y-Sengsong Rd, Y Sengsong, Guam", pickup_weekdays: [ 2 ], hours_text: "Pickups 4 – 6 PM"
       )
-      expect(PickupStore.find_by!(slug: "day-buy-day-piti")).to have_attributes(address: nil, pickup_weekdays: [ 1, 2, 3, 4, 5, 6 ])
+      expect(real.count).to eq(6)
+      expect(PickupStore.where("name ILIKE '%day buy day%'")).to be_empty
+      expect(PickupStore.find_by!(slug: "inarajan-papa-niyoc")).to have_attributes(pickup_weekdays: [ 3 ], hours_text: "Pickups 2 – 4 PM")
     end
 
     it "moves an open pickup at a sample store to a real store open that day, keeping its code, day and window" do
@@ -230,21 +232,29 @@ RSpec.describe PreviewDemoRefresh do
       expect(other_pickup.attributes).to include(before_move)
       expect(other_pickup.pickup_store).to have_attributes(is_sample: false, active: true)
       expect(other_pickup.pickup_store.pickup_on?(other_pickup.pickup_date)).to be(true)
+      expect(other_pickup.pickup_store.hours_text).to eq("Pickups #{other_pickup.window_label}")
       expect(out.string).to include("pickup #{other_pickup.confirmation_code} moved from Spec Tamuning Point to #{other_pickup.pickup_store.name}")
     end
 
-    it "leaves no 555 number or demo label on any desk, and shows the Ambros main line on each" do
+    it "leaves no 555 number or demo label on any desk; only those desks switch to the Ambros main line" do
       ContactDesk.find_each do |desk|
         expect(desk.is_demo_placeholder).to be(false)
         expect([ desk.phone, desk.whatsapp_e164 ].compact.map { |number| number.gsub(/\D/, "")[4, 3] }).not_to include("555")
-        expect(desk.uses_main_line).to be(true)
       end
-      expect(demo_desk.reload).to have_attributes(phone: nil, whatsapp_e164: nil, email: "spec-beer@example.test")
-      expect(unflagged_desk.reload.phone).to be_nil
-      expect(direct_desk.reload.phone).to eq("+1 671 477 0000")
+      expect(demo_desk.reload).to have_attributes(phone: nil, whatsapp_e164: nil, email: "spec-beer@example.test", uses_main_line: true)
+      expect(unflagged_desk.reload).to have_attributes(phone: nil, uses_main_line: true)
+      # A desk staff set up keeps its own line and settings.
+      expect(direct_desk.reload).to have_attributes(phone: "+1 671 477 0000", uses_main_line: false)
       expect(hq.reload.phone).to eq("(671) 477-1826")
       expect(demo_desk.main_line_phone).to eq("(671) 477-1826")
-      expect(out.string).not_to include(demo_phone(20), demo_phone(20)[-7..])
+      expect(out.string).to include("desks: Spec Beer Desk was phone #{demo_phone(20).inspect}", "uses_main_line false",
+                                    "desks: #{hq.name} was phone \"(671) 000-0100\"")
+    end
+
+    it "uses slugs that match the titles, with no sample word in any public URL" do
+      slugs = CuratedEvent.where(is_sample: true, active: true).pluck(:slug) + Promotion.where(is_sample: true, active: true).pluck(:slug)
+      expect(slugs).to include("current-guam-trivia-night", "holiday-umbrella-giveaway")
+      expect(slugs.join(" ")).not_to match(/sample|demo|bud-light|michelob/)
     end
 
     it "makes one sample member with points and one waiting pickup, and prints its codes, not its phone (C-01, C-02)" do
@@ -293,7 +303,7 @@ RSpec.describe PreviewDemoRefresh do
     expect(second_output.string).to include("announcements: ended 0", "6 already current", "shop: 0 sample items made", "hid 0 sample Ambros",
                                              "hid 0 unconfirmed", "hid 0 sample prize", "promotion: already current",
                                              "0 real Current Guam stores created", "moved 0 open pickups", "hid 0 sample stores",
-                                             "cleared 555 demo numbers on 0 desks", "Guam HQ main line already set")
+                                             "cleared demo numbers on 0 desks", "0 island main lines changed")
     expect(second_output.string).not_to include("created sample member", "granted", "booked")
   end
 
@@ -352,6 +362,27 @@ RSpec.describe PreviewDemoRefresh do
       run
       expect(out.string).to include("qr_batch: skipped, REWARD_QR_SHORT_LINK_BASE_URL unset")
       expect(SampleRecord.where(record_type: "RewardQrBatch")).to be_empty
+    end
+
+    it "renames a card or promotion still under its first-run slug in place, leaving no duplicate" do
+      old_event = CuratedEvent.create!(slug: "sample-bud-light-trivia-night", title: "Bud Light Trivia Night", site_scope: "current",
+                                       starts_at: now + 2.days, summary: "Spec summary.", is_sample: true)
+      run
+      expect(old_event.reload.slug).to eq("current-guam-trivia-night")
+      expect(CuratedEvent.where(slug: "sample-bud-light-trivia-night")).to be_empty
+      expect(out.string).to include("moved from /sample-bud-light-trivia-night to /current-guam-trivia-night")
+    end
+
+    it "leaves a pickup no real store takes that day and window where it is, and says so" do
+      account = create_active_member!(demo_phone(6))
+      give = { account: account, staff_user: owner, owner: true, points: 100, reason: "other", note: "Spec points.", request_id: "spec" }
+      AdminMemberActions.adjust_points!(**give, request_key: "spec-sunday-points")
+      sunday = RewardRedemptionCreator.call(account: account, item_ref: merch.id, pickup_store_ref: sample_store.id,
+                                            pickup_date: next_weekday(0).iso8601, pickup_window: "mid",
+                                            request_key: "spec-sunday-pickup").redemption
+      run
+      expect(sunday.reload).to have_attributes(pickup_store_id: sample_store.id, status: "pending_pickup")
+      expect(out.string).to include("WARNING pickup #{sunday.confirmation_code} stays at Spec Tamuning Point")
     end
 
     it "keeps a store staff already made under a real store's name, and makes no copy" do
@@ -439,7 +470,19 @@ RSpec.describe PreviewDemoRefresh do
       run("SHOW_SAMPLE_STORES" => "1")
       expect([ sample_store, other_store ].map { |store| store.reload.active }).to all(be(true))
       expect(other_pickup.reload.pickup_store_id).to eq(moved_to)
-      expect(PickupStore.where(slug: described_class::REAL_PICKUP_STORES.map { |spec| spec[:slug] }, active: true).count).to eq(7)
+      expect(PickupStore.where(slug: described_class::REAL_PICKUP_STORES.map { |spec| spec[:slug] }, active: true).count).to eq(6)
+    end
+
+    it "puts the old desk numbers and main lines back with RESTORE_DESK_NUMBERS=1, and clears them again on the next run" do
+      run
+      run("RESTORE_DESK_NUMBERS" => "1")
+      expect(demo_desk.reload).to have_attributes(phone: demo_phone(20), whatsapp_e164: demo_phone(21), is_demo_placeholder: true,
+                                                  uses_main_line: false)
+      expect(unflagged_desk.reload).to have_attributes(phone: demo_phone(22), uses_main_line: false)
+      expect(hq.reload.phone).to eq("(671) 000-0100")
+      run
+      expect(demo_desk.reload).to have_attributes(phone: nil, is_demo_placeholder: false, uses_main_line: true)
+      expect(hq.reload.phone).to eq("(671) 477-1826")
     end
 
     it "shows the prize drawings and their category again with SHOW_DRAWINGS=1" do

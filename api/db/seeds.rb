@@ -292,7 +292,7 @@ unless PlatformMode.current == "production"
     # p2.02: the curated HafaGolf card on Current Guam's This Week tab (spec §5, curated seam only).
     # Sample data, so production refuses it. Starts on the coming Saturday, 7 AM Guam time.
     {
-      slug: "sample-hafagolf-invitational",
+      slug: "current-guam-golf-day",
       title: "Michelob Ultra Guam Golf Invitational",
       site_scope: "current",
       timezone: "Pacific/Guam",

@@ -895,7 +895,9 @@ class AuditLogPresenter
       "LeadershipProfile" => "a leadership card",
       "RewardItem" => "a sample prize drawing",
       "RewardCategory" => "the Prize drawings shop category",
-      "PickupStore" => "a sample pickup store"
+      "PickupStore" => "a sample pickup store",
+      "ContactDesk" => "a desk's demo phone number",
+      "Branch" => "an island's placeholder main line"
     }.freeze
 
     def demo_refresh_thing

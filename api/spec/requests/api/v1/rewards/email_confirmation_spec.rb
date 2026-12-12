@@ -107,11 +107,12 @@ RSpec.describe "Rewards email confirmation", type: :request do
                                                                    "x" => 1.day.from_now.to_i }, purpose: EmailConfirmation::PURPOSE)
     # Opaque: nothing about the account can be read from the link. Checked structurally (no JSON
     # payload or address in plain form, unreadable without the key): random ciphertext bytes can
-    # hold the id's digits by chance.
-    decoded = Base64.urlsafe_decode64(real.split("--").first).b
-    expect(decoded).not_to match(/"a"\s*:\s*#{account.id}\b/n)
-    expect(decoded).not_to start_with("{")
-    expect(decoded).not_to include("member@example.test".b)
+    # hold the id's digits by chance. The parts are split the way MessageEncryptor splits them, by
+    # their fixed lengths from the end: url-safe base64 can itself hold "--".
+    data, iv, auth_tag = EmailConfirmation.encryptor.send(:extract_parts, real)
+    expect([ iv.bytesize, auth_tag.bytesize ]).to eq([ 12, 16 ])
+    expect(data.b).not_to match(/"a"\s*:\s*#{account.id}\b/n)
+    expect(data.b).not_to include("member@example.test".b)
     wrong_key = ActiveSupport::MessageEncryptor.new("y" * 32, cipher: "aes-256-gcm", serializer: JSON, url_safe: true)
     expect { wrong_key.decrypt_and_verify(real, purpose: EmailConfirmation::PURPOSE) }
       .to raise_error(ActiveSupport::MessageEncryptor::InvalidMessage)

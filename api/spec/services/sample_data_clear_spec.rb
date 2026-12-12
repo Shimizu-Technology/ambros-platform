@@ -15,7 +15,9 @@ RSpec.describe SampleDataClear do
     PreviewDemoRefresh.call(env: {}, now: now, out: StringIO.new)
   end
 
-  def clear(env = {})
+  let(:confirm) { { "CONFIRM" => "clear-sample-data" } }
+
+  def clear(env = confirm)
     described_class.call(env: env, out: out)
   end
 
@@ -29,7 +31,9 @@ RSpec.describe SampleDataClear do
   end
 
   def book!(account, item, key)
-    store = PickupStore.find_by!(slug: "day-buy-day-piti")
+    store = PickupStore.find_or_create_by!(slug: "spec-staff-store") do |row|
+      row.assign_attributes(name: "Spec Staff Store", village: "Hagåtña", pickup_weekdays: (0..6).to_a)
+    end
     today = now.in_time_zone("Pacific/Guam").to_date
     date = (1..7).map { |offset| today + offset }.find { |day| store.pickup_on?(day) }
     RewardRedemptionCreator.call(account: account, item_ref: item.id, pickup_store_ref: store.id, pickup_date: date.iso8601,
@@ -70,8 +74,6 @@ RSpec.describe SampleDataClear do
       RewardQrClaim.call(account: sample_member, raw_code: sample_batch.last.first)
       RewardQrClaim.call(account: sample_member, raw_code: staff_batch.last.first)
       RewardQrClaim.call(account: real_member, raw_code: staff_batch.last.last)
-      NotifyInterest.create!(consumer_account: real_member, target_type: "reward_item",
-                             target_id: RewardItem.find_by!(slug: "bud-henley").id, channels: [ "in_app" ])
       NotifyInterest.create!(consumer_account: sample_member, target_type: "reward_item", target_id: staff_item.id,
                              channels: [ "in_app" ])
     end
@@ -100,9 +102,7 @@ RSpec.describe SampleDataClear do
       expect(@real_pickup.reload.status).to eq("pending_pickup")
       expect(RewardLedgerEntry.balance_for(real_member.id)).to eq(200 + 25 - 30)
       expect(RewardQrBatch.exists?(staff_batch.first.id)).to be(true)
-      expect(PickupStore.where(slug: PreviewDemoRefresh::REAL_PICKUP_STORES.map { |spec| spec[:slug] }).count).to eq(7)
-      # The real member's Notify me on a sample item goes with the item.
-      expect(NotifyInterest.where(consumer_account_id: real_member.id)).to be_empty
+      expect(PickupStore.where(slug: PreviewDemoRefresh::REAL_PICKUP_STORES.map { |spec| spec[:slug] }).count).to eq(6)
 
       # A staff card the sample member claimed can be scanned again; the real member's claim stays.
       codes = staff_batch.first.reward_qr_codes.order(:serial).pluck(:claimed_by_consumer_id)
@@ -117,17 +117,45 @@ RSpec.describe SampleDataClear do
     it "is idempotent: a second run finds nothing" do
       clear
       after_first = state
-      counts = described_class.call(env: {}, out: StringIO.new)
+      counts = described_class.call(env: confirm, out: StringIO.new)
       expect(state).to eq(after_first)
       expect(counts.values.uniq).to eq([ 0 ])
     end
 
-    it "only counts with DRY_RUN=1" do
+    it "only counts without CONFIRM=clear-sample-data, so nobody wipes the preview by accident" do
       before_run = state
-      counts = clear("DRY_RUN" => "1")
+      counts = clear({})
       expect(state).to eq(before_run)
       expect(counts["consumer_accounts"]).to eq(1)
-      expect(out.string).to include("dry run, nothing deleted", "Run without DRY_RUN=1")
+      expect(out.string).to include("dry run, nothing deleted", "Run with CONFIRM=clear-sample-data")
+      clear("CONFIRM" => "yes")
+      expect(state).to eq(before_run)
+    end
+
+    it "refuses, changing nothing, when a real member claimed a sample card and spent the points" do
+      RewardQrClaim.call(account: real_member, raw_code: sample_batch.last.last)
+      code = sample_batch.first.reward_qr_codes.order(:serial).last
+      spend = book!(real_member, staff_item, "spec-real-spend")
+      balance = RewardLedgerEntry.balance_for(real_member.id)
+      before_run = state
+
+      expect { clear }.to raise_error(described_class::Refused, /codes of sample QR batches claimed by other members \(ids #{code.id}; member ids #{real_member.id}\)/)
+      expect(state).to eq(before_run)
+      expect(RewardLedgerEntry.balance_for(real_member.id)).to eq(balance)
+      expect(balance).to be >= 0
+      expect(spend.reload.status).to eq("pending_pickup")
+      expect(out.string).to include("blocked by: 1 codes of sample QR batches")
+      expect(out.string).not_to include(demo_phone(7))
+    end
+
+    it "lists a real member's pickup of a sample item as a blocker on a dry run, and changes nothing" do
+      give_points!(real_member, 100, "spec-real-more")
+      pickup = book!(real_member, RewardItem.find_by!(slug: "fokai-towel"), "spec-real-sample-pickup")
+      before_run = state
+      clear({})
+      expect(state).to eq(before_run)
+      expect(out.string).to include("pickups and drawing entries of sample items by other members (ids #{pickup.id}",
+                                    "It would refuse")
     end
 
     it "keeps a sample QR batch whose card file is still queued, and says so" do
@@ -169,17 +197,27 @@ RSpec.describe SampleDataClear do
     end
 
     it "deletes tagged content with CONFIRM=clear-sample-data and leaves the rest" do
-      clear(production.merge("CONFIRM" => "clear-sample-data"))
+      clear(production.merge(confirm))
       expect(CuratedEvent.exists?(sample_event.id)).to be(false)
       expect(CuratedEvent.exists?(staff_event.id)).to be(true)
       expect(RewardItem.where(is_sample: true)).to be_empty
+    end
+
+    it "refuses, changing nothing, when a real member has a pickup of a sample item or waits on a sample promotion" do
+      account = create_active_member!(demo_phone(10))
+      give_points!(account, 100, "spec-prod-points")
+      item = RewardItem.find_by!(slug: "fokai-towel")
+      book!(account, item, "spec-prod-pickup")
+      before_run = state
+      expect { clear(production.merge(confirm)) }.to raise_error(described_class::Refused, /pickups and drawing entries of sample items/)
+      expect(state).to eq(before_run)
     end
 
     it "refuses, changing nothing, when it would touch a member's records" do
       account = create_active_member!(demo_phone(9))
       SampleRecord.tag!(account)
       before_run = state
-      expect { clear(production.merge("CONFIRM" => "clear-sample-data")) }
+      expect { clear(production.merge(confirm)) }
         .to raise_error(described_class::Refused, /consumer_accounts/)
       expect(state).to eq(before_run)
     end

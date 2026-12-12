@@ -15,11 +15,14 @@
 # itself stays. A sample store still holding a kept pickup or a staff role, and a sample event a
 # HåfaPass decision points at, are kept and named in the log.
 #
-# Preview, development and test (PLATFORM_MODE and the database marker both say so): it deletes;
-# DRY_RUN=1 only counts. Anywhere else (production): it only counts, unless CONFIRM=clear-sample-data,
-# and even then it refuses when it would touch a member's points, consent, pickups, entries, wins or
-# Notify me rows, since the database keeps points and consent append-only outside preview. Prints
-# counts per table and record names, never a phone number or other PII.
+# It only counts unless CONFIRM=clear-sample-data, in every environment. It refuses, touching
+# nothing, in every environment when a member without the sample tag has activity tied to a tagged
+# record (a claimed code of a sample QR batch, a pickup, drawing entry or win of a sample item, a
+# Notify me on a sample item or promotion): clearing it would take points or pickups from a real
+# member, and could leave a balance below zero. The log lists what blocks it, by record id. On
+# production (unless PLATFORM_MODE and the database marker both say preview, development or test)
+# it also refuses to touch the sample member's own records, since the database keeps points and
+# consent append-only there. Prints counts per table and record ids, never a phone number or other PII.
 class SampleDataClear
   OPERATION = "sample_data:clear".freeze
   CONFIRM_WORD = "clear-sample-data".freeze
@@ -44,7 +47,7 @@ class SampleDataClear
   # The counts per table, deleted or (on a dry run) to delete.
   def call
     preview = wipe_allowed?
-    dry_run = preview ? flag?("DRY_RUN") : @env["CONFIRM"].to_s.strip != CONFIRM_WORD
+    dry_run = @env["CONFIRM"].to_s.strip != CONFIRM_WORD
     counts = nil
     ActiveRecord::Base.transaction do
       plan = build_plan(lock: !dry_run)
@@ -53,9 +56,15 @@ class SampleDataClear
           "(#{preview ? 'preview, development or test' : 'production'})"
       counts.each { |table, count| say "  #{table}: #{count}" }
       plan[:kept].each { |line| say "  kept: #{line}" }
+      plan[:blockers].each { |line| say "  blocked by: #{line}" }
       if dry_run
-        say(preview ? "Run without DRY_RUN=1 to delete." : "Run with CONFIRM=#{CONFIRM_WORD} to delete.")
+        say(plan[:blockers].any? ? "It would refuse: members without the sample tag have activity on sample records." :
+                                   "Run with CONFIRM=#{CONFIRM_WORD} to delete.")
         raise ActiveRecord::Rollback
+      end
+      if plan[:blockers].any?
+        raise Refused, "Refusing #{OPERATION}: members without the sample tag have activity on sample records " \
+                       "(#{plan[:blockers].join('; ')}). Nothing was changed."
       end
 
       unless preview
@@ -78,10 +87,6 @@ class SampleDataClear
 
   def say(line)
     @out.puts(line)
-  end
-
-  def flag?(name)
-    ActiveModel::Type::Boolean.new.cast(@env[name].to_s.strip.presence) == true
   end
 
   def wipe_allowed?
@@ -150,6 +155,8 @@ class SampleDataClear
     end
     event_ids = events.map(&:id) - decided
 
+    blockers = real_member_activity(account_ids, code_ids, item_ids, promotion_ids)
+
     # A pickup still waiting at the desk gives its item back, unless the item goes too. A prize
     # pickup holds no stock.
     restock = RewardRedemption.where(id: redemption_ids, reward_drawing_winner_id: nil).pending_pickup
@@ -160,7 +167,7 @@ class SampleDataClear
       account_ids: account_ids, batch_ids: batch_ids, code_ids: code_ids, reset_code_ids: reset_code_ids,
       item_ids: item_ids, promotion_ids: promotion_ids, redemption_ids: redemption_ids, winner_ids: winner_ids,
       ledger_ids: ledger_ids, interest_ids: interest_ids, store_ids: store_ids, event_ids: event_ids, restock: restock,
-      kept: kept
+      kept: kept, blockers: blockers
     }
     plan[:counts] = {
       "curated_events" => event_ids.size,
@@ -181,6 +188,27 @@ class SampleDataClear
       "items_restocked" => restock.values.sum
     }
     plan
+  end
+
+  # Activity by members without the sample tag on tagged records, as "what: ids" lines.
+  def real_member_activity(account_ids, code_ids, item_ids, promotion_ids)
+    {
+      "codes of sample QR batches claimed by other members" =>
+        RewardQrCode.where(id: code_ids).where.not(claimed_by_consumer_id: nil).where.not(claimed_by_consumer_id: account_ids),
+      "pickups and drawing entries of sample items by other members" =>
+        RewardRedemption.where(reward_item_id: item_ids).where.not(consumer_account_id: account_ids),
+      "drawing wins of sample items by other members" =>
+        RewardDrawingWinner.where(reward_item_id: item_ids).where.not(consumer_account_id: account_ids),
+      "Notify me rows of other members on sample items or promotions" =>
+        NotifyInterest.where(target_type: "reward_item", target_id: item_ids)
+                      .or(NotifyInterest.where(target_type: "promotion", target_id: promotion_ids))
+                      .where.not(consumer_account_id: account_ids)
+    }.filter_map do |what, scope|
+      rows = scope.order(:id).pluck(:id, scope.klass == RewardQrCode ? :claimed_by_consumer_id : :consumer_account_id)
+      next if rows.empty?
+
+      "#{rows.size} #{what} (ids #{rows.map(&:first).join(', ')}; member ids #{rows.map(&:last).uniq.join(', ')})"
+    end
   end
 
   # In foreign-key order: what points at a row goes before the row.
