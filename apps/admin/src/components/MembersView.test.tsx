@@ -444,6 +444,24 @@ describe("MembersView changes (slice M2)", () => {
     expect(within(history).getByText("Note: Claimed twice")).toBeTruthy();
   });
 
+  it("lets a non-Owner change exactly 250 points, and stops them at 251", async () => {
+    await openMember(apiWith({ adjustMemberPoints: vi.fn().mockResolvedValue(adjusted) }), { canAdjust: true });
+    fireEvent.click(screen.getByRole("button", { name: "Change points" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Add points" }));
+    fill("points-reason", "goodwill");
+    fill("points-note", "Boundary check");
+
+    fill("points-amount", "251");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText(/at most 250 points at a time/)).toBeTruthy();
+    expect(screen.queryByTestId("change-points-review")).toBeNull();
+
+    fill("points-amount", "250");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.queryByText(/at most 250 points at a time/)).toBeNull();
+    expect(screen.getByTestId("change-points-review")).toBeTruthy();
+  });
+
   it("won't take away more points than they have, and lets an Owner go past 250", async () => {
     const adjust = vi.fn().mockResolvedValue(detail);
     await openMember(apiWith({ adjustMemberPoints: adjust }), { canAdjust: true, isOwner: true });

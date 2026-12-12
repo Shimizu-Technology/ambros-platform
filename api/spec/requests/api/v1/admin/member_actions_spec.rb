@@ -113,6 +113,8 @@ RSpec.describe "Admin member actions", type: :request do
       adjust(points_staff, points: 251)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("over_limit")
+      adjust(points_staff, points: -251, reason: "correction")
+      expect(response.parsed_body["code"]).to eq("over_limit")
       adjust(points_staff, points: 250)
       expect(response).to have_http_status(:ok)
 
