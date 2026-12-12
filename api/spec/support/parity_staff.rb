@@ -10,8 +10,9 @@ module ParityStaff
   # current.redemptions); its endpoints are new, so no legacy row covered them. media (slice M2) is
   # the Photos screen: the media library, or a slot uploader's own uploads. notifications (slice
   # N1a) is the Owner-only "Who gets emails" screen. members (slice M1) is the Members lookup
-  # (current.members), a new permission no legacy role held.
-  NEW_SECTIONS = %w[roles homepage this_week rewards_shop media notifications members messages].freeze
+  # (current.members), a new permission no legacy role held. rewards_report (slice TB-dash) is the
+  # Rewards report: counts only, for anyone who can see some part of Rewards.
+  NEW_SECTIONS = %w[roles homepage this_week rewards_shop media notifications members messages rewards_report].freeze
 
   # The one intended difference (spec §3a): migrated marketing, through Ambros site editor, gains
   # ambros.homepage on the new /admin/homepage. Legal copy stays Owner-only. Slice M2 adds one more:
@@ -89,6 +90,7 @@ module ParityStaff
       sections += %w[homepage] if persona == "marketing"
       sections += %w[this_week] if %w[super_admin marketing].include?(persona)
       sections += %w[rewards_shop] if %w[super_admin marketing].include?(persona)
+      sections += %w[rewards_report] if %w[super_admin marketing].include?(persona)
       sections += %w[media] if %w[super_admin marketing].include?(persona) || persona.start_with?("branch_manager")
       expected["permitted_sections"] = sections.sort
     end

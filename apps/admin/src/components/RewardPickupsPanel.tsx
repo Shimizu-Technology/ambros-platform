@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Ban, Download, PackageSearch, RefreshCw, Search } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
+import { downloadBlob } from "../lib/download";
 import {
   STATUS_CHIPS,
   guamDay,
@@ -84,18 +85,6 @@ function timeline(r: AdminRewardRedemption): string[] {
       r.dispatched_at ? `Sent to store ${guamTime(r.dispatched_at)}` : "Not sent to the store yet",
     );
   return out;
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  if (typeof URL.createObjectURL !== "function") return;
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function RewardPickupsPanel({

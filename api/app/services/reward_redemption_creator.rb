@@ -177,6 +177,7 @@ class RewardRedemptionCreator
     enforce_member_limit!(account, item, 1)
     cost = item.points_cost
     confirm_price!(cost)
+    enforce_daily_points_cap!(account, cost, at)
     balance = spendable_balance!(account, cost)
 
     window_ends_at = RewardRedemption.window_ends_at(date, window)
@@ -219,6 +220,7 @@ class RewardRedemptionCreator
     enforce_member_limit!(account, item, entries)
     cost = item.points_cost * entries
     confirm_price!(cost)
+    enforce_daily_points_cap!(account, cost, at)
     balance = spendable_balance!(account, cost)
     redemption = create_redemption!(
       consumer_account: account,
@@ -282,6 +284,26 @@ class RewardRedemptionCreator
     scope = RewardRedemption.where(consumer_account_id: account.id, reward_item_id: item.id)
     used = item.raffle? ? scope.where(status: "entered").sum(:entries) : scope.holding_stock_or_fulfilled.count
     raise RewardRedemptionError.new(:per_member_limit) if used + adding > item.per_member_limit
+  end
+
+  # The optional daily limit (SiteSetting#rewards_daily_points_cap, blank = none): the points this
+  # member spent on redemptions booked this Guam day, plus this one, may not pass it. Pickups and
+  # entries whose points went back (cancelled, no-show, expired) don't count. Read under the
+  # member's lock, so two redemptions at once can't both fit under the limit; a prize pickup costs
+  # nothing and never gets here.
+  def enforce_daily_points_cap!(account, cost, at)
+    cap = SiteSetting.rewards_daily_points_cap
+    return if cap.nil?
+
+    day_starts = at.in_time_zone(RewardRedemption::GUAM_TIMEZONE).beginning_of_day
+    used = RewardRedemption.where(consumer_account_id: account.id, created_at: day_starts...(day_starts + 1.day))
+                           .where.not(status: RewardRedemption::REFUNDED_STATUSES).sum(:points_spent)
+    return if used + cost <= cap
+
+    left = [ cap - used, 0 ].max
+    words = "You can use up to #{cap.to_fs(:delimited)} points a day."
+    words += left.positive? ? " You have #{left.to_fs(:delimited)} left today." : " You've used them all today. Try again tomorrow."
+    raise RewardRedemptionError.new(:daily_points_limit, message: "#{words} Your points weren't used.")
   end
 
   # Read under the member's lock, so no other spend or refund for this member can land in between.

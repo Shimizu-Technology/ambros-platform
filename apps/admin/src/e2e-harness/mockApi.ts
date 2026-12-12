@@ -1,6 +1,7 @@
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { guamDayKey } from "../lib/activityLog";
 import { createPickupDeskMock, type PickupDeskRequest } from "./pickupDeskMock";
+import { createRewardsReportMock, type RewardsReportRequests } from "./rewardsReportMock";
 import { createMediaMock, harnessMediaAccess, type MediaRequest } from "./mediaMock";
 import { createRewardItemsMock } from "./rewardItemsMock";
 import { createMembersMock } from "./membersMock";
@@ -294,6 +295,8 @@ export interface HarnessHooks {
   welcomeSeen?: number;
   /** Every job change and applicant search (e2e/admin-careers.spec.ts). */
   careerRequests: CareerRequest[];
+  /** Member list downloads and daily limit saves (e2e/admin-rewards-report.spec.ts). */
+  reportRequests: RewardsReportRequests;
 }
 
 declare global {
@@ -685,6 +688,7 @@ export function createHarnessApi(): AdminApiClient {
     mediaRequests: [],
     inquiryRequests: [],
     careerRequests: [],
+    reportRequests: { exports: [], rules: [] },
   };
   if (typeof window !== "undefined") window.__ambrosHarness = hooks;
 
@@ -764,6 +768,7 @@ export function createHarnessApi(): AdminApiClient {
               "careers",
               "applications",
               "promotions",
+              "rewards_report",
               "rewards_qr",
               "rewards_shop",
               "rewards_pickup",
@@ -833,6 +838,7 @@ export function createHarnessApi(): AdminApiClient {
     ...screenReaders(),
     ...createInquiriesMock(hooks.inquiryRequests),
     ...createCareersMock(hooks.careerRequests),
+    ...createRewardsReportMock(hooks.reportRequests, params.get("report") === "empty"),
     getMe: async () => {
       if (gateError) throw gateError;
       return me;

@@ -10,7 +10,7 @@ module Api
 
         def permission_key = "ambros.homepage"
         def own_fields = HOMEPAGE_FIELDS
-        def foreign_fields = LEGAL_FIELDS
+        def foreign_fields = LEGAL_FIELDS + REWARDS_FIELDS
         def response_root = :homepage
         def audit_action = "homepage.updated"
 

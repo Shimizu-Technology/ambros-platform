@@ -228,7 +228,7 @@ RSpec.describe "Admin Rewards: who got what", type: :request do
       expect(body).to include("\"'=HYPERLINK(\"\"x\"\")\"")
       expect(body).to include("\"'+SUM(1)\"")
       # Leading spaces or line breaks before a formula sign, and a leading tab or line break.
-      cell = ->(text) { Api::V1::Admin::RewardRedemptionsController.new.send(:csv_cell, text) }
+      cell = ->(text) { SpreadsheetCsv.cell(text) }
       expect([ "  =1+1", "\n=1", " @SUM", "\tx", "\rx", "-3" ].map(&cell))
         .to eq([ "\"'  =1+1\"", "\"'\n=1\"", "\"' @SUM\"", "\"'\tx\"", "\"'\rx\"", "\"'-3\"" ])
       expect(cell.call("Synthetic Hat \"Red\"")).to eq("\"Synthetic Hat \"\"Red\"\"\"")

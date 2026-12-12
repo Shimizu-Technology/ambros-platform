@@ -17,6 +17,7 @@ export type AdminSectionId =
   | "careers"
   | "applications"
   | "promotions"
+  | "rewards_report"
   | "rewards_qr"
   | "rewards_shop"
   | "rewards_pickup"
@@ -2544,4 +2545,66 @@ export interface AdminMemberListsResponse {
   lists: AdminMemberList[];
   can_manage: boolean;
   max_rows: number;
+}
+
+/** GET /admin/rewards_report (slice TB-dash): counts and totals only, never a member. */
+export interface AdminRewardsReportWeek {
+  week_starts_on: string;
+  this_week: boolean;
+  scans: number;
+  points_issued: number;
+}
+
+export interface AdminRewardsReportBatch {
+  id: number;
+  label: string;
+  brand: string | null;
+  cards: number;
+  points_each: number;
+  claimed: number;
+  claimed_this_week: number;
+  status: "live" | "expired" | "voided";
+  created_at: string;
+}
+
+export interface AdminRewardsReportPromotion {
+  id: number;
+  title: string;
+  starts_at: string;
+  ends_at: string;
+  status: "running" | "upcoming" | "ended" | "hidden";
+  claims: number;
+  members: number;
+}
+
+export interface AdminRewardsReportDrawing {
+  id: number;
+  title: string;
+  draw_at: string | null;
+  status: "open" | "waiting_to_draw" | "hidden" | "drawn" | "called_off";
+  entries: number;
+  members: number;
+}
+
+export interface AdminRewardsReport {
+  generated_at: string;
+  week_starts_on: string;
+  members: { total: number; paused: number; new_this_week: number };
+  active: { last_30_days: number; last_90_days: number };
+  points_outstanding: number;
+  weeks: AdminRewardsReportWeek[];
+  /** Only for people who can see QR batches. */
+  batches?: AdminRewardsReportBatch[];
+  promotions: AdminRewardsReportPromotion[];
+  pickups_this_week: { booked: number; collected: number; no_show: number; waiting_now: number };
+  drawings: AdminRewardsReportDrawing[];
+  can_export_members: boolean;
+  /** The daily points limit; null means none. */
+  daily_points_cap: number | null;
+}
+
+/** GET/PATCH /admin/reward_rules: the optional daily points limit (null means none). */
+export interface AdminRewardRules {
+  rewards_daily_points_cap: number | null;
+  updated_at: string;
 }

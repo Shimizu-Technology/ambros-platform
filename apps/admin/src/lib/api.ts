@@ -69,6 +69,8 @@ import type {
   AdminRewardQrBatchesResponse,
   AdminRewardQrBatchInput,
   AdminRewardQrDownloadResponse,
+  AdminRewardRules,
+  AdminRewardsReport,
   AdminRewardQrProofInput,
   AdminRewardQrProofResponse,
   AdminPromotion,
@@ -595,6 +597,15 @@ export interface AdminApiClient {
     filters?: AdminRewardRedemptionFilters,
   ) => Promise<AdminDownloadedDocumentBlob>;
   cancelRewardRedemption: (id: number) => Promise<{ reward_redemption: AdminRewardRedemption }>;
+  /** The Rewards report (slice TB-dash): counts and totals only. */
+  getRewardsReport: () => Promise<AdminRewardsReport>;
+  /** Every member as a spreadsheet (Owner-only by default; each download is logged). */
+  exportMembers: (options?: {
+    wholePhoneNumbers?: boolean;
+  }) => Promise<AdminDownloadedDocumentBlob>;
+  /** The optional daily points limit. */
+  getRewardRules: () => Promise<{ reward_rules: AdminRewardRules }>;
+  updateRewardRules: (cap: number | null) => Promise<{ reward_rules: AdminRewardRules }>;
   /** Prize drawings (slice D1): each drawing, its entries and winners. */
   listDrawings: (page?: number) => Promise<AdminDrawingsResponse>;
   drawWinners: (
@@ -1469,6 +1480,18 @@ export function createAdminApiClient(
         `/api/v1/admin/reward_redemptions${query ? `?${query}` : ""}`,
       );
     },
+    getRewardsReport: () => request<AdminRewardsReport>("/api/v1/admin/rewards_report"),
+    exportMembers: ({ wholePhoneNumbers = false } = {}) =>
+      requestBlob(
+        `/api/v1/admin/members/export.csv${wholePhoneNumbers ? "?phones=full" : ""}`,
+        "rewards-members.csv",
+      ),
+    getRewardRules: () => request<{ reward_rules: AdminRewardRules }>("/api/v1/admin/reward_rules"),
+    updateRewardRules: (cap) =>
+      request<{ reward_rules: AdminRewardRules }>("/api/v1/admin/reward_rules", {
+        method: "PATCH",
+        body: JSON.stringify({ reward_rules: { rewards_daily_points_cap: cap } }),
+      }),
     exportRewardRedemptions: (filters = {}) => {
       const query = redemptionQuery({ ...filters, cursor: null });
       return requestBlob(

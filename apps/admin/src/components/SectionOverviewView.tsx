@@ -251,6 +251,13 @@ const TASKS: Task[] = [
     manageKeys: ["ambros.branches"],
   },
   {
+    // Slice TB-dash: "How many members do we have?" Numbers only, never a member.
+    section: "rewards_report",
+    title: "See the Rewards report",
+    viewTitle: "See the Rewards report",
+    hint: "How many members, points, scans and pickups, this week and lately.",
+  },
+  {
     // The store counter's one job. Pickup-only staff see just this tile.
     section: "rewards_pickup",
     title: "Look up a pickup",

@@ -1094,6 +1094,12 @@ function createMockApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient 
     importMemberList: vi.fn(),
     deleteMemberList: vi.fn(),
     exportRewardRedemptions: vi.fn(),
+    getRewardsReport: vi.fn(),
+    exportMembers: vi.fn(),
+    getRewardRules: vi.fn().mockResolvedValue({
+      reward_rules: { rewards_daily_points_cap: null, updated_at: "2026-12-12T00:00:00Z" },
+    }),
+    updateRewardRules: vi.fn(),
     getPickList: vi.fn(),
     markPickListSent: vi.fn(),
     getPickupDesk: vi.fn().mockResolvedValue({

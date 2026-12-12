@@ -67,6 +67,12 @@ export const SECTIONS: Record<AdminSectionId, SectionInfo> = {
     label: "Promotions",
     description: "Deals on the Current Guam Drop tab.",
   },
+  rewards_report: {
+    id: "rewards_report",
+    label: "Rewards report",
+    description:
+      "How many members you have, how many are active, and the points, scans, pickups and drawings behind them.",
+  },
   rewards_qr: {
     id: "rewards_qr",
     label: "QR cards",
@@ -157,7 +163,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { label: "Islands & announcements", items: ["branches", "announcements", "contact_desks"] },
   { label: "Current Guam", items: ["this_week", "promotions", "messages"] },
-  { label: "Rewards", items: ["rewards_qr", "rewards_shop", "rewards_pickup", "members"] },
+  {
+    label: "Rewards",
+    items: ["rewards_report", "rewards_qr", "rewards_shop", "rewards_pickup", "members"],
+  },
   { label: "Inquiries & careers", items: ["inquiries", "careers"] },
   {
     label: "Settings",

@@ -257,6 +257,21 @@ class AuditLogPresenter
     "member.suspended" => ->(e) { "paused a Rewards member’s account#{e.closure_pickup_words}" },
     "member.unsuspended" => ->(_e) { "unpaused a Rewards member’s account" },
     "member.account_closed" => ->(e) { "closed a Rewards member’s account for them#{e.closure_pickup_words}" },
+    # Slice TB-dash: the Owner's member spreadsheet, and whether it had whole phone numbers.
+    "member.exported" => lambda { |e|
+      rows = e.meta["row_count"].to_i
+      "downloaded the Rewards member list (#{rows.to_fs(:delimited)} #{rows == 1 ? "member" : "members"}, " \
+        "#{e.meta["whole_numbers"] ? "with whole phone numbers" : "phone numbers hidden"})"
+    },
+    "reward_rules.updated" => lambda { |e|
+      word = ->(cap) { cap.to_i.positive? ? "#{cap.to_i.to_fs(:delimited)} points" : "no limit" }
+      if Array(e.meta["updated_fields"]).include?("rewards_daily_points_cap")
+        "changed the Rewards daily points limit from #{word.call(e.meta["previous_daily_points_cap"])} " \
+          "to #{word.call(e.meta["new_daily_points_cap"])}"
+      else
+        "saved the Rewards daily points limit with no change"
+      end
+    },
     "pickup_desk.member_lookup" => lambda { |e|
       how = e.meta["method"] == "reference" ? "member reference" : "phone number"
       "looked up a Rewards member by #{how} at #{e.the("pickup store", quoted: false)}" \
