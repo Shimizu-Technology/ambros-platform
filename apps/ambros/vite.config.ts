@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
+import {
+  assertIndexabilityGuard,
+  createIndexabilityPlugin,
+} from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 import {
@@ -13,7 +16,7 @@ import {
   resolvePrerenderHeroCopy,
   resolvePrerenderHeroPhoto,
 } from "./src/lib/heroPrerender";
-import { ROUTE_META, normalizeSiteUrl, renderRouteShell } from "./src/lib/routeMeta";
+import { ROUTE_META, renderRouteShell } from "./src/lib/routeMeta";
 import { fetchApiSitemapPaths, renderSitemapXml } from "./src/lib/sitemap";
 
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
@@ -165,7 +168,13 @@ export default defineConfig(({ mode }) => {
     .trim()
     .toLowerCase();
   if (mode !== "test") assertMediaBaseUrl(env, platformMode);
-  const siteUrl = normalizeSiteUrl(env.SITE_URL);
+  // One SITE_URL rule for the guard and the build: a malformed value fails here, and an
+  // indexable build must name a production host (scripts/vite-indexability-plugin.mjs).
+  const { siteUrl } = assertIndexabilityGuard({
+    appName: "apps/ambros",
+    productionOnly: true,
+    env,
+  });
 
   return {
     define: {
@@ -182,11 +191,14 @@ export default defineConfig(({ mode }) => {
         patterns: [/^fraunces-latin-opsz-normal-.*\.woff2$/, /^oswald-latin-500-normal-.*\.woff2$/],
       }),
       // SITE_INDEXABLE drives the robots meta, X-Robots-Tag (dist/_headers) and robots.txt
-      // together; it needs PLATFORM_MODE=production and a non-preview SITE_URL.
+      // together; it needs PLATFORM_MODE=production, a production SITE_URL and (on Netlify)
+      // CONTEXT=production. Tobacco and the raw shell files stay noindex in every build.
       createIndexabilityPlugin({
         appName: "apps/ambros",
         productionOnly: true,
         sitemapUrl: `${siteUrl}/sitemap.xml`,
+        noindexPaths: ["/brands/tobacco", "/shells/*", "/app-shell.html"],
+        env,
       }),
       // Spec v8 §4.0: no age gate on Ambros, so no gated route shells and no gate scripts.
       // The CSP still blocks inline script: script-src lists only exact build hashes.

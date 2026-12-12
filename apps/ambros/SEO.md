@@ -10,11 +10,28 @@
 | `X-Robots-Tag` in `dist/_headers`          | `noindex, nofollow, noarchive` | not sent                                          |
 | `dist/robots.txt`                          | `Disallow: /`                  | `Allow: /` plus `Sitemap: <SITE_URL>/sitemap.xml` |
 
-It turns on only when all of these are set for the build: `SITE_INDEXABLE=true`,
-`PLATFORM_MODE=production` and an https `SITE_URL` that isn't a `shimizu-technology.com` host. A
-partial configuration fails the build rather than indexing a preview. `netlify.toml` must not set
+It turns on only when all of these hold for the build:
+
+- `SITE_INDEXABLE=true` and `PLATFORM_MODE=production`;
+- `SITE_URL` is a bare https origin on the production allowlist (`AMBROS_PRODUCTION_HOSTS`, today
+  `https://ambrosguam.com`): no path, query, port or trailing slash;
+- on Netlify, `CONTEXT=production`. Deploy previews and branch deploys always build noindex, even
+  on the production site with `SITE_INDEXABLE=true`.
+
+A malformed `SITE_URL` fails every build, indexable or not, and an indexable build with a missing
+or non-production `SITE_URL` fails too; there is no fallback. The guard and the build share one
+rule (`parseSiteUrl` in `scripts/vite-indexability-plugin.mjs`). Without `SITE_URL`, a noindex build
+uses the preview host for its canonicals and card URLs.
+
+Always noindex, in every build: `/brands/tobacco` (its shell carries the robots meta, and
+`dist/_headers` sends `X-Robots-Tag`), tobacco manufacturer and not-found brand pages (the page adds
+the robots meta and drops the canonical), and the raw `/shells/*` and `/app-shell.html` files. `netlify.toml` must not set
 `X-Robots-Tag` itself: its headers apply to every deploy, whatever the build decided.
-`pnpm check:indexability` asserts the preview build and both shapes of the switch.
+`pnpm check:indexability` builds Ambros three times (preview, production, and a deploy preview of
+the production site) and checks the output of each: the robots meta in every page, the `_headers`
+blocks, `robots.txt`, and the canonical, sitemap, og:image and JSON-LD hosts. It also checks that
+bad `SITE_URL` values fail the build. `src/routeParity.test.ts` ties `netlify.toml` to `App.tsx` and
+`src/lib/routeMeta.ts`, so a route can't silently answer 404 and no old-URL rule can swallow one.
 
 The preview `netlify.toml` pins `SITE_INDEXABLE = "false"`, and Netlify UI variables can't override
 values set in that file (D-02). The production site needs its own values for `SITE_INDEXABLE`,
@@ -45,3 +62,13 @@ old page or WordPress path. Sources: the 2026-12-08 dossier (WordPress page list
 2026-12-10 passive security check. Every rule matches a path the new site never serves, so on the
 preview host they're inert. They only matter once the domain points here. After cutover, submit
 the new sitemap and request removal of the 410 paths in Search Console.
+
+## Cutover checks (on the first production deploy)
+
+Netlify behaviour this relies on but that can't be run locally:
+
+- `curl -sI https://ambrosguam.com/about`: 200 with **no** `X-Robots-Tag` (the `/shells/*` noindex
+  block must match only direct requests, not the rewrite target).
+- `curl -sI https://ambrosguam.com/brands/tobacco` and `/shells/about.html`: `X-Robots-Tag: noindex, nofollow`.
+- `curl -sI https://ambrosguam.com/history/slot-online/`, `/careers/mpo-slot/` and `/wp-content/x`: 410.
+- `curl -sI https://ambrosguam.com/products/`: 301 to `/brands`.

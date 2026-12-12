@@ -310,6 +310,12 @@
   to = "/shells/brands.html"
   status = 200
 
+# Tobacco stays out of search: its shell is noindex in every build (listed before /brands/:slug).
+[[redirects]]
+  from = "/brands/tobacco"
+  to = "/shells/tobacco.html"
+  status = 200
+
 [[redirects]]
   from = "/brands/:slug"
   to = "/shells/brand.html"

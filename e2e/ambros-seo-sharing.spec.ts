@@ -61,6 +61,26 @@ test("each page gets its own description and canonical as visitors navigate", as
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);
 });
 
+test("tobacco and a missing brand stay out of search: noindex and no canonical", async ({
+  page,
+}) => {
+  await page.goto("/brands/tobacco");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+
+  // The API is down here, so a brand page shows its error state, not not-found: stub a 404.
+  // (Playwright tries the most recently added route first.)
+  await page.route("**/api/v1/public/brands/no-such-brand", (route) =>
+    route.fulfill({ status: 404, contentType: "application/json", body: "{}" }),
+  );
+  await page.goto("/brands/no-such-brand");
+  await expect(page).toHaveTitle(/Brand not found/);
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+
+  await page.goto("/careers");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/careers$/);
+});
+
 test("a preview build keeps all three noindex signals and ships a sitemap", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex,nofollow");

@@ -8,6 +8,7 @@ import {
   isSafeExternalHttpsUrl,
   type PublicBrandDetailResponse,
 } from "../lib/brands";
+import { applyNoindex } from "../lib/noindex";
 import { applyDocumentOgMeta } from "../lib/ogMeta";
 import { usePageTitle } from "../lib/pageTitle";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
@@ -105,6 +106,16 @@ export function BrandDetailPage({
   }, [detail]);
 
   usePageTitle(notFound ? "Brand not found" : null);
+
+  // Not-found brands and tobacco manufacturers stay out of search, production included.
+  const keepOutOfSearch =
+    notFound ||
+    detail?.brand.is_tobacco_corporate_only === true ||
+    detail?.brand.category_slug === "tobacco";
+  useEffect(() => {
+    if (!keepOutOfSearch) return undefined;
+    return applyNoindex(document);
+  }, [keepOutOfSearch]);
 
   if (loading) {
     return (

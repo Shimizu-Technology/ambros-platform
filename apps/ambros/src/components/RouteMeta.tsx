@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
+import { isNoindexActive, subscribeNoindex } from "../lib/noindex";
 import { upsertMetaTag } from "../lib/ogMeta";
 import {
   DEFAULT_DESCRIPTION,
@@ -38,14 +39,18 @@ function setCanonical(href: string | null): () => void {
 /**
  * Keeps the description, canonical link and og:url in step with the route as visitors navigate
  * (titles come from usePageTitle). Brand and event detail pages refine theirs once loaded.
+ * Noindex routes and pages never get a canonical link.
  */
 export function RouteMeta() {
   const { pathname } = useLocation();
+  // A page that asks for noindex (tobacco, a brand or event that isn't found, an ended event)
+  // names no canonical page either.
+  const noindex = useSyncExternalStore(subscribeNoindex, isNoindexActive, isNoindexActive);
 
   useEffect(() => {
     const entry = resolveRouteMeta(pathname);
     const description = entry?.description ?? DEFAULT_DESCRIPTION;
-    const canonical = canonicalUrlFor(SITE_URL, pathname);
+    const canonical = noindex ? null : canonicalUrlFor(SITE_URL, pathname);
     const restores = [
       upsertMetaTag('meta[name="description"]', "name", "description", description),
       upsertMetaTag('meta[property="og:description"]', "property", "og:description", description),
@@ -56,7 +61,7 @@ export function RouteMeta() {
     return () => {
       for (const restore of restores.reverse()) restore();
     };
-  }, [pathname]);
+  }, [pathname, noindex]);
 
   return null;
 }

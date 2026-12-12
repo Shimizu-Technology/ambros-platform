@@ -8,7 +8,10 @@
 
 import { SITE_TITLE, formatPageTitle } from "./pageTitle";
 
-/** Production preview host; local and test builds without SITE_URL fall back to it. */
+/**
+ * Preview host. The build always passes a SITE_URL already validated by the indexability guard
+ * (scripts/vite-indexability-plugin.mjs), so this is only reached by tests and the dev server.
+ */
 export const DEFAULT_SITE_URL = "https://ambros.shimizu-technology.com";
 
 export const DEFAULT_DESCRIPTION =
@@ -24,6 +27,8 @@ export interface RouteMetaEntry {
   shell: string;
   title: string;
   description: string;
+  /** Stays out of search even in production: noindex, no canonical, not in the sitemap. */
+  noindex?: boolean;
 }
 
 export const ROUTE_META: readonly RouteMetaEntry[] = [
@@ -40,6 +45,15 @@ export const ROUTE_META: readonly RouteMetaEntry[] = [
     shell: "brands",
     title: formatPageTitle("Brands"),
     description: "The brands Ambros Inc. distributes in Guam, Saipan, Palau and American Samoa.",
+  },
+  {
+    // Tobacco stays out of search (AGENTS.md rule 3). Listed before /brands/:slug so it wins.
+    pattern: "/brands/tobacco",
+    shell: "tobacco",
+    title: formatPageTitle("Tobacco Division"),
+    description:
+      "Tobacco and nicotine products are for adults 21+. Sale to anyone under 21 is prohibited in Guam (11 GCA Ch. 6). 21+ only.",
+    noindex: true,
   },
   {
     pattern: "/brands/:slug",
@@ -130,15 +144,19 @@ export function resolveRouteMeta(pathname: string): RouteMetaEntry | null {
   return ROUTE_META.find((entry) => matchesPattern(entry.pattern, normalized)) ?? null;
 }
 
-/** SITE_URL without a trailing slash; anything that isn't an http(s) origin gives the default. */
+/**
+ * The guard's SITE_URL shape (parseSiteUrl in scripts/vite-indexability-plugin.mjs): a bare,
+ * lower-case https origin. Anything else gives the preview default.
+ */
 export function normalizeSiteUrl(value: string | null | undefined): string {
-  const trimmed = (value ?? "").trim().replace(/\/+$/, "");
-  return /^https?:\/\/[^/\s]+$/i.test(trimmed) ? trimmed : DEFAULT_SITE_URL;
+  const trimmed = (value ?? "").trim();
+  return /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(trimmed) ? trimmed : DEFAULT_SITE_URL;
 }
 
-/** Absolute canonical URL for a served route, or null for an unknown path. */
+/** Absolute canonical URL for a served, indexable route; null for unknown or noindex paths. */
 export function canonicalUrlFor(siteUrl: string, pathname: string): string | null {
-  if (!resolveRouteMeta(pathname)) return null;
+  const entry = resolveRouteMeta(pathname);
+  if (!entry || entry.noindex) return null;
   const normalized = normalizePath(pathname);
   return `${normalizeSiteUrl(siteUrl)}${normalized === "/" ? "/" : normalized}`;
 }
@@ -180,6 +198,14 @@ export function renderRouteShell(
   output = output
     .replace(/\s*<link\s+rel="canonical"[^>]*>/gi, "")
     .replace(/\s*<meta\s+property="og:url"[^>]*>/gi, "");
+  if (entry.noindex) {
+    // Noindex in every build, production included, whatever the indexability switch did.
+    output = output.replace(/\s*<meta\s+name="robots"[^>]*>/gi, "");
+    return output.replace(
+      "</head>",
+      `  <meta name="robots" content="noindex,nofollow" />\n  </head>`,
+    );
+  }
   if (canonicalPath) {
     const url = escapeAttribute(`${normalizeSiteUrl(siteUrl)}${canonicalPath}`);
     output = output.replace(

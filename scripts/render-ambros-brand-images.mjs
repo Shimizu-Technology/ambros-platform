@@ -28,12 +28,15 @@ const SHIELD = `
   <path d="M44 9C54.6 15.2 66.2 25.1 70 40C66.2 54.9 54.6 64.8 44 71C33.4 64.8 21.8 54.9 18 40C21.8 25.1 33.4 15.2 44 9Z" stroke="#FFFFFF" stroke-width="1.8"/>
   <rect x="4" y="30" width="80" height="20" rx="1.5" fill="#FFFFFF" stroke="${BLACK}" stroke-width="2"/>`;
 
+const CREST_NAME = `
+  <text x="44" y="44.2" text-anchor="middle" fill="${BLACK}" font-family="Oswald" font-weight="700" font-size="13.5" letter-spacing="1.4">AMBROS</text>`;
+
 const CREST_TEXT = `
   <text x="44" y="44.2" text-anchor="middle" fill="${BLACK}" font-family="Oswald" font-weight="700" font-size="13.5" letter-spacing="1.4">AMBROS</text>
   <text x="44" y="62.5" text-anchor="middle" fill="#FFFFFF" font-family="Oswald" font-weight="600" font-size="8.5" letter-spacing="1.2">EST. 1949</text>`;
 
 const crest = (withText, size) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 80" width="${size}" height="${(size * 80) / 88}" fill="none">${SHIELD}${withText ? CREST_TEXT : ""}</svg>`;
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 80" width="${size}" height="${(size * 80) / 88}" fill="none">${SHIELD}${withText === "name" ? CREST_NAME : withText ? CREST_TEXT : ""}</svg>`;
 
 const page = (width, height, background, body) => `<!doctype html><html><head><style>
   @font-face { font-family: Oswald; font-weight: 600; src: url(${font("@fontsource/oswald", "oswald-latin-600-normal.woff2")}); }
@@ -66,12 +69,13 @@ const OUTPUTS = [
     height: 512,
     html: page(512, 512, PAPER, crest(true, 440)),
   },
-  // iOS paints a transparent icon black, so the touch icon sits on paper. Shapes only, no text.
+  // iOS paints a transparent icon black, so the touch icon sits on paper. The name fills the band
+  // (an empty band reads as a blank sign); "EST. 1949" is too small to read at this size.
   {
     file: "apple-touch-icon.png",
     width: 180,
     height: 180,
-    html: page(180, 180, PAPER, crest(false, 150)),
+    html: page(180, 180, PAPER, crest("name", 164)),
   },
   {
     file: "favicon-32.png",

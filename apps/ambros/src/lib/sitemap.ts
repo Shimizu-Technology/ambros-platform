@@ -6,7 +6,7 @@
  * Tobacco stays out: the brands list excludes it by default, and its division page isn't listed.
  */
 
-import { normalizeSiteUrl } from "./routeMeta";
+import { normalizeSiteUrl, resolveRouteMeta } from "./routeMeta";
 
 const FETCH_TIMEOUT_MS = 6000;
 
@@ -107,9 +107,11 @@ function escapeXml(value: string): string {
 /** The fixed routes plus any API paths, de-duplicated, as absolute URLs on SITE_URL. */
 export function renderSitemapXml(siteUrl: string, apiPaths: readonly string[] = []): string {
   const origin = normalizeSiteUrl(siteUrl);
-  const paths = Array.from(new Set([...STATIC_SITEMAP_PATHS, ...apiPaths])).filter(
-    (p) => p !== "/brands/tobacco",
-  );
+  // Only served, indexable routes: noindex routes (tobacco) and unknown paths never appear.
+  const paths = Array.from(new Set([...STATIC_SITEMAP_PATHS, ...apiPaths])).filter((p) => {
+    const entry = resolveRouteMeta(p);
+    return entry !== null && !entry.noindex;
+  });
   const urls = paths.map((p) => `  <url><loc>${escapeXml(`${origin}${p}`)}</loc></url>`);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',

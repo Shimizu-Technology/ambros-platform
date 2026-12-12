@@ -57,7 +57,7 @@ describe("fetchApiSitemapPaths", () => {
 
 describe("renderSitemapXml", () => {
   it("writes absolute, de-duplicated URLs and never the tobacco division", () => {
-    const xml = renderSitemapXml("https://ambrosguam.com/", [
+    const xml = renderSitemapXml("https://ambrosguam.com", [
       "/about",
       "/brands/tobacco",
       "/brands/x",

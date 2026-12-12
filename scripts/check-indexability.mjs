@@ -1,12 +1,9 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  applyRobotsMeta,
-  assertIndexabilityGuard,
-  renderHeadersFile,
-  renderRobotsTxt,
-} from "./vite-indexability-plugin.mjs";
+import { assertIndexabilityGuard } from "./vite-indexability-plugin.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -158,18 +155,26 @@ check(
   "apps/ambros: guard should allow SITE_INDEXABLE=true on https://ambrosguam.com",
 );
 
-// 5. apps/ambros: the switch stays off unless the whole production configuration is set.
+// 5. apps/ambros guard: the switch stays off unless the whole production configuration is set.
 const AMBROS_PRODUCTION_ENV = {
   SITE_INDEXABLE: "true",
   PLATFORM_MODE: "production",
   SITE_URL: "https://ambrosguam.com",
 };
+const ambrosGuard = (env) =>
+  assertIndexabilityGuard({ appName: "apps/ambros", productionOnly: true, env });
+const ambrosGuardThrows = (env) => {
+  try {
+    ambrosGuard(env);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 check(
-  assertIndexabilityGuard({
-    appName: "apps/ambros",
-    productionOnly: true,
-    env: AMBROS_PRODUCTION_ENV,
-  }).isIndexable === true,
+  ambrosGuard(AMBROS_PRODUCTION_ENV).isIndexable === true &&
+    ambrosGuard({ ...AMBROS_PRODUCTION_ENV, CONTEXT: "production" }).isIndexable === true,
   "apps/ambros: guard should allow indexing with the full production configuration",
 );
 for (const [label, env] of [
@@ -179,96 +184,203 @@ for (const [label, env] of [
     "a preview deploy URL",
     { ...AMBROS_PRODUCTION_ENV, URL: "https://ambros.shimizu-technology.com" },
   ],
+  ["a SITE_URL path", { ...AMBROS_PRODUCTION_ENV, SITE_URL: "https://ambrosguam.com/en" }],
+  ["a SITE_URL trailing slash", { ...AMBROS_PRODUCTION_ENV, SITE_URL: "https://ambrosguam.com/" }],
+  ["an http SITE_URL", { ...AMBROS_PRODUCTION_ENV, SITE_URL: "http://ambrosguam.com" }],
+  ["a netlify.app SITE_URL", { ...AMBROS_PRODUCTION_ENV, SITE_URL: "https://ambros.netlify.app" }],
+  ["a look-alike host", { ...AMBROS_PRODUCTION_ENV, SITE_URL: "https://ambrosguam.com.evil.test" }],
 ]) {
-  let threw = false;
-  try {
-    assertIndexabilityGuard({ appName: "apps/ambros", productionOnly: true, env });
-  } catch {
-    threw = true;
-  }
-  check(threw, `apps/ambros: guard MUST fail when SITE_INDEXABLE=true with ${label}`);
+  check(
+    ambrosGuardThrows(env),
+    `apps/ambros: guard MUST fail when SITE_INDEXABLE=true with ${label}`,
+  );
 }
 check(
-  assertIndexabilityGuard({
-    appName: "apps/ambros",
-    productionOnly: true,
-    env: { ...AMBROS_PRODUCTION_ENV, SITE_INDEXABLE: "false" },
-  }).isIndexable === false,
+  ambrosGuardThrows({ SITE_INDEXABLE: "false", SITE_URL: "https://ambrosguam.com/en" }),
+  "apps/ambros: a malformed SITE_URL MUST fail even while indexing is off",
+);
+for (const context of ["deploy-preview", "branch-deploy", "dev"]) {
+  const result = ambrosGuard({
+    ...AMBROS_PRODUCTION_ENV,
+    CONTEXT: context,
+    DEPLOY_PRIME_URL: `https://${context}--ambros-prod.netlify.app`,
+  });
+  check(
+    result.isIndexable === false && result.siteUrl === "https://ambrosguam.com",
+    `apps/ambros: Netlify CONTEXT=${context} MUST build noindex, even on the production site`,
+  );
+}
+check(
+  ambrosGuard({ ...AMBROS_PRODUCTION_ENV, SITE_INDEXABLE: "false" }).isIndexable === false,
   "apps/ambros: SITE_INDEXABLE=false must stay off even with a production configuration",
 );
 
-// 6. Both shapes of the three signals (meta robots, X-Robots-Tag, robots.txt).
-const SITEMAP_URL = "https://ambrosguam.com/sitemap.xml";
-const sampleHtml = '<head><meta name="robots" content="noindex,nofollow" /></head>';
-check(
-  !/<meta\s+name=["']robots["']/i.test(applyRobotsMeta(sampleHtml, true)),
-  "indexable shape: robots meta must be removed",
-);
-check(
-  /content="noindex,nofollow"/.test(applyRobotsMeta("<head></head>", false)),
-  "noindex shape: robots meta must be added when missing",
-);
-check(
-  !renderHeadersFile({ isIndexable: true }).includes("X-Robots-Tag"),
-  "indexable shape: _headers must not carry X-Robots-Tag",
-);
-check(
-  renderHeadersFile({ isIndexable: false }).includes("X-Robots-Tag: noindex, nofollow, noarchive"),
-  "noindex shape: _headers must carry X-Robots-Tag",
-);
-const indexableRobots = renderRobotsTxt({ isIndexable: true, sitemapUrl: SITEMAP_URL });
-check(
-  indexableRobots.includes("Allow: /") &&
-    !indexableRobots.includes("Disallow") &&
-    indexableRobots.includes(`Sitemap: ${SITEMAP_URL}`),
-  "indexable shape: robots.txt must Allow and list the sitemap",
-);
-const noIndexRobots = renderRobotsTxt({ isIndexable: false, sitemapUrl: SITEMAP_URL });
-check(
-  noIndexRobots.includes("Disallow: /") && !noIndexRobots.includes("Sitemap:"),
-  "noindex shape: robots.txt must Disallow everything and list no sitemap",
-);
+// 6. apps/ambros real builds of each shape, asserted on the output: the robots meta in every
+// page, X-Robots-Tag in _headers, robots.txt, the canonical, sitemap, og:image and JSON-LD hosts.
+const HERMETIC_ENV = {
+  VITE_API_BASE_URL: "https://api.ambros-check.invalid",
+  AMBROS_SITEMAP_SKIP_API: "1",
+};
+const BUILD_ENV_KEYS_TO_CLEAR = [
+  "SITE_INDEXABLE",
+  "SITE_URL",
+  "PLATFORM_MODE",
+  "VITE_PLATFORM_MODE",
+  "CONTEXT",
+  "URL",
+  "DEPLOY_PRIME_URL",
+  "DEPLOY_URL",
+  "VITE_SITE_URL",
+  "AMBROS_PRERENDER_SITE_SETTINGS_FILE",
+];
+const buildsDir = fs.mkdtempSync(path.join(os.tmpdir(), "ambros-indexability-"));
 
-// 7. apps/ambros preview build: sitemap, route shells (each noindex, with its own canonical) and
-// the 404 shell without one.
-const ambrosDist = path.join(repoRoot, "apps/ambros/dist");
-const sitemapPath = path.join(ambrosDist, "sitemap.xml");
-check(fs.existsSync(sitemapPath), "apps/ambros: missing dist/sitemap.xml");
-if (fs.existsSync(sitemapPath)) {
-  const sitemap = fs.readFileSync(sitemapPath, "utf8");
+function buildAmbros(name, env) {
+  const outDir = path.join(buildsDir, name);
+  const baseEnv = { ...process.env };
+  for (const key of BUILD_ENV_KEYS_TO_CLEAR) delete baseEnv[key];
+  const result = spawnSync(
+    "pnpm",
+    ["--filter", "@ambros/web", "exec", "vite", "build", "--outDir", outDir, "--emptyOutDir"],
+    { cwd: repoRoot, env: { ...baseEnv, ...HERMETIC_ENV, ...env }, encoding: "utf8" },
+  );
+  return { ok: result.status === 0, outDir, output: `${result.stdout}${result.stderr}` };
+}
+
+function headerBlocks(headers) {
+  const blocks = new Map();
+  for (const chunk of headers.split(/\n\s*\n/)) {
+    const [pathLine, ...rest] = chunk.split("\n");
+    if (pathLine?.trim()) blocks.set(pathLine.trim(), rest.join("\n"));
+  }
+  return blocks;
+}
+
+function assertAmbrosShape(label, outDir, { indexable, origin }) {
+  const read = (file) => fs.readFileSync(path.join(outDir, file), "utf8");
+  const htmlFiles = [
+    "index.html",
+    "app-shell.html",
+    ...fs.readdirSync(path.join(outDir, "shells")).map((f) => `shells/${f}`),
+  ];
+  for (const file of htmlFiles) {
+    const html = read(file);
+    const hasNoindexMeta = /<meta\s+name="robots"\s+content="noindex,nofollow"/.test(html);
+    const alwaysNoindex = file === "shells/tobacco.html";
+    check(
+      hasNoindexMeta === (!indexable || alwaysNoindex),
+      `${label}: ${file} robots meta should be ${!indexable || alwaysNoindex ? "noindex" : "absent"}`,
+    );
+    check(
+      html.includes(`<meta property="og:image" content="${origin}/og-card.png" />`),
+      `${label}: ${file} og:image should be ${origin}/og-card.png`,
+    );
+    check(
+      html.includes(`"url": "${origin}/"`),
+      `${label}: ${file} JSON-LD url should be ${origin}/`,
+    );
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? null;
+    const expectedCanonical =
+      file === "index.html"
+        ? `${origin}/`
+        : /^shells\/(about|brands|oceania|careers|community|events|contact|privacy|terms)\.html$/.test(
+              file,
+            )
+          ? `${origin}/${file.slice(7, -5)}`
+          : null;
+    check(
+      canonical === expectedCanonical,
+      `${label}: ${file} canonical should be ${expectedCanonical ?? "absent"}, got ${canonical}`,
+    );
+  }
+
+  const blocks = headerBlocks(read("_headers"));
   check(
-    sitemap.includes("<urlset") && /<loc>https:\/\/[^<]+\/about<\/loc>/.test(sitemap),
-    "apps/ambros: dist/sitemap.xml must list the fixed routes as absolute URLs",
+    /X-Robots-Tag: noindex/.test(blocks.get("/*") ?? "") === !indexable,
+    `${label}: _headers /* X-Robots-Tag should be ${indexable ? "absent" : "present"}`,
+  );
+  for (const noindexPath of ["/brands/tobacco", "/shells/*", "/app-shell.html"]) {
+    check(
+      /X-Robots-Tag: noindex/.test(blocks.get(noindexPath) ?? ""),
+      `${label}: _headers must always noindex ${noindexPath}`,
+    );
+  }
+  check(
+    /Content-Security-Policy:/.test(blocks.get("/*") ?? ""),
+    `${label}: _headers /* lost its CSP line`,
+  );
+
+  const robots = read("robots.txt");
+  check(
+    indexable
+      ? robots === `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`
+      : robots === "User-agent: *\nDisallow: /\n",
+    `${label}: robots.txt has the wrong shape:\n${robots}`,
+  );
+
+  const locs = [...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  check(locs.length > 10, `${label}: sitemap.xml lists too few URLs (${locs.length})`);
+  check(
+    locs.every((loc) => loc.startsWith(`${origin}/`)),
+    `${label}: every sitemap URL should be on ${origin}`,
   );
   check(
-    !sitemap.includes("/brands/tobacco"),
-    "apps/ambros: dist/sitemap.xml must leave out the tobacco division",
+    !locs.some((loc) => loc.includes("tobacco")),
+    `${label}: sitemap.xml must leave out tobacco`,
   );
 }
-for (const shell of ["about", "careers", "contact", "brand", "hub"]) {
-  const shellPath = path.join(ambrosDist, "shells", `${shell}.html`);
-  check(fs.existsSync(shellPath), `apps/ambros: missing dist/shells/${shell}.html`);
-  if (!fs.existsSync(shellPath)) continue;
-  const html = fs.readFileSync(shellPath, "utf8");
+
+const ambrosBuilds = [
+  {
+    label: "apps/ambros preview build",
+    env: {
+      SITE_INDEXABLE: "false",
+      PLATFORM_MODE: "preview",
+      SITE_URL: "https://ambros.shimizu-technology.com",
+      VITE_MEDIA_BASE_URL: "https://media.ambros-check.invalid",
+    },
+    shape: { indexable: false, origin: "https://ambros.shimizu-technology.com" },
+  },
+  {
+    label: "apps/ambros production build",
+    env: {
+      ...AMBROS_PRODUCTION_ENV,
+      CONTEXT: "production",
+      VITE_MEDIA_BASE_URL: "https://media.ambros-check.invalid",
+    },
+    shape: { indexable: true, origin: "https://ambrosguam.com" },
+  },
+  {
+    label: "apps/ambros deploy preview of the production site",
+    env: {
+      ...AMBROS_PRODUCTION_ENV,
+      CONTEXT: "deploy-preview",
+      DEPLOY_PRIME_URL: "https://deploy-preview-1--ambros-prod.netlify.app",
+      VITE_MEDIA_BASE_URL: "https://media.ambros-check.invalid",
+    },
+    shape: { indexable: false, origin: "https://ambrosguam.com" },
+  },
+];
+for (const [index, build] of ambrosBuilds.entries()) {
+  const result = buildAmbros(`shape-${index}`, build.env);
+  check(result.ok, `${build.label} failed:\n${result.output.slice(-1500)}`);
+  if (result.ok) assertAmbrosShape(build.label, result.outDir, build.shape);
+}
+for (const [label, siteUrl] of [
+  ["a SITE_URL with a path", "https://ambrosguam.com/en"],
+  ["a netlify.app SITE_URL", "https://ambros-prod.netlify.app"],
+]) {
+  const result = buildAmbros("must-fail", {
+    ...AMBROS_PRODUCTION_ENV,
+    SITE_URL: siteUrl,
+    VITE_MEDIA_BASE_URL: "https://media.ambros-check.invalid",
+  });
   check(
-    /<meta\s+name=["']robots["']\s+content=["']noindex,nofollow["']/i.test(html),
-    `apps/ambros: dist/shells/${shell}.html missing the noindex robots meta`,
-  );
-  const isDynamic = shell === "brand" || shell === "hub";
-  check(
-    isDynamic
-      ? !/rel="canonical"/.test(html)
-      : new RegExp(`<link rel="canonical" href="https://[^"]+/${shell}"`).test(html),
-    `apps/ambros: dist/shells/${shell}.html canonical link is wrong`,
+    !result.ok && result.output.includes("[indexability-guard]"),
+    `apps/ambros: an indexable build with ${label} MUST fail loudly`,
   );
 }
-const appShellPath = path.join(ambrosDist, "app-shell.html");
-if (fs.existsSync(appShellPath)) {
-  check(
-    !/rel="canonical"/.test(fs.readFileSync(appShellPath, "utf8")),
-    "apps/ambros: dist/app-shell.html (the 404 shell) must not carry a canonical link",
-  );
-}
+fs.rmSync(buildsDir, { recursive: true, force: true });
 
 if (failures.length > 0) {
   console.error("Indexability check failed:");
@@ -279,5 +391,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  "Indexability check passed for all 3 apps (preview noindex, fail-closed guard, both switch shapes and the Ambros sitemap verified).",
+  "Indexability check passed for all 3 apps (preview noindex and fail-closed guard; Ambros preview, production and deploy-preview builds verified).",
 );

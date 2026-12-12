@@ -45,16 +45,26 @@ describe("resolveRouteMeta", () => {
 
 describe("canonicalUrlFor", () => {
   it("builds the absolute canonical on SITE_URL", () => {
-    expect(canonicalUrlFor("https://ambrosguam.com/", "/Careers/")).toBe(
+    expect(canonicalUrlFor("https://ambrosguam.com", "/Careers/")).toBe(
       "https://ambrosguam.com/careers",
     );
     expect(canonicalUrlFor("https://ambrosguam.com", "/")).toBe("https://ambrosguam.com/");
     expect(canonicalUrlFor("https://ambrosguam.com", "/nope")).toBeNull();
   });
 
+  it("names no canonical for tobacco, which stays out of search", () => {
+    expect(resolveRouteMeta("/brands/tobacco")?.noindex).toBe(true);
+    expect(canonicalUrlFor("https://ambrosguam.com", "/brands/tobacco")).toBeNull();
+    expect(canonicalUrlFor("https://ambrosguam.com", "/brands/beer")).toBe(
+      "https://ambrosguam.com/brands/beer",
+    );
+  });
+
   it("falls back to the preview host for a missing or malformed SITE_URL", () => {
     expect(normalizeSiteUrl(undefined)).toBe(DEFAULT_SITE_URL);
     expect(normalizeSiteUrl("ambrosguam.com/path")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("https://ambrosguam.com/en")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("https://ambrosguam.com/")).toBe(DEFAULT_SITE_URL);
   });
 });
 
@@ -70,6 +80,22 @@ describe("renderRouteShell", () => {
     expect(html).toContain('<link rel="canonical" href="https://ambrosguam.com/about" />');
     expect(html).toContain('<meta property="og:url" content="https://ambrosguam.com/about" />');
     expect(html).not.toContain('content="Default"');
+  });
+
+  it("makes the tobacco shell noindex with no canonical, even when the page was indexable", () => {
+    const indexableHead = HEAD.replace(
+      "<title>",
+      '<meta name="robots" content="x" />\n    <title>',
+    );
+    const html = renderRouteShell(
+      indexableHead,
+      resolveRouteMeta("/brands/tobacco")!,
+      "https://ambrosguam.com",
+      "/brands/tobacco",
+    );
+    expect(html.match(/name="robots"/g)).toHaveLength(1);
+    expect(html).toContain('<meta name="robots" content="noindex,nofollow" />');
+    expect(html).not.toContain("canonical");
   });
 
   it("leaves the canonical out for a dynamic route", () => {
