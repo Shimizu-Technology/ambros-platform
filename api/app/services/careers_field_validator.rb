@@ -141,11 +141,17 @@ class CareersFieldValidator
       /\breserv(?:e|es|ist|ists)\s+(?:status|duty|member|unit|service)\b/i,
       /\bmilitary\s+reserves?\b/i,
       # Current service or membership, however it's asked.
-      /\b(?:serving|enlisted|stationed|deployed|drilling)\s+(?:in|with)\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces)\b/i,
-      /\b(?:are|were)\s+you\s+(?:currently\s+|now\s+|ever\s+)?(?:in|a\s+member\s+of)\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces)\b/i,
+      /\b(?:serve|served|serving|enlisted|stationed|deployed|drilling)\s+(?:in|with)\s+(?:the\s+guard\b|(?:the\s+)?(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces))\b/i,
+      /\b(?:are|were)\s+you\s+(?:currently\s+|now\s+|ever\s+|still\s+)?(?:in|a\s+member\s+of)\s+(?:the\s+guard\b|(?:the\s+)?(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|national\s+guard|reserves?|armed\s+forces))\b/i,
       /\b(?:currently|now)\s+(?:serving|enlisted|on\s+active\s+duty)\b/i,
+      /\bactive\s+(?:military|duty)\b/i,
+      /\bservice\s*members?\b/i,
+      /\b(?:upcoming|military|overseas)\s+deployments?\b/i,
+      # "Did you serve?" asks about military service unless it's plainly about serving customers or a job.
+      /\b(?:did|do)\s+you\s+(?:ever\s+|still\s+|currently\s+)?serve\b(?!\s+(?:as\b|(?:any\s+)?time\b|customers?|guests?|clients?|patrons?|the\s+public|alcohol|beer|wine|liquor|spirits|drinks?|beverages?|food|meals|tables|in\s+(?:a|an)\s+(?:bar|restaurant|hotel|store|shop|club|kitchen|cafe|retail|warehouse)))/i,
       /\breservists?\b/i,
-      /\benlist(?:ed|ment)\b/i,
+      /\benlistment\b/i,
+      /\b(?:you|ever)\s+enlisted\b/i,
       /\bmilitary\s+(?:member|personnel|obligations?|commitments?|duty|deployments?|orders|leave)\b/i,
       /\bserved\s+in\s+the\s+(?:military|army|navy|air\s+force|marines?|marine\s+corps|coast\s+guard|space\s+force|reserves?)\b/i,
       # "Have you served?" asks about military service unless it's plainly about serving customers.
@@ -207,8 +213,9 @@ class CareersFieldValidator
       /\bpass\s*codes?\b/i,
       /\bpass\s*phrases?\b/i,
       /\blog\s*ins?\b/i,
-      /\bsign\s*ins?\b(?!\s+sheets?\b)/i,
-      /\bcredentials\b/i,
+      /\bsign\s*in\s+(?:details|info|information|credentials|passwords?)\b/i,
+      /\bsign\s*in\s+with\s+(?:your\s+)?(?:facebook|google|instagram|tik\s*tok|twitter|snap\s*chat|linked\s*in|social\s+media|e\s*mail|gmail|yahoo|outlook)\b/i,
+      /\b(?:login|log\s*in|account|social\s+media|e\s*mail)\s+credentials\b/i,
       /\baccount\s+access\b/i,
       /\baccess\s+to\s+your\s+(?:own\s+|personal\s+)?(?:e\s*mail|facebook|instagram|tik\s*tok|twitter|snap\s*chat|linked\s*in|social\s+media)/i,
       /\b(?:user\s*names?|handles?)\s+and\s+pass\s*words?\b/i

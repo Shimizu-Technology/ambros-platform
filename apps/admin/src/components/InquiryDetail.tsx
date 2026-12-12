@@ -122,9 +122,10 @@ export function InquiryDetail({
     draft.assigneeId !== stored.assigneeId ||
     (draft.status === "closed" && draft.outcome !== stored.outcome);
   useUnsavedChangesWarning(dirty || noteText.trim().length > 0);
-  // One change at a time: a hold, a save, a claim or a note each send back the whole inquiry, so
-  // an older answer arriving last could otherwise show a stale status.
-  const busy = saving || claiming || holdBusy;
+  // One change at a time: a hold, a save, a claim and a note each send back the whole inquiry, so
+  // an older answer arriving last could otherwise show a stale status. Each is disabled while any
+  // other is on its way.
+  const busy = saving || claiming || holdBusy || noteBusy;
   const months = inquiry.retention_months ?? 24;
 
   // Remember unsaved choices and note text for this inquiry until they're saved.
@@ -443,7 +444,7 @@ export function InquiryDetail({
                   onClick={() => void claim()}
                   loading={claiming}
                   loadingLabel="Saving…"
-                  disabled={saving}
+                  disabled={busy}
                   data-testid={`inquiry-take-${id}`}
                 >
                   Give it to me
@@ -635,7 +636,7 @@ export function InquiryDetail({
               icon={<StickyNote className="h-4 w-4" aria-hidden="true" />}
               loading={noteBusy}
               loadingLabel="Adding…"
-              disabled={!noteText.trim() || holdBusy}
+              disabled={!noteText.trim() || saving || claiming || holdBusy}
               fullWidthOnMobile
               data-testid={`inquiry-add-note-${id}`}
             >

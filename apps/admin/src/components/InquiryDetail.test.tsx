@@ -170,4 +170,34 @@ describe("InquiryDetail retention and legal hold (LC-19)", () => {
       ).toBe(false),
     );
   });
+
+  it("keeps a note and a save from overlapping, in both directions", async () => {
+    let finishNote: (value: { inquiry: AdminInquiry }) => void = () => {};
+    let finishSave: (value: { inquiry: AdminInquiry }) => void = () => {};
+    const addInquiryNote = vi
+      .fn()
+      .mockReturnValue(new Promise((resolve) => (finishNote = resolve)));
+    const updateInquiry = vi.fn().mockReturnValue(new Promise((resolve) => (finishSave = resolve)));
+    const open = { ...CLOSED, status: "new" as const, closing_outcome: null };
+    renderDetail(open, { addInquiryNote, updateInquiry });
+    const triage = () => screen.getByTestId("inquiry-triage-fields-301") as HTMLFieldSetElement;
+    const noteButton = () => screen.getByTestId("inquiry-add-note-301") as HTMLButtonElement;
+
+    // A note on its way locks the triage fields (Save and Give it to me) and the hold.
+    fireEvent.change(screen.getByLabelText("Add a note"), { target: { value: "Called back." } });
+    fireEvent.click(noteButton());
+    await waitFor(() => expect(triage().disabled).toBe(true));
+    expect((screen.getByTestId("inquiry-hold-btn-301") as HTMLButtonElement).disabled).toBe(true);
+    finishNote({ inquiry: open });
+    await waitFor(() => expect(triage().disabled).toBe(false));
+
+    // A save on its way locks Add note.
+    fireEvent.change(screen.getByLabelText("Where it stands"), { target: { value: "spam" } });
+    fireEvent.change(screen.getByLabelText("Add a note"), { target: { value: "Another note." } });
+    fireEvent.click(screen.getByTestId("inquiry-save-btn-301"));
+    await waitFor(() => expect(noteButton().disabled).toBe(true));
+    finishSave({ inquiry: open });
+    await waitFor(() => expect(noteButton().disabled).toBe(false));
+    expect(addInquiryNote).toHaveBeenCalledTimes(1);
+  });
 });

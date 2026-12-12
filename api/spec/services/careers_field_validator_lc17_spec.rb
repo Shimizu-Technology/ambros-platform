@@ -93,7 +93,18 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
     "Are you in the Army Reserve?",
     "Are you a member of the National Guard?",
     "Do you have any military obligations that affect your schedule?",
-    "Have you ever enlisted?"
+    "Have you ever enlisted?",
+    "Did you serve in the military?",
+    "Did you serve in the Army?",
+    "Did you serve our country?",
+    "Are you currently a service member?",
+    "Are you in the Guard?",
+    "Are you active military?",
+    "Do you have any upcoming deployments?",
+    "Do you serve in the National Guard?",
+    "Are you active duty?",
+    "Were you in the Navy?",
+    "Are you in the Reserves?"
   ].freeze
 
   it "refuses every criminal-history phrasing with the §6102 sentence" do
@@ -132,6 +143,15 @@ RSpec.describe "Application questions Guam law doesn't allow (LC-17)", type: :re
       "Time served as a manager (years)",
       "Have you ever served as a team leader?",
       "Have you served as a shift supervisor?",
+      "Did you serve as a team lead?",
+      "Do you serve customers well?",
+      "Did you serve food in a restaurant?",
+      "Were you in guard positions before?",
+      "Do you have a security guard license?",
+      "Do you have teaching credentials?",
+      "What credentials do you hold?",
+      "Can you sign in visitors at the front desk?",
+      "Do you have enlisted help?",
       "Does your experience warrant a higher starting rate?",
       "Describe your best shift in one sentence",
       "Do you have a warranty claims background?"
