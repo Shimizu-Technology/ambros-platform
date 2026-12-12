@@ -176,10 +176,10 @@ RSpec.describe PreviewDemoRefresh do
     end
 
     it "prints the old value of every change it has no undo for" do
-      expect(out.string).to include("Preview site: Ambros Inc., was ending #{announcement.ends_at.in_time_zone('Pacific/Guam').strftime('%b %-d %Y')}")
+      expect(out.string).to include("Preview site: Ambros Inc., was ending #{announcement.ends_at.in_time_zone('Pacific/Guam').iso8601}")
       expect(out.string).to include("Spec Tamuning Point was at \"Sample address, Spec Drive, Tamuning\"",
                                     "Spec Dededo Point was at \"Sample address, Route 3, Dededo\"")
-      expect(out.string).to include("renames: item \"Raffle Night Tee\" (\"raffle tee\") -> \"Prize drawing Night Tee\"")
+      expect(out.string).to include("renames: item \"Raffle Night Tee\" (short name \"raffle tee\") -> \"Prize drawing Night Tee\"")
     end
 
     it "records each hidden row as a system audit entry for the undo flags" do
@@ -219,6 +219,67 @@ RSpec.describe PreviewDemoRefresh do
     expect(NotificationDelivery.count).to eq(notifications)
     expect(NotifyInterest.notified).to be_empty
     expect(member.sms_marketing_opt_in || member.email_marketing_opt_in).to be(false)
+  end
+
+  describe "edge cases" do
+    it "ends only live announcements: a scheduled one is left alone, and one starting now is turned off" do
+      scheduled = Announcement.create!(title: "Preview site: holiday hours", body: "Spec body.",
+                                       starts_at: now + 2.days, ends_at: now + 9.days)
+      starting_now = Announcement.create!(title: "Preview site: today", body: "Spec body.", starts_at: now)
+      run
+      expect(scheduled.reload).to have_attributes(active: true, ends_at: be_within(1.second).of(now + 9.days))
+      expect(starting_now.reload).to have_attributes(active: false, ends_at: nil)
+      expect(announcement.reload.ends_at).to be_within(1.second).of(now)
+    end
+
+    it "matches the HQ village as a whole word: Agat is not in Hagåtña" do
+      hq.update!(address: "1 Spec Road\nHagatna, Guam 96910")
+      agat = PickupStore.create!(slug: "spec-sample-agat", name: "Spec Agat Point", village: "Agat", sort_order: 0,
+                                 address: "Sample address, Route 2, Agat", pickup_weekdays: (0..6).to_a, is_sample: true)
+      hagatna = PickupStore.create!(slug: "spec-sample-hagatna", name: "Spec Hagatna Point", village: "Hagåtña", sort_order: 1,
+                                    address: "Sample address, Route 1, Hagatna", pickup_weekdays: (0..6).to_a, is_sample: true)
+      run
+      expect(agat.reload).to have_attributes(name: "Spec Agat Point", address: nil)
+      expect(hagatna.reload).to have_attributes(name: "Ambros HQ pickup, Hagåtña", address: "1 Spec Road, Hagatna, Guam 96910")
+    end
+
+    it "skips a rename that would run past a length limit, and finishes the run" do
+      long = shop_item!(slug: "spec-long-raffle", title: "#{'x' * 110} Raffle", short_name: "long one", is_sample: true)
+      run
+      expect(long.reload.title).to eq("#{'x' * 110} Raffle")
+      expect(out.string).to include("renames: kept item", "Done.")
+    end
+
+    it "commits a hide only together with its audit entry" do
+      allow(AuditLog).to receive(:record!).and_wrap_original do |original, **args|
+        raise ActiveRecord::RecordInvalid, AuditLog.new if args[:action] == "preview.demo_hidden"
+
+        original.call(**args)
+      end
+      expect { run }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(ambros_sample_event.reload.active).to be(true)
+    end
+
+    it "books the cheapest item the member can afford when the preferred one costs too much" do
+      RewardItem.where(kind: "merch").update_all(active: false)
+      preferred = RewardItem.find_or_initialize_by(slug: "bl-trucker")
+      preferred.assign_attributes(title: "Spec Trucker", short_name: "trucker", kind: "merch", category: "hats",
+                                  points_cost: described_class::MEMBER_POINTS + 100, stock_qty: 5, active: true, is_sample: true)
+      preferred.save!
+      affordable = shop_item!(slug: "spec-cheap-cap", points: 50, stock: 5, is_sample: true)
+      run
+      expect(RewardRedemption.pending_pickup.find_by!(consumer_account_id: member.id).reward_item).to eq(affordable)
+    end
+
+    it "asks for an unpause, never a closure, when the sample member is paused" do
+      at = Time.current
+      ConsumerAccount.create!(public_reference: described_class::MEMBER_CODE, phone_e164: described_class.member_phone,
+                              status: "suspended", phone_verified_at: at, suspended_at: at, suspended_reason: "Spec pause",
+                              age_verified_at: at, exclusion_attested_at: at, residency_attested_at: at)
+      run
+      expect(out.string).to include("member: skipped, #{described_class::MEMBER_CODE} is paused: unpause it in admin Members")
+      expect(out.string).not_to match(/close/i)
+    end
   end
 
   describe "flags" do

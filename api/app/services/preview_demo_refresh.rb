@@ -141,20 +141,26 @@ class PreviewDemoRefresh
     @guam_hq ||= Branch.find_by(slug: "guam-hq")
   end
 
-  def guam_date(time)
-    time.in_time_zone(GUAM).strftime("%b %-d %Y")
+  # The full old time, for putting a value back by hand.
+  def guam_timestamp(time)
+    time.in_time_zone(GUAM).iso8601
   end
 
+  # The row change and its audit entry commit together, so the undo flags never miss a hide.
   def hide!(record, step)
-    record.update!(active: false)
-    AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_hidden", target_type: record.class.name,
-                     target_id: record.id, metadata: { step: step }, request_id: OPERATION)
+    record.class.transaction do
+      record.update!(active: false)
+      AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_hidden", target_type: record.class.name,
+                       target_id: record.id, metadata: { step: step }, request_id: OPERATION)
+    end
   end
 
   def show!(record, step)
-    record.update!(active: true)
-    AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_shown", target_type: record.class.name,
-                     target_id: record.id, metadata: { step: step }, request_id: OPERATION)
+    record.class.transaction do
+      record.update!(active: true)
+      AuditLog.record!(actor: nil, actor_role: "system", action: "preview.demo_shown", target_type: record.class.name,
+                       target_id: record.id, metadata: { step: step }, request_id: OPERATION)
+    end
   end
 
   # The rows of `model` this task hid in `step` and nothing has shown since: the row's latest
@@ -167,17 +173,19 @@ class PreviewDemoRefresh
 
   # A1
   def refresh_announcements
-    live = Announcement.where(active: true).where("ends_at IS NULL OR ends_at > ?", @now)
+    # Live ones only: a scheduled one is left for staff.
+    live = Announcement.currently_live(@now)
                        .where("title ILIKE :q OR body ILIKE :q", q: PREVIEW_SITE_PATTERN).order(:id).to_a
     ended = live.map do |announcement|
-      was = announcement.ends_at ? "was ending #{guam_date(announcement.ends_at)}" : "had no end date"
-      # A scheduled one can't end before it starts, so it is turned off instead.
-      if announcement.starts_at <= @now
+      was = announcement.ends_at ? "was ending #{guam_timestamp(announcement.ends_at)}" : "had no end"
+      # One that starts this very moment can't end at its own start, so it is turned off instead.
+      if announcement.starts_at < @now
         announcement.update!(ends_at: @now)
+        "#{announcement.title}, #{was}"
       else
         announcement.update!(active: false)
+        "#{announcement.title}, turned off (#{was})"
       end
-      "#{announcement.title}, #{was}"
     end
     say "announcements: ended #{live.size} saying \"Preview site\"#{ended.empty? ? '' : " (#{ended.join('; ')})"}"
   end
@@ -361,19 +369,36 @@ class PreviewDemoRefresh
         say "renames: kept category \"#{category.name}\": \"#{name}\" is already taken"
         next
       end
-      say "renames: category \"#{category.name}\" -> \"#{name}\""
-      category.update!(name: name)
+      old_name = category.name
+      category.name = name
+      unless category.valid?
+        say "renames: kept category \"#{old_name}\": #{category.errors.full_messages.to_sentence}"
+        category.restore_attributes
+        next
+      end
+      say "renames: category \"#{old_name}\" -> \"#{name}\""
+      category.save!
       category
     end
 
     items = RewardItem.where("title ILIKE :q OR short_name ILIKE :q OR description ILIKE :q", q: "%raffle%").order(:id).to_a
-    items.each do |item|
-      say "renames: item \"#{item.title}\" (\"#{item.short_name}\") -> \"#{drawing_words(item.title)}\""
-      item.update!(title: drawing_words(item.title), short_name: drawing_words(item.short_name),
-                   description: item.description && drawing_words(item.description))
+    renamed_items = items.filter_map do |item|
+      old = { title: item.title, short_name: item.short_name, description: item.description }
+      item.assign_attributes(title: drawing_words(item.title), short_name: drawing_words(item.short_name),
+                             description: item.description && drawing_words(item.description))
+      # A rename that would break a rule (a longer name past its limit) is skipped, not fatal.
+      unless item.valid?
+        say "renames: kept item \"#{old[:title]}\": #{item.errors.full_messages.to_sentence}"
+        item.restore_attributes
+        next
+      end
+      say "renames: item \"#{old[:title]}\" (short name \"#{old[:short_name]}\") -> \"#{item.title}\""
+      say "renames: its old description was \"#{old[:description]}\"" if item.description_changed?
+      item.save!
+      item
     end
     say "renames: #{renamed_categories.size} categories#{names(renamed_categories, :name)}, " \
-        "#{items.size} items#{names(items)} now say \"Prize drawing\""
+        "#{renamed_items.size} items#{names(renamed_items)} now say \"Prize drawing\""
   end
 
   def drawing_words(text)
@@ -398,7 +423,7 @@ class PreviewDemoRefresh
     end
 
     # The store in the HQ's village becomes the HQ pickup; the others lose only the made-up address.
-    hq_store = sample_stores.find { |store| address.downcase.include?(store.village.to_s.downcase) }
+    hq_store = sample_stores.find { |store| village_in?(address, store.village) }
     sample_stores.each do |store|
       say "stores: #{store.name} was at \"#{store.address}\""
       if store == hq_store
@@ -409,6 +434,14 @@ class PreviewDemoRefresh
     end
     hq_words = hq_store ? "renamed 1 to \"#{hq_store.name}\" with the HQ address" : "none is in the HQ's village"
     say "stores: #{hq_words}; cleared the sample address on #{sample_stores.size - (hq_store ? 1 : 0)} others"
+  end
+
+  # The village as a whole word of the address, accents and case aside: "Agat" is not in "Hagatna".
+  def village_in?(address, village)
+    village = I18n.transliterate(village.to_s.strip).downcase
+    return false if village.empty?
+
+    I18n.transliterate(address).downcase.match?(/(?<![[:alnum:]])#{Regexp.escape(village)}(?![[:alnum:]])/)
   end
 
   # C-01/C-02
@@ -431,7 +464,8 @@ class PreviewDemoRefresh
     if account
       return account if account.active?
 
-      say "member: skipped, #{MEMBER_CODE} is #{account.status} (unpause or close it in admin Members first)"
+      words = account.suspended? ? "paused: unpause it in admin Members, then rerun" : account.status.tr("_", " ")
+      say "member: skipped, #{MEMBER_CODE} is #{words}"
       return nil
     end
 
@@ -488,12 +522,12 @@ class PreviewDemoRefresh
                               .where("pickup_window_ends_at > ?", @now).order(:id).first
     return waiting if waiting
 
-    item = pickup_item
+    item = pickup_item(RewardLedgerEntry.balance_for(account.id))
     store = pickup_store
     date = store && (1..RewardRedemption::BOOKING_HORIZON_DAYS).map { |offset| guam_today + offset }
                                                                .find { |day| store.pickup_on?(day) }
     if item.nil? || date.nil?
-      say "member: no pickup booked: #{item.nil? ? 'no merch item in stock' : 'no bookable pickup store'}"
+      say "member: no pickup booked: #{item.nil? ? 'no merch item in stock the member can afford' : 'no bookable pickup store'}"
       return nil
     end
 
@@ -508,8 +542,10 @@ class PreviewDemoRefresh
     nil
   end
 
-  def pickup_item
+  # The preferred sample item if the member can afford it, otherwise the cheapest one they can.
+  def pickup_item(balance)
     items = RewardItem.publicly_visible.where(kind: "merch", per_member_limit: nil).where("stock_qty > 0")
+                      .where(points_cost: ..balance)
     items.where(slug: PICKUP_ITEM_SLUGS).min_by { |item| PICKUP_ITEM_SLUGS.index(item.slug) } || items.ordered.first
   end
 

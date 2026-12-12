@@ -66,8 +66,16 @@ It puts the preview data in demo shape and is safe to run again before every dem
 - It refuses unless `PLATFORM_MODE` and the database marker are both `preview`, `development` or `test`.
 - It sends nothing: no OTP, receipt, email or staff alert.
 - `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `MEMBER`).
-- Only the three hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0` or `SHOW_DRAWINGS=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam.
-- The other changes have no undo flag: the ended announcement, the store names and addresses, the renames, the This Week events it refreshes or turns off, and other running sample promotions it turns off. The log prints each old value first (the announcement's old end date, each store's old name and address, each old name), so you can put one back by hand in admin.
+- Only the three hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0` or `SHOW_DRAWINGS=1`, for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Two limits:
+  - An undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
+  - `HIDE_SAMPLE_AMBROS_EVENTS=0` runs before the This Week step, so a sample event shared with Current Guam whose title or venue says "Synthetic" is turned off again in the same run.
+- The other changes have no undo flag. For each one the log prints what you'd need to put it back by hand in admin:
+  - an ended announcement: its title and its old end time in full (Guam time), or that it had no end. One starting at the moment of the run is turned off instead, and a scheduled one is left alone;
+  - a pickup store: its old name and old address;
+  - a rename: the old category name, or the item's old title and short name, plus its old description when that changes too. A rename that would break a rule (too long) is skipped and logged;
+  - a refreshed This Week event: its old title and venue when they change (its dates are always moved to this week);
+  - turned-off sample events and promotions: their titles (turn them back on in admin).
+- If the sample member is paused, the member step is skipped: unpause it in admin Members, then run again.
 - The points are a staff adjustment recorded under the first active Owner, marked with the request id `preview:demo_refresh` in the activity log. It shows in that member's history.
 - Event days count from when it runs, so run it on the morning of the demo. After the pickup is collected at the desk, the next run books a fresh one.
 
