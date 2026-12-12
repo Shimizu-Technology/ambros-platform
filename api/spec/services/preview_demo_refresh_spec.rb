@@ -6,7 +6,9 @@ RSpec.describe PreviewDemoRefresh do
   include ActiveJob::TestHelper
 
   let(:out) { StringIO.new }
-  let(:now) { Time.current }
+  # Nanoseconds on purpose (Linux clocks have them, macOS doesn't): the task must still compare and
+  # save times at the database's microsecond precision.
+  let(:now) { Time.current.change(nsec: 123_456_789) }
   let(:hq_address) { "100 Spec Road\nTamuning, Guam 96913" }
   let!(:owner) { staff_with_roles!("owner") }
   let!(:hq) { Branch.find_or_create_by!(slug: "guam-hq") { |b| b.assign_attributes(name: "Guam HQ", territory_code: "GU", timezone: "Pacific/Guam") } }

@@ -90,7 +90,8 @@ class PreviewDemoRefresh
 
   def initialize(env: ENV, now: Time.current, out: $stdout)
     @env = env
-    @now = now
+    # Microseconds, the database's precision: a stored time compares and saves exactly as @now.
+    @now = now.floor(6)
     @out = out
   end
 
@@ -179,12 +180,12 @@ class PreviewDemoRefresh
     ended = live.map do |announcement|
       was = announcement.ends_at ? "was ending #{guam_timestamp(announcement.ends_at)}" : "had no end"
       # One that starts this very moment can't end at its own start, so it is turned off instead.
-      if announcement.starts_at < @now
-        announcement.update!(ends_at: @now)
-        "#{announcement.title}, #{was}"
-      else
+      if announcement.starts_at >= @now
         announcement.update!(active: false)
         "#{announcement.title}, turned off (#{was})"
+      else
+        announcement.update!(ends_at: @now)
+        "#{announcement.title}, #{was}"
       end
     end
     say "announcements: ended #{live.size} saying \"Preview site\"#{ended.empty? ? '' : " (#{ended.join('; ')})"}"
