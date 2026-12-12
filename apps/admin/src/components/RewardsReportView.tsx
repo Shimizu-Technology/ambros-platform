@@ -10,7 +10,7 @@ import type {
   AdminRewardsReportDrawing,
   AdminRewardsReportPromotion,
 } from "../types/admin";
-import { Badge, Button, Card, EmptyState, InlineStatus, Section, Toggle } from "../ui";
+import { Badge, Button, Card, EmptyState, InlineStatus, Section, StatusSlot, Toggle } from "../ui";
 import { ScreenHeader } from "./ScreenHeader";
 
 /**
@@ -48,9 +48,11 @@ const PROMOTION_STATUS: Record<
 
 const DRAWING_STATUS: Record<
   AdminRewardsReportDrawing["status"],
-  { label: string; tone: "success" | "neutral" | "danger" }
+  { label: string; tone: "success" | "neutral" | "warning" | "danger" }
 > = {
   open: { label: "Taking entries", tone: "success" },
+  waiting_to_draw: { label: "Waiting to be drawn", tone: "warning" },
+  hidden: { label: "Hidden", tone: "neutral" },
   drawn: { label: "Winners drawn", tone: "neutral" },
   called_off: { label: "Called off", tone: "danger" },
 };
@@ -126,14 +128,21 @@ function MemberDownload({ api }: { api: AdminApiClient }) {
       title="Download the member list"
       description="A spreadsheet with one line per member: member code, phone, whether their email is confirmed, whether they said yes to texts and emails, points, the day they joined and their last scan or redemption. No birth dates. Each download is written to the Activity log."
       footer={
-        <Button
-          icon={<Download />}
-          onClick={download}
-          loading={busy}
-          loadingLabel="Making the list…"
-        >
-          Download the member list
-        </Button>
+        // The message goes under the button, in room kept for it, so the button never moves (UI-07).
+        <div className="w-full space-y-3">
+          <Button
+            icon={<Download />}
+            onClick={download}
+            loading={busy}
+            loadingLabel="Making the list…"
+          >
+            Download the member list
+          </Button>
+          <StatusSlot>
+            {error && <InlineStatus tone="error">{error}</InlineStatus>}
+            {notice && <InlineStatus tone="success">{notice}</InlineStatus>}
+          </StatusSlot>
+        </div>
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline px-4 py-3">
@@ -154,8 +163,6 @@ function MemberDownload({ api }: { api: AdminApiClient }) {
           offText="No"
         />
       </div>
-      {error && <InlineStatus tone="error">{error}</InlineStatus>}
-      {notice && <InlineStatus tone="success">{notice}</InlineStatus>}
     </Section>
   );
 }
@@ -278,7 +285,7 @@ export function RewardsReportView({ api }: { api: AdminApiClient }) {
       <Section
         id="report-pickups"
         title="Pickups this week"
-        description="Prize pickups booked, picked up and missed since Monday."
+        description="Pickups booked, picked up and missed since Monday, shop prizes and drawing prizes together."
       >
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {[
@@ -300,7 +307,7 @@ export function RewardsReportView({ api }: { api: AdminApiClient }) {
       <Section
         id="report-promotions"
         title="Claims by promotion"
-        description="Cards scanned for a promotion's brands while it ran. Promotions from the last 90 days."
+        description="Cards scanned for a promotion's brands while it ran, from the last 90 days. A scan counts for both promotions when two share a brand and dates."
       >
         {report.promotions.length === 0 ? (
           <EmptyState>No promotions in the last 90 days.</EmptyState>
@@ -354,7 +361,7 @@ export function RewardsReportView({ api }: { api: AdminApiClient }) {
       <Section
         id="report-drawings"
         title="Prize drawings"
-        description="Entries in each open drawing and those drawn in the last 90 days."
+        description="Entries in each drawing: open ones, ones waiting to be drawn, and those from the last 90 days."
       >
         {report.drawings.length === 0 ? (
           <EmptyState>No prize drawings in the last 90 days.</EmptyState>

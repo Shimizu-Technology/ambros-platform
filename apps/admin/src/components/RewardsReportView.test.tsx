@@ -68,6 +68,22 @@ const BUSY = emptyReport({
       entries: 88,
       members: 40,
     },
+    {
+      id: 4,
+      title: "Synthetic Grill Drawing",
+      draw_at: "2026-11-01T09:00:00Z",
+      status: "waiting_to_draw",
+      entries: 12,
+      members: 9,
+    },
+    {
+      id: 5,
+      title: "Synthetic Draft Drawing",
+      draw_at: null,
+      status: "hidden",
+      entries: 0,
+      members: 0,
+    },
   ],
   pickups_this_week: { booked: 9, collected: 5, no_show: 1, waiting_now: 4 },
   can_export_members: true,
@@ -111,6 +127,9 @@ describe("RewardsReportView", () => {
     expect(screen.getByText("120 of 500 scanned · 12 this week")).toBeTruthy();
     expect(screen.getByText("340 scans · 1 member")).toBeTruthy();
     expect(screen.getByText("88 entries · 40 members")).toBeTruthy();
+    expect(screen.getByText("Waiting to be drawn")).toBeTruthy();
+    expect(screen.getByText("Hidden")).toBeTruthy();
+    expect(screen.getAllByText("Taking entries")).toHaveLength(1);
     expect(screen.getByTestId("report-daily-limit")?.textContent).toContain(
       "up to 1,200 points a day",
     );
@@ -180,8 +199,8 @@ describe("RewardRulesPanel", () => {
   it("starts with no limit, saves a number with commas, and clears it again", async () => {
     const api = rulesApi(null);
     render(<RewardRulesPanel api={api} canManage />);
-    expect(await screen.findByText(/Right now there's no daily limit/)).toBeTruthy();
-    const input = screen.getByLabelText("Points a day");
+    const input = await screen.findByLabelText("Points a day");
+    expect((input as HTMLInputElement).value).toBe("");
     fireEvent.change(input, { target: { value: "1,200" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(

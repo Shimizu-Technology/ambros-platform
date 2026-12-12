@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { formatPoints } from "../lib/members";
-import { Button, Field, InlineStatus, Section, TextInput } from "../ui";
+import { Button, Field, InlineStatus, Section, StatusSlot, TextInput } from "../ui";
 
 /**
  * Rewards shop, Daily limit tab (slice TB-dash): "Most points a member can use in one day". Blank
@@ -102,12 +102,21 @@ export function RewardRulesPanel({
       <Section
         id="daily-limit"
         title="Most points a member can use in one day"
-        description={`${current} The day runs midnight to midnight, Guam time. A member who tries to use more is told how many points they have left today, and nothing is spent.`}
+        // Fixed words: the saved limit shows in the box (or below, for viewers), so saving never
+        // changes the height above Save.
+        description="The day runs midnight to midnight, Guam time. A redemption that would take a member past it is refused, and none of their points are spent."
         footer={
           canManage ? (
-            <Button type="submit" loading={saving} loadingLabel="Saving…" disabled={!dirty}>
-              Save
-            </Button>
+            // The message goes under Save, in room kept for it, so Save never moves (UI-07).
+            <div className="w-full space-y-3">
+              <Button type="submit" loading={saving} loadingLabel="Saving…" disabled={!dirty}>
+                Save
+              </Button>
+              <StatusSlot>
+                {saveError && <InlineStatus tone="error">{saveError}</InlineStatus>}
+                {notice && <InlineStatus tone="success">{notice}</InlineStatus>}
+              </StatusSlot>
+            </div>
           ) : undefined
         }
       >
@@ -132,11 +141,9 @@ export function RewardRulesPanel({
           </Field>
         ) : (
           <p className="text-sm text-neutral-600">
-            Only people who manage the Rewards shop can change it.
+            {current} Only people who manage the Rewards shop can change it.
           </p>
         )}
-        {saveError && <InlineStatus tone="error">{saveError}</InlineStatus>}
-        {notice && <InlineStatus tone="success">{notice}</InlineStatus>}
       </Section>
     </form>
   );

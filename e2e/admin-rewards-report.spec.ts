@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // Slice TB-dash in a real browser, at 390px (a phone) and 1280px (a desktop): an Owner opens the
 // Rewards report from the Overview, reads the numbers, downloads the member list (phone numbers
@@ -29,6 +29,10 @@ async function undersized(page: Page, scope: string) {
     return out;
   }, scope);
 }
+
+/** Where an element sits on the page (not the screen), so scrolling to click it doesn't count. */
+const pageTop = (locator: Locator) =>
+  locator.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
 
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -75,6 +79,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByText("1,250 of 5,000 scanned · 310 this week")).toBeVisible();
       await expect(page.getByText("12,400 scans · 3,110 members")).toBeVisible();
       await expect(page.getByText("2,380 entries · 911 members")).toBeVisible();
+      await expect(page.getByText("Waiting to be drawn", { exact: true })).toBeVisible();
       await expect(page.locator("#report-scans li")).toHaveCount(5);
       await expect(page.getByTestId("report-empty")).toHaveCount(0);
 
@@ -87,8 +92,11 @@ for (const width of [390, 1280]) {
     }) => {
       await page.goto(`${HARNESS}?section=rewards_report`);
       const download = page.getByRole("button", { name: "Download the member list" });
+      const before = await pageTop(download);
       await download.click();
       await expect(page.getByText(/last 4 digits only/)).toBeVisible();
+      // The message appears under the button, in room kept for it: the button doesn't move (UI-07).
+      expect(await pageTop(download)).toBe(before);
 
       await page.getByRole("switch", { name: "Include whole phone numbers" }).click();
       await download.click();
@@ -124,7 +132,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
       await goToSection(page, "Rewards shop");
       await page.getByRole("button", { name: "Daily limit", exact: true }).click();
-      await expect(page.getByText(/Right now there's no daily limit/)).toBeVisible();
+      await expect(page.getByLabel("Points a day")).toHaveValue("");
 
       const box = page.getByLabel("Points a day");
       await box.fill("abc");
@@ -132,13 +140,14 @@ for (const width of [390, 1280]) {
       await expect(page.getByText(/Type a whole number of points/)).toBeVisible();
 
       await box.fill("1,200");
-      await page.getByRole("button", { name: "Save" }).click();
+      const save = page.getByRole("button", { name: "Save" });
+      const before = await pageTop(save);
+      await save.click();
       await expect(
         page.getByText("Saved. Members can now use up to 1,200 points a day."),
       ).toBeVisible();
-      await expect(
-        page.getByText(/Right now members can use up to 1,200 points a day/),
-      ).toBeVisible();
+      expect(await pageTop(save)).toBe(before);
+      await expect(page.getByLabel("Points a day")).toHaveValue("1200");
 
       await box.fill("");
       await page.getByRole("button", { name: "Save" }).click();

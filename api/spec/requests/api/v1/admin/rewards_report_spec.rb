@@ -72,12 +72,10 @@ RSpec.describe "Admin Rewards report", type: :request do
       expect(report(read_only)).not_to have_key("batches")
     end
 
-    it "says who may download the member list (Owners only by default)" do
+    it "says only an Owner may download the member list" do
       expect(report(owner)["can_export_members"]).to be(true)
       expect(report(marketing)["can_export_members"]).to be(false)
-      exporter = staff_with_roles!(custom_role!("Exporter #{SecureRandom.hex(3)}", "current.member_export" => "view"))
-      expect(StaffAbility.new(exporter).permitted_sections).to include("rewards_report")
-      expect(report(exporter)["can_export_members"]).to be(true)
+      expect(report(read_only)["can_export_members"]).to be(false)
     end
   end
 
@@ -131,6 +129,25 @@ RSpec.describe "Admin Rewards report", type: :request do
     old.update_columns(status: "fulfilled", id_checked_at: 3.weeks.ago, created_at: 3.weeks.ago)
 
     expect(report(owner)["pickups_this_week"]).to eq("booked" => 2, "collected" => 1, "no_show" => 1, "waiting_now" => 0)
+  end
+
+  it "words each drawing truthfully, and keeps an overdue one that nobody has drawn" do
+    draft = shop_item!(slug: "spec-report-draft", kind: "raffle", points: 5, stock: 1, draw_at: 10.days.from_now, active: false)
+    open = shop_item!(slug: "spec-report-open", kind: "raffle", points: 5, stock: 1, draw_at: 10.days.from_now)
+    overdue = shop_item!(slug: "spec-report-overdue", kind: "raffle", points: 5, stock: 1, draw_at: 120.days.ago)
+    old_drawn = shop_item!(slug: "spec-report-old", kind: "raffle", points: 5, stock: 1, draw_at: 120.days.ago)
+    old_drawn.update_columns(drawing_drawn_at: 119.days.ago)
+    called_off = shop_item!(slug: "spec-report-off", kind: "raffle", points: 5, stock: 1, draw_at: 5.days.ago)
+    called_off.update_columns(drawing_called_off_at: 6.days.ago)
+
+    rows = report(owner)["drawings"].to_h { |d| [ d["id"], d["status"] ] }
+    expect(rows).to include(draft.id => "hidden", open.id => "open", overdue.id => "waiting_to_draw",
+                            called_off.id => "called_off")
+    expect(rows).not_to have_key(old_drawn.id)
+    # Latest draw date first.
+    ids = report(owner)["drawings"].map { |d| d["id"] }
+    expect(ids.index(open.id)).to be < ids.index(called_off.id)
+    expect(ids.index(called_off.id)).to be < ids.index(overdue.id)
   end
 
   it "never sends a member code, phone number or email" do

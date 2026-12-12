@@ -12,7 +12,7 @@
 #   batches         claims on the newest QR batches (only for people who can see QR batches)
 #   promotions      scans of a promotion's brands while it ran
 #   pickups         pickups booked, collected and no-show this week
-#   drawings        entries and members in each recent or open prize drawing
+#   drawings        entries and members in each recent, open or overdue prize drawing
 #
 # Weeks run Monday to Sunday, Guam time. "Members" leaves out closed accounts and sign-ups that
 # never finished.
@@ -161,24 +161,36 @@ class RewardsReport
     { booked: booked.to_i, collected: collected.to_i, no_show: no_show.to_i, waiting_now: waiting.to_i }
   end
 
-  # Open drawings and those drawn in the last RECENT_DAYS, soonest draw first. Called-off drawings
-  # refunded everyone, so their entries no longer count.
+  # Drawings with a draw date in the last RECENT_DAYS, no draw date yet, or still waiting to be
+  # drawn however late (never dropped while nobody has drawn them). Latest draw date first, those
+  # with no date at the top. Called-off drawings refunded everyone, so their entries don't count.
+  #   hidden           not shown in the shop (a draft or a hidden one): it takes no entries
+  #   open             shown, before its draw date
+  #   waiting_to_draw  shown, the draw date has passed, nobody has drawn it yet
+  #   drawn / called_off
   def drawings
     entries = "reward_redemptions.kind = 'raffle_entry' AND reward_redemptions.status = 'entered'"
+    waiting = "reward_items.active AND reward_items.drawing_drawn_at IS NULL AND reward_items.drawing_called_off_at IS NULL"
     RewardItem.where(kind: "raffle")
-              .where("reward_items.draw_at IS NULL OR reward_items.draw_at >= ?", @now - RECENT_DAYS.days)
+              .where("#{waiting} OR reward_items.draw_at IS NULL OR reward_items.draw_at >= ?", @now - RECENT_DAYS.days)
               .joins("LEFT JOIN reward_redemptions ON reward_redemptions.reward_item_id = reward_items.id AND #{entries}")
               .group(:id)
               .order(Arel.sql("reward_items.draw_at DESC NULLS FIRST, reward_items.id DESC")).limit(DRAWING_LIMIT)
-              .pluck(:id, :title, :draw_at, :drawing_drawn_at, :drawing_called_off_at,
+              .pluck(:id, :title, :active, :draw_at, :drawing_drawn_at, :drawing_called_off_at,
                      Arel.sql("COALESCE(SUM(reward_redemptions.entries), 0)"),
                      Arel.sql("COUNT(DISTINCT reward_redemptions.consumer_account_id)"))
-              .map do |id, title, draw_at, drawn_at, called_off_at, entry_count, members|
-      status = if called_off_at then "called_off"
-      elsif drawn_at then "drawn"
-      else "open"
-      end
-      { id: id, title: title, draw_at: draw_at&.iso8601, status: status, entries: entry_count.to_i, members: members.to_i }
+              .map do |id, title, active, draw_at, drawn_at, called_off_at, entry_count, members|
+      { id: id, title: title, draw_at: draw_at&.iso8601,
+        status: drawing_status(active, draw_at, drawn_at, called_off_at),
+        entries: entry_count.to_i, members: members.to_i }
     end
+  end
+
+  def drawing_status(active, draw_at, drawn_at, called_off_at)
+    return "called_off" if called_off_at
+    return "drawn" if drawn_at
+    return "hidden" unless active
+
+    draw_at && draw_at <= @now ? "waiting_to_draw" : "open"
   end
 end

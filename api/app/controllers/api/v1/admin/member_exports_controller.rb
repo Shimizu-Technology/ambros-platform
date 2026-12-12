@@ -1,8 +1,8 @@
 module Api
   module V1
     module Admin
-      # Every Rewards member as a spreadsheet (`current.member_export`, sensitive; no built-in role
-      # holds it, so Owner-only until an Owner gives it to a role).
+      # Every Rewards member as a spreadsheet. Owner-only, fixed in code like Staff and Roles: it is
+      # not a permission, so no role (edited, copied from Owner or scoped) can ever be given it.
       #
       #   GET /api/v1/admin/members/export.csv            phone numbers masked ("•••-•••-1234")
       #   GET /api/v1/admin/members/export.csv?phones=full  whole phone numbers, on purpose
@@ -27,7 +27,9 @@ module Api
           id public_reference phone_e164 status email_verified_at sms_marketing_opt_in email_marketing_opt_in created_at
         ].freeze
 
-        before_action :require_export_permission!
+        # Prepended, so the sign-in, two-step and Owner refusals send no-store as well.
+        prepend_before_action :no_store
+        before_action :require_owner_export!
 
         def show
           full_phones = params[:phones] == "full"
@@ -53,10 +55,15 @@ module Api
           end
         end
 
-        def require_export_permission!
-          return if current_ability.can?("current.member_export", :view)
+        def require_owner_export!
+          return if current_ability.owner?
 
-          render_permission_denied("Only an Owner can download the member list.")
+          render_auth_error(:forbidden, error: "forbidden", code: "owner_required",
+                                        message: "Only an Owner can download the member list.")
+        end
+
+        def no_store
+          response.cache_control.replace(no_store: true)
         end
 
         def render_limited

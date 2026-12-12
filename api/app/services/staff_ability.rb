@@ -159,9 +159,9 @@ class StaffAbility
   # ---- sections shown in the admin navigation ----------------------------------------------------
 
   # Anyone with one of these can open the Rewards report (counts and totals, never a member).
-  REWARDS_REPORT_KEYS = %w[
-    current.rewards_catalog current.redemptions current.qr_batches current.members current.member_export
-  ].freeze
+  # Owners hold them all. The member list download on that screen is Owner-only and fixed in code
+  # (MemberExportsController), so it is not a permission and no role can be given it.
+  REWARDS_REPORT_KEYS = %w[current.rewards_catalog current.redemptions current.qr_batches current.members].freeze
 
   SECTION_RULES = [
     [ "dashboard", ->(a) { a.active? } ],

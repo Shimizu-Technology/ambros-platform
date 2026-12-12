@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Eye, KeyRound, Lock, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import type { AdminApiClient } from "../lib/api";
 import { permissionsDroppedByScope } from "../lib/permissions";
+import { SECTIONS } from "../lib/sections";
 import type {
+  AdminSectionId,
   AdminStaffRole,
   AssignmentScopeKind,
   PermissionCatalog,
@@ -691,7 +693,11 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
               <ul className="flex flex-wrap gap-1.5">
                 {preview.permitted_sections.map((section) => (
                   <li key={section}>
-                    <Badge>{SECTION_LABELS[section] ?? section}</Badge>
+                    <Badge>
+                      {SECTION_LABELS[section] ??
+                        SECTIONS[section as AdminSectionId]?.label ??
+                        section}
+                    </Badge>
                   </li>
                 ))}
               </ul>

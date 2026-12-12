@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# Slice TB-dash: the member spreadsheet (`current.member_export`, sensitive, Owner-only by default).
+# Slice TB-dash: the member spreadsheet, Owner-only and fixed in code (not a permission).
 # Masked phone numbers unless whole ones are asked for on purpose, every download in the activity
 # log, a per-person hourly limit, and the rows streamed a batch at a time.
 RSpec.describe "Admin member export", type: :request do
@@ -21,18 +21,73 @@ RSpec.describe "Admin member export", type: :request do
     end
   end
 
-  it "is Owner-only by default, and open to a role an Owner gives it to" do
-    export(marketing)
+  def refused_as_owner_only
     expect(response).to have_http_status(:forbidden)
-    expect(response.parsed_body["message"]).to eq("Only an Owner can download the member list.")
-    export(members_desk)
-    expect(response).to have_http_status(:forbidden)
-    expect(StaffRoleDefaults::ROLES.flat_map { |r| r[:permissions].keys }).not_to include("current.member_export")
-    expect(StaffPermissionCatalog.fetch("current.member_export").sensitive).to be(true)
+    expect(response.parsed_body).to include("code" => "owner_required", "message" => "Only an Owner can download the member list.")
+    expect(response.headers["Cache-Control"]).to include("no-store")
+  end
 
-    exporter = staff_with_roles!(custom_role!("Exporter #{SecureRandom.hex(3)}", "current.member_export" => "view"))
-    export(exporter)
-    expect(response).to have_http_status(:ok)
+  describe "Owner only, fixed in code" do
+    it "refuses every role but Owner, including one holding every Rewards permission" do
+      everything = custom_role!("Everything Rewards #{SecureRandom.hex(3)}",
+                                StaffPermissionCatalog.all.select { |p| p.area == "current" }.to_h { |p| [ p.key, p.levels.last ] })
+      [ marketing, members_desk, staff_with_roles!(everything) ].each do |user|
+        expect { export(user) }.not_to(change { AuditLog.where(action: "member.exported").count })
+        refused_as_owner_only
+      end
+      export(owner)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "can't be given to a role: not a permission, so a role edit and Copy Owner can't add it" do
+      expect(StaffPermissionCatalog.key?("current.member_export")).to be(false)
+      owner_h = staff_headers(owner, mfa: true).merge("Content-Type" => "application/json")
+      role = custom_role!("Rewards lead #{SecureRandom.hex(3)}", "current.members" => "view")
+      patch "/api/v1/admin/staff_roles/#{role.id}", params: { permissions: { "current.member_export" => "view" } }.to_json,
+                                                    headers: owner_h
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(role.reload.permission_levels).to eq("current.members" => "view")
+
+      post "/api/v1/admin/staff_roles", params: { copy_from_role_id: StaffRoleDefaults.owner_role.id }.to_json, headers: owner_h
+      expect(response).to have_http_status(:created)
+      copy = StaffRole.find(response.parsed_body.dig("staff_role", "id"))
+      expect(copy.owner?).to be(false)
+      holder = staff_with_roles!(copy)
+      export(holder)
+      refused_as_owner_only
+      get "/api/v1/admin/rewards_report", headers: staff_headers(holder, mfa: true)
+      expect(response.parsed_body["can_export_members"]).to be(false)
+    end
+
+    it "refuses branch- and store-scoped staff (and the Owner role can't be scoped at all)" do
+      island = Branch.create!(slug: "spec-export-island", name: "Spec Export Island", territory_code: "GU", timezone: "Pacific/Guam")
+      store = shop_store!(slug: "spec-export-store")
+      expect { staff_with_roles!([ "owner", { branch: island } ]) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect { staff_with_roles!([ "owner", { store: store } ]) }.to raise_error(ActiveRecord::RecordInvalid)
+
+      export(staff_with_roles!([ "island-manager", { branch: island } ]))
+      refused_as_owner_only
+      export(staff_with_roles!([ "pickup-staff", { store: store } ]))
+      refused_as_owner_only
+    end
+
+    it "refuses without a sign-in, a deactivated Owner, and an Owner without two-step sign-in when it's required" do
+      get "/api/v1/admin/members/export.csv"
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.headers["Cache-Control"]).to include("no-store")
+
+      export(staff_with_roles!("owner", deactivated: true))
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_deactivated")
+
+      require_staff_mfa!
+      get "/api/v1/admin/members/export.csv", headers: staff_headers(owner, mfa: false)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+      expect(AuditLog.where(action: "member.exported").count).to eq(0)
+      export(owner)
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   it "lists active and paused members with masked phones, consent, points and dates, and logs the download" do
@@ -81,8 +136,14 @@ RSpec.describe "Admin member export", type: :request do
     expect(rows.last[1]).to eq("(#{digits[0, 3]}) #{digits[3, 3]}-#{digits[6, 4]}")
     expect(AuditLog.where(action: "member.exported").last.metadata_json).to include("whole_numbers" => true)
 
+    # A number from outside the US keeps its "+", so the formula guard's apostrophe goes first.
+    abroad = create_active_member!("+819000000000")
+    export(owner, "?phones=full")
+    row = response.body.split("\r\n").find { |line| line.start_with?("\"#{abroad.public_reference}\"") }
+    expect(row.split(",")[1]).to eq("\"'+819000000000\"")
+
     export(owner, "?phones=yes")
-    expect(rows.last[1]).to eq("•••-•••-#{demo_phone(84)[-4..]}")
+    expect(rows[1][1]).to eq("•••-•••-#{demo_phone(84)[-4..]}")
   end
 
   it "allows five downloads an hour per person, then refuses without logging" do

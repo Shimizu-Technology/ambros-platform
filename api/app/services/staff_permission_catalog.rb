@@ -63,10 +63,6 @@ class StaffPermissionCatalog
       "Rewards members' points" ],
     [ "current.member_accounts", "current", "Pause, unpause or close a Rewards member's account", "global", %w[manage], true,
       "Rewards member accounts" ],
-    # Download every member as a spreadsheet (member code, masked phone, consent, points). No
-    # built-in role holds it, so only an Owner can until an Owner gives it to a role.
-    [ "current.member_export", "current", "Download the list of all Rewards members", "global", %w[view], true,
-      "the Rewards member list" ],
     # Slice N4: email campaigns to Rewards members. Both sensitive: they reach every member who
     # said yes, and the screen shows masked member codes. `view` sees campaigns and their reports,
     # `manage` writes, schedules, sends and stops them and imports lists. Approving is its own

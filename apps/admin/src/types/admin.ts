@@ -2581,7 +2581,7 @@ export interface AdminRewardsReportDrawing {
   id: number;
   title: string;
   draw_at: string | null;
-  status: "open" | "drawn" | "called_off";
+  status: "open" | "waiting_to_draw" | "hidden" | "drawn" | "called_off";
   entries: number;
   members: number;
 }
