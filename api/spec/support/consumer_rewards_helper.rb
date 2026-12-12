@@ -101,8 +101,30 @@ module ConsumerRewardsHelper
     Rails.logger.stop_broadcasting_to(logger)
   end
 
+  # Requests come from the Current app's origin unless a spec says otherwise, as the app's do.
   def json_headers(extra = {})
-    { "Content-Type" => "application/json", "Accept" => "application/json" }.merge(extra)
+    { "Content-Type" => "application/json", "Accept" => "application/json",
+      "Origin" => RewardsAppOrigin.origin }.merge(extra)
+  end
+
+  # The refresh cookie (RewardsRefreshCookie): plain "cgr_refresh" in request specs, which run
+  # over http. The integration session's cookie jar keeps it between requests like a browser.
+  def refresh_cookie
+    cookies[RewardsRefreshCookie::PLAIN_NAME].presence
+  end
+
+  # POST /token/refresh carrying `token` as the cookie (nil: no cookie).
+  def refresh_with(token, origin: RewardsAppOrigin.origin)
+    token.nil? ? cookies.delete(RewardsRefreshCookie::PLAIN_NAME) : cookies[RewardsRefreshCookie::PLAIN_NAME] = token
+    headers = json_headers
+    origin.nil? ? headers.delete("Origin") : headers["Origin"] = origin
+    post "/api/v1/rewards/token/refresh", headers: headers
+  end
+
+  # DELETE /session carrying `token` as the cookie.
+  def sign_out_with(token, headers: {})
+    cookies[RewardsRefreshCookie::PLAIN_NAME] = token
+    delete "/api/v1/rewards/session", headers: json_headers(headers)
   end
 
   def bearer(token)
@@ -117,7 +139,11 @@ module ConsumerRewardsHelper
 
     post "/api/v1/rewards/otp/verify", params: { phone: phone, code: code }.to_json, headers: json_headers
     expect(response).to have_http_status(:ok)
-    response.parsed_body
+    # The refresh token comes only as the cookie; specs read it from there.
+    body = response.parsed_body
+    expect(body["session"]).not_to have_key("refresh_token")
+    body["session"]["refresh_token"] = refresh_cookie
+    body
   end
 end
 

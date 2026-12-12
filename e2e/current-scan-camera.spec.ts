@@ -100,7 +100,6 @@ const SESSION = {
   access_token: "synthetic-access-1",
   access_token_expires_at: "2099-01-01T00:00:00Z",
   expires_in: 900,
-  refresh_token: "cgr_synthetic",
   refresh_token_expires_at: "2099-01-01T00:00:00Z",
 };
 
@@ -116,8 +115,8 @@ function json(route: Route, status: number, body: unknown) {
 /** A member signed in earlier in this tab, with `balance` points; returns the claim requests. */
 async function signedInWithClaims(page: Page, balance: number) {
   await page.addInitScript(() => {
-    if (!sessionStorage.getItem("cg_rewards_refresh_v1")) {
-      sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_stub");
+    if (!localStorage.getItem("cg_rewards_member_v1")) {
+      localStorage.setItem("cg_rewards_member_v1", "1");
     }
   });
   await page.route("**/api/v1/rewards/token/refresh", (route) =>

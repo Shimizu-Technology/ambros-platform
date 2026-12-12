@@ -4,6 +4,8 @@ module Api
       # Lane 2 base controller. Shares nothing with Admin::BaseController: consumer access tokens are
       # verified only by ConsumerTokens, and staff Clerk tokens are never accepted here.
       class BaseController < ApplicationController
+        include RewardsRefreshCookie
+
         wrap_parameters false
 
         rescue_from ConsumerAuthError do |error|

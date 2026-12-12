@@ -46,6 +46,12 @@ class ConsumerAuthError < StandardError
                               "Your Rewards session is invalid or has expired. Sign in again." ],
     invalid_refresh_token: [ :unauthorized, "unauthorized",
                              "Your Rewards session has ended. Sign in again." ],
+    # Two tabs refreshed at once (ConsumerTokens::REUSE_GRACE): the app retries once.
+    refresh_in_progress: [ :conflict, "refresh_in_progress",
+                           "Your Rewards session is being renewed. Try again." ],
+    # The refresh cookie only works for requests from the Current Guam app (CSRF).
+    origin_not_allowed: [ :forbidden, "forbidden",
+                          "This request must come from the Current Guam app." ],
     # Slice M2: staff paused this account. Same words wherever the member meets it.
     account_suspended: [ :forbidden, "account_suspended",
                          "This account is paused. Contact Current Guam." ]

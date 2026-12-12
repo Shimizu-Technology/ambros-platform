@@ -5,7 +5,8 @@
 module MemberEmail
   HQ_SLUG = "guam-hq".freeze
   DEV_API_URL = "http://localhost:3000".freeze
-  DEV_APP_URL = "http://localhost:5174".freeze
+  # apps/current in local development (one source: RewardShortLink::DEVELOPMENT_APP_URL).
+  DEV_APP_URL = RewardShortLink::DEVELOPMENT_APP_URL
   # Every email to a member (drawing win, confirm link, Notify me, pickup receipt) comes from Current
   # Guam, never "Ambros Staff Admin". MEMBER_EMAIL_FROM sets it; production gets the real Current
   # Guam address at switch-over.

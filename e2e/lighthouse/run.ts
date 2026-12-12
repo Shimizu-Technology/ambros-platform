@@ -47,7 +47,8 @@ const PORTS = {
 const SAMPLES = parseSamples(process.env.LH_SAMPLES);
 const CATEGORIES = ["performance", "accessibility", "best-practices", "seo"] as const;
 const OUT_DIR = path.resolve(ROOT, process.env.LH_OUT || "lighthouse-results");
-const REFRESH_KEY = "cg_rewards_refresh_v1";
+// The app's "signed in on this device" flag; the session itself is the API's httpOnly cookie.
+const MEMBER_KEY = "cg_rewards_member_v1";
 
 const KNOWN_GAPS: Gaps = JSON.parse(
   fs.readFileSync(path.join(ROOT, "e2e/lighthouse/known-gaps.json"), "utf8"),
@@ -163,10 +164,7 @@ async function audit(
   // which element jumped (Lighthouse's own report often names only #app).
   await page.evaluateOnNewDocument(recordLayoutShifts);
   if (target.state === "member") {
-    await page.evaluateOnNewDocument(
-      (key) => window.sessionStorage.setItem(key, "cgr_synthetic"),
-      REFRESH_KEY,
-    );
+    await page.evaluateOnNewDocument((key) => window.localStorage.setItem(key, "1"), MEMBER_KEY);
   }
   const url = `http://127.0.0.1:${PORTS[target.app]}${target.route}`;
   mockHits.length = 0;

@@ -207,7 +207,7 @@ RSpec.describe "Admin member actions", type: :request do
       expect(pickup.reload.status).to eq("pending_pickup")
 
       expect(ConsumerSession.where(consumer_account_id: member.id, revoked_at: nil)).to be_empty
-      post "/api/v1/rewards/token/refresh", params: { refresh_token: session.refresh_token }.to_json, headers: json_headers
+      refresh_with(session.refresh_token)
       expect(response).to have_http_status(:unauthorized)
 
       # No code, and the same answer an unknown number gets: nothing outside says it's paused.

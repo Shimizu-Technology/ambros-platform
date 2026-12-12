@@ -13,7 +13,6 @@ const SESSION = {
   access_token: "synthetic-access-1",
   access_token_expires_at: "2099-01-01T00:00:00Z",
   expires_in: 900,
-  refresh_token: "cgr_synthetic",
   refresh_token_expires_at: "2099-01-01T00:00:00Z",
 };
 
@@ -70,27 +69,22 @@ async function stubTurnstile(page: Page) {
 }
 
 /**
- * A member signed in earlier in this tab: a refresh token is in sessionStorage. Each refresh
- * rotates both tokens (access `synthetic-access-N`, refresh `cgr_stub_N`), like the API, and the
- * refresh tokens the app sends are recorded in order.
+ * A member signed in earlier on this device: the app's "signed in" flag is set, and the API's
+ * httpOnly cookie (which the app never sees) is the session. Each refresh hands out a new access
+ * token (`synthetic-access-N`), and what the app sends to refresh is recorded in order: never a
+ * body, since the token is the cookie.
  */
 async function signedIn(page: Page, balance: number) {
   await page.addInitScript(() => {
-    if (!sessionStorage.getItem("cg_rewards_refresh_v1")) {
-      sessionStorage.setItem("cg_rewards_refresh_v1", "cgr_stub");
+    if (!localStorage.getItem("cg_rewards_member_v1")) {
+      localStorage.setItem("cg_rewards_member_v1", "1");
     }
   });
   const refreshesSent: unknown[] = [];
   await page.route("**/api/v1/rewards/token/refresh", (route) => {
-    refreshesSent.push(route.request().postDataJSON()?.refresh_token);
+    refreshesSent.push(route.request().postData());
     const n = refreshesSent.length;
-    return json(route, 200, {
-      session: {
-        ...SESSION,
-        access_token: `synthetic-access-${n}`,
-        refresh_token: `cgr_stub_${n}`,
-      },
-    });
+    return json(route, 200, { session: { ...SESSION, access_token: `synthetic-access-${n}` } });
   });
   await page.route("**/api/v1/rewards/me", (route) =>
     json(route, 200, { consumer: CONSUMER, age_verified: true, points_balance: balance }),
@@ -234,14 +228,16 @@ test.describe("signed-in member", () => {
     await expect(page.getByTestId("scan-balance")).toHaveText("60");
     expect(claims).toHaveLength(2);
     expect(claims[1]!.postDataJSON()).toEqual({ code: CODE });
-    // Restore spent the stored token; the 401 refresh sent the rotated one it got back, and the
-    // retry used the new access token.
-    expect(refreshes).toEqual(["cgr_stub", "cgr_stub_1"]);
+    // Restore refreshed once, the 401 once more (both by cookie, no body), and the retry used the
+    // new access token.
+    expect(refreshes).toEqual([null, null]);
     expect(claims[0]!.headers().authorization).toBe("Bearer synthetic-access-1");
     expect(claims[1]!.headers().authorization).toBe("Bearer synthetic-access-2");
-    expect(await page.evaluate(() => sessionStorage.getItem("cg_rewards_refresh_v1"))).toBe(
-      "cgr_stub_2",
+    expect(await page.evaluate(() => localStorage.getItem("cg_rewards_member_v1"))).toBe("1");
+    const stored = await page.evaluate(
+      () => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }),
     );
+    expect(stored).not.toContain("synthetic-access");
 
     // The Drop tab's points strip ("N to next" / "N away") follows the new balance.
     await page.getByTestId("tab-drop").click();
