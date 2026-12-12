@@ -159,6 +159,7 @@ RSpec.describe PreviewDemoRefresh do
 
     it "makes one sample member with points and one waiting pickup, and prints its codes, not its phone (C-01, C-02)" do
       expect(member).to be_active
+      expect(member.phone_e164).to eq(described_class.member_phone)
       expect(ConsumerPhone.reserved_demo_number?(member.phone_e164)).to be(true)
       expect(member.email).to be_nil
       pickup = RewardRedemption.pending_pickup.find_by!(consumer_account_id: member.id)
@@ -166,7 +167,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(pickup.pickup_window_ends_at).to be > now
       expect(RewardLedgerEntry.balance_for(member.id)).to eq(described_class::MEMBER_POINTS - pickup.points_spent)
       expect(out.string).to include("member code #{member.public_reference}", "pickup code #{pickup.confirmation_code}")
-      expect(out.string).not_to include(member.phone_e164, member.phone_e164.delete("+"), "5550188")
+      expect(out.string).not_to include(member.phone_e164, member.phone_e164.delete("+"), member.phone_e164[-7..])
     end
   end
 

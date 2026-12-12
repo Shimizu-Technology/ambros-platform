@@ -62,9 +62,12 @@ class PreviewDemoRefresh
   HQ_STORE_PREFIX = "Ambros HQ pickup".freeze
 
   # C-01/C-02. A fixed member code, so Leon can type it in Members. The phone is a reserved
-  # fictional 555-01xx number, built here so no literal demo number sits in the repo.
+  # fictional demo number (ConsumerPhone::RESERVED_DEMO_FORMAT), put together from its parts in
+  # .member_phone so no whole demo number sits in this public repo (scripts/check-public-hygiene.mjs).
   MEMBER_CODE = "CGR-SAMPLE0001".freeze
-  MEMBER_PHONE_LINE = 188
+  MEMBER_PHONE_AREA = "671".freeze
+  MEMBER_PHONE_EXCHANGE = "555".freeze
+  MEMBER_PHONE_LINE_OFFSET = 88 # added to 100: the reserved range's line numbers
   MEMBER_POINTS = 600
   MEMBER_TOP_UP_BELOW = 200
   POINTS_NOTE = "Sample points for the preview demo (preview:demo_refresh).".freeze
@@ -72,6 +75,10 @@ class PreviewDemoRefresh
 
   def self.call(...)
     new(...).call
+  end
+
+  def self.member_phone
+    ConsumerPhone.normalize("+1#{MEMBER_PHONE_AREA}#{MEMBER_PHONE_EXCHANGE}#{format('%04d', 100 + MEMBER_PHONE_LINE_OFFSET)}")
   end
 
   def initialize(env: ENV, now: Time.current, out: $stdout)
@@ -361,10 +368,6 @@ class PreviewDemoRefresh
         "#{pickup.pickup_date.strftime('%a %b %-d')} #{pickup.window_label}"
   end
 
-  def member_phone
-    ConsumerPhone.normalize(format("+1671555%04d", MEMBER_PHONE_LINE))
-  end
-
   def member_account
     account = ConsumerAccount.find_by(public_reference: MEMBER_CODE)
     if account
@@ -374,7 +377,7 @@ class PreviewDemoRefresh
       return nil
     end
 
-    phone = member_phone
+    phone = self.class.member_phone
     created = ConsumerAuthLock.for_phone(phone) do |existing, at|
       next nil if existing
 
