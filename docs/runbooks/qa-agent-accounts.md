@@ -32,7 +32,7 @@ PATTERN='<pattern>' bin/rails qa_agents:verify
 
 The pattern works like SQL `LIKE`: `%` matches any run of characters and `_` one character, ignoring case. Staff emails are encrypted, so the guard compares the pattern against each staff login in memory.
 
-The last line is `QA_AGENTS_OK=yes` when every rule holds. Otherwise the guard prints one `FAIL` line per problem, then `QA_AGENTS_OK=no`, and exits with a non-zero status. It fails when:
+The last line is `QA_AGENTS_OK=yes` when every automated check below passes. It does not prove every rule above: the role's non-sensitive permissions, the authenticator setup and where the secrets are stored are operator checks (see **Operator checks**). Otherwise the guard prints one `FAIL` line per problem, then `QA_AGENTS_OK=no`, and exits with a non-zero status. It fails when:
 
 - the pattern is blank or does not contain `+qa-` (so `%` alone can't check every login);
 - the pattern matches no staff logins (so a typo can't pass);
@@ -47,10 +47,18 @@ Run it after creating or changing a QA agent login or the QA demo role, and befo
 The admin and Clerk are separate systems. Turn off the admin side first: it takes effect on the next request.
 
 1. **Admin:** sign in as an Owner, open **Staff & roles**, and choose **Deactivate** for each QA agent login. The API refuses a deactivated login on its next request, even with a Clerk session that is still open.
-2. **Clerk:** in the Clerk dashboard for the instance the preview admin uses, remove each QA agent user's authenticator app (two-step sign-in), or delete the user to retire it for good.
+2. **Clerk:** in the Clerk dashboard for the instance the preview admin uses, remove each QA agent user's authenticator app (two-step sign-in). To retire a login for good instead, delete the Clerk user; a deleted user can't be turned back on, so a new login would be set up from scratch.
 3. Run the guard again. Deactivated logins still appear, with `active=no`.
 
-To turn one back on later, reactivate it in **Staff & roles**, enroll a new authenticator secret in Clerk, and store the new secret in the operator Mac's Keychain.
+To turn one back on later (only if its Clerk user wasn't deleted), reactivate it in **Staff & roles**, enroll a new authenticator secret in Clerk, and store the new secret in the operator Mac's Keychain.
+
+## Operator checks
+
+The guard checks Owner and sensitive permissions only. After creating or changing a QA agent login, also confirm by hand:
+
+- the QA demo role holds only the permissions listed under the rules above, nothing more, including non-sensitive ones;
+- the login signs in with an authenticator app, not text messages;
+- its password, authenticator secret and backup codes are only in the operator Mac's Keychain.
 
 ## Before a Clerk instance move or a production instance
 
