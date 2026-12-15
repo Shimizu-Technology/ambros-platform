@@ -30,12 +30,17 @@ class QaAgentGuard
 
     ActiveRecord::Base.while_preventing_writes do
       reasons.concat(mode_reasons)
-      users = StaffUser.with_access.order(:id).select { |user| matcher.match?(user.email.to_s.downcase) }
+      users = matching_users
       next Result.new(lines: [], reasons: reasons + [ "pattern matches no staff logins" ]) if users.empty?
 
-      lines = users.map { |user| line_for(user) }
+      lines = []
+      users.each do |user|
+        owner = owner?(user)
+        sensitive = held_sensitive(user)
+        lines << line_for(user, owner, sensitive)
+        reasons.concat(user_reasons(owner, sensitive).map { |reason| "staff=#{user.id} #{reason}" })
+      end
       lines << "matches=#{users.size} active=#{users.count(&:active?)}"
-      users.each { |user| reasons.concat(user_reasons(user).map { |reason| "staff=#{user.id} #{reason}" }) }
       Result.new(lines: lines, reasons: reasons)
     end
   end
@@ -73,18 +78,28 @@ class QaAgentGuard
     end
   end
 
-  def line_for(user)
-    roles = user.staff_role_assignments.map { |assignment| assignment.staff_role.name }.uniq
-    sensitive = held_sensitive(user).map { |key, level| "#{key}:#{level}" }
-    sensitive.unshift("owner") if owner?(user)
-    "staff=#{user.id} roles=#{roles.any? ? roles.join('|').inspect : 'none'} " \
-      "active=#{user.active? ? 'yes' : 'no'} sensitive=#{sensitive.join(',').presence || 'none'}"
+  # Scan only ids and emails, then load roles and permissions for the matches alone.
+  def matching_users
+    ids = []
+    StaffUser.select(:id, :email).find_each do |user|
+      ids << user.id if matcher.match?(user.email.to_s.strip.downcase)
+    end
+    StaffUser.where(id: ids).includes(staff_role_assignments: { staff_role: :staff_role_permissions }).order(:id).to_a
   end
 
-  def user_reasons(user)
+  def line_for(user, owner, sensitive)
+    roles = user.staff_role_assignments.map { |assignment| assignment.staff_role.name }.uniq
+    held = sensitive.map { |key, level| "#{key}:#{level}" }
+    held.unshift("owner") if owner
+    "staff=#{user.id} roles=#{roles.any? ? roles.join('|').inspect : 'none'} " \
+      "active=#{user.active? ? 'yes' : 'no'} sensitive=#{held.join(',').presence || 'none'}"
+  end
+
+  # Fails closed: every held [key, level] pair must be exactly an allowed one.
+  def user_reasons(owner, sensitive)
     reasons = []
-    reasons << "holds Owner" if owner?(user)
-    held_sensitive(user).each do |key, level|
+    reasons << "holds Owner" if owner
+    sensitive.each do |key, level|
       next if ALLOWED_SENSITIVE[key] == level
 
       reasons << "holds sensitive permission #{key}:#{level}"
@@ -97,16 +112,14 @@ class QaAgentGuard
     user.staff_role_assignments.any?(&:owner?)
   end
 
-  # { key => highest level } for every sensitive permission across the login's roles.
+  # Every sensitive [key, level] pair across the login's roles, each level kept on its own so no
+  # level can hide another.
   def held_sensitive(user)
     sensitive_keys = StaffPermissionCatalog.sensitive_keys
-    user.staff_role_assignments.each_with_object({}) do |assignment, held|
-      assignment.staff_role.staff_role_permissions.each do |permission|
-        next unless sensitive_keys.include?(permission.permission_key)
-        next if held[permission.permission_key] == "manage"
-
-        held[permission.permission_key] = permission.level
-      end
-    end.sort.to_h
+    user.staff_role_assignments.flat_map do |assignment|
+      assignment.staff_role.staff_role_permissions
+                .select { |permission| sensitive_keys.include?(permission.permission_key) }
+                .map { |permission| [ permission.permission_key, permission.level ] }
+    end.uniq.sort
   end
 end

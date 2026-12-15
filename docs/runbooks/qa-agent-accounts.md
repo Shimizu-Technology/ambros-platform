@@ -4,7 +4,7 @@
 
 ## What they are
 
-QA agent accounts are staff logins on the **preview** admin owned by our testing agents, not by a person. Leon approved them in December 2026. They let an agent sign in to the preview admin and test real screens without Leon's phone for the second sign-in step.
+QA agent accounts are staff logins on the **preview** admin owned by our testing agents, not by a person. They were approved in December 2026. They let an agent sign in to the preview admin and test real screens without needing a person's phone for the second sign-in step.
 
 Every QA agent login shares one email pattern that only the operator knows. The pattern always contains `+qa-`, and the mailbox behind it is one the operator can read. The guard below uses the pattern to find all of them.
 
@@ -44,16 +44,19 @@ Run it after creating or changing a QA agent login or the QA demo role, and befo
 
 ## Switch them all off at once
 
-1. Sign in as an Owner and open **Staff & roles**.
-2. For each QA agent login, choose **Deactivate**. The API refuses a deactivated login on its next request.
-3. In the Clerk dashboard for the instance the preview admin uses, open each QA agent user and remove its authenticator app (two-step sign-in), or delete the user.
-4. Run the guard again. Deactivated logins still appear, with `active=no`.
+The admin and Clerk are separate systems. Turn off the admin side first: it takes effect on the next request.
 
-To turn one back on later, reactivate it, enroll a new authenticator secret in Clerk, and store the new secret in the operator Mac's Keychain.
+1. **Admin:** sign in as an Owner, open **Staff & roles**, and choose **Deactivate** for each QA agent login. The API refuses a deactivated login on its next request, even with a Clerk session that is still open.
+2. **Clerk:** in the Clerk dashboard for the instance the preview admin uses, remove each QA agent user's authenticator app (two-step sign-in), or delete the user to retire it for good.
+3. Run the guard again. Deactivated logins still appear, with `active=no`.
+
+To turn one back on later, reactivate it in **Staff & roles**, enroll a new authenticator secret in Clerk, and store the new secret in the operator Mac's Keychain.
 
 ## Before a Clerk instance move or a production instance
 
 The preview admin uses a Clerk production instance today (D-19 in the production cutover audit). Before this Clerk instance moves to production, or a production instance starts:
 
-1. Deactivate the QA agent Clerk users and reset their two-step sign-in (steps 2 and 3 above).
-2. Run `qa_agents:verify` on preview and expect every matching line to show `active=no`.
+1. **Admin:** deactivate every QA agent login in **Staff & roles** on preview.
+2. **Clerk:** **delete** every QA agent user from the Clerk instance. Removing only the authenticator app would leave a password-only account behind. Remove their password, authenticator secret and backup codes from the operator Mac's Keychain.
+3. Run `qa_agents:verify` on preview and confirm every matching line shows `active=no` (`matches=N active=0`).
+4. When a production database starts, confirm it has no QA agent staff logins and no QA demo role. The guard never passes outside preview, but it still scans: run it there and expect exactly two `FAIL` lines, `platform is not preview` and `pattern matches no staff logins`, with no staff lines. Check **Staff & roles** for a QA demo role.
