@@ -152,6 +152,8 @@ Hidden: the sample Ambros community events (the family runs those), the unconfir
 - The points are a staff adjustment recorded under the first active Owner, marked with the request id `preview:demo_refresh` in the activity log. It shows in that member's history.
 - Event days count from when it runs, so run it on the morning of the demo. After the pickup is collected at the desk, the next run books a fresh one.
 
+Agents test the preview admin with their own QA staff logins. Rules, the read-only guard (`qa_agents:verify`) and the kill switch are in [docs/runbooks/qa-agent-accounts.md](../docs/runbooks/qa-agent-accounts.md).
+
 ## Go-live: clear sample data
 
 At cutover, remove the sample data with `sample_data:clear`. It removes exactly the tagged records (sample events, promotions, shop items, pickup stores, the sample member and the sample QR batch) and what hangs off them: the sample member's points, pickups, drawing entries and wins, Notify me rows, consent rows, sign-in codes, sessions, campaign copies and member-list entries; every pickup, entry and win of a sample item; the codes of a sample QR batch and the points they gave; and Notify me rows on a sample item or promotion. Nothing staff entered without the tag is touched.
