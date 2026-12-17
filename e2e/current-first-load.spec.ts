@@ -557,6 +557,34 @@ test("a photo with one file still shows, from that file", async ({ page }) => {
   expect(files).toEqual(["large"]);
 });
 
+test.describe("a phone whose photo file is gone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  test("shows the photo from its single address", async ({ page }) => {
+    const files = await promoWithPhoto(page, { hero: HERO });
+    await page.route(/drop-photo\/(thumb|medium)\.webp/, (route) => route.fulfill({ status: 404 }));
+    await page.goto("/promos/synthetic-promo-1");
+    const photo = page.getByTestId("promo-sheet").locator("img");
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    expect(new Set(files)).toEqual(new Set(["large"]));
+  });
+
+  test("stops asking when the single address is gone too", async ({ page }) => {
+    await promoWithPhoto(page, { hero: HERO });
+    const asked: string[] = [];
+    await page.route(DROP_FILE, (route) => {
+      asked.push(DROP_FILE.exec(route.request().url())![1]!);
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto("/promos/synthetic-promo-1");
+    await expect.poll(() => asked).toContain("large");
+    await page.waitForTimeout(500);
+    expect(asked.filter((name) => name === "large")).toHaveLength(1);
+  });
+});
+
 test("pages that don't show the Drop photo don't ask for it", async ({ page }) => {
   const files = await promoWithPhoto(page, { hero: HERO });
   await page.goto("/rewards");

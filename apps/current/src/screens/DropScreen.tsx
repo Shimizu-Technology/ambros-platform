@@ -13,7 +13,6 @@ import { PromoNotRunningSheet, PromoSheet } from "../flows/PromoSheet";
 import { promotionLookupFrom, type PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
 import { mediaUrl } from "../lib/config";
-import { photoSources } from "../lib/photo";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
 import { filterEvents } from "../lib/events";
 import { useReducedMotion } from "../lib/motion";
@@ -363,12 +362,7 @@ export function DropScreen() {
                   >
                     {p.photo ? (
                       <span className="promo-ph">
-                        <img
-                          {...photoSources(p.photo, "96px")}
-                          src={p.photo.url ?? mediaUrl(p.photo.path)}
-                          alt=""
-                          loading="lazy"
-                        />
+                        <Photo media={{ ...p.photo, alt: "" }} drawn="96px" />
                       </span>
                     ) : (
                       <span className="promo-ph promo-ph-blank" aria-hidden="true">

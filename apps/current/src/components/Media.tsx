@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ItemPhoto as CardItemPhoto, type CardPhoto } from "@ambros/current-cards";
 import type { MediaRef, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
@@ -39,21 +40,29 @@ export function Photo({
   media,
   className,
   priority = false,
+  drawn,
 }: {
   media: MediaRef;
   className?: string;
   priority?: boolean;
+  /** How wide it shows, when that isn't the Drop's hero (lib/photo.ts). */
+  drawn?: string;
 }) {
+  // A stored size can be gone while a cached feed still names it: then the photo's one address is
+  // tried, once, because without sizes there is nothing left to drop.
+  const [failed, setFailed] = useState<string>();
+  const sources = media.url && failed === media.url ? {} : photoSources(media, drawn);
   return (
     <img
       className={className}
-      {...photoSources(media)}
+      {...sources}
       src={media.url ?? mediaUrl(media.path)}
       alt={media.alt}
       width={media.width}
       height={media.height}
       loading={priority ? "eager" : "lazy"}
       decoding="async"
+      onError={sources.srcSet ? () => setFailed(media.url) : undefined}
       {...(priority ? { fetchPriority: "high" as const } : {})}
     />
   );

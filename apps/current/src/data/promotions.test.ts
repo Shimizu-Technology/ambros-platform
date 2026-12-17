@@ -5,6 +5,7 @@ import {
   fetchPromotionLookup,
   mediaOriginUrl,
   promotionFromApi,
+  PROMOTIONS_DEADLINE_MS,
   startPromotions,
   type ApiPromotion,
 } from "./promotions";
@@ -245,5 +246,29 @@ describe("the first read, started before the app", () => {
     );
     const client = createPromotionsClient(fixtures, API, ok({ promotions: [apiPromotion()] }));
     expect((await client.getPromotions()).promotions).toHaveLength(1);
+  });
+
+  it("is asked again when it timed out before the app started", async () => {
+    vi.useFakeTimers();
+    try {
+      startPromotions(
+        "/",
+        API,
+        vi.fn(() => new Promise<Response>(() => {})),
+      );
+      await vi.advanceTimersByTimeAsync(PROMOTIONS_DEADLINE_MS);
+      const client = createPromotionsClient(fixtures, API, ok({ promotions: [apiPromotion()] }));
+      expect((await client.getPromotions()).promotions).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is taken as it is when nothing is on", async () => {
+    const later = ok({ promotions: [apiPromotion()] });
+    startPromotions("/", API, ok({ promotions: [] }));
+    const client = createPromotionsClient(fixtures, API, later);
+    expect((await client.getPromotions()).promotions).toEqual([]);
+    expect(later).not.toHaveBeenCalled();
   });
 });

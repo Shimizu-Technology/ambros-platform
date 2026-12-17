@@ -215,7 +215,7 @@ function safeHttps(url: string | null | undefined): string | null {
   }
 }
 
-/** Fetches the live promotions: [] when the feed is slow, null when it's down or malformed. */
+/** Fetches the live promotions, or null when the feed is slow, down or malformed. */
 async function requestPromotions(
   baseUrl: string,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
@@ -224,9 +224,9 @@ async function requestPromotions(
 ): Promise<Promotion[] | null> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<Promotion[]>((resolve) => {
+  const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
-      resolve([]);
+      resolve(null);
       controller.abort();
     }, deadlineMs);
   });
@@ -306,7 +306,7 @@ export function createPromotionsClient(
     async getPromotions() {
       const first = started;
       started = null;
-      // A first read that failed is asked again here, before the Drop says there's nothing on.
+      // A first read that failed or timed out is asked again here, before the Drop says there's nothing on.
       const promotions = (await first) ?? (await fetchLivePromotions(baseUrl, fetchImpl));
       return {
         drops: __DEMO_CONTENT__ ? structuredClone(fixtures.drops) : [],
