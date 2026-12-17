@@ -13,16 +13,12 @@ import {
 const APP_MARKER = "<!--AMBROS_APP-->";
 const SITE_URL_TOKEN = /%AMBROS_SITE_URL%/g;
 
-/** The page chunks each shell opens with, next to the app chunk every shell needs. */
+/** The page chunks each shell that isn't prerendered opens with, next to the app chunk. */
 const SHELL_PAGES: Record<string, string[]> = {
-  index: ["HomePage"],
-  about: ["SectionStubPages"],
-  brands: ["BrandsDirectoryPage"],
   tobacco: ["TobaccoDivisionPage"],
   brand: ["BrandDetailPage"],
   oceania: ["OceaniaDirectoryPage"],
   hub: ["BranchHubPage"],
-  careers: ["CareersPage"],
   job: ["JobApplyPage"],
   community: ["CommunityPage"],
   events: ["EventsPage"],
@@ -130,10 +126,9 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
         const page = pages.get(entry.pattern);
         // The page is already readable, so its script gives way to the fonts and the hero photo.
         const priority = page ? ' fetchpriority="low"' : "";
-        const preloads = chunksFor(
-          ["start", ...(SHELL_PAGES[entry.shell] ?? []).map((page) => `pages/${page}`)],
-          bundle,
-        )
+        // Its page chunk waits too: fetched up front, the homepage's nine files slow the photo.
+        const pageChunks = page ? [] : (SHELL_PAGES[entry.shell] ?? []);
+        const preloads = chunksFor(["start", ...pageChunks.map((name) => `pages/${name}`)], bundle)
           .map(
             (file) => `  <link rel="modulepreload" crossorigin href="/${file}"${priority} />\n  `,
           )

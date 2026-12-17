@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
@@ -241,6 +241,17 @@ export function BrandsDirectoryPage({
     setSearchParams(next, { replace: true });
   }
 
+  // The search box is in the prerendered HTML, so a visitor can type before React takes over.
+  // Keep that text; on any other load the box already matches the URL.
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const typed = searchInput.current?.value ?? "";
+    if (typed === urlQuery) return;
+    setSearchDraft(typed);
+    updateFilters({ q: typed });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function clearAllFilters() {
     setSearchDraft("");
     if (fixedCategory) {
@@ -373,6 +384,7 @@ export function BrandsDirectoryPage({
               Search brands by name or supplier
             </label>
             <input
+              ref={searchInput}
               id="brands-search-input"
               type="search"
               value={searchDraft}

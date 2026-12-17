@@ -13,7 +13,7 @@ import { preloadPageFor } from "./pages";
 
 /**
  * Build only (vite/prerenderPlugin.ts): one route's HTML as the app first draws it, before any
- * API answer, so lists show their loading state. main.tsx hydrates it, so the tree here must stay
+ * API answer, so lists show their loading state. start.tsx hydrates it, so the tree here must stay
  * the same as the one there.
  */
 export async function renderPage(

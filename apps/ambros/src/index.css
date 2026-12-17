@@ -2222,8 +2222,8 @@ h3.ambros-display {
 }
 
 /* The italic cut (80 KB) is for words below the homepage hero. Until the app is live they use the
-   upright cut, so the font doesn't compete with the hero photo. Without JavaScript they stay
-   italic from the start. */
+   upright cut, so the font doesn't compete with the hero photo on a phone connection. Without
+   JavaScript they are italic from the start. */
 @media (scripting: enabled) {
   html:not([data-app-ready]) .hero ~ .section em {
     font-style: normal;

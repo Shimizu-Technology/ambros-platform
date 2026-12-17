@@ -34,7 +34,12 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function hydrate(path: string, page: { html: string; data: string }, reduced = false) {
+async function hydrate(
+  path: string,
+  page: { html: string; data: string },
+  reduced = false,
+  beforeHydrate: (root: HTMLElement) => void = () => {},
+) {
   const dom = new JSDOM(
     `<!doctype html><html><head></head><body><div id="app">${page.html}</div>${page.data}</body></html>`,
     { url: `https://ambros.example.test${path}`, pretendToBeVisual: true },
@@ -72,6 +77,7 @@ async function hydrate(path: string, page: { html: string; data: string }, reduc
   await preloadPageFor(path);
   const container = window.document.getElementById("app")!;
   const heading = container.querySelector("h1");
+  beforeHydrate(container);
   await act(async () => {
     hydrateRoot(container, createElement(StrictMode, null, createElement(App, { prerendered })), {
       onRecoverableError: (error) => recovered.push(error),
@@ -116,6 +122,16 @@ describe("prerendered pages", () => {
       if (pattern === "/") expect(hero?.getAttribute("data-hero-state")).toBe("settled");
     });
   }
+
+  it("keeps a brand search typed before React took over", async () => {
+    const page = await renderPage("/brands", null, OPTIONS);
+    const { container, errors, window } = await hydrate("/brands", page, false, (root) => {
+      root.querySelector("input")!.value = "synthetic";
+    });
+    expect(errors).not.toHaveBeenCalled();
+    expect(container.querySelector("input")!.value).toBe("synthetic");
+    expect(window.location.search).toBe("?q=synthetic");
+  });
 
   it("survives a New Year between the build and the visit", async () => {
     const page = await renderPage("/about", null, OPTIONS);

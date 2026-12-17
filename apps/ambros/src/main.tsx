@@ -1,13 +1,18 @@
 import "./index.css";
 
 /**
- * Resolves once the browser has painted the prerendered page. A hidden tab gets no frames, so a
- * timer covers it.
+ * Resolves once the prerendered page is on screen. The timer covers hidden tabs, which don't
+ * paint, and browsers without paint timing.
  */
 function firstPaint(): Promise<void> {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
     setTimeout(resolve, 1000);
+    if (!PerformanceObserver.supportedEntryTypes?.includes("paint")) return;
+    new PerformanceObserver((list, observer) => {
+      if (!list.getEntriesByName("first-contentful-paint").length) return;
+      observer.disconnect();
+      resolve();
+    }).observe({ type: "paint", buffered: true });
   });
 }
 
