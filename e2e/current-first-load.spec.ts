@@ -351,7 +351,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("rules whose formatter fails say so, with no raw markup, and Try again loads them", async ({
+test("rules whose formatter fails can still be read, with no raw markup, and Try again formats them", async ({
   page,
 }) => {
   await promoWithRules(page);
@@ -360,7 +360,11 @@ test("rules whose formatter fails say so, with no raw markup, and Try again load
   formatter.open();
   await page.goto("/promos/synthetic-promo-1");
   const failure = page.getByTestId("rich-text-unavailable").first();
-  await expect(failure).toContainText("We couldn’t load this text.");
+  await expect(failure).toContainText("We couldn’t load the formatting for this text.");
+  await expect(failure.getByText("Who can enter. Guam residents 21 or older")).toBeVisible();
+  await expect(failure.getByText("- one entry for each card")).toBeVisible();
+  // Free entry by mail is its own block of staff text.
+  await expect(page.getByText("hand-print your name and mailing address")).toBeVisible();
   expect(await page.getByTestId("promo-sheet").innerText()).not.toMatch(MARKUP);
   down = false;
   await failure.getByRole("button", { name: "Try again" }).click();
@@ -392,3 +396,16 @@ for (const path of ["/terms", "/privacy", "/rules"]) {
     await expect(page.getByTestId("legal-body").getByRole("link")).toBeVisible();
   });
 }
+
+test("Terms whose formatter fails can still be read", async ({ page }) => {
+  await stubApi(page);
+  const row = { markdown: RULES, updated_at: null };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    route.fulfill({ json: { legal_pages: { terms: row, privacy: row, official_rules: row } } }),
+  );
+  await page.route(/\/assets\/dist-.*\.js/, (route) => route.abort());
+  await page.goto("/terms");
+  await expect(page.getByText("Who can enter. Guam residents 21 or older")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(await page.locator("main").innerText()).not.toMatch(MARKUP);
+});

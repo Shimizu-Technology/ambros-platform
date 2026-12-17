@@ -3293,6 +3293,10 @@ button.promo > svg {
   visibility: hidden;
   white-space: pre-line;
 }
+p.rt-plain {
+  margin-top: 12px;
+  white-space: pre-line;
+}
 /* Official rules come from the admin's formatting editor (packages/rich-text). */
 .rules h4,
 .rules h5 {

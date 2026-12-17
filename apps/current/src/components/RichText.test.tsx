@@ -42,7 +42,7 @@ describe("RichText loaded on first use (p3.02)", () => {
     expect(await screen.findByTestId("rules")).toBeTruthy();
   });
 
-  it("says so and offers Try again when the renderer chunk fails to load", async () => {
+  it("keeps the words readable and offers Try again when the renderer chunk fails to load", async () => {
     // React logs the caught error; keep the test output clean.
     vi.spyOn(console, "error").mockImplementation(() => {});
     const reload = vi.fn();
@@ -51,15 +51,23 @@ describe("RichText loaded on first use (p3.02)", () => {
     render(
       <main>
         <h1>Official rules</h1>
-        <Failing markdown={RULES} className="rules" />
+        <Failing
+          markdown={`# Who can enter\n\n${RULES}\n\n- one card\n- one <b>entry</b>\n\n_See_ the [Official Rules](/rules).`}
+          className="rules"
+        />
       </main>,
     );
 
     const failure = await screen.findByRole("alert");
     // The rest of the page is still there: the failure stays inside the text block.
     expect(screen.getByRole("heading", { name: "Official rules" })).toBeTruthy();
-    expect(failure.textContent).toContain("We couldn’t load this text.");
-    expect(failure.textContent).not.toContain("**");
+    expect(failure.textContent).toContain("We couldn’t load the formatting for this text.");
+    const words = screen.getByTestId("rich-text-unavailable").lastElementChild!;
+    expect(words.textContent).toBe(
+      "Who can enter\n\nNO PURCHASE NECESSARY. Synthetic rules.\n\nSecond paragraph.\n\n- one card\n- one <b>entry</b>\n\nSee the Official Rules.",
+    );
+    // Only the message is announced, not pages of rules.
+    expect(failure.contains(words)).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });

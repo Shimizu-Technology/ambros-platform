@@ -14,15 +14,20 @@ function afterPaint(): Promise<void> {
   });
 }
 
+/** The stored words without their commonest marks, for when the formatter can't load. Not a parser. */
+function plainWords(markdown: string) {
+  return markdown
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1")
+    .replace(/^#+ |\*\*/gm, "")
+    .replace(/(^|\s)([_*])([^\s_*][^_*\n]*)\2(?=\s|$)/gm, "$1$3");
+}
+
 /**
  * Catches a failed load of the renderer chunk (offline, or a deploy replaced it). Without it the
- * error would reach the root and blank the whole app. Try again reloads the page: a browser may
+ * error would reach the root and blank the whole app. The words stay readable. Try again reloads the page: a browser may
  * remember a failed import, and after a deploy the old file is gone for good.
  */
-class LoadFailure extends Component<
-  { className?: string; children: ReactNode },
-  { failed: boolean }
-> {
+class LoadFailure extends Component<{ text: Props; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -30,8 +35,8 @@ class LoadFailure extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className={this.props.className} role="alert" data-testid="rich-text-unavailable">
-        <p>We couldn’t load this text.</p>
+      <div className={this.props.text.className} data-testid="rich-text-unavailable">
+        <p role="alert">We couldn’t load the formatting for this text.</p>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
@@ -39,6 +44,7 @@ class LoadFailure extends Component<
         >
           Try again
         </button>
+        <p className="rt-plain">{plainWords(this.props.text.markdown ?? "")}</p>
       </div>
     );
   }
@@ -61,7 +67,7 @@ export function createRichText(load: () => Promise<{ RichText: ComponentType<Pro
   );
   function RichText(props: Props) {
     return (
-      <LoadFailure className={props.className}>
+      <LoadFailure text={props}>
         <Suspense
           fallback={
             <div className="rt-wait" aria-busy="true" data-testid="rich-text-loading">
