@@ -1671,11 +1671,12 @@ body[data-view="scan"] .tab[aria-current="page"] {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  /* Set by Sheet.tsx while an iPhone keypad covers the page: how much, and what still shows. */
+  bottom: var(--keypad, 0px);
   z-index: 70;
   background: #fff;
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-  max-height: calc(100dvh - 40px);
+  max-height: calc(var(--visible-h, 100dvh) - 40px);
   display: flex;
   flex-direction: column;
   transform: translateY(105%);
@@ -1813,6 +1814,43 @@ body[data-view="scan"] .tab[aria-current="page"] {
   display: inline-flex;
   min-height: 44px;
   vertical-align: middle;
+}
+/*
+ * Join's agreement line, pinned on top of the button (the footer is 75px: 50px button, 12px
+ * padding twice, 1px border). While a keypad is up there's no room for both, so it scrolls with
+ * the form and only the button stays pinned. `data-keypad` is an iPhone keypad over the page
+ * (Sheet.tsx); the short page is an Android one.
+ */
+.pagree {
+  position: sticky;
+  bottom: calc(75px + env(safe-area-inset-bottom));
+  margin: 0;
+  padding: 8px var(--g) 0;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+.pagree .linkbtn {
+  vertical-align: middle;
+}
+.pagree + .pfoot {
+  border-top-color: transparent;
+}
+.panel[data-keypad] .pagree {
+  position: static;
+}
+.panel[data-keypad] .pagree + .pfoot {
+  border-top-color: var(--line);
+}
+@media (max-height: 500px) {
+  .pagree {
+    position: static;
+  }
+  .pagree + .pfoot {
+    border-top-color: var(--line);
+  }
 }
 .steps {
   display: flex;
@@ -2758,7 +2796,8 @@ body[data-view="scan"] .tab[aria-current="page"] {
     margin-left: 28px;
     margin-right: 28px;
   }
-  .pfoot {
+  .pfoot,
+  .pagree {
     padding-left: 28px;
     padding-right: 28px;
   }
