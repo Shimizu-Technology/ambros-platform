@@ -388,6 +388,30 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     expect(screen.queryByTestId("promo-notify-error")).toBeNull();
   });
 
+  it("never sends a queued change once the member who tapped it has signed out", async () => {
+    let finishOn: () => void = () => {};
+    const calls: boolean[] = [];
+    const api = memberApi({
+      setNotifyInterest: vi.fn((_target, on: boolean) => {
+        calls.push(on);
+        return on ? new Promise<void>((resolve) => (finishOn = resolve)) : Promise.resolve();
+      }),
+    });
+    renderMember(api);
+    fireEvent.click(await screen.findByTestId("promo-notify"));
+    fireEvent.click(screen.getByTestId("promo-notify")); // the off waits for the on
+    await waitFor(() => expect(calls).toEqual([true]));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull());
+    // Someone else signs in on this tab before the first request answers: the queued off would go
+    // out as them.
+    tokenStore.set("acc-next");
+    finishOn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual([true]);
+    expect(tokenStore.access).toBe("acc-next");
+  });
+
   it("sends on and off in the order tapped, and shows the last tap", async () => {
     let finishOn: () => void = () => {};
     const calls: boolean[] = [];

@@ -788,7 +788,11 @@ export function AppStateProvider({
         const chains = notifyChains.current;
         const previous = chains.get(key) ?? { tail: Promise.resolve(), seq: 0 };
         const seq = previous.seq + 1;
-        const run = previous.tail.then(() => rewardsApi.setNotifyInterest(target, on));
+        // It may have waited behind an earlier request: if the member changed meanwhile, sending it
+        // now would save it to the next member's account, so it's dropped.
+        const run = previous.tail.then(() =>
+          sessionGen.current === generation ? rewardsApi.setNotifyInterest(target, on) : undefined,
+        );
         chains.set(key, { tail: run.catch(() => undefined), seq });
         try {
           await run;
