@@ -10,6 +10,8 @@
 export interface EarlyInput {
   /** Call once the page is live. `flush` is React's flushSync. */
   replay(flush: (run: () => void) => void): void;
+  /** Call if the app can't start, to give the controls back to the browser. */
+  stop(): void;
 }
 
 type Action =
@@ -75,6 +77,12 @@ export function recordEarlyInput(root: HTMLElement): EarlyInput {
   const listeners = new AbortController();
   const { signal } = listeners;
   let log: { action: Action; name: string | null }[] = [];
+  /** Where the caret was in the text typed last. Hydrating the field and the replay both move it. */
+  let caret: { el: HTMLInputElement; text: string; at: [number | null, number | null] } | null =
+    null;
+  const noteCaret = (el: HTMLInputElement) => {
+    caret = { el, text: el.value, at: [el.selectionStart, el.selectionEnd] };
+  };
 
   const control = (event: Event, selector: string) => {
     const el = event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null;
@@ -107,8 +115,18 @@ export function recordEarlyInput(root: HTMLElement): EarlyInput {
   });
   own("input", (event) => {
     const el = control(event, "input");
-    return el instanceof HTMLInputElement && keep({ kind: "text", el, text: el.value });
+    if (!(el instanceof HTMLInputElement)) return false;
+    noteCaret(el);
+    return keep({ kind: "text", el, text: el.value });
   });
+  // React empties the field when it hydrates it; that isn't the visitor moving the caret.
+  document.addEventListener(
+    "selectionchange",
+    () => {
+      if (caret && caret.el.value === caret.text) noteCaret(caret.el);
+    },
+    { signal },
+  );
   own("keydown", (event) => {
     const el = control(event, "[role=slider]");
     if (!el || !SLIDER_KEYS.has(event.key)) return false;
@@ -122,14 +140,17 @@ export function recordEarlyInput(root: HTMLElement): EarlyInput {
     return keep({ kind: "drag", el, pointerId, pointerType, at: across(el, clientX), held: true });
   });
   const follow = (event: PointerEvent) => {
-    const drag = log
-      .map(({ action }) => action)
-      .find((a) => a.kind === "drag" && a.held && a.pointerId === event.pointerId);
-    if (drag?.kind !== "drag") return false;
+    const entry = log.find(
+      ({ action: a }) => a.kind === "drag" && a.held && a.pointerId === event.pointerId,
+    );
+    if (entry?.action.kind !== "drag") return false;
+    log = log.filter((other) => other !== entry);
     // Cancelled: the browser took the gesture over to scroll the page.
-    if (event.type === "pointercancel") log = log.filter(({ action }) => action !== drag);
-    else drag.at = across(drag.el, event.clientX);
-    drag.held = event.type === "pointermove";
+    if (event.type === "pointercancel") return true;
+    entry.action.at = across(entry.action.el, event.clientX);
+    entry.action.held = event.type === "pointermove";
+    // It is now the newest action, after any key pressed during the drag.
+    log.push(entry);
     return true;
   };
   own("pointermove", follow);
@@ -140,6 +161,7 @@ export function recordEarlyInput(root: HTMLElement): EarlyInput {
   window.addEventListener("pagehide", () => (log = []), { signal });
 
   return {
+    stop: () => listeners.abort(),
     replay(flush) {
       listeners.abort();
       // Checked before the first action, because an action may rename its own control (Menu, Close).
@@ -149,6 +171,9 @@ export function recordEarlyInput(root: HTMLElement): EarlyInput {
         if (window.location.pathname !== pathname) return;
         if (!root.contains(action.el) || action.el.matches(":disabled")) continue;
         flush(() => perform(action));
+      }
+      if (caret && document.activeElement === caret.el && caret.el.value === caret.text) {
+        caret.el.setSelectionRange(...caret.at);
       }
     },
   };

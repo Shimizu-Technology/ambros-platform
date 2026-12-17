@@ -340,6 +340,21 @@ describe("prerendered pages", () => {
     expect(sliderAt(container)).toBe("80");
   });
 
+  it("ends where the drag was let go, after a key pressed during it", async () => {
+    const page = await renderPage("/", null, OPTIONS);
+    const { container } = await hydrate("/", page, {
+      before: (root, win) => {
+        const area = dragArea(root);
+        point(win, area, "pointerdown", 30);
+        root
+          .querySelector("[role=slider]")!
+          .dispatchEvent(new win.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+        point(win, area, "pointerup", 30);
+      },
+    });
+    expect(sliderAt(container)).toBe("30");
+  });
+
   it("lets go of a drag released in the middle of the replay", async () => {
     const page = await renderPage("/", null, OPTIONS);
     const { container, window } = await hydrate("/", page, {
@@ -365,6 +380,8 @@ describe("prerendered pages", () => {
     });
     const baked = "Synthetic applicant notice from the build.";
     expect(container.textContent).toContain(baked);
+    // Loaded up front, so it can't finish outside act().
+    await (await import("./pages")).preloadPageFor("/privacy");
     await actClick(container.querySelector<HTMLElement>("footer a[href='/privacy']")!);
     await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toMatch(/Privacy/));
     expect(container.textContent).not.toContain(baked);
@@ -395,15 +412,16 @@ describe("prerendered pages", () => {
     expect(container.querySelector<HTMLElement>(".play")!.hidden).toBe(true);
   });
 
-  it("takes the photo down when the API answers that staff withdrew it", async () => {
-    for (const hero_mosaic of [{ target: null, tiles: [] }, undefined]) {
-      const page = await renderPage("/", PAYLOAD, OPTIONS);
-      const { container } = await hydrate("/", page, {
-        api: () =>
-          Promise.resolve({ ok: true, json: async () => ({ site_settings: { hero_mosaic } }) }),
-      });
-      expect(container.querySelector(".hero-photo")).toBeNull();
-    }
+  it.each([
+    ["an empty mosaic", { target: null, tiles: [] }],
+    ["no mosaic", undefined],
+  ])("takes the photo down when the API answers with %s", async (_answer, hero_mosaic) => {
+    const page = await renderPage("/", PAYLOAD, OPTIONS);
+    const { container } = await hydrate("/", page, {
+      api: () =>
+        Promise.resolve({ ok: true, json: async () => ({ site_settings: { hero_mosaic } }) }),
+    });
+    expect(container.querySelector(".hero-photo")).toBeNull();
   });
 
   it("survives a New Year between the build and the visit", async () => {

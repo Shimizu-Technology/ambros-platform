@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
   brandMatchesQuery,
@@ -66,7 +66,7 @@ export function BrandsDirectoryPage({
     skipRemoteFetch,
     initialDesks: initialContactDesks,
   });
-  const { searchParams, latest, setSearchParams } = usePageSearchParams();
+  const { ready, searchParams, latest, setSearchParams } = usePageSearchParams();
 
   const urlQuery = searchParams.get("q") ?? "";
   const urlCategoryRaw = (searchParams.get("category") ?? "").trim().toLowerCase();
@@ -91,9 +91,12 @@ export function BrandsDirectoryPage({
   }, [apiBaseUrl, skipRemoteFetch]);
 
   const [searchDraft, setSearchDraft] = useState(urlQuery);
+  // A link or Back changes the box. The visitor's own typing (a REPLACE) must not come back from
+  // the URL, which is trimmed and a step behind: it would undo a space or the newest letters.
+  const typed = useNavigationType() === "REPLACE";
   useEffect(() => {
-    setSearchDraft(urlQuery);
-  }, [urlQuery]);
+    if (!typed) setSearchDraft(urlQuery);
+  }, [urlQuery, typed]);
 
   const [categories, setCategories] = useState<PublicBrandCategory[]>(initialCategories ?? []);
   const [categoriesLoading, setCategoriesLoading] = useState(
@@ -154,6 +157,7 @@ export function BrandsDirectoryPage({
       setBrandsLoading(false);
       return;
     }
+    if (!ready) return;
 
     const controller = new AbortController();
     let active = true;
@@ -188,6 +192,7 @@ export function BrandsDirectoryPage({
     activeTerritory,
     activeMarketId,
     onlyNewArrivals,
+    ready,
     apiBaseUrl,
     skipRemoteFetch,
     initialBrands,

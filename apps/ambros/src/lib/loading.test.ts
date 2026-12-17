@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
+import { render } from "@testing-library/react";
+import { createElement, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordEarlyInput } from "./earlyInput";
 import { firstPaint } from "./firstPaint";
+import { lazyPage } from "./lazyPage";
 import { dismissRetryNotice, recoverFromFailedLoad, watchForLeaving } from "./recoverLoad";
 
 afterEach(() => {
@@ -15,14 +19,16 @@ afterEach(() => {
 
 describe("recoverFromFailedLoad", () => {
   const reload = vi.fn();
+  const location = { pathname: "/about", reload };
   beforeEach(() => {
     reload.mockReset();
+    location.pathname = "/about";
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal(
       "window",
       new Proxy(window, {
         get: (target, key) => {
-          if (key === "location") return { pathname: "/about", reload };
+          if (key === "location") return location;
           const value = Reflect.get(target, key) as unknown;
           return typeof value === "function" ? value.bind(target) : value;
         },
@@ -86,6 +92,63 @@ describe("recoverFromFailedLoad", () => {
     }
   });
 
+  it("doesn't count Alt+click, which downloads the link, as leaving", () => {
+    watchForLeaving();
+    const link = document.createElement("a");
+    link.href = "/careers";
+    document.body.append(link);
+    link.dispatchEvent(new MouseEvent("click", { altKey: true, bubbles: true, cancelable: true }));
+    link.remove();
+    recoverFromFailedLoad(new Error("gone"));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reloads a page with a form on it, where the visitor's input would go", () => {
+    const form = document.createElement("form");
+    document.body.append(form);
+    recoverFromFailedLoad(new Error("gone"));
+    form.remove();
+    expect(reload).not.toHaveBeenCalled();
+    expect(notice()).not.toBeNull();
+  });
+
+  it("reloads for a page chunk only while the visitor still wants that page", async () => {
+    const open = async (path: string, then: string, shown: boolean) => {
+      let fail: (error: Error) => void = () => {};
+      const Page = lazyPage(() => new Promise<() => null>((_, reject) => (fail = reject)));
+      const ui = (on: boolean) => createElement(Suspense, null, on && createElement(Page));
+      location.pathname = path;
+      const view = render(ui(true));
+      location.pathname = then;
+      view.rerender(ui(shown));
+      fail(new Error("gone"));
+      await new Promise((resolve) => setTimeout(resolve));
+      view.unmount();
+    };
+    await open("/events", "/careers/driver/apply", false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(notice()).toBeNull();
+    // Another address of the same page: it is still the one they are waiting for.
+    await open("/events/one", "/events/two", true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts again on return to a page that was left before it started", () => {
+    vi.useFakeTimers();
+    watchForLeaving();
+    const comeBack = () =>
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    document.documentElement.dataset.appReady = "true";
+    comeBack();
+    expect(reload).not.toHaveBeenCalled();
+    delete document.documentElement.dataset.appReady;
+    window.dispatchEvent(new Event("beforeunload"));
+    recoverFromFailedLoad(new Error("cancelled"));
+    comeBack();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("counts a visitor as leaving for a few seconds only", () => {
     vi.useFakeTimers();
     watchForLeaving();
@@ -119,6 +182,21 @@ describe("recoverFromFailedLoad", () => {
     recoverFromFailedLoad(new Error("gone"));
     expect(reload).not.toHaveBeenCalled();
     expect(notice()).not.toBeNull();
+  });
+});
+
+describe("recordEarlyInput", () => {
+  it("lets go of the controls when the app can't start", () => {
+    document.body.innerHTML = "<div><button>Menu</button></div>";
+    const root = document.querySelector("div")!;
+    const tapped = vi.fn();
+    root.addEventListener("click", tapped);
+    const early = recordEarlyInput(root);
+    root.querySelector("button")!.click();
+    expect(tapped).not.toHaveBeenCalled();
+    early.stop();
+    root.querySelector("button")!.click();
+    expect(tapped).toHaveBeenCalledTimes(1);
   });
 });
 

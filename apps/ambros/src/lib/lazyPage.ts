@@ -15,6 +15,8 @@ export interface LazyPage<P> {
  */
 export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>): LazyPage<P> {
   let loaded: ComponentType<P> | null = null;
+  /** The address that last asked for this page. */
+  let wantedAt = "";
   const fetchPage = async () => (loaded ??= await load());
   const makeLazy = () =>
     lazy(async () => {
@@ -23,7 +25,8 @@ export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>
       } catch (error) {
         // React keeps a lazy component's result, so the next visit needs a new one to try again.
         Lazy = makeLazy();
-        recoverFromFailedLoad(error);
+        // A visitor who has moved on since keeps the page they are on now.
+        if (window.location.pathname === wantedAt) recoverFromFailedLoad(error);
         return new Promise<never>(() => {});
       }
     }) as unknown as ComponentType<P>;
@@ -32,6 +35,7 @@ export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>
   function Page(props: P) {
     // Picked once per mount: switching from Lazy to the loaded page later would remount it.
     const [Component] = useState<ComponentType<P>>(() => loaded ?? Lazy);
+    if (!loaded) wantedAt = window.location.pathname;
     return createElement(Component, props);
   }
   Page.preload = async () => {

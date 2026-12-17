@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 // p1.16: final Phase 1 polish from the live re-audit (issue #44). Hermetic: the public API is
 // stubbed with synthetic data, so these run against the local preview build only. Desk
@@ -460,6 +460,25 @@ test.describe("what a visitor does before the app is ready", () => {
     };
   }
 
+  const countPageLoads = (page: Page) => {
+    const loads: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) loads.push(request.url());
+    });
+    return loads;
+  };
+
+  /** Answers for the media host, which doesn't exist, so the baked hero photo loads. */
+  const serveHeroPhoto = (page: Page) =>
+    page.route("https://media.ambros-e2e.invalid/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"/>',
+      }),
+    );
+  const heroPhotoWidth = (page: Page) =>
+    page.getByTestId("mosaic-hero-photo").evaluate((img: HTMLImageElement) => img.naturalWidth);
+
   for (const path of ["/", "/about", "/brands", "/careers"]) {
     test(`the menu opens once from impatient early taps on ${path}`, async ({ page }) => {
       const { errors, start } = await openEarly(page, path);
@@ -521,6 +540,66 @@ test.describe("what a visitor does before the app is ready", () => {
     });
   }
 
+  test("search text typed across startup keeps its space", async ({ page }) => {
+    const { start } = await openEarly(page, "/brands");
+    const search = page.getByRole("searchbox");
+    await search.click();
+    await page.keyboard.type("fiji ");
+    await start();
+    await page.keyboard.type("water");
+    await expect(search).toHaveValue("fiji water");
+    await expect(page).toHaveURL(/[?&]q=fiji\+water$/);
+  });
+
+  test("the caret stays where the visitor put it", async ({ page }) => {
+    const { start } = await openEarly(page, "/brands");
+    const search = page.getByRole("searchbox");
+    await search.click();
+    await page.keyboard.type("fii");
+    await page.keyboard.press("ArrowLeft");
+    await start();
+    await page.keyboard.type("j");
+    await expect(search).toHaveValue("fiji");
+  });
+
+  test("fast typing keeps every letter, and Back still updates the box", async ({ page }) => {
+    const { start } = await openEarly(page, "/brands?q=snack");
+    await start();
+    const search = page.getByRole("searchbox");
+    const text = "fiji water and tea for the whole family";
+    await search.fill("");
+    await page.keyboard.type(text);
+    await expect(page).toHaveURL(/q=fiji\+water\+and\+tea\+for\+the\+whole\+family$/);
+    await expect(search).toHaveValue(text);
+    // Another address for the same page, opened and left again without a reload.
+    await page.evaluate(() => {
+      history.pushState({}, "", "/brands?q=tea");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(search).toHaveValue("tea");
+    await page.goBack();
+    await expect(search).toHaveValue(text);
+  });
+
+  for (const [path, list] of [
+    ["/brands?territory=guam-hq", "brands"],
+    ["/careers?branch=guam-hq", "jobs"],
+  ] as const) {
+    test(`${path} asks the API for the filtered list only`, async ({ page }) => {
+      const asked: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.endsWith(`/public/${list}`)) asked.push(url.search);
+      });
+      const { start } = await openEarly(page, path);
+      await start();
+      await expect.poll(() => asked.length).toBeGreaterThan(0);
+      await page.waitForTimeout(300);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain("guam-hq");
+    });
+  }
+
   test("a filtered link shows its results", async ({ page }) => {
     const { errors, start } = await openEarly(page, "/brands?q=snack");
     await start();
@@ -537,9 +616,7 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page).toHaveURL(/branch=guam-hq/);
   });
 
-  test("the then/now slider keeps an early drag, a drag still held, and early keys", async ({
-    page,
-  }) => {
+  test("the then/now slider carries on with a drag still held at startup", async ({ page }) => {
     const { errors, start } = await openEarly(page, "/");
     const slider = page.getByRole("slider");
     const photo = page.getByTestId("then-now");
@@ -592,12 +669,7 @@ test.describe("what a visitor does before the app is ready", () => {
   });
 
   test("the hero photo and wording stay when the API is down", async ({ page }) => {
-    await page.route("https://media.ambros-e2e.invalid/**", (route) =>
-      route.fulfill({
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"/>',
-      }),
-    );
+    await serveHeroPhoto(page);
     const { start } = await openEarly(page, "/");
     await page.route("**/api/v1/public/**", (route) => route.abort());
     const photo = page.getByTestId("mosaic-hero-photo");
@@ -613,15 +685,16 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page.locator(".hero-frame--empty")).toHaveCount(0);
     await expect(photo).toHaveCount(1);
     await expect(photo).toHaveAttribute("src", baked.src!);
-    expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect.poll(() => heroPhotoWidth(page)).toBeGreaterThan(0);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(baked.headline);
     await expect(page.locator(".hero-lede")).toHaveText(baked.lede);
   });
 
   test("the hero photo comes down when the API says staff withdrew it", async ({ page }) => {
-    // The stubbed answer has no hero photo; the build's has one.
+    // The stubbed answer has no hero photo; the build's has one, and it loads fine.
+    await serveHeroPhoto(page);
     const { start } = await openEarly(page, "/");
-    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCount(1);
+    await expect.poll(() => heroPhotoWidth(page)).toBeGreaterThan(0);
     await start();
     await expect(page.getByTestId("mosaic-hero-photo")).toHaveCount(0);
   });
@@ -643,15 +716,12 @@ test.describe("what a visitor does before the app is ready", () => {
     await page.route(APP_CHUNK, (route) =>
       broken ? route.fulfill({ status: 404, body: "" }) : route.continue(),
     );
-    let loads = 0;
-    page.on("request", (request) => {
-      if (request.isNavigationRequest()) loads += 1;
-    });
+    const loads = countPageLoads(page);
     await page.goto("/about");
     const retry = page.getByRole("button", { name: "Try again" });
     await expect(retry).toBeVisible();
     await page.waitForTimeout(500);
-    expect(loads).toBe(2);
+    expect(loads).toHaveLength(2);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     broken = false;
     await retry.click();
@@ -668,13 +738,120 @@ test.describe("what a visitor does before the app is ready", () => {
     );
     await page.goto("/");
     await expect(page.locator(READY)).toHaveCount(1);
-    let loads = 0;
-    page.on("request", (request) => {
-      if (request.isNavigationRequest()) loads += 1;
-    });
+    const loads = countPageLoads(page);
     await page.locator("footer").getByRole("link", { name: "Events", exact: true }).click();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await page.waitForTimeout(500);
-    expect(loads).toBe(1);
+    expect(loads).toHaveLength(1);
+  });
+
+  test("a page chunk that fails after the visitor moved on does nothing", async ({ page }) => {
+    await installRoutes(page);
+    let fail: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    await page.route("**/assets/EventsPage-*.js", async (route) => {
+      await held;
+      await route.fulfill({ status: 404, body: "" });
+    });
+    await page.goto("/");
+    await expect(page.locator(READY)).toHaveCount(1);
+    const loads = countPageLoads(page);
+    const footer = page.locator("footer");
+    await footer.getByRole("link", { name: "Events", exact: true }).click();
+    await expect(page).toHaveURL(/\/events$/);
+    await footer.getByRole("link", { name: "Contact", exact: true }).first().click();
+    await expect(page.locator("form")).toBeVisible();
+    const failed = page.waitForResponse("**/assets/EventsPage-*.js");
+    fail();
+    await failed;
+    await page.waitForTimeout(500);
+    expect(loads).toEqual([]);
+    await expect(page.locator("#load-retry")).toHaveCount(0);
+    await expect(page.locator("form")).toBeVisible();
+  });
+
+  // What Netlify answers for a file a deploy replaced, and a connection that dropped.
+  const STYLESHEET_FAILURES = {
+    "is gone": (route: Route) =>
+      route.fulfill({
+        status: 404,
+        headers: { "content-type": "text/html", "x-content-type-options": "nosniff" },
+        body: "<!doctype html><title>Not found</title>",
+      }),
+    "never arrives": (route: Route) => route.abort(),
+  };
+  for (const [what, failWith] of Object.entries(STYLESHEET_FAILURES)) {
+    test(`a page whose stylesheet ${what} reloads once and recovers`, async ({ page }) => {
+      await installRoutes(page);
+      let asked = 0;
+      await page.route("**/assets/index-*.css", (route) =>
+        (asked += 1) === 1 ? failWith(route) : route.continue(),
+      );
+      const loads = countPageLoads(page);
+      await page.goto("/about");
+      await expect.poll(() => loads.length).toBe(2);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await page.waitForLoadState();
+      await page.waitForTimeout(300);
+      expect(loads).toHaveLength(2);
+      await expect(page.locator("#load-retry")).toHaveCount(0);
+    });
+
+    test(`a stylesheet that ${what} every time ends in Try again`, async ({ page }) => {
+      await installRoutes(page);
+      await page.route("**/assets/index-*.css", failWith);
+      const loads = countPageLoads(page);
+      await page.goto("/about");
+      await expect.poll(() => loads.length).toBe(2);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await page.waitForLoadState();
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+      expect(loads).toHaveLength(2);
+    });
+  }
+
+  test("a page whose files are all fine loads once", async ({ page }) => {
+    await installRoutes(page);
+    const loads = countPageLoads(page);
+    for (const path of ["/about", "/contact"]) {
+      await page.goto(path);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await page.waitForTimeout(300);
+      await expect(page.locator("#load-retry")).toHaveCount(0);
+    }
+    expect(loads).toHaveLength(2);
+  });
+
+  test("coming Back to a page left while it was starting starts it again", async ({ page }) => {
+    await installRoutes(page);
+    let left = false;
+    await page.route(APP_CHUNK, async (route) => {
+      if (left) return route.continue();
+      // Following a link cancels the download. The browser then keeps this page as it was.
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+      await route.abort();
+    });
+    await page.goto("/about");
+    await page.waitForTimeout(300);
+    await expect(page.locator(READY)).toHaveCount(0);
+    left = true;
+    // Playwright turns the back/forward cache off, so this is the event a return from it sends.
+    await page.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    );
+    await expect(page.locator(READY)).toHaveCount(1);
+    await expect(page.locator("#load-retry")).toHaveCount(0);
+  });
+
+  test("pages open the connection to the API early", async ({ request }) => {
+    for (const path of ["/", "/contact"]) {
+      const html = await (await request.get(path)).text();
+      expect(html).toMatch(
+        /<link rel="preconnect" href="https:\/\/api\.ambros-e2e\.invalid" crossorigin/,
+      );
+    }
   });
 });

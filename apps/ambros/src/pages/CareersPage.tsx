@@ -59,7 +59,7 @@ export function CareersPage({
   skipRemoteFetch = false,
   initialJobs,
 }: CareersPageProps) {
-  const { searchParams, latest, setSearchParams } = usePageSearchParams();
+  const { ready, searchParams, latest, setSearchParams } = usePageSearchParams();
   const activeBranch = (searchParams.get("branch") ?? "").trim().toLowerCase();
   const activeDepartment = (searchParams.get("department") ?? "").trim();
   usePageTitle("Careers");
@@ -93,6 +93,7 @@ export function CareersPage({
       setState({ status: "ready", jobs: [], departments: [] });
       return;
     }
+    if (!ready) return;
 
     const controller = new AbortController();
     let active = true;
@@ -116,7 +117,7 @@ export function CareersPage({
       active = false;
       controller.abort();
     };
-  }, [activeBranch, activeDepartment, apiBaseUrl, skipRemoteFetch, initialJobs, retryCount]);
+  }, [ready, activeBranch, activeDepartment, apiBaseUrl, skipRemoteFetch, initialJobs, retryCount]);
 
   function handleSelectBranch(slug: string) {
     const next = latest();

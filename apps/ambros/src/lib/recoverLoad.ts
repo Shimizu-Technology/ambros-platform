@@ -26,22 +26,45 @@ let laterNotice: ReturnType<typeof setTimeout> | undefined;
 export function watchForLeaving() {
   const leave = () => (leavingUntil = Date.now() + LEAVING_MS);
   window.addEventListener("beforeunload", leave);
-  window.addEventListener("pageshow", () => (leavingUntil = 0));
+  window.addEventListener("pageshow", (event) => {
+    leavingUntil = 0;
+    // Leaving cancelled a startup that was under way, and nothing resumes it when the browser
+    // brings the page back as it was.
+    if (event.persisted && !document.documentElement.dataset.appReady) {
+      clearTimeout(laterNotice);
+      recoverFromFailedLoad(new Error("The page was left before it started."));
+    }
+  });
   window.addEventListener("popstate", dismissRetryNotice);
   window.addEventListener("click", (event) => {
     const link = event.target instanceof Element ? event.target.closest("a") : null;
     if (!link || event.defaultPrevented) return;
-    const newTab = event.metaKey || event.ctrlKey || event.shiftKey || link.target === "_blank";
+    // Alt downloads the link; the others open it in a new tab or window.
+    const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    const newTab = modified || link.target === "_blank";
     const samePage = link.getAttribute("href")?.startsWith("#");
     const opensPage = /^https?:$/.test(link.protocol) && !link.hasAttribute("download");
     if (opensPage && !newTab && !samePage) leave();
   });
 }
 
+/** A stylesheet that failed still has a `sheet`: an empty one, or one that can't be read. */
+export function stylesheetFailed(): boolean {
+  const links = document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
+  return [...links].some((link) => {
+    try {
+      return !link.sheet?.cssRules.length;
+    } catch {
+      return true;
+    }
+  });
+}
+
 /**
  * Part of the site didn't load: usually a page from before a deploy asking for files that deploy
  * replaced. Reloading fetches the current page, so do that, at most once per address in a tab.
- * If it fails again, or the phone is offline, keep what is on screen and offer to try again.
+ * If it fails again, the phone is offline, or the page has a form the visitor may have filled in
+ * (a reload loses an attached résumé), keep what is on screen and offer to try again.
  */
 export function recoverFromFailedLoad(error: unknown) {
   if (Date.now() < leavingUntil) {
@@ -51,7 +74,8 @@ export function recoverFromFailedLoad(error: unknown) {
     return;
   }
   console.error(error);
-  if (navigator.onLine !== false && claimReload()) window.location.reload();
+  const canReload = navigator.onLine !== false && !document.querySelector("form");
+  if (canReload && claimReload()) window.location.reload();
   else showRetryNotice();
 }
 
@@ -73,8 +97,8 @@ function showRetryNotice() {
   document.body.append(notice);
 }
 
-/** Another page opened fine, or the visitor went Back to one that had. */
+/** Another page opened fine, or the visitor went Back to one that had. Styles stay missing. */
 export function dismissRetryNotice() {
   clearTimeout(laterNotice);
-  document.getElementById(NOTICE_ID)?.remove();
+  if (!stylesheetFailed()) document.getElementById(NOTICE_ID)?.remove();
 }
