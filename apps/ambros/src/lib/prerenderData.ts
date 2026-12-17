@@ -43,12 +43,17 @@ const PRERENDERED_TEXT = [
 ] as const satisfies readonly (keyof PublicSiteSettings)[];
 
 /** The prerendered wording from the site-settings payload; `{}` when the build got none. */
-export function resolvePrerenderSettings(payload: unknown): Partial<PublicSiteSettings> {
+export function resolvePrerenderSettings(
+  path: string,
+  payload: unknown,
+): Partial<PublicSiteSettings> {
   const raw = (payload as { site_settings?: Record<string, unknown> } | null)?.site_settings;
   if (!raw || typeof raw !== "object") return {};
-  const settings: Partial<PublicSiteSettings> = {
-    company_cards: normalizeCompanyCards(raw.company_cards),
-  };
+  const settings: Partial<PublicSiteSettings> = {};
+  // Only the homepage shows the cards.
+  if (path === "/" && Array.isArray(raw.company_cards)) {
+    settings.company_cards = normalizeCompanyCards(raw.company_cards);
+  }
   for (const key of PRERENDERED_TEXT) {
     const value = raw[key];
     if (typeof value === "string") settings[key] = value;

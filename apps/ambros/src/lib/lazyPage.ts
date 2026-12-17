@@ -1,3 +1,4 @@
+import { recoverFromFailedLoad } from "./recoverLoad";
 import { createElement, lazy, useState, type ComponentType, type ReactNode } from "react";
 
 export interface LazyPage<P> {
@@ -10,19 +11,23 @@ export interface LazyPage<P> {
  * A page in its own chunk. Once preloaded it renders synchronously, which hydration needs
  * (the prerendered HTML stays up until the chunk is here) and the unit tests rely on. When the
  * chunk can't be fetched during a visit (a new deploy replaced it, or the phone went offline),
- * the browser loads the page it was navigating to from the server instead.
+ * the visitor stays on the page they have while recoverLoad.ts takes over.
  */
 export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>): LazyPage<P> {
   let loaded: ComponentType<P> | null = null;
   const fetchPage = async () => (loaded ??= await load());
-  const Lazy = lazy(async () => {
-    try {
-      return { default: await fetchPage() };
-    } catch {
-      window.location.reload();
-      return new Promise<never>(() => {});
-    }
-  }) as unknown as ComponentType<P>;
+  const makeLazy = () =>
+    lazy(async () => {
+      try {
+        return { default: await fetchPage() };
+      } catch (error) {
+        // React keeps a lazy component's result, so the next visit needs a new one to try again.
+        Lazy = makeLazy();
+        recoverFromFailedLoad(error);
+        return new Promise<never>(() => {});
+      }
+    }) as unknown as ComponentType<P>;
+  let Lazy = makeLazy();
 
   function Page(props: P) {
     // Picked once per mount: switching from Lazy to the loaded page later would remount it.

@@ -46,7 +46,7 @@ export interface PublicSiteSettings {
   hero_now_label: string;
   hero_then_media: PublicMediaAsset | null;
   hero_now_media: PublicMediaAsset | null;
-  /** undefined while loading; null when the API is unreachable or has no mosaic. */
+  /** undefined while loading; null when the API can't be reached. */
   hero_mosaic?: PublicHeroMosaic | null;
   /** Homepage-owned open-page photos; null when unset or filtered out by the API. */
   brands_door_media?: PublicMediaAsset | null;
@@ -180,11 +180,6 @@ export function lastUpdatedLabel(...dates: Array<string | null | undefined>): st
   return `Last updated ${GUAM_DATE.format(new Date(Math.max(...times)))}`;
 }
 
-const UNAVAILABLE_SITE_SETTINGS: PublicSiteSettings = {
-  ...DEFAULT_SITE_SETTINGS,
-  hero_mosaic: null,
-};
-
 export const PREVIEW_CURRENT_GUAM_URL = "https://current.shimizu-technology.com";
 export const PRODUCTION_CURRENT_GUAM_URL = "https://currentguam.com";
 
@@ -268,12 +263,13 @@ export function resolveCurrentGuamTarget(
   return { href: fallbackHref, isExternal: true };
 }
 
+/** The API's answer, or null when there isn't one: the caller keeps what it is showing. */
 export async function fetchPublicSiteSettings(
   baseUrl: string = getPublicApiBaseUrl(),
   signal?: AbortSignal,
-): Promise<PublicSiteSettings> {
+): Promise<PublicSiteSettings | null> {
   if (!baseUrl) {
-    return UNAVAILABLE_SITE_SETTINGS;
+    return null;
   }
 
   try {
@@ -282,18 +278,22 @@ export async function fetchPublicSiteSettings(
       signal,
     });
     if (!response.ok) {
-      return UNAVAILABLE_SITE_SETTINGS;
+      return null;
     }
 
     const payload = (await response.json()) as { site_settings?: Partial<PublicSiteSettings> };
     if (!payload?.site_settings || typeof payload.site_settings !== "object") {
-      return UNAVAILABLE_SITE_SETTINGS;
+      return null;
     }
 
     return {
       ...DEFAULT_SITE_SETTINGS,
       ...payload.site_settings,
-      hero_mosaic: normalizeHeroMosaic(payload.site_settings.hero_mosaic),
+      // An answer without a usable mosaic means no photo, so a withdrawn one comes down.
+      hero_mosaic: normalizeHeroMosaic(payload.site_settings.hero_mosaic) ?? {
+        target: null,
+        tiles: [],
+      },
       brands_door_media: normalizeOpenPageMedia(payload.site_settings.brands_door_media),
       team_media: normalizeOpenPageMedia(payload.site_settings.team_media),
       founder_media: normalizeOpenPageMedia(payload.site_settings.founder_media),
@@ -303,7 +303,7 @@ export async function fetchPublicSiteSettings(
       brand_count: normalizeBrandCount(payload.site_settings.brand_count),
     };
   } catch {
-    return UNAVAILABLE_SITE_SETTINGS;
+    return null;
   }
 }
 

@@ -49,7 +49,11 @@ export function netlifyPreviewPlugin(tomlPath: string): Plugin {
       server.middlewares.use((req, res, next) => {
         const [pathname = "/", query] = (req.url ?? "/").split("?");
         const isPage = req.method === "GET" || req.method === "HEAD";
-        if (!isPage || pathname === "/" || fs.existsSync(path.join(outDir, pathname))) {
+        const file = path.join(outDir, pathname);
+        const isFile =
+          file.startsWith(outDir + path.sep) &&
+          fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+        if (!isPage || pathname === "/" || isFile) {
           next();
           return;
         }

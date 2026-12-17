@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
   brandMatchesQuery,
@@ -16,6 +16,7 @@ import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
+import { usePageSearchParams } from "../lib/pageSearchParams";
 import { usePageTitle } from "../lib/pageTitle";
 
 /**
@@ -63,7 +64,7 @@ export function BrandsDirectoryPage({
     skipRemoteFetch,
     initialDesks: initialContactDesks,
   });
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { searchParams, latest, setSearchParams } = usePageSearchParams();
 
   const urlQuery = searchParams.get("q") ?? "";
   const urlCategoryRaw = (searchParams.get("category") ?? "").trim().toLowerCase();
@@ -198,7 +199,7 @@ export function BrandsDirectoryPage({
     market?: string;
     newArrivals?: boolean;
   }) {
-    const next = new URLSearchParams(searchParams);
+    const next = latest();
 
     if (patch.q !== undefined) {
       const trimmed = patch.q.trim();
@@ -238,26 +239,15 @@ export function BrandsDirectoryPage({
       else next.delete("new");
     }
 
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   }
-
-  // The search box is in the prerendered HTML, so a visitor can type before React takes over.
-  // Keep that text; on any other load the box already matches the URL.
-  const searchInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const typed = searchInput.current?.value ?? "";
-    if (typed === urlQuery) return;
-    setSearchDraft(typed);
-    updateFilters({ q: typed });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   function clearAllFilters() {
     setSearchDraft("");
     if (fixedCategory) {
       navigate("/brands");
     } else {
-      setSearchParams({}, { replace: true });
+      setSearchParams(new URLSearchParams());
     }
   }
 
@@ -384,7 +374,6 @@ export function BrandsDirectoryPage({
               Search brands by name or supplier
             </label>
             <input
-              ref={searchInput}
               id="brands-search-input"
               type="search"
               value={searchDraft}

@@ -16,7 +16,7 @@ const SITE_URL_TOKEN = /%AMBROS_SITE_URL%/g;
 /** The page chunks each shell that isn't prerendered opens with, next to the app chunk. */
 const SHELL_PAGES: Record<string, string[]> = {
   tobacco: ["TobaccoDivisionPage"],
-  brand: ["BrandDetailPage"],
+  brand: ["BrandDetailPage", "BrandsDirectoryPage"],
   oceania: ["OceaniaDirectoryPage"],
   hub: ["BranchHubPage"],
   job: ["JobApplyPage"],
@@ -124,7 +124,7 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
       fs.mkdirSync(path.join(outDir, "shells"), { recursive: true });
       for (const entry of ROUTE_META) {
         const page = pages.get(entry.pattern);
-        // The page is already readable, so its script gives way to the fonts and the hero photo.
+        // The page is already readable, so the app gives way to the fonts and the hero photo.
         const priority = page ? ' fetchpriority="low"' : "";
         // Its page chunk waits too: fetched up front, the homepage's nine files slow the photo.
         const pageChunks = page ? [] : (SHELL_PAGES[entry.shell] ?? []);
@@ -139,7 +139,7 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
               .replace(APP_MARKER, () => page.html)
               .replace(
                 '<script type="module"',
-                () => `${page.data}\n    <script type="module"${priority}`,
+                () => `${page.data}\n    <script type="module" blocking="render"`,
               )
           : neutral;
         html = html.replace("</head>", () => `${preloads}</head>`);

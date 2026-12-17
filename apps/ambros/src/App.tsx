@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { ScrollManager } from "./components/ScrollManager";
 import { RouteMeta } from "./components/RouteMeta";
-import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
 import { armReveal } from "./components/Reveal";
 import {
@@ -39,6 +39,7 @@ import {
 } from "./pages";
 import type { PrerenderHeroPhoto } from "./lib/heroPrerender";
 import { usePageTitle } from "./lib/pageTitle";
+import { dismissRetryNotice } from "./lib/recoverLoad";
 import { initialSettingsFrom, type PrerenderData } from "./lib/prerenderData";
 
 export interface AmbrosAppRoutesProps {
@@ -59,8 +60,10 @@ export interface AmbrosAppRoutesProps {
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
   turnstileSiteKeyOverride?: string;
-  /** The settled hero photo the build prerendered; used only while the API loads. */
+  /** The settled hero photo the build prerendered; used only until the API answers. */
   initialHeroPhoto?: PrerenderHeroPhoto | null;
+  /** Runs once, when the whole page is live. */
+  onReady?: () => void;
 }
 
 function BrandSlugOrDivisionRoute({
@@ -142,11 +145,17 @@ function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | n
  * (React hydrates the boundary after the layout around it). `data-app-ready` lets tests and audits
  * tell the working app from the prerendered HTML.
  */
-function PageReady() {
+function PageReady({ onReady }: { onReady?: () => void }) {
+  const { pathname } = useLocation();
   useEffect(() => {
     armReveal();
     document.documentElement.dataset.appReady = "true";
+    onReady?.();
+    // Once per visit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The address only changes here once its page could be shown.
+  useEffect(dismissRetryNotice, [pathname]);
   return null;
 }
 
@@ -169,6 +178,7 @@ export function AmbrosAppRoutes({
   reducedMotionOverride,
   turnstileSiteKeyOverride,
   initialHeroPhoto = null,
+  onReady,
 }: AmbrosAppRoutesProps) {
   const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
 
@@ -177,10 +187,10 @@ export function AmbrosAppRoutes({
     const controller = new AbortController();
     let active = true;
 
-    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((hydrated) => {
-      if (active) {
-        setSiteSettings(hydrated);
-      }
+    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((answer) => {
+      if (!active) return;
+      // No answer: keep the wording on screen and stop waiting for the mosaic.
+      setSiteSettings((shown) => answer ?? { ...shown, hero_mosaic: null });
     });
 
     return () => {
@@ -348,18 +358,25 @@ export function AmbrosAppRoutes({
           <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
-        <PageReady />
+        <PageReady onReady={onReady} />
       </Suspense>
     </AmbrosLayout>
   );
 }
 
-export function App({ prerendered = null }: { prerendered?: PrerenderData | null }) {
+export function App({
+  prerendered = null,
+  onReady,
+}: {
+  prerendered?: PrerenderData | null;
+  onReady?: () => void;
+}) {
   return (
     <BrowserRouter>
       <AmbrosAppRoutes
         initialSettings={initialSettingsFrom(prerendered)}
         initialHeroPhoto={prerendered?.heroPhoto ?? null}
+        onReady={onReady}
       />
     </BrowserRouter>
   );

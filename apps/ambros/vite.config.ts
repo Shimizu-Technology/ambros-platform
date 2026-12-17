@@ -161,6 +161,9 @@ export default defineConfig(({ mode }) => {
     build: {
       rollupOptions: {
         output: {
+          // The entry keeps its name across deploys, so an old page can still run it and recover
+          // (src/main.tsx). Netlify has browsers revalidate it, like the HTML.
+          entryFileNames: "assets/[name].js",
           // The icons several pages share travel together, not as a dozen 0.2 KB files.
           manualChunks: (id) => (id.includes("/lucide-react/") ? "icons" : undefined),
         },

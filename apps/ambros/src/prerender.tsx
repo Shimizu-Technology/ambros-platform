@@ -23,7 +23,7 @@ export async function renderPage(
 ): Promise<{ html: string; data: string }> {
   const data: PrerenderData = {
     path,
-    settings: resolvePrerenderSettings(payload),
+    settings: resolvePrerenderSettings(path, payload),
     heroPhoto: path === "/" ? resolvePrerenderHeroPhoto(payload, options) : null,
   };
   await preloadPageFor(path);

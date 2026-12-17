@@ -273,6 +273,7 @@ export function ThenNowSplit({
         onPointerCancel={handlePointerCancel}
         className={`tn ambros-compare${isDragging ? " dragging is-dragging" : ""}`}
         data-testid="then-now"
+        data-drag-area=""
       >
         {renderNow("tn-now")}
         <div
