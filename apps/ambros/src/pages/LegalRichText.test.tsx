@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { TermsPage } from "./SectionStubPages";
+import { TermsPage } from "./TermsPage";
 import { PrivacyPage } from "./PrivacyPage";
 import { DEFAULT_SITE_SETTINGS, type PublicSiteSettings } from "../lib/siteSettings";
 

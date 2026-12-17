@@ -21,6 +21,7 @@ import {
   type CompanyCrestMap,
   type CompanyKey,
 } from "../lib/companies";
+import { useHydrated } from "../lib/hydration";
 import { fetchPublicBranches } from "../lib/oceania";
 import { AmbrosCrestMark } from "./BrandMarks";
 import { HeritageJourneyMap } from "./OceaniaJourneyMap";
@@ -384,6 +385,7 @@ export function HeritageRoadTimeline({
   lede = "Tap a stop or use the arrows, and the truck drives you there.",
   crestMedia,
 }: HeritageRoadTimelineProps) {
+  const hydrated = useHydrated();
   const [fetchedCrests, setFetchedCrests] = useState<CompanyCrestMap>({});
   useEffect(() => {
     if (crestMedia !== undefined || skipRemoteFetch) return;
@@ -404,7 +406,7 @@ export function HeritageRoadTimeline({
   const [reloadCount, setReloadCount] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [prefersReduced, setPrefersReduced] = useState<boolean>(
-    () => reducedMotionOverride ?? detectReducedMotion(),
+    () => reducedMotionOverride ?? (hydrated && detectReducedMotion()),
   );
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const onMilestonesLoadedRef = useRef(onMilestonesLoaded);

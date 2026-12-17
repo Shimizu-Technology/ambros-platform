@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  renderAppShellMain,
-  renderPrerenderHero,
-  resolvePrerenderHeroCopy,
-  resolvePrerenderHeroPhoto,
-} from "./heroPrerender";
+import { renderAppShellMain, resolvePrerenderHeroPhoto } from "./heroPrerender";
 
 const MEDIA = "https://media.ambros.example.test";
 
@@ -77,25 +72,6 @@ describe("build-time hero prerender resolver (fails closed)", () => {
       ),
     ).toBeNull();
     expect(resolvePrerenderHeroPhoto(payload(SAFE_TARGET), production)?.url).toBe(SAFE_TARGET.url);
-  });
-
-  it("renders the empty hero frame (headline on paper, no photo) without a safe target", () => {
-    const html = renderPrerenderHero(resolvePrerenderHeroCopy(null), null);
-    expect(html).toContain('<h1 class="h1" id="hero-title">Generations serving Micronesia.</h1>');
-    expect(html).toContain("hero-frame--empty");
-    expect(html).not.toContain("<img");
-  });
-
-  it("renders the settled photo and escapes API copy", () => {
-    const copy = resolvePrerenderHeroCopy(
-      payload(SAFE_TARGET, { hero_headline: 'Generations <b>"serving"</b> Micronesia.' }),
-    );
-    const html = renderPrerenderHero(copy, { url: SAFE_TARGET.url, alt: 'Harmon "HQ"' });
-    expect(html).toContain(
-      `<img class="hero-photo" src="${SAFE_TARGET.url}" alt="Harmon &quot;HQ&quot;"`,
-    );
-    expect(html).toContain("Generations &lt;b&gt;&quot;serving&quot;&lt;/b&gt; Micronesia.");
-    expect(html).toContain("is-settled");
   });
 
   it("gives inner routes a neutral shell without the homepage hero", () => {

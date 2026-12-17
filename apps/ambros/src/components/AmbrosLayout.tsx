@@ -9,7 +9,7 @@ import {
 import type { PublicAnnouncement } from "../lib/oceania";
 import { AnnouncementBanner } from "./AnnouncementBanner";
 import { AmbrosCrestMark } from "./BrandMarks";
-import { armReveal } from "./Reveal";
+import { useHydrated } from "../lib/hydration";
 
 // Spec v8 §4.0: the Ambros site has no age gate, so the footer keeps only the
 // responsibility notice (linked to responsibility.org), never a gate reset control.
@@ -68,6 +68,7 @@ export function AmbrosLayout({
   // first menu item under the header where it could not be tapped.
   const [menuTop, setMenuTop] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  const hydrated = useHydrated();
   const currentGuam = resolveCurrentGuamTarget(currentGuamUrlOverride);
   const headquarters = siteSettings.headquarters ?? null;
   const hqTel = telHref(headquarters?.phone);
@@ -142,10 +143,6 @@ export function AmbrosLayout({
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
-  useEffect(() => {
-    armReveal();
   }, []);
 
   return (
@@ -338,7 +335,8 @@ export function AmbrosLayout({
           >
             <span className="foot-copy">
               <span>
-                © {new Date().getFullYear()} Ambros Inc. · Generations serving Micronesia.
+                © {hydrated ? new Date().getFullYear() : __BUILD_YEAR__} Ambros Inc. · Generations
+                serving Micronesia.
               </span>
               <span className="foot-credit">
                 Built by{" "}

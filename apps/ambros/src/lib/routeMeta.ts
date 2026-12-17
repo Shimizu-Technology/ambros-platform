@@ -29,22 +29,35 @@ export interface RouteMetaEntry {
   description: string;
   /** Stays out of search even in production: noindex, no canonical, not in the sitemap. */
   noindex?: boolean;
+  /**
+   * The build renders this page into its HTML and the app hydrates it. "no-query" pages read
+   * filters from the query string, so a link that carries one is drawn by the app instead.
+   */
+  prerender?: "any-query" | "no-query";
 }
 
 export const ROUTE_META: readonly RouteMetaEntry[] = [
-  { pattern: "/", shell: "index", title: SITE_TITLE, description: DEFAULT_DESCRIPTION },
+  {
+    pattern: "/",
+    shell: "index",
+    title: SITE_TITLE,
+    description: DEFAULT_DESCRIPTION,
+    prerender: "any-query",
+  },
   {
     pattern: "/about",
     shell: "about",
     title: formatPageTitle("Our story"),
     description:
       "How a Guam family business founded in 1949 grew to serve Guam, Saipan, Palau and American Samoa.",
+    prerender: "any-query",
   },
   {
     pattern: "/brands",
     shell: "brands",
     title: formatPageTitle("Brands"),
     description: "The brands Ambros Inc. distributes in Guam, Saipan, Palau and American Samoa.",
+    prerender: "no-query",
   },
   {
     // Tobacco stays out of search (AGENTS.md rule 3). Listed before /brands/:slug so it wins.
@@ -79,6 +92,7 @@ export const ROUTE_META: readonly RouteMetaEntry[] = [
     shell: "careers",
     title: formatPageTitle("Careers"),
     description: "Open jobs at Ambros Inc. and its island companies, and how to apply.",
+    prerender: "no-query",
   },
   {
     pattern: "/careers/:slug/apply",
@@ -124,6 +138,8 @@ export const ROUTE_META: readonly RouteMetaEntry[] = [
     description: "The terms for using the Ambros Inc. website.",
   },
 ];
+
+export const PRERENDERED_ROUTES = ROUTE_META.filter((entry) => entry.prerender);
 
 /** "/About/" → "/about"; the root stays "/". */
 export function normalizePath(pathname: string): string {

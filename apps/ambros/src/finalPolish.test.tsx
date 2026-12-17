@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "./App";
 import { FormErrorSummary } from "./components/FormErrorSummary";
 import { LeadershipRow } from "./components/LeadershipRow";
+import { preloadAllPages } from "./pages";
 import { ContactPage } from "./pages/ContactPage";
 import type { PublicContactDesk } from "./lib/contactDesks";
 import type { PublicAnnouncement } from "./lib/oceania";
 
 // p1.16: final Phase 1 polish from the live re-audit (issue #44).
+
+// Pages load as chunks; with them in memory a route renders at once.
+beforeAll(preloadAllPages);
 
 afterEach(() => {
   cleanup();

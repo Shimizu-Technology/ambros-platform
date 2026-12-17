@@ -10,19 +10,12 @@ import {
 } from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
-import {
-  renderAppShellMain,
-  renderPrerenderHero,
-  resolvePrerenderHeroCopy,
-  resolvePrerenderHeroPhoto,
-} from "./src/lib/heroPrerender";
-import { ROUTE_META, renderRouteShell } from "./src/lib/routeMeta";
 import { fetchApiSitemapPaths, renderSitemapXml } from "./src/lib/sitemap";
+import { netlifyPreviewPlugin } from "./vite/netlifyPreview";
+import { prerenderPlugin } from "./vite/prerenderPlugin";
 
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
-const PRERENDER_HERO_MARKER = "<!--AMBROS_PRERENDER_HERO-->";
 const PRERENDER_FETCH_TIMEOUT_MS = 6000;
-const SITE_URL_TOKEN = /%AMBROS_SITE_URL%/g;
 
 type BuildEnv = Record<string, string | undefined>;
 
@@ -75,68 +68,6 @@ async function loadPublicSiteSettings(env: BuildEnv): Promise<unknown> {
 }
 
 /**
- * Prerenders the settled hero from the public site-settings payload (fail closed: no
- * fetch, an unsafe target or a foreign host gives the empty hero frame), and writes
- * app-shell.html for un-prerendered inner routes so they never paint the homepage hero.
- */
-function prerenderHeroPlugin(env: BuildEnv, platformMode: string, siteUrl: string): Plugin {
-  let payloadPromise: Promise<unknown> | null = null;
-  let outDir = "dist";
-  return {
-    name: "ambros-prerender-hero",
-    configResolved(resolved) {
-      outDir = path.resolve(resolved.root, resolved.build.outDir);
-    },
-    async transformIndexHtml(html) {
-      if (!html.includes(PRERENDER_HERO_MARKER)) return html;
-      const home = ROUTE_META.find((entry) => entry.pattern === "/")!;
-      html = renderRouteShell(html.replace(SITE_URL_TOKEN, siteUrl), home, siteUrl, "/");
-      payloadPromise ??= loadPublicSiteSettings(env);
-      const payload = await payloadPromise;
-      const photo = resolvePrerenderHeroPhoto(payload, {
-        mediaBaseUrl: env.VITE_MEDIA_BASE_URL,
-        platformMode,
-      });
-      return html.replace(
-        PRERENDER_HERO_MARKER,
-        renderPrerenderHero(resolvePrerenderHeroCopy(payload), photo),
-      );
-    },
-    writeBundle() {
-      const indexPath = path.join(outDir, "index.html");
-      if (!fs.existsSync(indexPath)) return;
-      const shell = fs
-        .readFileSync(indexPath, "utf8")
-        .replace(/<main>[\s\S]*?<\/main>/i, renderAppShellMain());
-      // The 404 shell names no canonical page.
-      const notFoundShell = shell
-        .replace(/\s*<link\s+rel="canonical"[^>]*>/gi, "")
-        .replace(/\s*<meta\s+property="og:url"[^>]*>/gi, "");
-      fs.writeFileSync(path.join(outDir, "app-shell.html"), notFoundShell, "utf8");
-      writeRouteShells(outDir, shell, siteUrl);
-    },
-  };
-}
-
-/**
- * One shell per route under dist/shells/ (netlify.toml serves them), each with that page's title,
- * description and sharing tags in <head>. Fixed routes also get their canonical link.
- */
-function writeRouteShells(outDir: string, shell: string, siteUrl: string) {
-  const shellsDir = path.join(outDir, "shells");
-  fs.mkdirSync(shellsDir, { recursive: true });
-  for (const entry of ROUTE_META) {
-    if (entry.pattern === "/") continue;
-    const canonicalPath = entry.pattern.includes(":") ? null : entry.pattern;
-    fs.writeFileSync(
-      path.join(shellsDir, `${entry.shell}.html`),
-      renderRouteShell(shell, entry, siteUrl, canonicalPath),
-      "utf8",
-    );
-  }
-}
-
-/**
  * dist/sitemap.xml: the fixed routes plus the API's published slugs when the build can reach
  * it (see src/lib/sitemap.ts). Hermetic builds can pin AMBROS_SITEMAP_SKIP_API=1.
  */
@@ -176,16 +107,27 @@ export default defineConfig(({ mode }) => {
     env,
   });
 
+  const define = {
+    __PLATFORM_MODE__: JSON.stringify(platformMode),
+    // Trimmed here so a blank DSN folds away and the Sentry chunk isn't emitted (src/errorTracking.ts).
+    "import.meta.env.VITE_SENTRY_DSN": JSON.stringify((env.VITE_SENTRY_DSN ?? "").trim()),
+    __SITE_URL__: JSON.stringify(siteUrl),
+    // The footer year in the prerendered HTML; the browser's own clock takes over after hydration.
+    __BUILD_YEAR__: JSON.stringify(new Date().getFullYear()),
+  };
+
   return {
-    define: {
-      __PLATFORM_MODE__: JSON.stringify(platformMode),
-      // Trimmed here so a blank DSN folds away and the Sentry chunk isn't emitted (src/errorTracking.ts).
-      "import.meta.env.VITE_SENTRY_DSN": JSON.stringify((env.VITE_SENTRY_DSN ?? "").trim()),
-      __SITE_URL__: JSON.stringify(siteUrl),
-    },
+    define,
     plugins: [
       react(),
-      prerenderHeroPlugin(env, platformMode, siteUrl),
+      prerenderPlugin({
+        siteUrl,
+        platformMode,
+        mediaBaseUrl: env.VITE_MEDIA_BASE_URL,
+        define,
+        loadSiteSettings: () => loadPublicSiteSettings(env),
+      }),
+      netlifyPreviewPlugin(path.join(APP_ROOT, "netlify.toml")),
       sitemapPlugin(env, siteUrl),
       tailwindcss(),
       // Every page sets headings in Fraunces and labels in Oswald; the italic cut stays lazy.
@@ -216,6 +158,14 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          // The icons several pages share travel together, not as a dozen 0.2 KB files.
+          manualChunks: (id) => (id.includes("/lucide-react/") ? "icons" : undefined),
+        },
+      },
+    },
     server: {
       port: 5173,
     },

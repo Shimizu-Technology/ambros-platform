@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "./App";
+import { preloadAllPages } from "./pages";
 import { AnnouncementBanner } from "./components/AnnouncementBanner";
 import { CommunityImpactSection } from "./components/CommunityImpactSection";
 import { GuamVillageRouteMap } from "./components/GuamVillageRouteMap";
@@ -205,6 +206,9 @@ const FIXTURE_BRANCHES: PublicBranch[] = [
     announcements: [],
   },
 ];
+
+// Pages load as chunks; with them in memory a route renders at once.
+beforeAll(preloadAllPages);
 
 afterEach(() => {
   cleanup();

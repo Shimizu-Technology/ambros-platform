@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
+import { useHydrated } from "../lib/hydration";
 import type { PublicHeroMosaic } from "../lib/siteSettings";
 
 /*
@@ -103,13 +104,26 @@ export function MosaicHero({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const photoFailed = Boolean(photo && failedUrl === photo.url);
   // `running` = the mosaic owns the frame. Anything else is the settled photo.
-  const [mode, setMode] = useState<"waiting" | "running" | "settled">(() => {
+  const startMode = () => {
     if (reduced || mosaic === null) return "settled";
     // Still loading: wait (the photo, if any, stays visible meanwhile).
     if (mosaic === undefined) return "waiting";
     if (!photo || mosaic.tiles.length === 0) return "settled";
     return "running";
-  });
+  };
+  // The prerendered page shows the settled photo, so hydration starts there too.
+  const hydrated = useHydrated();
+  const startedRef = useRef(hydrated);
+  const [mode, setMode] = useState<"waiting" | "running" | "settled">(() =>
+    hydrated ? startMode() : "settled",
+  );
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    setMode(startMode());
+    // Once, right after hydration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Settle if the data never arrives, or arrives without usable tiles.
   useEffect(() => {

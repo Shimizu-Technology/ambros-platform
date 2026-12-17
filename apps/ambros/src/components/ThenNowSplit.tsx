@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { useHydrated } from "../lib/hydration";
 import type { PublicMediaAsset } from "../lib/siteSettings";
 import { ArchivalWarehousePlate, HarmonHqPlate } from "./BrandMarks";
 
@@ -44,10 +45,11 @@ export function ThenNowSplit({
   reducedMotionOverride,
   className,
 }: ThenNowSplitProps) {
+  const hydrated = useHydrated();
   const [percent, setPercent] = useState<number>(50);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [prefersReduced, setPrefersReduced] = useState<boolean>(
-    () => reducedMotionOverride ?? detectReducedMotion(),
+    () => reducedMotionOverride ?? (hydrated && detectReducedMotion()),
   );
 
   const containerRef = useRef<HTMLDivElement | null>(null);

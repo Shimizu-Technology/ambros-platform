@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "./App";
+import { preloadAllPages } from "./pages";
 import { isPlaceholderBrandSummary, type PublicBrandCategory } from "./lib/brands";
 import { formatEventSchedule } from "./lib/communityEvents";
 import { formatBranchLocalClock, friendlyTimeZoneName } from "./lib/oceania";
@@ -21,6 +22,9 @@ function renderAtRoute(
     </MemoryRouter>,
   );
 }
+
+// Pages load as chunks; with them in memory a route renders at once.
+beforeAll(preloadAllPages);
 
 afterEach(() => {
   cleanup();
