@@ -1,9 +1,10 @@
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { catalogBody } from "./fixtures/current-catalog";
 import { relativeFeed } from "./fixtures/current-events";
-import { promotionRow } from "./fixtures/current-promotions";
+import { dropPhoto, promotionRow } from "./fixtures/current-promotions";
 
 // p3.02: what the first load asks for and shows, so a phone gets to the Drop and Rewards sooner.
 // Hermetic: the build's API and media hosts are `.invalid`, and every call is stubbed here or
@@ -492,4 +493,74 @@ test("Terms whose formatter fails can still be read", async ({ page }) => {
   await expect(page.getByText("Who can enter. Guam residents 21 or older")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   expect(await page.locator("main").innerText()).not.toMatch(MARKUP);
+});
+
+const DROP_FILE = /media\.current-e2e\.invalid\/drop-photo\/(\w+)\.webp/;
+
+/** A promotion with the test photo. Returns the photo files asked for, in order. */
+async function promoWithPhoto(page: Page, hero: Parameters<typeof promotionRow>[1]) {
+  await stubApi(page);
+  await page.route("**/api/v1/public/promotions", (route) =>
+    route.fulfill({ json: { promotions: [promotionRow(1, hero)] } }),
+  );
+  const files: string[] = [];
+  await page.route(DROP_FILE, (route) => {
+    const name = DROP_FILE.exec(route.request().url())![1]!;
+    files.push(name);
+    return route.fulfill({
+      contentType: "image/webp",
+      // As PublicMediaStorage writes them. Without it Safari downloads the photo a second time.
+      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+      body: fs.readFileSync(`e2e/fixtures/drop-photo/${name}.webp`),
+    });
+  });
+  return files;
+}
+
+const HERO = dropPhoto("https://media.current-e2e.invalid");
+
+for (const { screen, viewport, scale, file } of [
+  { screen: "a 3x phone", viewport: { width: 390, height: 844 }, scale: 3, file: "medium" },
+  { screen: "a large 3x phone", viewport: { width: 440, height: 956 }, scale: 3, file: "medium" },
+  { screen: "a 2x laptop", viewport: { width: 1440, height: 900 }, scale: 2, file: "large" },
+]) {
+  test.describe(screen, () => {
+    test.use({ viewport, deviceScaleFactor: scale });
+    test(`takes the ${file} Drop photo, once, before the app's code arrives`, async ({ page }) => {
+      const files = await promoWithPhoto(page, { hero: HERO });
+      const app = gate();
+      await page.route(/\/assets\/startApp-.*\.js/, async (route) => {
+        await app.opened;
+        await route.continue();
+      });
+      await page.goto("/promos/synthetic-promo-1", { waitUntil: "commit" });
+      await expect.poll(() => files).toEqual([file]);
+      app.open();
+      const photo = page.getByTestId("promo-sheet").locator("img");
+      await expect(photo).toBeVisible();
+      await expect
+        .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBeGreaterThan(0);
+      await page.waitForLoadState("networkidle");
+      // The promo row behind the sheet shows a small one.
+      expect(files.filter((name) => name !== "thumb")).toEqual([file]);
+    });
+  });
+}
+
+test("a photo with one file still shows, from that file", async ({ page }) => {
+  const files = await promoWithPhoto(page, { hero: { url: HERO.url, alt_text: HERO.alt_text } });
+  await page.goto("/promos/synthetic-promo-1");
+  const photo = page.getByTestId("promo-sheet").locator("img");
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2400);
+  expect(files).toEqual(["large"]);
+});
+
+test("pages that don't show the Drop photo don't ask for it", async ({ page }) => {
+  const files = await promoWithPhoto(page, { hero: HERO });
+  await page.goto("/rewards");
+  await expect(page.getByTestId("ladder")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(files).toEqual([]);
 });

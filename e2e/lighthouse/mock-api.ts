@@ -1,14 +1,16 @@
+import fs from "node:fs";
 import https from "node:https";
 import { catalogBody } from "../fixtures/current-catalog.ts";
 import { relativeFeed } from "../fixtures/current-events.ts";
-import { promotionRow } from "../fixtures/current-promotions.ts";
+import { dropPhoto, promotionRow } from "../fixtures/current-promotions.ts";
 
 // The synthetic public API both preview builds talk to during the Lighthouse run (p3.02).
 // Lighthouse can't use Playwright's page.route stubs, so this serves the same shapes the e2e
 // specs stub, over HTTPS on 127.0.0.1 (both apps drop media that isn't https, so plain HTTP would
-// measure Ambros without its hero photo), with media as labelled SVGs: photos carry about
-// 120 KB of shapes, merch about 20 KB, like the compressed variants production serves, so the
-// largest image costs what a real one would. Every path it
+// measure Ambros without its hero photo). Current's Drop photo is real WebP files at the API's
+// sizes (../fixtures/drop-photo). Other media are labelled SVGs: photos carry about 120 KB of
+// shapes, merch about 20 KB, like the compressed variants production serves, so the largest image
+// costs what a real one would. Every path it
 // doesn't know is logged and answered 404, so a route that starts calling a new endpoint shows
 // up in the run log instead of quietly scoring an error state.
 
@@ -217,9 +219,12 @@ function svg(label: string, width: number, height: number, bytes = 0) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#EBE3D6"/>${shapes.join("")}<text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 6)}" fill="#1C1916" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
 }
 
+const DROP_PHOTO_FILE = /^\/media\/drop-photo\/(thumb|medium|large)\.webp$/;
+
 function route(origin: string, method: string, url: URL): [number, unknown] | null {
   const p = url.pathname.replace(/\/+$/, "");
   const now = Date.now();
+  const hero = dropPhoto(`${origin}/media`);
   if (method === "GET") {
     switch (p) {
       case "/api/v1/public/site_settings":
@@ -261,9 +266,9 @@ function route(origin: string, method: string, url: URL): [number, unknown] | nu
       case "/api/v1/public/announcements":
         return [200, { announcements: [] }];
       case "/api/v1/public/promotions":
-        return [200, { promotions: [promotionRow(1, {}, now), promotionRow(2, {}, now)] }];
+        return [200, { promotions: [promotionRow(1, { hero }, now), promotionRow(2, {}, now)] }];
       case `/api/v1/public/promotions/${SYNTHETIC_DROP_SLUG}`:
-        return [200, { promotion: promotionRow(1, {}, now) }];
+        return [200, { promotion: promotionRow(1, { hero }, now) }];
       case "/api/v1/public/current_events":
         return [200, { events: relativeFeed(now) }];
       case "/api/v1/public/rewards_catalog":
@@ -311,6 +316,15 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
     }
     if (url.pathname.startsWith("/media/")) {
       hits.push(url.pathname);
+      const dropFile = DROP_PHOTO_FILE.exec(url.pathname)?.[1];
+      if (dropFile) {
+        res.writeHead(200, {
+          "Content-Type": "image/webp",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        });
+        res.end(fs.readFileSync(`e2e/fixtures/drop-photo/${dropFile}.webp`));
+        return;
+      }
       const [w, h, label, bytes] = /current-logo/.test(url.pathname)
         ? [350, 149, "Logo", 0]
         : /hero|harmon|photo/.test(url.pathname)

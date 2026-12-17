@@ -71,7 +71,7 @@ module Api
             starts_at: promotion.starts_at.iso8601,
             ends_at: promotion.ends_at.iso8601,
             timezone: promotion.timezone,
-            hero: hero && { url: hero[:url], alt_text: hero[:alt_text] },
+            hero: hero && { url: hero[:url], alt_text: hero[:alt_text], sizes: promotion.hero_media.public_sizes },
             official_rules_markdown: promotion.official_rules_markdown,
             sase_amoe_instructions: promotion.sase_amoe_instructions,
             is_raffle_demo: promotion.is_raffle_demo,

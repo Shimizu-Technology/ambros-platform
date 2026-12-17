@@ -5,6 +5,7 @@ import {
   fetchPromotionLookup,
   mediaOriginUrl,
   promotionFromApi,
+  startPromotions,
   type ApiPromotion,
 } from "./promotions";
 import type { PromotionsPayload } from "./types";
@@ -99,6 +100,22 @@ describe("promotionFromApi", () => {
     expect(promo.og).toMatchObject({
       defaultCard: false,
       imageUrl: "https://elsewhere.example.test/x.jpg",
+    });
+  });
+
+  it("keeps the stored sizes that are on the media origin and have dimensions", () => {
+    const medium = { url: `${MEDIA}/m.webp`, width: 1200, height: 800 };
+    const sizes = [
+      medium,
+      { url: "https://elsewhere.example.test/l.webp", width: 2400, height: 1600 },
+      { url: `${MEDIA}/x.webp`, width: 0, height: 0 },
+    ];
+    const hero = { url: `${MEDIA}/l.webp`, alt_text: "x", sizes };
+    expect(promotionFromApi(apiPromotion({ hero }), MEDIA).photo?.sizes).toEqual([medium]);
+    // An API from before sizes, or a photo with one file.
+    expect(promotionFromApi(apiPromotion(), MEDIA).photo).toMatchObject({
+      url: `${MEDIA}/current/hero.jpg`,
+      sizes: [],
     });
   });
 
@@ -203,5 +220,30 @@ describe("fetchPromotionLookup (slice W4)", () => {
     await expect(fetchPromotionLookup(BASE, "nope", gone, MEDIA)).resolves.toEqual({
       status: "missing",
     });
+  });
+});
+
+describe("the first read, started before the app", () => {
+  const API = "https://api.test";
+
+  it("is the app's first answer, and later reads ask again", async () => {
+    const early = ok({ promotions: [apiPromotion()] });
+    const later = ok({ promotions: [] });
+    startPromotions("/events", API, early);
+    const client = createPromotionsClient(fixtures, API, later);
+    expect((await client.getPromotions()).promotions.map((p) => p.id)).toEqual(["promo-41"]);
+    expect(later).not.toHaveBeenCalled();
+    expect((await client.getPromotions()).promotions).toEqual([]);
+    expect(later).toHaveBeenCalledTimes(1);
+  });
+
+  it("is asked again when it failed", async () => {
+    startPromotions(
+      "/",
+      API,
+      vi.fn(async () => new Response("{}", { status: 503 })),
+    );
+    const client = createPromotionsClient(fixtures, API, ok({ promotions: [apiPromotion()] }));
+    expect((await client.getPromotions()).promotions).toHaveLength(1);
   });
 });

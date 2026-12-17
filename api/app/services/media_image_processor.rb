@@ -38,7 +38,9 @@ class MediaImageProcessor
   MAX_SIDE = 20_000
   # Long side of each WebP size. large is also the cap for the stored photo.
   SIZES = { "thumb" => 480, "medium" => 1200, "large" => 2400 }.freeze
-  WEBP_QUALITY = 80
+  # medium is what phones show full screen. They pack 2 to 3 screen pixels into each point, where
+  # quality 60 looks the same as 80 and weighs about a third less.
+  WEBP_QUALITY = { "thumb" => 80, "medium" => 60, "large" => 80 }.freeze
   METADATA_CHUNKS = [ "EXIF".b, "XMP ".b, "ICCP".b ].freeze
   VP8X_ICC_FLAG = 0x20
   VP8X_EXIF_FLAG = 0x08
@@ -183,7 +185,7 @@ class MediaImageProcessor
                         .copy(interpretation: image.bands >= 3 ? :srgb : :b_w)
     SIZES.map do |name, long_side|
       sized = long_side >= large_side ? pixels : pixels.thumbnail_image(long_side, height: long_side, size: :down)
-      webp = self.class.strip_webp_metadata(sized.webpsave_buffer(Q: WEBP_QUALITY, **strip_options))
+      webp = self.class.strip_webp_metadata(sized.webpsave_buffer(Q: WEBP_QUALITY.fetch(name), **strip_options))
       Variant.new(name: name, bytes: webp, width: sized.width, height: sized.height)
     end
   rescue Vips::Error

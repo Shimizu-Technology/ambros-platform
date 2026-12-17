@@ -1,6 +1,7 @@
 import { ItemPhoto as CardItemPhoto, type CardPhoto } from "@ambros/current-cards";
 import type { MediaRef, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
+import { photoSources } from "../lib/photo";
 
 /** The photo URL for an item, or null when it has neither a media URL nor a path. */
 // eslint-disable-next-line react-refresh/only-export-components
@@ -46,6 +47,7 @@ export function Photo({
   return (
     <img
       className={className}
+      {...photoSources(media)}
       src={media.url ?? mediaUrl(media.path)}
       alt={media.alt}
       width={media.width}
