@@ -14,7 +14,11 @@ export interface PromotionRow {
   starts_at: string;
   ends_at: string;
   timezone: string;
-  hero: { url: string | null; alt_text: string } | null;
+  hero: {
+    url: string | null;
+    alt_text: string;
+    sizes?: { url: string; width: number; height: number }[];
+  } | null;
   official_rules_markdown: string;
   sase_amoe_instructions: string;
   is_raffle_demo: boolean;
@@ -30,6 +34,21 @@ export interface PromotionRow {
     default_card: boolean;
   };
 }
+
+/**
+ * A Drop photo as the API sends it: an invented beach, drawn by code, then processed by the API's
+ * own MediaImageProcessor. Its files (./drop-photo) weigh what real photos do: 1200 px photos from
+ * the preview site's bucket come to about 50 to 155 KB at the same setting, and this one to 77 KB.
+ */
+export const dropPhoto = (base: string) => ({
+  url: `${base}/drop-photo/large.webp`,
+  alt_text: "Synthetic beach with a striped umbrella",
+  sizes: [
+    { url: `${base}/drop-photo/thumb.webp`, width: 480, height: 320 },
+    { url: `${base}/drop-photo/medium.webp`, width: 1200, height: 800 },
+    { url: `${base}/drop-photo/large.webp`, width: 2400, height: 1600 },
+  ],
+});
 
 export function promotionRow(
   id: number,

@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { catalogBody } from "./fixtures/current-catalog";
 import { relativeFeed } from "./fixtures/current-events";
-import { promotionRow } from "./fixtures/current-promotions";
+import { dropPhoto, promotionRow } from "./fixtures/current-promotions";
 
 // p3.02: what the first load asks for and shows, so a phone gets to the Drop and Rewards sooner.
 // Hermetic: the build's API and media hosts are `.invalid`, and every call is stubbed here or
@@ -114,6 +117,88 @@ for (const path of ["/", "/rewards", "/promos/synthetic-promo-1", "/events", "/s
     expect(again).toEqual(early);
   });
 }
+
+/**
+ * The built app and its feeds over real HTTP, with the real API's `Vary` and `Cache-Control`.
+ * Safari's engine reuses an early answer only when the app's request matches it on every header
+ * `Vary` names. A `page.route` stub never gets that far, so it can't catch a second request.
+ */
+async function realFeeds(baseURL: string) {
+  const asked: string[] = [];
+  const down = new Set<string>();
+  let api = "";
+  const here = (text: string) => text.replaceAll("https://api.current-e2e.invalid", api);
+  const server = http.createServer(async (req, res) => {
+    const { pathname } = new URL(req.url!, baseURL);
+    if (!pathname.startsWith("/api/")) {
+      const file = await fetch(new URL(pathname, baseURL));
+      const csp = file.headers.get("content-security-policy");
+      if (csp) res.setHeader("Content-Security-Policy", here(csp));
+      const type = file.headers.get("content-type") ?? "";
+      res.setHeader("Content-Type", type);
+      const body = Buffer.from(await file.arrayBuffer());
+      res.end(/html|javascript/.test(type) ? here(body.toString()) : body);
+      return;
+    }
+    asked.push(pathname);
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
+    res.setHeader("Vary", "Accept, X-Requested-With, Origin");
+    res.setHeader("Content-Type", "application/json");
+    const feed = FEEDS[pathname as keyof typeof FEEDS];
+    if (!feed || down.has(pathname)) {
+      res.writeHead(feed ? 500 : 404).end("{}");
+      return;
+    }
+    const maxAge = pathname.endsWith("rewards_catalog") ? 15 : 60;
+    res.setHeader("Cache-Control", `max-age=${maxAge}, public`);
+    res.end(JSON.stringify(feed()));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  // Two names for one server, so the API is another origin, as it is live.
+  api = `http://localhost:${port}`;
+  const close = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { app: `http://127.0.0.1:${port}`, asked, down, close };
+}
+
+test("each feed reaches the API once, with the headers the real API sends", async ({
+  page,
+  baseURL,
+}) => {
+  const feeds = await realFeeds(baseURL!);
+  try {
+    await page.goto(`${feeds.app}/`);
+    await expect(page.getByText("Synthetic promotion 1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const asked = feeds.asked.filter((p) => p in FEEDS).sort();
+    expect(asked).toEqual(Object.keys(FEEDS).sort());
+  } finally {
+    feeds.close();
+  }
+});
+
+test("Try again after a failed catalog gets a fresh answer from the API", async ({
+  page,
+  baseURL,
+}) => {
+  const feeds = await realFeeds(baseURL!);
+  const catalog = () => feeds.asked.filter((p) => p.endsWith("/rewards_catalog")).length;
+  feeds.down.add("/api/v1/public/rewards_catalog");
+  try {
+    await page.goto(`${feeds.app}/rewards`);
+    await expect(page.getByTestId("screen-error")).toBeVisible();
+    const before = catalog();
+    feeds.down.clear();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("ladder")).toBeVisible();
+    expect(catalog()).toBe(before + 1);
+  } finally {
+    feeds.close();
+  }
+});
 
 test("nothing about a promotion is written into the page before the API answers", async ({
   page,
@@ -408,4 +493,103 @@ test("Terms whose formatter fails can still be read", async ({ page }) => {
   await expect(page.getByText("Who can enter. Guam residents 21 or older")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   expect(await page.locator("main").innerText()).not.toMatch(MARKUP);
+});
+
+const DROP_FILE = /media\.current-e2e\.invalid\/drop-photo\/(\w+)\.webp/;
+
+/** A promotion with the test photo. Returns the photo files asked for, in order. */
+async function promoWithPhoto(page: Page, hero: Parameters<typeof promotionRow>[1]) {
+  await stubApi(page);
+  await page.route("**/api/v1/public/promotions", (route) =>
+    route.fulfill({ json: { promotions: [promotionRow(1, hero)] } }),
+  );
+  const files: string[] = [];
+  await page.route(DROP_FILE, (route) => {
+    const name = DROP_FILE.exec(route.request().url())![1]!;
+    files.push(name);
+    return route.fulfill({
+      contentType: "image/webp",
+      // As PublicMediaStorage writes them. Without it Safari downloads the photo a second time.
+      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+      body: fs.readFileSync(`e2e/fixtures/drop-photo/${name}.webp`),
+    });
+  });
+  return files;
+}
+
+const HERO = dropPhoto("https://media.current-e2e.invalid");
+
+for (const { screen, viewport, scale, file } of [
+  { screen: "a 3x phone", viewport: { width: 390, height: 844 }, scale: 3, file: "medium" },
+  { screen: "a large 3x phone", viewport: { width: 440, height: 956 }, scale: 3, file: "medium" },
+  { screen: "a 2x laptop", viewport: { width: 1440, height: 900 }, scale: 2, file: "large" },
+]) {
+  test.describe(screen, () => {
+    test.use({ viewport, deviceScaleFactor: scale });
+    test(`takes the ${file} Drop photo, once, before the app's code arrives`, async ({ page }) => {
+      const files = await promoWithPhoto(page, { hero: HERO });
+      const app = gate();
+      await page.route(/\/assets\/startApp-.*\.js/, async (route) => {
+        await app.opened;
+        await route.continue();
+      });
+      await page.goto("/promos/synthetic-promo-1", { waitUntil: "commit" });
+      await expect.poll(() => files).toEqual([file]);
+      app.open();
+      const photo = page.getByTestId("promo-sheet").locator("img");
+      await expect(photo).toBeVisible();
+      await expect
+        .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBeGreaterThan(0);
+      await page.waitForLoadState("networkidle");
+      // The promo row behind the sheet shows a small one.
+      expect(files.filter((name) => name !== "thumb")).toEqual([file]);
+    });
+  });
+}
+
+test("a photo with one file still shows, from that file", async ({ page }) => {
+  const files = await promoWithPhoto(page, { hero: { url: HERO.url, alt_text: HERO.alt_text } });
+  await page.goto("/promos/synthetic-promo-1");
+  const photo = page.getByTestId("promo-sheet").locator("img");
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2400);
+  expect(files).toEqual(["large"]);
+});
+
+test.describe("a phone whose photo file is gone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  test("shows the photo from its single address", async ({ page }) => {
+    const files = await promoWithPhoto(page, { hero: HERO });
+    await page.route(/drop-photo\/(thumb|medium)\.webp/, (route) => route.fulfill({ status: 404 }));
+    await page.goto("/promos/synthetic-promo-1");
+    const photo = page.getByTestId("promo-sheet").locator("img");
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    expect(new Set(files)).toEqual(new Set(["large"]));
+  });
+
+  test("stops asking when the single address is gone too", async ({ page }) => {
+    await promoWithPhoto(page, { hero: HERO });
+    const asked: string[] = [];
+    await page.route(DROP_FILE, (route) => {
+      asked.push(DROP_FILE.exec(route.request().url())![1]!);
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto("/promos/synthetic-promo-1");
+    await expect.poll(() => asked).toContain("large");
+    await page.waitForTimeout(1000);
+    // Once for the sheet's photo and once for its row behind it; Chromium merges the two.
+    expect(asked.filter((name) => name === "large").length).toBeLessThanOrEqual(2);
+  });
+});
+
+test("pages that don't show the Drop photo don't ask for it", async ({ page }) => {
+  const files = await promoWithPhoto(page, { hero: HERO });
+  await page.goto("/rewards");
+  await expect(page.getByTestId("ladder")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(files).toEqual([]);
 });

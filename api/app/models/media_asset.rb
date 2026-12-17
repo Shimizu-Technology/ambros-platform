@@ -255,6 +255,25 @@ class MediaAsset < ApplicationRecord
     cdn_base.empty? ? nil : "#{cdn_base.chomp('/')}/#{key}"
   end
 
+  # The stored sizes with their pixel dimensions, smallest first, so a page can let the browser pick
+  # one. Empty for a photo with one file (it predates uploads), which is served from its url alone.
+  # `width` and `height` are the large size's; the others were shrunk from it, never enlarged, so a
+  # small original has sizes of equal width: the one packed at the higher quality is listed.
+  def public_sizes
+    return [] unless ready? && width.to_i.positive? && height.to_i.positive?
+
+    sizes = VARIANT_NAMES.filter_map do |name|
+      url = variant_url(name) if variant_key(name)
+      next if url.nil?
+
+      scale = [ MediaImageProcessor::SIZES.fetch(name).fdiv([ width, height ].max), 1 ].min
+      { name: name, url: url, width: (width * scale).round, height: (height * scale).round }
+    end
+    sizes.group_by { |size| size[:width] }.map do |_width, same|
+      same.max_by { |size| MediaImageProcessor::WEBP_QUALITY.fetch(size[:name]) }.except(:name)
+    end
+  end
+
   # The small size an admin list row shows (the photo picker's thumbnail); nil until finished.
   def list_thumb_url
     ready? ? variant_url("thumb") : nil

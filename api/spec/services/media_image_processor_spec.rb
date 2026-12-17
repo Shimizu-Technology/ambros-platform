@@ -137,6 +137,13 @@ RSpec.describe MediaImageProcessor do
     expect([ result.width, result.height ]).to eq([ 2400, 800 ])
   end
 
+  it "packs the medium size, the one phones show, tighter than the others" do
+    noise = Vips::Image.gaussnoise(1200, 800, sigma: 30, mean: 128).cast(:uchar).pngsave_buffer
+    medium = process(noise, "image/png").variants.to_h { |v| [ v.name, v.bytes.bytesize ] }
+    # Same pixels (the original is 1200 wide), so only the quality differs.
+    expect(medium["medium"]).to be < medium["large"] * 0.85
+  end
+
   it "refuses a decompression bomb from its header, before decoding" do
     bomb = png_bomb
     expect(bomb.bytesize).to be < 1_000

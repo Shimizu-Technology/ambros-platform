@@ -52,7 +52,7 @@ describe("RichText loaded on first use (p3.02)", () => {
       <main>
         <h1>Official rules</h1>
         <Failing
-          markdown={`# Who can enter\n\n${RULES}\n\n- one card\n- one <b>entry</b>\n\n_See_ the [Official Rules](/rules).`}
+          markdown={`# Who can enter\n\n${RULES}\n\n- one card\n- one <b>entry</b>\n\n_See_ the [Official Rules](/rules), _section 2_, (_optional_) and snake_case_words.`}
           className="rules"
         />
       </main>,
@@ -64,7 +64,7 @@ describe("RichText loaded on first use (p3.02)", () => {
     expect(failure.textContent).toContain("We couldn’t load the formatting for this text.");
     const words = screen.getByTestId("rich-text-unavailable").lastElementChild!;
     expect(words.textContent).toBe(
-      "Who can enter\n\nNO PURCHASE NECESSARY. Synthetic rules.\n\nSecond paragraph.\n\n- one card\n- one <b>entry</b>\n\nSee the Official Rules.",
+      "Who can enter\n\nNO PURCHASE NECESSARY. Synthetic rules.\n\nSecond paragraph.\n\n- one card\n- one <b>entry</b>\n\nSee the Official Rules, section 2, (optional) and snake_case_words.",
     );
     // Only the message is announced, not pages of rules.
     expect(failure.contains(words)).toBe(false);

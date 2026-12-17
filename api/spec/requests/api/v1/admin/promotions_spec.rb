@@ -250,6 +250,45 @@ RSpec.describe "Current Guam promotions", type: :request do
       expect(response.parsed_body.dig("promotion", "hero", "url")).to eq(hero.public_url)
     end
 
+    it "sends each stored size of an uploaded hero, and none for a photo with one file" do
+      previous = ENV["MEDIA_CDN_BASE_URL"]
+      ENV["MEDIA_CDN_BASE_URL"] = "https://media.shimizu-technology.com"
+      uploaded = MediaAsset.create!(
+        object_key: "media/2026/spec-large.webp", alt_text: "Synthetic uploaded hero", license_status: "licensed",
+        usage_scope: "current_guam", width: 2400, height: 1601,
+        variants: %w[thumb medium large].index_with { |name| "media/2026/spec-#{name}.webp" }
+      )
+      create_promotion!(brands: [ lager ], slug: "spec-hero-sizes", hero_media: uploaded)
+      create_promotion!(brands: [ lager ], slug: "spec-hero-one-file", hero_media: hero)
+
+      get "/api/v1/public/promotions"
+      heroes = response.parsed_body["promotions"].to_h { |row| [ row["slug"], row["hero"] ] }
+      expect(heroes["spec-hero-sizes"]["url"]).to eq("https://media.shimizu-technology.com/media/2026/spec-large.webp")
+      expect(heroes["spec-hero-sizes"]["sizes"]).to eq([
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-thumb.webp", "width" => 480, "height" => 320 },
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-medium.webp", "width" => 1200, "height" => 801 },
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-large.webp", "width" => 2400, "height" => 1601 }
+      ])
+      expect(heroes["spec-hero-one-file"]).to eq("url" => hero.public_url, "alt_text" => hero.alt_text, "sizes" => [])
+
+      # A small original's sizes are never enlarged, so equal ones are listed once: the large file,
+      # packed at quality 80, not the medium one at 60.
+      uploaded.update!(width: 900, height: 600)
+      get "/api/v1/public/promotions/spec-hero-sizes"
+      expect(response.parsed_body.dig("promotion", "hero", "sizes")).to eq([
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-thumb.webp", "width" => 480, "height" => 320 },
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-large.webp", "width" => 900, "height" => 600 }
+      ])
+    ensure
+      ENV["MEDIA_CDN_BASE_URL"] = previous
+    end
+
+    it "answers JSON to the browser's early request, which accepts anything" do
+      get "/api/v1/public/promotions", headers: { "Accept" => "*/*" }
+      expect(response.media_type).to eq("application/json")
+      expect(response.parsed_body).to have_key("promotions")
+    end
+
     it "uses the approved hero as og:image" do
       create_promotion!(brands: [ lager ], slug: "spec-card-approved", hero_media: hero, og_image_approved: true)
       get "/api/v1/public/promotions/spec-card-approved"

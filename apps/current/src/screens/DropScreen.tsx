@@ -362,7 +362,7 @@ export function DropScreen() {
                   >
                     {p.photo ? (
                       <span className="promo-ph">
-                        <img src={p.photo.url ?? mediaUrl(p.photo.path)} alt="" loading="lazy" />
+                        <Photo media={{ ...p.photo, alt: "" }} drawn="96px" />
                       </span>
                     ) : (
                       <span className="promo-ph promo-ph-blank" aria-hidden="true">
@@ -453,7 +453,7 @@ export function PromoLanding() {
   const sheet = useSheet();
   const navigate = useNavigate();
   const opened = useRef<string | null>(null);
-  const { promotionsStatus } = app.data;
+  const { promotionsStatus, promotionsAskingAgain } = app.data;
   const promotions = app.data.promotions.promotions;
   const lookup = app.clients.promotions.lookupPromotion;
 
@@ -466,7 +466,9 @@ export function PromoLanding() {
   );
 
   useEffect(() => {
-    if (promotionsStatus === "loading" || !slug || opened.current === slug) return;
+    // When the feed is asked again, the lookup goes ahead with what the page has (nothing yet).
+    const waiting = promotionsStatus === "loading" && !promotionsAskingAgain;
+    if (waiting || !slug || opened.current === slug) return;
     opened.current = slug;
     const show = (found: PromotionLookup) => {
       if (opened.current !== slug) return;
@@ -497,7 +499,7 @@ export function PromoLanding() {
       return;
     }
     lookup(slug).then(show, () => show(fromList ?? { status: "missing" }));
-  }, [promotionsStatus, slug, promotions, sheet, navigate, lookup]);
+  }, [promotionsStatus, promotionsAskingAgain, slug, promotions, sheet, navigate, lookup]);
 
   return <DropScreen />;
 }

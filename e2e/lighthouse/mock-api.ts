@@ -1,14 +1,16 @@
+import fs from "node:fs";
 import https from "node:https";
 import { catalogBody } from "../fixtures/current-catalog.ts";
 import { relativeFeed } from "../fixtures/current-events.ts";
-import { promotionRow } from "../fixtures/current-promotions.ts";
+import { dropPhoto, promotionRow } from "../fixtures/current-promotions.ts";
 
 // The synthetic public API both preview builds talk to during the Lighthouse run (p3.02).
 // Lighthouse can't use Playwright's page.route stubs, so this serves the same shapes the e2e
 // specs stub, over HTTPS on 127.0.0.1 (both apps drop media that isn't https, so plain HTTP would
-// measure Ambros without its hero photo), with media as labelled SVGs: photos carry about
-// 120 KB of shapes, merch about 20 KB, like the compressed variants production serves, so the
-// largest image costs what a real one would. Every path it
+// measure Ambros without its hero photo). Current's promotion has no photo unless `dropPhoto` is on
+// (run.ts's report-only runs); it is then real WebP files at the API's sizes. Other media are labelled SVGs: photos carry about 120 KB of
+// shapes, merch about 20 KB, like the compressed variants production serves, so the largest image
+// costs what a real one would. Every path it
 // doesn't know is logged and answered 404, so a route that starts calling a new endpoint shows
 // up in the run log instead of quietly scoring an error state.
 
@@ -217,9 +219,17 @@ function svg(label: string, width: number, height: number, bytes = 0) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#EBE3D6"/>${shapes.join("")}<text x="50%" y="50%" font-family="sans-serif" font-size="${Math.round(height / 6)}" fill="#1C1916" text-anchor="middle" dominant-baseline="middle">${label}</text></svg>`;
 }
 
-function route(origin: string, method: string, url: URL): [number, unknown] | null {
+const DROP_PHOTO_FILE = /^\/media\/drop-photo\/(thumb|medium|large)\.webp$/;
+
+function route(
+  origin: string,
+  method: string,
+  url: URL,
+  withDropPhoto: boolean,
+): [number, unknown] | null {
   const p = url.pathname.replace(/\/+$/, "");
   const now = Date.now();
+  const hero = withDropPhoto ? dropPhoto(`${origin}/media`) : null;
   if (method === "GET") {
     switch (p) {
       case "/api/v1/public/site_settings":
@@ -261,9 +271,9 @@ function route(origin: string, method: string, url: URL): [number, unknown] | nu
       case "/api/v1/public/announcements":
         return [200, { announcements: [] }];
       case "/api/v1/public/promotions":
-        return [200, { promotions: [promotionRow(1, {}, now), promotionRow(2, {}, now)] }];
+        return [200, { promotions: [promotionRow(1, { hero }, now), promotionRow(2, {}, now)] }];
       case `/api/v1/public/promotions/${SYNTHETIC_DROP_SLUG}`:
-        return [200, { promotion: promotionRow(1, {}, now) }];
+        return [200, { promotion: promotionRow(1, { hero }, now) }];
       case "/api/v1/public/current_events":
         return [200, { events: relativeFeed(now) }];
       case "/api/v1/public/rewards_catalog":
@@ -288,6 +298,8 @@ export interface MockApi {
   /** Paths served since the last reset, e.g. to prove a signed-in run reached /rewards/me. */
   hits: string[];
   unknown: string[];
+  /** Gives the running promotion its photo. Off, as in the gated runs, until someone sets it. */
+  dropPhoto: boolean;
   close(): Promise<void>;
 }
 
@@ -296,6 +308,13 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
   const origin = `https://127.0.0.1:${port}`;
   const hits: string[] = [];
   const unknown: string[] = [];
+  const api: MockApi = {
+    origin,
+    hits,
+    unknown,
+    dropPhoto: false,
+    close: () => new Promise((done) => server.close(() => done())),
+  };
   const server = https.createServer(tls, (req, res) => {
     const url = new URL(req.url ?? "/", origin);
     // The app sends credentials to the Rewards refresh routes (the httpOnly cookie), which a "*"
@@ -311,6 +330,15 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
     }
     if (url.pathname.startsWith("/media/")) {
       hits.push(url.pathname);
+      const dropFile = DROP_PHOTO_FILE.exec(url.pathname)?.[1];
+      if (dropFile) {
+        res.writeHead(200, {
+          "Content-Type": "image/webp",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        });
+        res.end(fs.readFileSync(`e2e/fixtures/drop-photo/${dropFile}.webp`));
+        return;
+      }
       const [w, h, label, bytes] = /current-logo/.test(url.pathname)
         ? [350, 149, "Logo", 0]
         : /hero|harmon|photo/.test(url.pathname)
@@ -325,7 +353,7 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
       res.end(svg(label, w, h, bytes));
       return;
     }
-    const answer = route(origin, req.method ?? "GET", url);
+    const answer = route(origin, req.method ?? "GET", url, api.dropPhoto);
     if (!answer) {
       unknown.push(`${req.method} ${url.pathname}`);
       res.writeHead(404, { "Content-Type": "application/json" }).end('{"error":"not_found"}');
@@ -337,13 +365,6 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () =>
-      resolve({
-        origin,
-        hits,
-        unknown,
-        close: () => new Promise((done) => server.close(() => done())),
-      }),
-    );
+    server.listen(port, "127.0.0.1", () => resolve(api));
   });
 }

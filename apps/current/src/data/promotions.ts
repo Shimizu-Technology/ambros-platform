@@ -12,12 +12,15 @@
  * promo rows (UX-02) instead of an error, as with the events feed.
  */
 import { getApiBaseUrl, getMediaBaseUrl } from "../lib/config";
+import { latestPromotion } from "../lib/dropState";
+import { requestPhoto } from "../lib/photo";
 import { PROMOTIONS_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
-import type { DataSource, MediaRef, Promotion, PromotionsPayload } from "./types";
+import type { DataSource, MediaRef, PhotoSize, Promotion, PromotionsPayload } from "./types";
 
 export interface PromotionsClient {
   readonly source: DataSource;
-  getPromotions(): Promise<PromotionsPayload>;
+  /** `askingAgain` is called when the page's first read was inconclusive and the feed is asked again. */
+  getPromotions(askingAgain?: () => void): Promise<PromotionsPayload>;
   /**
    * What a shared `/promos/:slug` link points at when the feed doesn't list it running (slice W4):
    * ended, not started yet, or gone. Without it, the screen reads the feed it already has.
@@ -44,7 +47,8 @@ export interface ApiPromotion {
   starts_at: string;
   ends_at: string;
   timezone: string;
-  hero: { url: string | null; alt_text: string } | null;
+  /** `sizes`: the stored sizes. Missing or empty when the photo has one file only. */
+  hero: { url: string | null; alt_text: string; sizes?: PhotoSize[] } | null;
   official_rules_markdown: string;
   sase_amoe_instructions: string;
   is_raffle_demo: boolean;
@@ -147,13 +151,31 @@ export function mediaOriginUrl(
   }
 }
 
+/** The stored sizes a browser may choose from: on the media origin, with real dimensions. */
+function photoSizes(sizes: unknown, mediaBase: string): PhotoSize[] {
+  if (!Array.isArray(sizes)) return [];
+  return (sizes as Partial<PhotoSize>[]).flatMap((size) => {
+    const url = typeof size?.url === "string" ? mediaOriginUrl(size.url, mediaBase) : null;
+    const { width, height } = size ?? {};
+    return url && Number(width) > 0 && Number(height) > 0
+      ? [{ url, width: Number(width), height: Number(height) }]
+      : [];
+  });
+}
+
 export function promotionFromApi(
   row: ApiPromotion,
   mediaBase: string = getMediaBaseUrl(),
 ): Promotion {
   const heroUrl = mediaOriginUrl(row.hero?.url, mediaBase);
   const photo: MediaRef | undefined = heroUrl
-    ? { path: "", url: heroUrl, alt: row.hero?.alt_text ?? "", framed: true }
+    ? {
+        path: "",
+        url: heroUrl,
+        sizes: photoSizes(row.hero?.sizes, mediaBase),
+        alt: row.hero?.alt_text ?? "",
+        framed: true,
+      }
     : undefined;
   const og = row.og ?? null;
   return {
@@ -194,24 +216,23 @@ function safeHttps(url: string | null | undefined): string | null {
   }
 }
 
-/** Fetches the live promotions, or [] when the feed is slow, down or malformed. */
-export async function fetchLivePromotions(
+/** Fetches the live promotions, or null when the feed is slow, down or malformed. */
+async function requestPromotions(
   baseUrl: string,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
   deadlineMs: number = PROMOTIONS_DEADLINE_MS,
   mediaBase: string = getMediaBaseUrl(),
-): Promise<Promotion[]> {
+): Promise<Promotion[] | null> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
+  const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
+      resolve(null);
       controller.abort();
-      reject(new Error("promotions deadline"));
     }, deadlineMs);
   });
   const load = async () => {
     const response = await fetchImpl(`${baseUrl}${PROMOTIONS_FEED}`, {
-      headers: { Accept: "application/json" },
       credentials: STARTUP_CREDENTIALS,
       signal: controller.signal,
     });
@@ -223,10 +244,47 @@ export async function fetchLivePromotions(
   try {
     return await Promise.race([load(), deadline]);
   } catch {
-    return [];
+    return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The live promotions, or [] when the feed is slow, down or malformed. */
+export async function fetchLivePromotions(
+  ...args: Parameters<typeof requestPromotions>
+): Promise<Promotion[]> {
+  return (await requestPromotions(...args)) ?? [];
+}
+
+/** The page's first read of the feed, until the app takes it. */
+let started: ReturnType<typeof requestPromotions> | null = null;
+
+/**
+ * Reads the promotions, and asks for the photo the page will show, while the rest of the app is
+ * still downloading (main.tsx). The photo's address only ever comes from the API's answer, so a
+ * withdrawn promotion can't show.
+ */
+export function startPromotions(
+  pathname: string,
+  baseUrl: string = getApiBaseUrl(),
+  fetchImpl?: typeof fetch,
+) {
+  if (!baseUrl) return;
+  started = requestPromotions(baseUrl, fetchImpl);
+  const slug = /^\/promos\/([^/]+)\/?$/.exec(pathname)?.[1];
+  if (pathname !== "/" && !slug) return;
+  void started.then((promotions) => {
+    if (!promotions) return;
+    const now = Date.now();
+    // As the page decides: the linked promotion's sheet if it is running, else the Drop behind it.
+    const linked = promotions.find((p) => p.slug === slug);
+    const shown =
+      linked && promotionLookupFrom(linked, now).status === "running"
+        ? linked
+        : latestPromotion(promotions, now);
+    if (shown?.photo) requestPhoto(shown.photo);
+  });
 }
 
 /**
@@ -251,8 +309,18 @@ export function createPromotionsClient(
   }
   return {
     source: "live",
-    async getPromotions() {
-      const promotions = await fetchLivePromotions(baseUrl, fetchImpl);
+    async getPromotions(askingAgain) {
+      const first = started;
+      started = null;
+      const asked = Date.now();
+      let promotions = await first;
+      // A first read that failed or ran out of time is asked again, before the Drop says there's
+      // nothing on, but the app never waits longer than one deadline from when it asked.
+      if (!promotions) {
+        const left = PROMOTIONS_DEADLINE_MS - (Date.now() - asked);
+        if (first && left > 0) askingAgain?.();
+        promotions = left > 0 ? await fetchLivePromotions(baseUrl, fetchImpl, left) : [];
+      }
       return {
         drops: __DEMO_CONTENT__ ? structuredClone(fixtures.drops) : [],
         pastDrops: __DEMO_CONTENT__ ? structuredClone(fixtures.pastDrops) : [],

@@ -19,7 +19,7 @@ function plainWords(markdown: string) {
   return markdown
     .replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1")
     .replace(/^#+ |\*\*/gm, "")
-    .replace(/(^|\s)([_*])([^\s_*][^_*\n]*)\2(?=\s|$)/gm, "$1$3");
+    .replace(/(^|[\s(])([_*])([^\s_*][^_*\n]*)\2(?=[\s.,;:!?)]|$)/gm, "$1$3");
 }
 
 /**

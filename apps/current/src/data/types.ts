@@ -9,6 +9,13 @@
 /** Where a payload came from. `demo` screens carry the quiet demo-data label. */
 export type DataSource = "live" | "demo";
 
+/** One stored size of a photo, in real pixels. */
+export interface PhotoSize {
+  url: string;
+  width: number;
+  height: number;
+}
+
 /** A media path under the Current Guam media prefix, e.g. "merch/bl-trucker.webp". */
 export interface MediaRef {
   path: string;
@@ -17,6 +24,8 @@ export interface MediaRef {
    * off the media origin is dropped before it gets here, so the CSP never blocks a shown image.
    */
   url?: string;
+  /** The same photo at each size the API has stored, so a phone can take a smaller one than `url`. */
+  sizes?: PhotoSize[];
   alt: string;
   /** Lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
   framed?: boolean;

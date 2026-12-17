@@ -3,7 +3,7 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { LOGO_BLACK, LOGO_WHITE, mediaUrl } from "./src/lib/config";
+import { LOGO_BLACK, LOGO_WHITE, mediaUrl, PREVIEW_MEDIA_BASE_URL } from "./src/lib/config";
 import { STARTUP_FEEDS } from "./src/lib/startupFeeds";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
@@ -11,7 +11,6 @@ import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_MEDIA_BUCKET_PATTERN = /ambros-media-preview/i;
-const PREVIEW_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com";
 const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 
 function originOf(value: string | undefined): string | null {
@@ -126,6 +125,30 @@ function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
   };
 }
 
+/** Starts the app's main file (src/startApp.tsx) downloading with the HTML, alongside main.tsx. */
+function appPreloadPlugin(): Plugin {
+  return {
+    name: "current-app-preload",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (_html, ctx) => {
+        const app = Object.values(ctx.bundle ?? {}).find(
+          (file) => file.type === "chunk" && file.name === "startApp",
+        );
+        if (!app) throw new Error("current-app-preload: the build has no startApp file");
+        return [
+          {
+            tag: "link",
+            attrs: { rel: "modulepreload", href: `/${app.fileName}`, crossorigin: "" },
+            injectTo: "head",
+          },
+        ];
+      },
+    },
+  };
+}
+
 // Spec v9 §4.0b: Current Guam has no site-wide age gate. Browsing is open on every route and the
 // 21+ check happens once, on the server, at Rewards Join. No gate plugin, no gate scripts.
 export default defineConfig(({ command, mode }) => {
@@ -222,6 +245,7 @@ export default defineConfig(({ command, mode }) => {
         ],
       }),
       originHintsPlugin(env),
+      appPreloadPlugin(),
       {
         // Absolute URLs for the default "21+ · Enjoy responsibly" OG card.
         name: "current-site-url",

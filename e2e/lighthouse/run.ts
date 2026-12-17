@@ -15,7 +15,7 @@ import {
   selfCheck,
   type Gaps,
 } from "./gaps.ts";
-import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
+import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi, type MockApi } from "./mock-api.ts";
 
 // p3.02 Lighthouse gate: both public apps, preview builds, hermetic (synthetic API and media on
 // 127.0.0.1), mobile and desktop. Every category must score at least 95, except the mobile
@@ -25,6 +25,9 @@ import { SYNTHETIC_DROP_SLUG, siteSettings, startMockApi } from "./mock-api.ts";
 // fail alike, so one lucky or unlucky sample can't decide a gate. Each sample keeps its own
 // report (*-sampleN); the median sample's is also copied to the run's plain report name. Scores are Lighthouse's rounded
 // 0-100 numbers, as its report shows them (94.5 counts as 95).
+//
+// Current's home and promo page also run with a Drop photo, on mobile only, after the gate has its
+// verdict. Those runs are report-only: no score of theirs fails the job (see reportDropPhotos).
 //
 // Neither app has an age gate any more (Ambros spec v8 §4.0, Current Guam spec v9 §4.0b), so there
 // is no gate to show cold. Current Guam's 21+ check lives at Rewards Join, so each Current route
@@ -62,7 +65,13 @@ interface Target {
   app: App;
   route: string;
   state: State;
+  /** The running promotion has its photo: report-only, never gated. */
+  dropPhoto?: boolean;
 }
+
+const selected = (t: Target) =>
+  (!process.env.LH_ONLY || t.app === process.env.LH_ONLY) &&
+  (!process.env.LH_ROUTE || t.route === process.env.LH_ROUTE);
 
 const TARGETS: Target[] = [
   ...["/", "/brands", "/about", "/careers", "/events/synthetic-community-cleanup"].map((route) => ({
@@ -73,10 +82,11 @@ const TARGETS: Target[] = [
   ...["/", "/rewards", `/promos/${SYNTHETIC_DROP_SLUG}`].flatMap((route) =>
     (["cold", "member"] as const).map((state) => ({ app: "current" as const, route, state })),
   ),
-].filter(
-  (t) =>
-    (!process.env.LH_ONLY || t.app === process.env.LH_ONLY) &&
-    (!process.env.LH_ROUTE || t.route === process.env.LH_ROUTE),
+].filter(selected);
+
+const DROP_PHOTO_SAMPLES = 3;
+const DROP_PHOTO_TARGETS = TARGETS.filter((t) => t.app === "current" && t.route !== "/rewards").map(
+  (t) => ({ ...t, dropPhoto: true }),
 );
 
 if (TARGETS.length === 0) {
@@ -185,10 +195,20 @@ async function audit(
   const shifts = (await page
     .evaluate(() => (window as unknown as { __lhShifts?: unknown[] }).__lhShifts ?? [])
     .catch(() => [])) as unknown[];
+  const photoDrawn = await page
+    .evaluate(() =>
+      [...document.images].some((i) => i.currentSrc.includes("/drop-photo/") && i.naturalWidth > 0),
+    )
+    .catch(() => false);
   await page.close();
   if (!runner) throw new Error(`no Lighthouse result for ${url}`);
   if (target.state === "member" && !mockHits.includes("/api/v1/rewards/me")) {
     throw new Error(`${url} (member) never restored the signed-in session`);
+  }
+  if (photoDrawn !== Boolean(target.dropPhoto)) {
+    throw new Error(
+      `${url} (${target.state}) ${photoDrawn ? "showed a Drop photo in a gated run" : "never showed the Drop photo"}`,
+    );
   }
   const { lhr } = runner;
   // A page that throws is a broken fixture or a broken page, never a score to report.
@@ -231,7 +251,7 @@ async function audit(
 }
 
 const reportName = (target: Target, formFactor: FormFactor) =>
-  `${target.app}${target.route.replace(/\//g, "_") || "_"}-${target.state}-${formFactor}`;
+  `${target.app}${target.route.replace(/\//g, "_") || "_"}-${target.state}-${formFactor}${target.dropPhoto ? "-drop-photo" : ""}`;
 
 /** Runs in the page before any app code (see audit). */
 function recordLayoutShifts() {
@@ -364,6 +384,80 @@ function launchBrowser(spki: string) {
 const median = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 
+/** Samples one run and returns its median sample. */
+async function measure(
+  target: Target,
+  formFactor: FormFactor,
+  samples: number,
+  mock: MockApi,
+  spki: string,
+): Promise<Result> {
+  const runs: Result[] = [];
+  for (let i = 0; i < samples; i += 1) {
+    const browser = await launchBrowser(spki);
+    try {
+      runs.push(await audit(browser, target, formFactor, mock.hits, i));
+    } finally {
+      await browser.close();
+    }
+  }
+  // The median sample by performance decides pass and fail, and its scores, failing
+  // audits and report are what the summary shows (copied to the plain report name).
+  const picked = [...runs].sort((a, b) => a.scores.performance - b.scores.performance)[
+    Math.floor(runs.length / 2)
+  ]!;
+  const result: Result = { ...picked, samples: runs.map((r) => r.scores.performance) };
+  for (const ext of ["html", "json"]) {
+    fs.copyFileSync(
+      path.join(OUT_DIR, `${picked.report}.${ext}`),
+      path.join(OUT_DIR, `${reportName(target, formFactor)}.${ext}`),
+    );
+  }
+  const s = result.scores;
+  console.log(
+    `${result.app.padEnd(7)} ${target.route.padEnd(40)} ${target.state.padEnd(6)} ${formFactor.padEnd(7)} perf ${s.performance} (${result.samples!.join("/")}) a11y ${s.accessibility} bp ${s["best-practices"]} seo ${s.seo}${target.dropPhoto ? "  with a Drop photo, not gated" : ""}`,
+  );
+  return result;
+}
+
+/**
+ * The scores while a Drop has a photo: Current's home and promo page on mobile. Report-only,
+ * so nothing here changes the job's result; a run that breaks or never shows the photo is an error
+ * annotation and says so in the table.
+ */
+async function reportDropPhotos(mock: MockApi, spki: string) {
+  if (!DROP_PHOTO_TARGETS.length) return;
+  console.log("\nWith a Drop photo, not gated:");
+  mock.dropPhoto = true;
+  const rows: string[] = [];
+  for (const target of DROP_PHOTO_TARGETS) {
+    const start = `| \`${target.route}\` | ${target.state} |`;
+    try {
+      const r = await measure(target, "mobile", DROP_PHOTO_SAMPLES, mock, spki);
+      rows.push(`${start} ${r.scores.performance} | ${r.samples!.join(", ")} |`);
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+      console.log(`::error title=Drop photo run broke (not gated)::${message}`);
+      rows.push(`${start} **NOT MEASURED** | ${message} |`);
+    }
+  }
+  const table = [
+    "## With a Drop photo, not gated",
+    "",
+    `Mobile performance, median of ${DROP_PHOTO_SAMPLES} samples. The target is ${MIN_SCORE}, but these scores never fail the job.`,
+    "",
+    "| Route | Visitor | Perf (median) | Samples |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+    "",
+  ].join("\n");
+  console.log(`\n${table}`);
+  fs.appendFileSync(path.join(OUT_DIR, "summary.md"), `\n${table}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${table}`);
+  }
+}
+
 async function main() {
   const selfErrors = selfCheck();
   if (selfErrors.length) throw new Error(selfErrors.join("\n"));
@@ -377,32 +471,7 @@ async function main() {
     const results: Result[] = [];
     for (const target of TARGETS) {
       for (const formFactor of ["mobile", "desktop"] as const) {
-        const runs: Result[] = [];
-        for (let i = 0; i < SAMPLES; i += 1) {
-          const browser = await launchBrowser(tls.spki);
-          try {
-            runs.push(await audit(browser, target, formFactor, mock.hits, i));
-          } finally {
-            await browser.close();
-          }
-        }
-        // The median sample by performance decides pass and fail, and its scores, failing
-        // audits and report are what the summary shows (copied to the plain report name).
-        const picked = [...runs].sort((a, b) => a.scores.performance - b.scores.performance)[
-          Math.floor(runs.length / 2)
-        ]!;
-        const result: Result = { ...picked, samples: runs.map((r) => r.scores.performance) };
-        for (const ext of ["html", "json"]) {
-          fs.copyFileSync(
-            path.join(OUT_DIR, `${picked.report}.${ext}`),
-            path.join(OUT_DIR, `${reportName(target, formFactor)}.${ext}`),
-          );
-        }
-        results.push(result);
-        const s = result.scores;
-        console.log(
-          `${result.app.padEnd(7)} ${target.route.padEnd(40)} ${target.state.padEnd(6)} ${formFactor.padEnd(7)} perf ${s.performance} (${result.samples!.join("/")}) a11y ${s.accessibility} bp ${s["best-practices"]} seo ${s.seo}`,
-        );
+        results.push(await measure(target, formFactor, SAMPLES, mock, tls.spki));
       }
     }
 
@@ -455,6 +524,7 @@ async function main() {
       console.error(`\nLighthouse gate failed:\n- ${problems.join("\n- ")}`);
       process.exitCode = 1;
     }
+    await reportDropPhotos(mock, tls.spki);
   } finally {
     stopChildren();
     await mock.close();

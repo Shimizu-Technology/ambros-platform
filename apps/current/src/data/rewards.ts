@@ -317,7 +317,6 @@ export async function fetchLiveCatalog(
   });
   const load = async () => {
     const response = await fetchImpl(`${baseUrl}${CATALOG_FEED}`, {
-      headers: { Accept: "application/json" },
       credentials: STARTUP_CREDENTIALS,
       signal: controller.signal,
       cache: cacheMode,

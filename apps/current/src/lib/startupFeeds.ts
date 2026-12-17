@@ -3,7 +3,8 @@
  * so the answers are on their way while the app's code downloads, and the clients take those answers
  * instead of asking again. Only the addresses are in the HTML: what they say always comes from the
  * API. The browser matches the two only when the fetch uses `STARTUP_CREDENTIALS`, the mode of a
- * `crossorigin` preload. The API is another origin, so no cookie is sent, as with "omit".
+ * `crossorigin` preload, and sets no `Accept`: the API's answers vary on it, and Safari compares it.
+ * They're JSON either way. The API is another origin, so no cookie is sent, as with "omit".
  */
 export const PROMOTIONS_FEED = "/api/v1/public/promotions";
 export const CATALOG_FEED = "/api/v1/public/rewards_catalog";

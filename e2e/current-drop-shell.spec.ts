@@ -181,6 +181,7 @@ test.describe("shell at phone and desktop widths", () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/rewards/shop/new");
     const row = page.getByTestId("shop-chips");
+    await expect(row.locator(".chip").first()).toBeVisible();
     const tops = await row
       .locator(".chip")
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));

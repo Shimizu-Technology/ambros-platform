@@ -137,7 +137,6 @@ export function createLiveEventsClient(
       });
       const load = async () => {
         const response = await fetchImpl(`${baseUrl}${EVENTS_FEED}`, {
-          headers: { Accept: "application/json" },
           credentials: STARTUP_CREDENTIALS,
           signal: controller.signal,
         });

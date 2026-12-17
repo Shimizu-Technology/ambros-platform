@@ -243,6 +243,25 @@ describe("promotion review fixes", () => {
     expect(screen.queryByTestId("promo-not-running")).toBeNull();
   });
 
+  it("asks the API about a shared link while the feed is asked again, not after", async () => {
+    const lookupPromotion = vi.fn(async () => ({ status: "missing" as const }));
+    const waitingClients = clients([], () => new Promise(() => {}));
+    waitingClients.promotions = { ...waitingClients.promotions, lookupPromotion };
+    renderAt("/promos/synthetic-summer", waitingClients);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The first read is still out: as on main, the link waits for it.
+    expect(lookupPromotion).not.toHaveBeenCalled();
+    cleanup();
+
+    const askingAgain = clients([], (again) => {
+      again?.();
+      return new Promise(() => {});
+    });
+    askingAgain.promotions = { ...askingAgain.promotions, lookupPromotion };
+    renderAt("/promos/synthetic-summer", askingAgain);
+    await waitFor(() => expect(lookupPromotion).toHaveBeenCalledWith("synthetic-summer"));
+  });
+
   it("asks the API about a link the feed doesn't list, and says when it ended", async () => {
     const appClients = clients([]);
     const lookupPromotion = vi.fn(async () => ({
