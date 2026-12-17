@@ -44,7 +44,10 @@ RSpec.describe "Admin members lookup", type: :request do
       expect(response.headers["Cache-Control"]).to include("no-store")
       expect(response.parsed_body.keys).to eq([ "member" ])
       expect(response.parsed_body["member"].keys).to eq([ "id" ])
-      expect(response.body).not_to include(demo_phone(71)[-4..])
+      # Read what the token holds: its random-looking signature can contain any four digits.
+      held = Base64.urlsafe_decode64(response.parsed_body.dig("member", "id").split("--").first)
+      expect(held).to include("_rails")
+      expect(held).not_to include(demo_phone(71)[-4..])
     end
 
     it "finds a member by member code, in any case and with stray spaces" do
@@ -286,7 +289,8 @@ RSpec.describe "Admin members lookup", type: :request do
       expect(body["member"]["joined_at"]).to be_present
       expect(response.body).not_to include(member.public_reference)
       expect(response.body).not_to include(demo_phone(71))
-      expect(response.body).not_to include(demo_phone(71)[-4..])
+      # Without the token, whose random-looking signature can contain any four digits.
+      expect(response.body.gsub(token, "")).not_to include(demo_phone(71)[-4..])
       expect(response.body).not_to include(member.id.to_s.then { |id| "\"consumer_account_id\":#{id}" })
 
       kinds = body["ledger"].map { |row| [ row["kind"], row["points"] ] }
