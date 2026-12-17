@@ -10,6 +10,13 @@ import {
   type ApiPromotion,
 } from "./promotions";
 import type { PromotionsPayload } from "./types";
+import { getMediaBaseUrl } from "../lib/config";
+import { requestPhoto } from "../lib/photo";
+
+vi.mock("../lib/photo", async (original) => ({
+  ...(await original<typeof import("../lib/photo")>()),
+  requestPhoto: vi.fn(),
+}));
 
 const MEDIA = "https://media.current-e2e.invalid";
 
@@ -262,6 +269,57 @@ describe("the first read, started before the app", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("never keeps the app waiting more than one deadline from when it asks", async () => {
+    vi.useFakeTimers();
+    try {
+      const hang = () => vi.fn(() => new Promise<Response>(() => {}));
+      startPromotions("/", API, hang());
+      await vi.advanceTimersByTimeAsync(PROMOTIONS_DEADLINE_MS - 2000);
+      const later = hang();
+      const askingAgain = vi.fn();
+      let settled: PromotionsPayload | undefined;
+      void createPromotionsClient(fixtures, API, later)
+        .getPromotions(askingAgain)
+        .then((payload) => (settled = payload));
+      await vi.advanceTimersByTimeAsync(2000);
+      // The first read ran out after 2 s of the app's wait; the second gets the other 6.
+      expect(askingAgain).toHaveBeenCalledTimes(1);
+      expect(later).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(PROMOTIONS_DEADLINE_MS - 2000 - 1);
+      expect(settled).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled?.promotions).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for the photo of a linked promotion only while it runs", async () => {
+    const DAY = 24 * 3600 * 1000;
+    const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+    const media = getMediaBaseUrl();
+    const photo = (name: string) => ({ url: `${media}/current/${name}.jpg`, alt_text: name });
+    const running = apiPromotion({ hero: photo("running"), starts_at: at(-DAY), ends_at: at(DAY) });
+    const scheduled = apiPromotion({
+      id: 42,
+      slug: "synthetic-later",
+      hero: photo("scheduled"),
+      starts_at: at(DAY),
+      ends_at: at(2 * DAY),
+    });
+    const asked = async (pathname: string) => {
+      vi.mocked(requestPhoto).mockClear();
+      startPromotions(pathname, API, ok({ promotions: [running, scheduled] }));
+      await createPromotionsClient(fixtures, API, ok({ promotions: [] })).getPromotions();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return vi.mocked(requestPhoto).mock.calls.map(([media]) => media.url);
+    };
+    expect(await asked("/promos/synthetic-flyaway")).toEqual([`${media}/current/running.jpg`]);
+    // A promotion that hasn't started shows a notice over the Drop, so the Drop's photo is asked for.
+    expect(await asked("/promos/synthetic-later")).toEqual([`${media}/current/running.jpg`]);
+    expect(await asked("/promos/synthetic-later/more")).toEqual([]);
   });
 
   it("is taken as it is when nothing is on", async () => {

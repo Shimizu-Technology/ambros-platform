@@ -19,7 +19,8 @@ import type { DataSource, MediaRef, PhotoSize, Promotion, PromotionsPayload } fr
 
 export interface PromotionsClient {
   readonly source: DataSource;
-  getPromotions(): Promise<PromotionsPayload>;
+  /** `askingAgain` is called when the page's first read was inconclusive and the feed is asked again. */
+  getPromotions(askingAgain?: () => void): Promise<PromotionsPayload>;
   /**
    * What a shared `/promos/:slug` link points at when the feed doesn't list it running (slice W4):
    * ended, not started yet, or gone. Without it, the screen reads the feed it already has.
@@ -271,12 +272,17 @@ export function startPromotions(
 ) {
   if (!baseUrl) return;
   started = requestPromotions(baseUrl, fetchImpl);
-  const slug = /^\/promos\/([^/]+)/.exec(pathname)?.[1];
+  const slug = /^\/promos\/([^/]+)\/?$/.exec(pathname)?.[1];
   if (pathname !== "/" && !slug) return;
   void started.then((promotions) => {
     if (!promotions) return;
+    const now = Date.now();
+    // As the page decides: the linked promotion's sheet if it is running, else the Drop behind it.
+    const linked = promotions.find((p) => p.slug === slug);
     const shown =
-      promotions.find((p) => p.slug === slug) ?? latestPromotion(promotions, Date.now());
+      linked && promotionLookupFrom(linked, now).status === "running"
+        ? linked
+        : latestPromotion(promotions, now);
     if (shown?.photo) requestPhoto(shown.photo);
   });
 }
@@ -303,11 +309,18 @@ export function createPromotionsClient(
   }
   return {
     source: "live",
-    async getPromotions() {
+    async getPromotions(askingAgain) {
       const first = started;
       started = null;
-      // A first read that failed or timed out is asked again here, before the Drop says there's nothing on.
-      const promotions = (await first) ?? (await fetchLivePromotions(baseUrl, fetchImpl));
+      const asked = Date.now();
+      let promotions = await first;
+      // A first read that failed or ran out of time is asked again, before the Drop says there's
+      // nothing on, but the app never waits longer than one deadline from when it asked.
+      if (!promotions) {
+        const left = PROMOTIONS_DEADLINE_MS - (Date.now() - asked);
+        if (first && left > 0) askingAgain?.();
+        promotions = left > 0 ? await fetchLivePromotions(baseUrl, fetchImpl, left) : [];
+      }
       return {
         drops: __DEMO_CONTENT__ ? structuredClone(fixtures.drops) : [],
         pastDrops: __DEMO_CONTENT__ ? structuredClone(fixtures.pastDrops) : [],

@@ -271,10 +271,14 @@ RSpec.describe "Current Guam promotions", type: :request do
       ])
       expect(heroes["spec-hero-one-file"]).to eq("url" => hero.public_url, "alt_text" => hero.alt_text, "sizes" => [])
 
-      # A small original's sizes are never enlarged, so equal ones are listed once.
+      # A small original's sizes are never enlarged, so equal ones are listed once: the large file,
+      # packed at quality 80, not the medium one at 60.
       uploaded.update!(width: 900, height: 600)
       get "/api/v1/public/promotions/spec-hero-sizes"
-      expect(response.parsed_body.dig("promotion", "hero", "sizes").map { |size| size["width"] }).to eq([ 480, 900 ])
+      expect(response.parsed_body.dig("promotion", "hero", "sizes")).to eq([
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-thumb.webp", "width" => 480, "height" => 320 },
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-large.webp", "width" => 900, "height" => 600 }
+      ])
     ensure
       ENV["MEDIA_CDN_BASE_URL"] = previous
     end

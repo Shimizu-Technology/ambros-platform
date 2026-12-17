@@ -257,7 +257,8 @@ class MediaAsset < ApplicationRecord
 
   # The stored sizes with their pixel dimensions, smallest first, so a page can let the browser pick
   # one. Empty for a photo with one file (it predates uploads), which is served from its url alone.
-  # `width` and `height` are the large size's; the others were shrunk from it, never enlarged.
+  # `width` and `height` are the large size's; the others were shrunk from it, never enlarged, so a
+  # small original has sizes of equal width: the one packed at the higher quality is listed.
   def public_sizes
     return [] unless ready? && width.to_i.positive? && height.to_i.positive?
 
@@ -266,9 +267,11 @@ class MediaAsset < ApplicationRecord
       next if url.nil?
 
       scale = [ MediaImageProcessor::SIZES.fetch(name).fdiv([ width, height ].max), 1 ].min
-      { url: url, width: (width * scale).round, height: (height * scale).round }
+      { name: name, url: url, width: (width * scale).round, height: (height * scale).round }
     end
-    sizes.uniq { |size| size[:width] }
+    sizes.group_by { |size| size[:width] }.map do |_width, same|
+      same.max_by { |size| MediaImageProcessor::WEBP_QUALITY.fetch(size[:name]) }.except(:name)
+    end
   end
 
   # The small size an admin list row shows (the photo picker's thumbnail); nil until finished.

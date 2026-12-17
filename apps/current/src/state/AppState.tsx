@@ -94,6 +94,11 @@ export interface AppData {
    * a stalled or failed promotions feed never holds up Drop, Rewards, Shop or Events.
    */
   promotionsStatus: "loading" | "ready" | "error";
+  /**
+   * The page's first read of the feed was inconclusive and the app is asking again. A shared promo
+   * link's own lookup doesn't wait for that.
+   */
+  promotionsAskingAgain: boolean;
   promotions: PromotionsPayload;
   catalog: Catalog;
   stores: PickupStore[];
@@ -104,6 +109,7 @@ const EMPTY: AppData = {
   eventsStatus: "loading",
   events: [],
   promotionsStatus: "loading",
+  promotionsAskingAgain: false,
   promotions: { drops: [], promotions: [], pastDrops: [] },
   catalog: { items: [], ladderIds: [], raffleIds: [], categories: [] },
   stores: [],
@@ -341,13 +347,23 @@ export function AppStateProvider({
 
   useEffect(() => {
     let cancelled = false;
-    setData((prev) => ({ ...prev, promotionsStatus: "loading" }));
-    clients.promotions.getPromotions().then(
+    setData((prev) => ({ ...prev, promotionsStatus: "loading", promotionsAskingAgain: false }));
+    const askingAgain = () => {
+      if (!cancelled) setData((prev) => ({ ...prev, promotionsAskingAgain: true }));
+    };
+    clients.promotions.getPromotions(askingAgain).then(
       (promotions) => {
-        if (!cancelled) setData((prev) => ({ ...prev, promotionsStatus: "ready", promotions }));
+        if (!cancelled)
+          setData((prev) => ({
+            ...prev,
+            promotionsStatus: "ready",
+            promotionsAskingAgain: false,
+            promotions,
+          }));
       },
       () => {
-        if (!cancelled) setData((prev) => ({ ...prev, promotionsStatus: "error" }));
+        if (!cancelled)
+          setData((prev) => ({ ...prev, promotionsStatus: "error", promotionsAskingAgain: false }));
       },
     );
     return () => {
