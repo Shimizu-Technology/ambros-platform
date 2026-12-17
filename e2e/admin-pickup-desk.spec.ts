@@ -144,7 +144,10 @@ test.describe("Rewards pickup desk at 390px", () => {
     await pickStoreA(page);
     await search(page, "cg cap456");
     const card = page.getByTestId("pickup-card");
-    await expect(card).toContainText(/Already collected at \d{1,2}:\d{2} [AP]M by Ana Example\./);
+    // The harness collected it 20 minutes ago, so just after midnight on Guam that's "on Dec 17 at".
+    await expect(card).toContainText(
+      /Already collected (on [A-Z][a-z]{2} \d{1,2} )?at \d{1,2}:\d{2} [AP]M by Ana Example\./,
+    );
     await expect(card.getByRole("button", { name: "Mark collected" })).toHaveCount(0);
   });
 
