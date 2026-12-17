@@ -104,8 +104,11 @@ export function JoinFlow({
   const firstStep = sessionEnded ? "signin" : startAt;
   const [step, setStep] = useState<Step>(firstStep);
   // Joined from Notify me (slice N3): the save after sign-in, so "We'll tell you" shows only once
-  // it's really saved. A failure keeps the member signed in and offers another try.
-  const [notifySave, setNotifySave] = useState<"saving" | "saved" | "failed" | null>(null);
+  // it's really saved. A failure keeps the member signed in and offers another try; "ended" means
+  // the session ended before it was saved, so they sign in again (which saves it).
+  const [notifySave, setNotifySave] = useState<"saving" | "saved" | "failed" | "ended" | null>(
+    null,
+  );
   const [method, setMethod] = useState<Method>("phone");
   const [phone, setPhone] = useState("");
   const [dob, setDob] = useState<[string, string, string]>(["", "", ""]);
@@ -274,8 +277,9 @@ export function JoinFlow({
   function saveNotify(key: string) {
     setNotifySave("saving");
     requestNotify(key, true).then(
-      () => setNotifySave("saved"),
-      () => setNotifySave("failed"),
+      (result) => setNotifySave(result === "saved" ? "saved" : "ended"),
+      (err: unknown) =>
+        setNotifySave(err instanceof RewardsApiError && err.status === 401 ? "ended" : "failed"),
     );
   }
 
@@ -300,6 +304,30 @@ export function JoinFlow({
         <div className="pfoot">
           <button type="button" className="btn btn-primary btn-block" onClick={sheet.close}>
             Back to browsing
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "done" && notifySave === "ended") {
+    return (
+      <div data-testid="join-notify-ended">
+        <div className="done">
+          <h2>Sign in again.</h2>
+          <p role="status">Your session ended before we could save your Notify me.</p>
+        </div>
+        <div className="pfoot">
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={() => {
+              setNotifySave(null);
+              setStep("signin");
+            }}
+            data-autofocus
+          >
+            Sign in
           </button>
         </div>
       </div>
@@ -603,24 +631,24 @@ export function JoinFlow({
           Already a member? Sign in
         </button>
       </div>
+      {/* legal-compliance §6.4, the join agreement line. */}
+      <p className="pagree" data-testid="join-agreement">
+        By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
+        <Link className="linkbtn" to="/terms" onClick={sheet.close}>
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
+          Privacy Policy
+        </Link>
+        {byEmail
+          ? ", and ask us to email a one-time sign-in code to this address."
+          : ", and ask us to text a one-time sign-in code to this number."}
+      </p>
       <div className="pfoot">
         <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
           {busy ? "Sending…" : sendLabel}
         </button>
-        {/* legal-compliance §6.4, the join agreement line. */}
-        <p className="hint" data-testid="join-agreement">
-          By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
-          <Link className="linkbtn" to="/terms" onClick={sheet.close}>
-            Terms
-          </Link>{" "}
-          and{" "}
-          <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
-            Privacy Policy
-          </Link>
-          {byEmail
-            ? ", and ask us to email a one-time sign-in code to this address."
-            : ", and ask us to text a one-time sign-in code to this number."}
-        </p>
       </div>
     </form>
   );

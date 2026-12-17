@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import type { PromotionLookup } from "../data/promotions";
-import type { Promotion } from "../data/types";
+import type { ClaimResult, Promotion } from "../data/types";
+import { setPendingScanCode } from "../lib/scanCode";
+import { AppStateProvider, useAppState } from "../state/AppState";
 import {
   RewardsApiError,
   tokenStore,
@@ -474,6 +476,109 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
       ),
     );
     expect(api.verify).toHaveBeenCalledTimes(1);
+  });
+
+  // The save fails because the session is over: its own 401, or an answer that lands after a held
+  // code's claim already ended the session (the request is dropped, not saved).
+  for (const how of ["a 401", "a held code's claim"] as const) {
+    it(`never says saved when ${how} ended the session; signing in again saves it`, async () => {
+      let over = true;
+      let failSave: (error: unknown) => void = () => {};
+      const api = memberApi({
+        requestCode: vi.fn(async () => ({
+          status: "otp_sent" as const,
+          message: "",
+          preview_mode: true,
+          expires_in_seconds: 600,
+        })),
+        verify: vi.fn(async () => MEMBER),
+        setNotifyInterest: vi.fn(() =>
+          over ? new Promise<void>((_resolve, reject) => (failSave = reject)) : Promise.resolve(),
+        ),
+      });
+      let endClaim: (result: ClaimResult) => void = () => {};
+      const source = clients([upcoming()]);
+      source.scan.claim = vi.fn(() => new Promise<ClaimResult>((resolve) => (endClaim = resolve)));
+      render(
+        <MemoryRouter initialEntries={["/promos/synthetic-upcoming"]}>
+          <App clients={source} rewardsApi={api} />
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByTestId("promo-notify"));
+      fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
+      const signIn = async () => {
+        const signin = await screen.findByTestId("join-signin");
+        fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+          target: { value: "6710000000" },
+        });
+        fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+        fireEvent.change(await screen.findByLabelText("6-digit code"), {
+          target: { value: "123456" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      };
+      if (how !== "a 401") setPendingScanCode("7K2M9QXR4HTW3N8DPZ6V1BC5JE0A");
+      await signIn();
+      await waitFor(() => expect(api.setNotifyInterest).toHaveBeenCalledTimes(1));
+      if (how !== "a 401") {
+        endClaim({ ok: false, reason: "signed_out" });
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull());
+      }
+      failSave(new RewardsApiError("invalid_consumer_token", 401));
+
+      const ended = await screen.findByTestId("join-notify-ended");
+      expect(ended.textContent).toContain("Your session ended before we could save");
+      expect(screen.queryByTestId("join-done")).toBeNull();
+
+      over = false;
+      setPendingScanCode(null);
+      fireEvent.click(within(ended).getByRole("button", { name: "Sign in" }));
+      await signIn();
+      await waitFor(() =>
+        expect(screen.getByTestId("join-done-note").textContent).toContain(
+          "We’ll tell you when Synthetic Upcoming starts",
+        ),
+      );
+      expect(api.setNotifyInterest).toHaveBeenCalledTimes(2);
+    });
+  }
+
+  it("tells its caller saved from dropped", async () => {
+    let finishOn: () => void = () => {};
+    const api = memberApi({
+      setNotifyInterest: vi.fn((_target, on: boolean) =>
+        on ? new Promise<void>((resolve) => (finishOn = resolve)) : Promise.resolve(),
+      ),
+    });
+    let app!: ReturnType<typeof useAppState>;
+    function Probe() {
+      app = useAppState();
+      return null;
+    }
+    render(
+      <AppStateProvider
+        clients={clients([upcoming()])}
+        rewardsApi={api}
+        initialSession={{ status: "member", kind: "live", account: MEMBER }}
+      >
+        <Probe />
+      </AppStateProvider>,
+    );
+    let first!: Promise<string>;
+    let queued!: Promise<string>;
+    await act(async () => {
+      first = app.requestNotify("promotion:42", true);
+      queued = app.requestNotify("promotion:42", false);
+    });
+    await act(async () => app.endSession());
+    finishOn();
+    // The first did reach the server; the one behind it never left.
+    await expect(first).resolves.toBe("saved");
+    await expect(queued).resolves.toBe("dropped");
+    expect(api.setNotifyInterest).toHaveBeenCalledTimes(1);
+    // Nobody is signed in now: there's nothing to save it to, and nothing shows as saved.
+    await act(async () => expect(await app.requestNotify("promotion:42", true)).toBe("dropped"));
+    expect(app.notified.has("promotion:42")).toBe(false);
   });
 
   it("shows what the server already has as saved", async () => {

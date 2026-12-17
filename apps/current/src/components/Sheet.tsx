@@ -41,13 +41,22 @@ const FOCUSABLE =
 /** Less covered height than this is a browser bar, not a keypad. */
 const KEYPAD_MIN_PX = 120;
 
-/** Scrolls the sheet so the focused field isn't above its top or behind its sticky footer. */
+/** Inputs a tap toggles or presses: scrolling on their focus would move them under the finger. */
+const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "file"]);
+
+/** Scrolls the sheet so the field being typed in isn't above its top or behind its sticky footer. */
 function showFocusedField(body: HTMLElement | null) {
   const field = document.activeElement;
-  if (!body || !(field instanceof HTMLInputElement) || !body.contains(field)) return;
-  const top = body.getBoundingClientRect().top;
-  const bottom =
-    body.getBoundingClientRect().bottom - (body.querySelector(".pfoot")?.clientHeight ?? 0);
+  const typed =
+    (field instanceof HTMLInputElement && !NOT_TYPED.has(field.type)) ||
+    field instanceof HTMLTextAreaElement ||
+    field instanceof HTMLSelectElement;
+  if (!body || !typed || !body.contains(field) || field.closest(".pfoot")) return;
+  const { top, bottom: end } = body.getBoundingClientRect();
+  let bottom = end;
+  for (const el of body.querySelectorAll<HTMLElement>(".pfoot, .pagree")) {
+    if (getComputedStyle(el).position === "sticky") bottom -= el.offsetHeight;
+  }
   const box = field.getBoundingClientRect();
   const gap = 8;
   if (box.bottom + gap > bottom) body.scrollTop += box.bottom + gap - bottom;
@@ -145,6 +154,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     const clear = () => {
       panel.style.removeProperty("--keypad");
       panel.style.removeProperty("--visible-h");
+      delete panel.dataset.keypad;
     };
     const fit = () => {
       // The scrim fills the page, so its bottom edge is where the sheet rests.
@@ -155,6 +165,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       else {
         panel.style.setProperty("--keypad", `${Math.max(0, covered)}px`);
         panel.style.setProperty("--visible-h", `${viewport.height}px`);
+        panel.dataset.keypad = "";
       }
     };
     const onResize = () => {
@@ -168,6 +179,23 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       viewport.removeEventListener("resize", onResize);
       viewport.removeEventListener("scroll", fit);
       clear();
+    };
+  }, [isOpen]);
+
+  // Moving between fields with the keypad already up resizes nothing, so check then too. A frame
+  // later, after any scrolling the browser does itself; a field already in view stays put.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!isOpen || !panel) return;
+    let frame = 0;
+    const onFocusIn = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => showFocusedField(bodyRef.current));
+    };
+    panel.addEventListener("focusin", onFocusIn);
+    return () => {
+      cancelAnimationFrame(frame);
+      panel.removeEventListener("focusin", onFocusIn);
     };
   }, [isOpen]);
 

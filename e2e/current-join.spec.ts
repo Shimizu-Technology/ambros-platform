@@ -197,6 +197,7 @@ test.describe("Join to signed in", () => {
       const kept = await page.evaluate(
         () =>
           location.href +
+          document.cookie +
           JSON.stringify({ ...localStorage }) +
           JSON.stringify({ ...sessionStorage }),
       );
@@ -385,75 +386,150 @@ test.describe("Join on an iPhone SE", () => {
   // over a full-height page (Safari on iPhone).
   const KEYPAD = 260; // digits plus the AutoFill bar
 
-  /** The whole field and the whole button are inside the part of the page still showing. */
-  async function expectReachable(page: Page, visibleHeight: number) {
-    const field = page.getByLabel("6-digit code");
-    const button = page.getByRole("button", { name: "Verify" });
+  /**
+   * The whole focused field and the whole button are inside the part of the page still showing,
+   * and the field is below the sheet's top edge and clear of the pinned footer.
+   */
+  async function expectReachable(page: Page, field: Locator, visibleHeight: number) {
+    const footer = page.locator(".pfoot");
+    const button = footer.getByRole("button");
     await expect(field).toBeFocused();
     await expect(async () => {
+      const body = (await page.locator(".pbody").boundingBox())!;
       const f = (await field.boundingBox())!;
+      const foot = (await footer.boundingBox())!;
       const b = (await button.boundingBox())!;
-      expect(b.y).toBeGreaterThanOrEqual(0);
+      expect(b.y).toBeGreaterThanOrEqual(foot.y);
       expect(b.y + b.height).toBeLessThanOrEqual(visibleHeight);
-      expect(f.y).toBeGreaterThanOrEqual(0);
-      expect(f.y + f.height).toBeLessThanOrEqual(b.y);
+      expect(f.y).toBeGreaterThanOrEqual(body.y);
+      expect(f.y + f.height).toBeLessThanOrEqual(foot.y);
     }).toPass({ timeout: 5_000 });
+  }
+
+  /** A stand-in visualViewport the test can shrink while the page keeps its full height. */
+  async function stubVisualViewport(page: Page) {
+    await page.addInitScript(() => {
+      const viewport = Object.assign(new EventTarget(), {
+        covered: 0,
+        offsetTop: 0,
+        offsetLeft: 0,
+        scale: 1,
+      });
+      Object.defineProperty(viewport, "height", {
+        get: () => window.innerHeight - viewport.covered,
+      });
+      Object.defineProperty(viewport, "width", { get: () => window.innerWidth });
+      Object.defineProperty(window, "visualViewport", { value: viewport });
+    });
   }
 
   for (const [width, height] of [
     [375, 667],
     [320, 568],
   ] as const) {
-    test(`Verify stays reachable when the keypad shortens the page at ${width}px`, async ({
-      page,
-    }) => {
-      await stubJoinApi(page);
-      await page.setViewportSize({ width, height });
-      await toCodeStep(page);
-      await sheetSettled(page);
-      await page.setViewportSize({ width, height: height - KEYPAD });
-      await expectReachable(page, height - KEYPAD);
-      await page.getByLabel("6-digit code").fill(CODE);
-      await page.getByRole("button", { name: "Verify" }).click();
-      await expect(page.getByTestId("join-done")).toBeVisible();
-    });
-
-    test(`Verify stays reachable when the keypad covers the page at ${width}px`, async ({
-      page,
-    }) => {
-      await stubJoinApi(page);
-      // A stand-in visualViewport the test can shrink while the page keeps its full height.
-      await page.addInitScript(() => {
-        const viewport = Object.assign(new EventTarget(), {
-          covered: 0,
-          offsetTop: 0,
-          offsetLeft: 0,
-          scale: 1,
-        });
-        Object.defineProperty(viewport, "height", {
-          get: () => window.innerHeight - viewport.covered,
-        });
-        Object.defineProperty(viewport, "width", { get: () => window.innerWidth });
-        Object.defineProperty(window, "visualViewport", { value: viewport });
-      });
-      const cover = (px: number) =>
-        page.evaluate((covered) => {
+    for (const keypad of ["shortens", "covers"] as const) {
+      const setKeypad = async (page: Page, up: boolean) => {
+        const px = up ? KEYPAD : 0;
+        if (keypad === "shortens") {
+          await page.setViewportSize({ width, height: height - px });
+          return;
+        }
+        await page.evaluate((covered) => {
           const viewport = window.visualViewport as unknown as EventTarget & { covered: number };
           viewport.covered = covered;
           viewport.dispatchEvent(new Event("resize"));
         }, px);
-      await page.setViewportSize({ width, height });
-      await toCodeStep(page);
-      await sheetSettled(page);
-      const button = page.getByRole("button", { name: "Verify" });
-      const resting = (await button.boundingBox())!;
-      await cover(KEYPAD);
-      await expectReachable(page, height - KEYPAD);
-      await page.getByLabel("6-digit code").fill(CODE);
-      await expect(button).toBeEnabled();
-      // Keypad away: the sheet is back at the bottom of the page.
-      await cover(0);
-      await expect.poll(async () => (await button.boundingBox())!.y).toBe(resting.y);
-    });
+      };
+      const start = async (page: Page) => {
+        await stubJoinApi(page);
+        if (keypad === "covers") await stubVisualViewport(page);
+        await page.setViewportSize({ width, height });
+      };
+      const visible = height - KEYPAD;
+
+      test(`code step: Verify works when the keypad ${keypad} the page at ${width}px`, async ({
+        page,
+      }) => {
+        await start(page);
+        await toCodeStep(page);
+        await sheetSettled(page);
+        const code = page.getByLabel("6-digit code");
+        const verify = page.getByRole("button", { name: "Verify" });
+        const resting = (await verify.boundingBox())!;
+        await setKeypad(page, true);
+        await expectReachable(page, code, visible);
+        // Keypad away: the sheet is back at the bottom of the page. Then up again to finish.
+        await setKeypad(page, false);
+        await expect.poll(async () => (await verify.boundingBox())!.y).toBe(resting.y);
+        await setKeypad(page, true);
+        await code.fill(CODE);
+        await verify.click();
+        await expect(page.getByTestId("join-done")).toBeVisible();
+      });
+
+      for (const method of ["phone", "email"] as const) {
+        test(`Join form by ${method}: each field and the button fit when the keypad ${keypad} the page at ${width}px`, async ({
+          page,
+        }) => {
+          await start(page);
+          await openJoin(page, method);
+          const agreement = page.getByTestId("join-agreement");
+          // At rest the agreement is in view, right on top of the button.
+          const clear = async () => {
+            const a = (await agreement.boundingBox())!;
+            const foot = (await page.locator(".pfoot").boundingBox())!;
+            expect(Math.abs(a.y + a.height - foot.y)).toBeLessThanOrEqual(1);
+            expect(foot.y + foot.height).toBeLessThanOrEqual(height);
+          };
+          await clear();
+          for (const link of await agreement.getByRole("link").all()) {
+            expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          }
+
+          await contactField(page, method).focus();
+          await setKeypad(page, true);
+          await expectReachable(page, contactField(page, method), visible);
+          // From here the keypad stays up, so only focus moves. preventScroll leaves all of the
+          // scrolling to the sheet, as when the browser thinks the field is already showing.
+          const fields = [
+            page.getByLabel("Month, 2 digits"),
+            page.getByLabel("Day, 2 digits"),
+            page.getByLabel("Year, 4 digits"),
+            ...(method === "phone" ? [page.getByLabel("Email (optional)")] : []),
+            contactField(page, method),
+          ];
+          for (const field of fields) {
+            await field.evaluate((el) => el.focus({ preventScroll: true }));
+            await expectReachable(page, field, visible);
+          }
+
+          await fillJoin(page, method);
+          // The agreement is still there to read, at the end of the form.
+          await agreement.scrollIntoViewIfNeeded();
+          await expect(agreement).toBeInViewport();
+          await setKeypad(page, false);
+          await expect(clear).toPass({ timeout: 5_000 });
+          await setKeypad(page, true);
+          await sendButton(page, method).click();
+          await expect(page.getByTestId("join-otp")).toBeVisible();
+        });
+      }
+
+      test(`typed 12-pack code: the box and the button fit when the keypad ${keypad} the page at ${width}px`, async ({
+        page,
+      }) => {
+        await start(page);
+        await page.goto("/scan?as=member");
+        await page.getByRole("button", { name: "Type the code instead" }).click();
+        await sheetSettled(page);
+        const code = page.getByLabel("12-pack code");
+        await expect(code).toBeFocused();
+        await setKeypad(page, true);
+        await expectReachable(page, code, visible);
+        await code.fill("7K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
+        await page.getByRole("button", { name: "Add my points" }).click();
+        await expect(page.getByTestId("scan-result")).toBeVisible();
+      });
+    }
   }
 });

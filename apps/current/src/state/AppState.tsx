@@ -183,9 +183,10 @@ interface AppStateValue {
   notified: Set<string>;
   /**
    * Saves or takes back a Notify me. Shows the change at once and undoes it if the server
-   * refuses (the promise then rejects with the RewardsApiError).
+   * refuses (the promise then rejects with the RewardsApiError). "dropped": the member's session
+   * ended first and it wasn't saved.
    */
-  requestNotify: (key: string, on: boolean) => Promise<void>;
+  requestNotify: (key: string, on: boolean) => Promise<"saved" | "dropped">;
   orders: PickupOrder[];
   addOrder: (order: PickupOrder) => void;
   entries: Record<string, number>;
@@ -779,26 +780,37 @@ export function AppStateProvider({
       endSession: endSessionNow,
       notified,
       requestNotify: async (key, on) => {
-        setNotified(key, on);
         const target = parseNotifyKey(key);
-        // A demo drop, or the demo member: this device only. The ref, not `session`, so a call
-        // right after Join (same render) already counts as the live member.
-        if (!target || !liveMember.current) return;
+        // The ref, not `session`, so a call right after Join (same render) already counts as the
+        // live member. Nobody signed in (the session just ended): nothing to save it to.
+        const live = liveMember.current;
+        if (target && !live && session.status !== "member") return "dropped";
+        setNotified(key, on);
+        // A demo drop, or the demo member: this device only.
+        if (!target || !live) return "saved";
         const generation = sessionGen.current;
         const chains = notifyChains.current;
         const previous = chains.get(key) ?? { tail: Promise.resolve(), seq: 0 };
         const seq = previous.seq + 1;
         // It may have waited behind an earlier request: if the member changed meanwhile, sending it
         // now would save it to the next member's account, so it's dropped.
-        const run = previous.tail.then(() =>
-          sessionGen.current === generation ? rewardsApi.setNotifyInterest(target, on) : undefined,
-        );
-        chains.set(key, { tail: run.catch(() => undefined), seq });
+        const run = previous.tail.then(async () => {
+          if (sessionGen.current !== generation) return "dropped" as const;
+          await rewardsApi.setNotifyInterest(target, on);
+          return "saved" as const;
+        });
+        chains.set(key, {
+          tail: run.then(
+            () => undefined,
+            () => undefined,
+          ),
+          seq,
+        });
         try {
-          await run;
+          return await run;
         } catch (err) {
           // Signed out or in as someone else meanwhile: this answer belongs to the old session.
-          if (sessionGen.current !== generation) return;
+          if (sessionGen.current !== generation) return "dropped";
           // A later tap on this key already decided what the button shows.
           if (chains.get(key)?.seq === seq) setNotified(key, !on);
           if (err instanceof RewardsApiError && err.status === 401) endSessionNow();
