@@ -3281,6 +3281,18 @@ button.promo > svg {
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+/* Staff text waiting for its formatter: the text holds the space, unseen, under "Loading…". */
+.rt-wait {
+  position: relative;
+}
+.rt-wait > [role="status"] {
+  position: absolute;
+  margin: 0;
+}
+.rt-wait > [aria-hidden] {
+  visibility: hidden;
+  white-space: pre-line;
+}
 /* Official rules come from the admin's formatting editor (packages/rich-text). */
 .rules h4,
 .rules h5 {

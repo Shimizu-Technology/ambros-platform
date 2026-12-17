@@ -1,13 +1,11 @@
 import { Component, Suspense, lazy, type ComponentType, type ReactNode } from "react";
 import type { RichTextProps } from "@ambros/rich-text";
-import { WaitingText } from "./WaitingText";
 
 type Props = RichTextProps & { "data-testid"?: string };
 
 /**
  * Waits until the page on screen has painted. On a shared promo link the sheet opens along with the
- * Drop, and the renderer would compete with them for a phone's connection. The words already show
- * meanwhile (WaitingText). A background tab draws no frames, so it doesn't wait for one.
+ * Drop, and the renderer would compete with them for a phone's connection. A background tab draws no frames, so it doesn't wait for one.
  */
 function afterPaint(): Promise<void> {
   if (document.hidden) return Promise.resolve();
@@ -18,10 +16,13 @@ function afterPaint(): Promise<void> {
 
 /**
  * Catches a failed load of the renderer chunk (offline, or a deploy replaced it). Without it the
- * error would reach the root and blank the whole app. The member still gets the words, without
- * working links, and a way to try again.
+ * error would reach the root and blank the whole app. Try again reloads the page: a browser may
+ * remember a failed import, and after a deploy the old file is gone for good.
  */
-class LoadFailure extends Component<{ text: Props; children: ReactNode }, { failed: boolean }> {
+class LoadFailure extends Component<
+  { className?: string; children: ReactNode },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -29,18 +30,15 @@ class LoadFailure extends Component<{ text: Props; children: ReactNode }, { fail
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className={this.props.text.className} role="status" data-testid="rich-text-unavailable">
-        <WaitingText {...this.props.text} links={false} />
-        <p>
-          We couldn’t load the formatting for this text.{" "}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => window.location.reload()}
-          >
-            Reload
-          </button>
-        </p>
+      <div className={this.props.className} role="alert" data-testid="rich-text-unavailable">
+        <p>We couldn’t load this text.</p>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </button>
       </div>
     );
   }
@@ -48,8 +46,8 @@ class LoadFailure extends Component<{ text: Props; children: ReactNode }, { fail
 
 /**
  * `@ambros/rich-text`'s RichText, loaded on first use through `load` (a test passes a rejecting
- * one). Until it arrives the text shows in the same shape (WaitingText), so nothing jumps. A page
- * that fetches its text first calls `preload` with that fetch, and the two load side by side.
+ * one). Until it arrives the stored text, marks and all, is laid out but never seen or read out:
+ * it only holds the space. A page that fetches its text first calls `preload` with that fetch, and the two load side by side.
  */
 export function createRichText(load: () => Promise<{ RichText: ComponentType<Props> }>) {
   let loading: ReturnType<typeof load> | null = null;
@@ -63,11 +61,18 @@ export function createRichText(load: () => Promise<{ RichText: ComponentType<Pro
   );
   function RichText(props: Props) {
     return (
-      <LoadFailure text={props}>
+      <LoadFailure className={props.className}>
         <Suspense
           fallback={
-            <div className={props.className} aria-busy="true">
-              <WaitingText {...props} />
+            <div className="rt-wait" aria-busy="true" data-testid="rich-text-loading">
+              <p className="line" role="status">
+                Loading…
+              </p>
+              <div className={props.className} aria-hidden="true">
+                {(props.markdown ?? "").split(/\n{2,}/).map((text, i) => (
+                  <p key={i}>{text}</p>
+                ))}
+              </div>
             </div>
           }
         >

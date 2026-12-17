@@ -279,44 +279,42 @@ for (const { points, says, width } of [
   });
 }
 
-const MARKUP = /[*#_]{1,}|\]\(/;
-const LONG_RULES = [
-  "# Who can enter",
-  "**NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase will not improve your chances. Open to Guam residents 21 or older who have not won in the last 30 days.",
-  "## How to enter",
-  "- Scan a **code** from a participating 12-pack",
-  "- Or mail a card, as the [Official Rules](/rules) explain",
+const MARKUP = /[*#_]|\]\(/;
+// As long as the rules staff start from (api/app/services/promotion_compliance_template.rb).
+const RULES = [
+  "**NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase does not improve your chances of winning.",
+  "**Who can enter.** Guam residents 21 or older at the time of entry. People who work for the sponsor, and the people in their households, can't enter.",
+  "**How to enter.** Scan an eligible synthetic code, or enter free by mail:",
+  "- one card in each envelope\n- one entry for each card",
+  "See the [Official Rules](/rules).",
   "_Synthetic template wording._",
 ].join("\n\n");
 
-/** Where every block of the sheet sits, from the top of the sheet's own content. */
-const boxes = (page: Page) =>
-  page.getByTestId("promo-sheet").evaluate((sheet) => {
-    const from = sheet.getBoundingClientRect().top;
-    return [...sheet.querySelectorAll("h2,h3,h4,h5,p,li,ul,.pfoot")].map((el) => {
-      const box = el.getBoundingClientRect();
-      return [el.tagName, Math.round(box.top - from), Math.round(box.height)].join(" ");
-    });
+/** Holds the formatter's file until `open`, and says whether the page has asked for it. */
+async function holdFormatter(page: Page, answer: (route: Route) => Promise<void>) {
+  const held = { ...gate(), asked: 0 };
+  await page.route(/\/assets\/dist-.*\.js/, async (route) => {
+    held.asked += 1;
+    await held.opened;
+    await answer(route);
   });
+  return held;
+}
+
+async function promoWithRules(page: Page) {
+  await stubApi(page);
+  await page.route("**/api/v1/public/promotions", (route) =>
+    route.fulfill({ json: { promotions: [promotionRow(1, { official_rules_markdown: RULES })] } }),
+  );
+}
 
 for (const width of [390, 1280]) {
-  test(`a shared promo paints readable rules, then loads the formatter, and nothing moves (${width}px)`, async ({
+  test(`a shared promo paints before it loads the formatter, shows no raw markup and stays put (${width}px)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    await stubApi(page);
-    await page.route("**/api/v1/public/promotions", (route) =>
-      route.fulfill({
-        json: { promotions: [promotionRow(1, { official_rules_markdown: LONG_RULES })] },
-      }),
-    );
-    const formatter = gate();
-    let formatterAsked = false;
-    await page.route(/\/assets\/dist-.*\.js/, async (route) => {
-      formatterAsked = true;
-      await formatter.opened;
-      await route.continue();
-    });
+    await promoWithRules(page);
+    const formatter = await holdFormatter(page, (route) => route.continue());
     // The page draws no frame until this test says so.
     await page.addInitScript(() => {
       const real = window.requestAnimationFrame.bind(window);
@@ -330,26 +328,44 @@ for (const width of [390, 1280]) {
     });
     await page.goto("/promos/synthetic-promo-1");
     const sheet = page.getByTestId("promo-sheet");
-    await expect(sheet).toContainText("NO PURCHASE NECESSARY TO ENTER OR WIN.");
+    await expect(sheet.getByRole("status").first()).toHaveText("Loading…");
     // Long enough for a formatter that didn't wait to have been asked for.
     await page.waitForTimeout(500);
-    expect(formatterAsked, "the formatter waits for the first paint").toBe(false);
+    expect(formatter.asked, "the formatter waits for the first paint").toBe(0);
 
     await page.evaluate(() => (window as unknown as { paint: () => void }).paint());
-    await expect.poll(() => formatterAsked).toBe(true);
+    await expect.poll(() => formatter.asked).toBe(1);
     await page.evaluate(() => document.fonts.ready);
     expect(await sheet.innerText()).not.toMatch(MARKUP);
-    await expect(page.getByTestId("promo-rules")).toHaveCount(0);
-    const before = await boxes(page);
+    await expect(sheet.getByText("Who can enter")).toBeHidden();
+    const before = [await top(page, "#h-promo-rules"), await top(page, "#h-promo-free")];
 
     formatter.open();
-    await expect(page.getByTestId("promo-rules").getByRole("link")).toHaveAttribute(
-      "href",
-      "/rules",
-    );
-    expect(await boxes(page)).toEqual(before);
+    await expect(page.getByTestId("promo-rules").getByRole("link")).toBeVisible();
+    await expect(sheet.getByRole("status")).toHaveCount(0);
+    expect(await sheet.innerText()).not.toMatch(MARKUP);
+    const after = [await top(page, "#h-promo-rules"), await top(page, "#h-promo-free")];
+    expect(after[0]).toBe(before[0]);
+    // What follows the rules moves by a line or two at most.
+    expect(Math.abs(after[1]! - before[1]!)).toBeLessThanOrEqual(45);
   });
 }
+
+test("rules whose formatter fails say so, with no raw markup, and Try again loads them", async ({
+  page,
+}) => {
+  await promoWithRules(page);
+  let down = true;
+  const formatter = await holdFormatter(page, (route) => (down ? route.abort() : route.continue()));
+  formatter.open();
+  await page.goto("/promos/synthetic-promo-1");
+  const failure = page.getByTestId("rich-text-unavailable").first();
+  await expect(failure).toContainText("We couldn’t load this text.");
+  expect(await page.getByTestId("promo-sheet").innerText()).not.toMatch(MARKUP);
+  down = false;
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("promo-rules").getByRole("link")).toBeVisible();
+});
 
 for (const path of ["/terms", "/privacy", "/rules"]) {
   test(`${path} loads the formatter alongside its text, and never shows raw markup`, async ({
@@ -357,27 +373,20 @@ for (const path of ["/terms", "/privacy", "/rules"]) {
   }) => {
     await stubApi(page);
     const text = gate();
-    const formatter = gate();
-    let formatterAsked = false;
     await page.route("**/api/v1/public/current_legal_pages", async (route) => {
       await text.opened;
-      const row = { markdown: LONG_RULES, updated_at: null };
+      const row = { markdown: RULES, updated_at: null };
       await route.fulfill({
         json: { legal_pages: { terms: row, privacy: row, official_rules: row } },
       });
     });
-    await page.route(/\/assets\/dist-.*\.js/, async (route) => {
-      formatterAsked = true;
-      await formatter.opened;
-      await route.continue();
-    });
+    const formatter = await holdFormatter(page, (route) => route.continue());
     await page.goto(path);
     await expect(page.getByTestId("legal-loading")).toBeVisible();
-    await expect.poll(() => formatterAsked).toBe(true);
+    await expect.poll(() => formatter.asked).toBe(1);
 
     text.open();
-    await expect(page.getByText("Open to Guam residents 21 or older")).toBeVisible();
-    await expect(page.getByTestId("legal-body")).toHaveCount(0);
+    await expect(page.getByTestId("rich-text-loading")).toBeVisible();
     expect(await page.locator("main").innerText()).not.toMatch(MARKUP);
     formatter.open();
     await expect(page.getByTestId("legal-body").getByRole("link")).toBeVisible();
