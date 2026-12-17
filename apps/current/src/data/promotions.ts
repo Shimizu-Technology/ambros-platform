@@ -211,7 +211,6 @@ export async function fetchLivePromotions(
   });
   const load = async () => {
     const response = await fetchImpl(`${baseUrl}${PROMOTIONS_FEED}`, {
-      headers: { Accept: "application/json" },
       credentials: STARTUP_CREDENTIALS,
       signal: controller.signal,
     });

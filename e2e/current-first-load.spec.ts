@@ -1,3 +1,5 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { catalogBody } from "./fixtures/current-catalog";
 import { relativeFeed } from "./fixtures/current-events";
@@ -114,6 +116,88 @@ for (const path of ["/", "/rewards", "/promos/synthetic-promo-1", "/events", "/s
     expect(again).toEqual(early);
   });
 }
+
+/**
+ * The built app and its feeds over real HTTP, with the real API's `Vary` and `Cache-Control`.
+ * Safari's engine reuses an early answer only when the app's request matches it on every header
+ * `Vary` names. A `page.route` stub never gets that far, so it can't catch a second request.
+ */
+async function realFeeds(baseURL: string) {
+  const asked: string[] = [];
+  const down = new Set<string>();
+  let api = "";
+  const here = (text: string) => text.replaceAll("https://api.current-e2e.invalid", api);
+  const server = http.createServer(async (req, res) => {
+    const { pathname } = new URL(req.url!, baseURL);
+    if (!pathname.startsWith("/api/")) {
+      const file = await fetch(new URL(pathname, baseURL));
+      const csp = file.headers.get("content-security-policy");
+      if (csp) res.setHeader("Content-Security-Policy", here(csp));
+      const type = file.headers.get("content-type") ?? "";
+      res.setHeader("Content-Type", type);
+      const body = Buffer.from(await file.arrayBuffer());
+      res.end(/html|javascript/.test(type) ? here(body.toString()) : body);
+      return;
+    }
+    asked.push(pathname);
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
+    res.setHeader("Vary", "Accept, X-Requested-With, Origin");
+    res.setHeader("Content-Type", "application/json");
+    const feed = FEEDS[pathname as keyof typeof FEEDS];
+    if (!feed || down.has(pathname)) {
+      res.writeHead(feed ? 500 : 404).end("{}");
+      return;
+    }
+    const maxAge = pathname.endsWith("rewards_catalog") ? 15 : 60;
+    res.setHeader("Cache-Control", `max-age=${maxAge}, public`);
+    res.end(JSON.stringify(feed()));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  // Two names for one server, so the API is another origin, as it is live.
+  api = `http://localhost:${port}`;
+  const close = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { app: `http://127.0.0.1:${port}`, asked, down, close };
+}
+
+test("each feed reaches the API once, with the headers the real API sends", async ({
+  page,
+  baseURL,
+}) => {
+  const feeds = await realFeeds(baseURL!);
+  try {
+    await page.goto(`${feeds.app}/`);
+    await expect(page.getByText("Synthetic promotion 1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const asked = feeds.asked.filter((p) => p in FEEDS).sort();
+    expect(asked).toEqual(Object.keys(FEEDS).sort());
+  } finally {
+    feeds.close();
+  }
+});
+
+test("Try again after a failed catalog gets a fresh answer from the API", async ({
+  page,
+  baseURL,
+}) => {
+  const feeds = await realFeeds(baseURL!);
+  const catalog = () => feeds.asked.filter((p) => p.endsWith("/rewards_catalog")).length;
+  feeds.down.add("/api/v1/public/rewards_catalog");
+  try {
+    await page.goto(`${feeds.app}/rewards`);
+    await expect(page.getByTestId("screen-error")).toBeVisible();
+    const before = catalog();
+    feeds.down.clear();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("ladder")).toBeVisible();
+    expect(catalog()).toBe(before + 1);
+  } finally {
+    feeds.close();
+  }
+});
 
 test("nothing about a promotion is written into the page before the API answers", async ({
   page,
