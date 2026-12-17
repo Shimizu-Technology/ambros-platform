@@ -3,23 +3,31 @@ import type { RichTextProps } from "@ambros/rich-text";
 
 type Props = RichTextProps & { "data-testid"?: string };
 
-/** The stored text as plain paragraphs: the loading state, and what shows if loading fails. */
-function plainParagraphs(markdown: string | null | undefined) {
-  return (markdown ?? "")
-    .split(/\n{2,}/)
-    .filter((p) => p.trim())
-    .map((text, i) => <p key={i}>{text}</p>);
+/**
+ * Waits until the page on screen has painted. On a shared promo link the sheet opens along with the
+ * Drop, and the renderer would compete with them for a phone's connection. A background tab draws no frames, so it doesn't wait for one.
+ */
+function afterPaint(): Promise<void> {
+  if (document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)));
+  });
+}
+
+/** The stored words without their commonest marks, for when the formatter can't load. Not a parser. */
+function plainWords(markdown: string) {
+  return markdown
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1")
+    .replace(/^#+ |\*\*/gm, "")
+    .replace(/(^|\s)([_*])([^\s_*][^_*\n]*)\2(?=\s|$)/gm, "$1$3");
 }
 
 /**
  * Catches a failed load of the renderer chunk (offline, or a deploy replaced it). Without it the
- * error would reach the root and blank the whole app. The member still gets the words,
- * unformatted, and a way to try again.
+ * error would reach the root and blank the whole app. The words stay readable. Try again reloads the page: a browser may
+ * remember a failed import, and after a deploy the old file is gone for good.
  */
-class LoadFailure extends Component<
-  { markdown: Props["markdown"]; className?: string; children: ReactNode },
-  { failed: boolean }
-> {
+class LoadFailure extends Component<{ text: Props; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -27,18 +35,16 @@ class LoadFailure extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className={this.props.className} role="status" data-testid="rich-text-unavailable">
-        {plainParagraphs(this.props.markdown)}
-        <p>
-          We couldn’t load the formatting for this text.{" "}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => window.location.reload()}
-          >
-            Reload
-          </button>
-        </p>
+      <div className={this.props.text.className} data-testid="rich-text-unavailable">
+        <p role="alert">We couldn’t load the formatting for this text.</p>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </button>
+        <p className="rt-plain">{plainWords(this.props.text.markdown ?? "")}</p>
       </div>
     );
   }
@@ -46,18 +52,33 @@ class LoadFailure extends Component<
 
 /**
  * `@ambros/rich-text`'s RichText, loaded on first use through `load` (a test passes a rejecting
- * one). Until it arrives the stored text shows as plain paragraphs, so the sheet or page already
- * has its height and nothing jumps.
+ * one). Until it arrives the stored text, marks and all, is laid out but never seen or read out:
+ * it only holds the space. A page that fetches its text first calls `preload` with that fetch, and the two load side by side.
  */
 export function createRichText(load: () => Promise<{ RichText: ComponentType<Props> }>) {
-  const MarkdownText = lazy(() => load().then((m) => ({ default: m.RichText })));
-  return function RichText(props: Props) {
+  let loading: ReturnType<typeof load> | null = null;
+  const start = () =>
+    (loading ??= load().catch((error: unknown) => {
+      loading = null;
+      throw error;
+    }));
+  const MarkdownText = lazy(() =>
+    (loading ?? afterPaint().then(start)).then((m) => ({ default: m.RichText })),
+  );
+  function RichText(props: Props) {
     return (
-      <LoadFailure markdown={props.markdown} className={props.className}>
+      <LoadFailure text={props}>
         <Suspense
           fallback={
-            <div className={props.className} aria-busy="true">
-              {plainParagraphs(props.markdown)}
+            <div className="rt-wait" aria-busy="true" data-testid="rich-text-loading">
+              <p className="line" role="status">
+                Loading…
+              </p>
+              <div className={props.className} aria-hidden="true">
+                {(props.markdown ?? "").split(/\n{2,}/).map((text, i) => (
+                  <p key={i}>{text}</p>
+                ))}
+              </div>
             </div>
           }
         >
@@ -65,7 +86,12 @@ export function createRichText(load: () => Promise<{ RichText: ComponentType<Pro
         </Suspense>
       </LoadFailure>
     );
+  }
+  RichText.preload = () => {
+    // A failure shows when the text renders: it tries once more, then says so.
+    start().catch(() => {});
   };
+  return RichText;
 }
 
 // The markdown renderer is about a fifth of the app bundle and only draws official rules, free

@@ -3,6 +3,8 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { LOGO_BLACK, LOGO_WHITE, mediaUrl } from "./src/lib/config";
+import { STARTUP_FEEDS } from "./src/lib/startupFeeds";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
@@ -81,17 +83,30 @@ function previewHeadersFromBuild(): Plugin {
 }
 
 /**
- * Opens the connections to the media and API hosts while the app bundle downloads: the Drop's
- * hero photo and the feeds come from there, and on a phone each new host costs a round trip.
+ * Opens the connections to the media and API hosts while the app bundle downloads, and asks for
+ * what every page needs from them: the header's logos and the feeds AppState reads. A phone
+ * otherwise finds those only after the bundle has run, a few round trips later (p3.02).
+ *
+ * Only fixed addresses belong here, never content: a promotion's photo, stock or wording named in
+ * the HTML would outlive a change staff made after the build.
  */
 function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
   const media = originOf(env.VITE_MEDIA_BASE_URL) ?? originOf(PREVIEW_MEDIA_BASE_URL);
+  const mediaBase = (env.VITE_MEDIA_BASE_URL ?? "").trim() || PREVIEW_MEDIA_BASE_URL;
   const api = originOf(env.VITE_API_BASE_URL);
+  const apiBase = (env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
   return {
     name: "current-origin-hints",
     transformIndexHtml: () => [
       ...(media
-        ? [{ tag: "link", attrs: { rel: "preconnect", href: media }, injectTo: "head" as const }]
+        ? [
+            { tag: "link", attrs: { rel: "preconnect", href: media }, injectTo: "head" as const },
+            ...[LOGO_WHITE, LOGO_BLACK].map((logo) => ({
+              tag: "link",
+              attrs: { rel: "preload", href: mediaUrl(logo, mediaBase), as: "image" },
+              injectTo: "head" as const,
+            })),
+          ]
         : []),
       ...(api
         ? [
@@ -100,6 +115,11 @@ function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
               attrs: { rel: "preconnect", href: api, crossorigin: "" },
               injectTo: "head" as const,
             },
+            ...STARTUP_FEEDS.map((feed) => ({
+              tag: "link",
+              attrs: { rel: "preload", href: `${apiBase}${feed}`, as: "fetch", crossorigin: "" },
+              injectTo: "head" as const,
+            })),
           ]
         : []),
     ],

@@ -10,6 +10,10 @@ export const PREVIEW_MEDIA_BASE_URL =
 /** Every Current Guam image lives under this prefix in the media bucket, never in the repo. */
 export const CURRENT_MEDIA_PREFIX = "poc-v1/current-guam";
 
+/** The header's logo: black on white, and white over the Drop's photo. Every page shows one. */
+export const LOGO_BLACK = "brand/current-logo-blk.png";
+export const LOGO_WHITE = "brand/current-logo-wht.png";
+
 export const HAFAGOLF_URL = "https://golf.shimizu-technology.com";
 export const RESPONSIBILITY_URL = "https://www.responsibility.org/";
 

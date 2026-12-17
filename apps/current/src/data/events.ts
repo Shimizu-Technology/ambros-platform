@@ -8,6 +8,7 @@
  * does (vite.config.ts refuses to build production without one).
  */
 import { getApiBaseUrl, getMediaBaseUrl } from "../lib/config";
+import { EVENTS_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
 import { clockLabel, guamDaysBetween } from "../lib/time";
 import { mediaOriginUrl } from "./promotions";
 import type { CurrentEvent, EventSource, MediaRef } from "./types";
@@ -135,9 +136,9 @@ export function createLiveEventsClient(
         }, deadlineMs);
       });
       const load = async () => {
-        const response = await fetchImpl(`${baseUrl}/api/v1/public/current_events`, {
+        const response = await fetchImpl(`${baseUrl}${EVENTS_FEED}`, {
           headers: { Accept: "application/json" },
-          credentials: "omit",
+          credentials: STARTUP_CREDENTIALS,
           signal: controller.signal,
         });
         if (!response.ok) throw new Error(`events ${response.status}`);

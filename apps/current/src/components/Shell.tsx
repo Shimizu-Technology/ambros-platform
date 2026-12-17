@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
+import { LOGO_BLACK, LOGO_WHITE, mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -88,18 +88,12 @@ export function Header() {
         <Link className="brand" to="/" aria-label="Current Guam, Drop">
           <img
             className="logo logo-b"
-            src={mediaUrl("brand/current-logo-blk.png")}
+            src={mediaUrl(LOGO_BLACK)}
             alt="Current Guam"
             width={350}
             height={149}
           />
-          <img
-            className="logo logo-w"
-            src={mediaUrl("brand/current-logo-wht.png")}
-            alt=""
-            width={350}
-            height={149}
-          />
+          <img className="logo logo-w" src={mediaUrl(LOGO_WHITE)} alt="" width={350} height={149} />
         </Link>
         <nav className="dnav" aria-label="Main">
           {TABS.map((t) => (

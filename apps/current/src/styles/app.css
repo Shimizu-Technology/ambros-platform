@@ -268,7 +268,8 @@ body[data-view="drop"] .top {
 }
 /* A returning member's chip and points row, held in place while the session comes back. */
 .ptschip-wait,
-.slim-wait > * {
+.slim-wait > *,
+.bar-none {
   visibility: hidden;
 }
 .ptschip {
@@ -2314,7 +2315,8 @@ input.receipt-input[aria-invalid="true"],
 .state .sh {
   margin-top: 8px;
 }
-.state .btn {
+.state .btn,
+.rs[role="alert"] .btn {
   margin-top: 18px;
 }
 .sk {
@@ -3278,6 +3280,22 @@ button.promo > svg {
   line-height: 1.5;
   color: var(--ink-2);
   overflow-wrap: anywhere;
+}
+/* Staff text waiting for its formatter: the text holds the space, unseen, under "Loading…". */
+.rt-wait {
+  position: relative;
+}
+.rt-wait > [role="status"] {
+  position: absolute;
+  margin: 0;
+}
+.rt-wait > [aria-hidden] {
+  visibility: hidden;
+  white-space: pre-line;
+}
+p.rt-plain {
+  margin-top: 12px;
+  white-space: pre-line;
 }
 /* Official rules come from the admin's formatting editor (packages/rich-text). */
 .rules h4,
