@@ -9,7 +9,7 @@ import { useSheet } from "../components/Sheet";
 import type { CatalogCategory } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle } from "../lib/ladder";
-import { itemsInCategory, shopItems } from "../lib/shop";
+import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { useAppState } from "../state/AppState";
 
 /** Shop all, one category at a time (never one long grid). */
@@ -20,14 +20,29 @@ export function ShopScreen() {
   if (app.data.status !== "ready")
     return <ScreenState status={app.data.status} onRetry={app.reload} />;
 
-  const cats = app.data.catalog.categories;
+  const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
+  const cats = shownCategories(app.data.catalog, all);
   const current = cats.find((c) => c.id === category);
+  if (!cats[0])
+    return (
+      <div className="wrap shop">
+        <Link className="back" to="/rewards">
+          <IconBack />
+          Rewards
+        </Link>
+        <h1 className="dh">Shop all</h1>
+        <p className="line" data-testid="shop-empty">
+          Nothing in the shop right now. Check back soon.
+        </p>
+        <Footer />
+      </div>
+    );
   if (!current) {
-    // A row that isn't shown (hidden by staff, or an old link) lands on All, where its items are.
-    const fallback = category && cats.some((c) => c.id === "all") ? "all" : (cats[0]?.id ?? "new");
+    // A row that isn't shown (empty, hidden by staff, or an old link) lands on All, where its
+    // items are.
+    const fallback = category && cats.some((c) => c.id === "all") ? "all" : cats[0].id;
     return <Navigate to={`/rewards/shop/${fallback}`} replace />;
   }
-  const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
   const items = itemsInCategory(all, current.id as CatalogCategory["id"]);
 
   return (

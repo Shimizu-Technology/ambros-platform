@@ -17,6 +17,7 @@ import {
   type SignInContact,
 } from "../lib/rewardsApi";
 import {
+  forgetTurnstileScript,
   removeTurnstileWidget,
   renderTurnstileWidget,
   resetTurnstileWidget,
@@ -108,6 +109,9 @@ function heldFocus(): Element | null {
   return active && active !== document.body && !active.matches(":disabled") ? active : null;
 }
 
+/** After this long with no answer, the check counts as failed. If it passes later, it passes. */
+const CHECK_TIMEOUT_MS = 15_000;
+
 /**
  * One Turnstile widget per phone step. `key` is the step that shows it ("form" or "signin"), or
  * null on every other step. Each new key renders a fresh widget into that step's container and
@@ -119,47 +123,97 @@ function useTurnstile(key: "form" | "signin" | null) {
   const ref = useRef<HTMLDivElement | null>(null);
   const widget = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  /** Where the check is while there's no token. "interactive": it's waiting for the person. */
+  const [phase, setPhase] = useState<"checking" | "interactive" | "failed">("checking");
+  const [attempt, setAttempt] = useState(0);
   const [solvedByHand, setSolvedByHand] = useState(0);
-  useEffect(() => {
+  /** The person was asked to act since the last reset, so the next pass is theirs. */
+  const asked = useRef(false);
+  const restart = () => {
+    asked.current = false;
     setToken(null);
+    setPhase("checking");
+  };
+  useEffect(() => {
+    restart();
     if (!siteKey || !key || !ref.current) return;
     let live = true;
     const container = ref.current;
-    renderTurnstileWidget(container, {
-      sitekey: siteKey,
-      // Ignore late callbacks from a widget that has already been replaced.
-      callback: (t) => {
-        if (!live) return;
-        setToken(t);
-        if (container.contains(document.activeElement)) setSolvedByHand((n) => n + 1);
+    const fail = () => {
+      if (!live) return;
+      setToken(null);
+      setPhase("failed");
+    };
+    renderTurnstileWidget(
+      container,
+      {
+        sitekey: siteKey,
+        // Ignore late callbacks from a widget that has already been replaced.
+        callback: (t) => {
+          if (!live) return;
+          setToken(t);
+          setPhase("checking");
+          if (asked.current || container.contains(document.activeElement)) {
+            setSolvedByHand((n) => n + 1);
+          }
+          asked.current = false;
+        },
+        "expired-callback": () => live && restart(),
+        "error-callback": fail,
+        "before-interactive-callback": () => {
+          if (!live) return;
+          asked.current = true;
+          setPhase("interactive");
+        },
+        "after-interactive-callback": () => live && setPhase("checking"),
+        // Not answered in time: the button offers another try, so the widget doesn't start its own.
+        "timeout-callback": fail,
+        "refresh-timeout": "never",
       },
-      "expired-callback": () => live && setToken(null),
-      "error-callback": () => live && setToken(null),
-    })
+      () => live,
+    )
       .then((id) => {
+        // `live` can still end between drawing the widget and this.
         if (live) widget.current = id;
         else removeTurnstileWidget(id);
       })
-      .catch(() => live && setToken(null));
+      .catch(fail);
     return () => {
       live = false;
       removeTurnstileWidget(widget.current);
       widget.current = null;
       setToken(null);
     };
-  }, [siteKey, key]);
+  }, [siteKey, key, attempt]);
+  const timed = Boolean(siteKey && key && !token && phase === "checking");
+  useEffect(() => {
+    if (!timed) return;
+    const id = window.setTimeout(() => {
+      setPhase("failed");
+      // If it's the script that hung, whoever asks next (Try again, or Join opened again) makes a
+      // new request.
+      forgetTurnstileScript();
+    }, CHECK_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [timed, key, attempt]);
   return {
     required: Boolean(siteKey),
     token,
+    phase,
     /**
-     * Goes up when the person solves the check themselves (focus is in the widget). It often
-     * passes by itself a moment after a reset, with nobody touching it.
+     * Goes up when the person solves the check themselves (it asked them to, or focus is in the
+     * widget). It often passes by itself a moment after a reset, with nobody touching it.
      */
     solvedByHand,
     ref,
     reset: () => {
-      setToken(null);
+      restart();
       resetTurnstileWidget(widget.current);
+    },
+    /** After a failure: a new widget, and the script again if that's what didn't arrive. */
+    retry: () => {
+      forgetTurnstileScript();
+      setAttempt((n) => n + 1);
     },
   };
 }
@@ -202,7 +256,10 @@ export function JoinFlow({
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState<OtpSent | null>(null);
-  const turnstile = useTurnstile(step === "form" || step === "signin" ? step : null);
+  const turnstile = useTurnstile(
+    // Stops when the sheet closes: its content stays mounted until the next one opens.
+    sheet.isOpen && (step === "form" || step === "signin") ? step : null,
+  );
 
   useStepStartsAtTop(step === "done" && notifySave === "ended" ? "ended" : step);
 
@@ -271,13 +328,6 @@ export function JoinFlow({
   const messageFor = (id: FieldId) => (isAbout(id) ? message : null);
   /** An error about nothing on the form: pinned between the agreement and the button. */
   const pinnedMessage = error && about.length === 0 ? <div className="pmsg">{message}</div> : null;
-  const humanCheck = (
-    <>
-      {about === "check" ? message : null}
-      {turnstile.required ? <div ref={turnstile.ref} className="ts" id={CHECK_ID} /> : null}
-    </>
-  );
-
   const lead =
     pending?.type === "scan"
       ? "Join or sign in to keep the points from that scan. Joining takes about a minute."
@@ -293,19 +343,87 @@ export function JoinFlow({
     byEmail ? { email: email.trim() } : { phone: phoneForApi(phone) };
   const sendLabel = byEmail ? "Email me a code" : "Text me a code";
 
-  const formReady =
+  const fieldsReady =
     contactReady &&
-    dob[0] !== "" &&
-    dob[1] !== "" &&
-    dob[2].length === 4 &&
-    attested &&
-    (!emailOptIn || email.trim() !== "") &&
-    (!turnstile.required || Boolean(turnstile.token));
+    (step === "signin" ||
+      (dob[0] !== "" &&
+        dob[1] !== "" &&
+        dob[2].length === 4 &&
+        attested &&
+        (!emailOptIn || email.trim() !== "")));
+
+  // The human check runs by itself and can take a few seconds. Once it's the only thing left, the
+  // button says so; if it fails, the button is how to try it again, whatever else is missing.
+  const unchecked = turnstile.required && !turnstile.token;
+  const checkFailed = unchecked && turnstile.phase === "failed";
+  const checkHolds = unchecked && !checkFailed && fieldsReady && !busy;
+  // Someone told to wait hears when it's done, once: until they edit the form again or send it.
+  const heldUp = unchecked && fieldsReady && !busy;
+  const doneIsNews = !unchecked && fieldsReady && !busy;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (heldUp) setWaited(true);
+    else if (!unchecked && !doneIsNews) setWaited(false);
+  }, [heldUp, unchecked, doneIsNews]);
+  const holdLabel =
+    turnstile.phase === "interactive" ? "Verify you’re human first" : "Checking you’re human…";
+  const checkStatus = checkFailed
+    ? "We couldn’t check that you’re human. Check your connection or turn off any ad blocker, then try again."
+    : checkHolds
+      ? holdLabel
+      : waited && doneIsNews
+        ? "Check done. You can get your code now."
+        : "";
+  const humanCheck = (
+    <>
+      {about === "check" ? message : null}
+      {turnstile.required ? (
+        <div className="ts" id={CHECK_ID} data-failed={checkFailed || undefined}>
+          <div ref={turnstile.ref} />
+          {/* Never empty: filling an empty element counts as new content, and the sheet would then
+              pull focus back to the first field from someone who has tapped away from it. */}
+          <p
+            role="status"
+            className={checkFailed ? "ts-failed" : "vh"}
+            data-testid="join-check-status"
+          >
+            {checkStatus || " "}
+          </p>
+        </div>
+      ) : null}
+    </>
+  );
+  const canSend = fieldsReady && !unchecked;
+  const sendButton = (
+    <button
+      type="submit"
+      className="btn btn-primary btn-block"
+      disabled={busy}
+      // Not `disabled`: the check can turn this off while it has focus, which would drop focus out
+      // of the sheet. The submit handlers do nothing until `canSend`.
+      aria-disabled={!canSend && !checkFailed ? true : undefined}
+    >
+      {busy
+        ? "Sending…"
+        : checkFailed
+          ? "Check didn’t work. Try again"
+          : checkHolds
+            ? holdLabel
+            : sendLabel}
+    </button>
+  );
+
+  /** True when a code can be asked for. Otherwise tries a failed check again, or does nothing. */
+  function readyToSend() {
+    if (busy || (!canSend && !checkFailed)) return false;
+    setError(null);
+    if (checkFailed) turnstile.retry();
+    return canSend;
+  }
 
   async function submitSignup(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    setError(null);
+    if (!readyToSend()) return;
     const checked = parseDob(dob[0], dob[1], dob[2]);
     if (!checked.ok) {
       report(
@@ -357,8 +475,7 @@ export function JoinFlow({
 
   async function submitSignin(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    setError(null);
+    if (!readyToSend()) return;
     setBusy(true);
     try {
       const res = await rewardsApi.requestCode(contact(), turnstile.token ?? undefined);
@@ -591,7 +708,10 @@ export function JoinFlow({
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={() => setOtp(sent.sandbox_otp ?? "")}
+                onClick={() => {
+                  edited("otp");
+                  setOtp(sent.sandbox_otp ?? "");
+                }}
               >
                 Fill it in
               </button>
@@ -618,23 +738,28 @@ export function JoinFlow({
   }
 
   const methodSwitch = (
-    <div className="method" role="group" aria-label="Get your code by" data-testid="join-method">
-      {(["phone", "email"] as const).map((m) => (
-        <button
-          key={m}
-          type="button"
-          className="method-opt"
-          aria-pressed={method === m}
-          disabled={busy}
-          onClick={() => {
-            setError(null);
-            setMethod(m);
-          }}
-          data-testid={`join-method-${m}`}
-        >
-          {m === "phone" ? "Mobile number" : "Email"}
-        </button>
-      ))}
+    <div role="group" aria-labelledby="join-method-q">
+      <p className="method-q" id="join-method-q">
+        How do you want to {step === "signin" ? "sign in" : "join"}?
+      </p>
+      <div className="method" data-testid="join-method">
+        {(["phone", "email"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="method-opt"
+            aria-pressed={method === m}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setMethod(m);
+            }}
+            data-testid={`join-method-${m}`}
+          >
+            {m === "phone" ? "Mobile number" : "Email"}
+          </button>
+        ))}
+      </div>
     </div>
   );
 
@@ -716,15 +841,7 @@ export function JoinFlow({
         </div>
         <div className="pdock">
           {pinnedMessage}
-          <div className="pfoot">
-            <button
-              type="submit"
-              className="btn btn-primary btn-block"
-              disabled={!contactReady || busy || (turnstile.required && !turnstile.token)}
-            >
-              {busy ? "Sending…" : sendLabel}
-            </button>
-          </div>
+          <div className="pfoot">{sendButton}</div>
         </div>
       </form>
     );
@@ -850,11 +967,7 @@ export function JoinFlow({
             : ", and ask us to text a one-time sign-in code to this number."}
         </p>
         {pinnedMessage}
-        <div className="pfoot">
-          <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
-            {busy ? "Sending…" : sendLabel}
-          </button>
-        </div>
+        <div className="pfoot">{sendButton}</div>
       </div>
     </form>
   );

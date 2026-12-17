@@ -556,7 +556,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             perMemberLimit: item.perMemberLimit,
           });
     return (
-      <div data-testid="item-detail">
+      <div key="detail" data-testid="item-detail">
         <ItemSheetTop
           photo={itemCardPhoto(item)}
           soldOut={soldOut}
@@ -647,6 +647,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     );
   }
 
+  // Every step's root has its own key, so React never turns one step's button into the next one's
+  // under the finger. The sheet then moves focus to the new step's [data-autofocus] heading.
   const back = (to: Step) => (
     <button type="button" className="btn btn-ghost" aria-label="Back" onClick={() => setStep(to)}>
       <IconBack />
@@ -655,7 +657,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
 
   if (step === "store") {
     return (
-      <div data-testid="pickup-store">
+      <div key="store" data-testid="pickup-store">
         <Steps n={1} />
         <Mini item={item} size={size} />
         {notice ? (
@@ -663,7 +665,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             {notice}
           </p>
         ) : null}
-        <p className="lbl">Where do you want to pick it up?</p>
+        <p className="lbl" tabIndex={-1} data-autofocus>
+          Where do you want to pick it up?
+        </p>
         <div className="opts" role="group" aria-label="Pickup store">
           {app.data.stores.map((s) => (
             <button
@@ -705,10 +709,12 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   if (step === "day" && store) {
     const days = pickupDays(store, now);
     return (
-      <div data-testid="pickup-day">
+      <div key="day" data-testid="pickup-day">
         <Steps n={2} />
         <Mini item={item} size={size} />
-        <p className="lbl">Pick a day at {store.name}</p>
+        <p className="lbl" tabIndex={-1} data-autofocus>
+          Pick a day at {store.name}
+        </p>
         <div className="opts" role="group" aria-label="Pickup day">
           {days.map((d) => (
             <button
@@ -747,10 +753,12 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   if (step === "window" && store) {
     const d = pickupDays(store, now).find((x) => x.iso === day);
     return (
-      <div data-testid="pickup-window">
+      <div key="window" data-testid="pickup-window">
         <Steps n={3} />
         <Mini item={item} size={size} />
-        <p className="lbl">Pick a time{d ? ` on ${d.dow} ${d.label}` : ""}</p>
+        <p className="lbl" tabIndex={-1} data-autofocus>
+          Pick a time{d ? ` on ${d.dow} ${d.label}` : ""}
+        </p>
         <div className="opts" role="group" aria-label="Pickup time">
           {windows.map((w) => (
             <button
@@ -786,10 +794,12 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   if (step === "review" && store) {
     const d = pickupDays(store, now).find((x) => x.iso === day);
     return (
-      <div data-testid="pickup-review">
+      <div key="review" data-testid="pickup-review">
         <Steps n={4} />
         <Mini item={item} size={size} />
-        <p className="lbl">Check your pickup</p>
+        <p className="lbl" tabIndex={-1} data-autofocus>
+          Check your pickup
+        </p>
         <dl className="summary">
           <div>
             <dt>Store</dt>
@@ -863,12 +873,14 @@ export function ItemFlow({ itemId }: { itemId: string }) {
 
   if (step === "done" && booked) {
     return (
-      <div data-testid="pickup-done">
+      <div key="done" data-testid="pickup-done">
         <div className="done">
           <div className="ok">
             <IconCheck />
           </div>
-          <h2>Pickup booked</h2>
+          <h2 tabIndex={-1} data-autofocus>
+            Pickup booked
+          </h2>
           <p>Show this code and your ID at {booked.storeName}.</p>
           <div className="code num" aria-label={`Confirmation code ${code}`}>
             {code}
@@ -924,12 +936,14 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   }
 
   return (
-    <div data-testid="raffle-done">
+    <div key="raffle-done" data-testid="raffle-done">
       <div className="done">
         <div className="ok">
           <IconCheck />
         </div>
-        <h2>You’re in the draw</h2>
+        <h2 tabIndex={-1} data-autofocus>
+          You’re in the draw
+        </h2>
         <p>
           {submittedQty} {submittedQty > 1 ? "entries" : "entry"} for the {item.name}
           {item.drawAt ? `, drawn ${weekdayMonthDay(Date.parse(item.drawAt))}` : ""}. Winners see it

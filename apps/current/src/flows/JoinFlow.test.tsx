@@ -84,9 +84,9 @@ describe("Join: DOB input", () => {
   it("keeps the submit disabled until phone, full DOB and the attestation are in", async () => {
     const form = await openJoin(fakeApi());
     const button = within(form).getByRole("button", { name: "Text me a code" });
-    expect(button).toHaveProperty("disabled", true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     fill(form, ["01", "15", "1990"]);
-    expect(button).toHaveProperty("disabled", false);
+    expect(button.getAttribute("aria-disabled")).toBeNull();
   });
 });
 
@@ -222,10 +222,9 @@ describe("Join: error states", () => {
     fireEvent.click(within(form).getByTestId("join-email-opt-in"));
     // The email box needs an address.
     expect(within(form).getByTestId("join-email-needed")).toBeTruthy();
-    expect(within(form).getByRole("button", { name: "Text me a code" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      within(form).getByRole("button", { name: "Text me a code" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     fireEvent.change(within(form).getByLabelText("Email (optional)"), {
       target: { value: " member@example.test " },
     });
@@ -282,14 +281,14 @@ describe("Join and Sign in by email", () => {
     expect(within(form).getByTestId("join-method-email").getAttribute("aria-pressed")).toBe("true");
     expect(within(form).queryByTestId("join-sms-opt-in")).toBeNull();
     expect(within(form).queryByLabelText("Mobile number")).toBeNull();
-    expect(button()).toHaveProperty("disabled", true);
+    expect(button().getAttribute("aria-disabled")).toBe("true");
 
     fillByEmail(form, "not-an-address");
-    expect(button()).toHaveProperty("disabled", true);
+    expect(button().getAttribute("aria-disabled")).toBe("true");
     fireEvent.change(within(form).getByLabelText("Email"), {
       target: { value: " member@example.test " },
     });
-    expect(button()).toHaveProperty("disabled", false);
+    expect(button().getAttribute("aria-disabled")).toBeNull();
     expect(within(form).getByTestId("join-agreement").textContent).toBe(
       "By tapping “Email me a code,” you confirm you’re 21 or older and live in Guam, agree to the Terms and Privacy Policy, and ask us to email a one-time sign-in code to this address.",
     );
@@ -597,5 +596,47 @@ describe("Join: editing clears the error it's about", () => {
     fireEvent.change(otp, { target: { value: "00000" } });
     expect(screen.queryByTestId("join-error")).toBeNull();
     expect(otp.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("clears a wrong code when the local dev banner fills the right one in", async () => {
+    vi.stubEnv("VITE_SHOW_SANDBOX_OTP", "true");
+    vi.resetModules(); // the banner is switched on as the module loads
+    try {
+      const { App: DevApp } = await import("../App");
+      const { RewardsApiError: DevError } = await import("../lib/rewardsApi");
+      const router = await import("react-router-dom");
+      const api = fakeApi({
+        signup: vi.fn(async () => ({
+          status: "otp_sent" as const,
+          message: "",
+          preview_mode: true,
+          expires_in_seconds: 600,
+          sandbox_otp: "246810",
+        })),
+        verify: vi.fn(async () => Promise.reject(new DevError("otp_invalid", 422))),
+      });
+      const rtl = await import("@testing-library/react");
+      rtl.render(
+        <router.MemoryRouter initialEntries={["/rewards"]}>
+          <DevApp rewardsApi={api} />
+        </router.MemoryRouter>,
+      );
+      const header = screen.getByTestId("site-header");
+      rtl.fireEvent.click(within(header).getByRole("button", { name: "Join" }));
+      const form = await screen.findByTestId("join-form");
+      fill(form, ["01", "15", "1990"]);
+      submit(form);
+      const otp = await screen.findByLabelText<HTMLInputElement>("6-digit code");
+      rtl.fireEvent.change(otp, { target: { value: "000000" } });
+      rtl.fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      await screen.findByTestId("join-error");
+      rtl.fireEvent.click(screen.getByRole("button", { name: "Fill it in" }));
+      expect(otp.value).toBe("246810");
+      expect(screen.queryByTestId("join-error")).toBeNull();
+      rtl.cleanup();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });
