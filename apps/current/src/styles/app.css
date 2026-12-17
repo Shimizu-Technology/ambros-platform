@@ -1671,11 +1671,12 @@ body[data-view="scan"] .tab[aria-current="page"] {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  /* Set by Sheet.tsx while an iPhone keypad covers the page: how much, and what still shows. */
+  bottom: var(--keypad, 0px);
   z-index: 70;
   background: #fff;
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-  max-height: calc(100dvh - 40px);
+  max-height: calc(var(--visible-h, 100dvh) - 40px);
   display: flex;
   flex-direction: column;
   transform: translateY(105%);

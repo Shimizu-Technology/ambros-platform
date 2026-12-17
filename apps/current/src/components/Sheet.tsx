@@ -38,6 +38,22 @@ const DESKTOP_QUERY = "(min-width: 1024px)";
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Less covered height than this is a browser bar, not a keypad. */
+const KEYPAD_MIN_PX = 120;
+
+/** Scrolls the sheet so the focused field isn't above its top or behind its sticky footer. */
+function showFocusedField(body: HTMLElement | null) {
+  const field = document.activeElement;
+  if (!body || !(field instanceof HTMLInputElement) || !body.contains(field)) return;
+  const top = body.getBoundingClientRect().top;
+  const bottom =
+    body.getBoundingClientRect().bottom - (body.querySelector(".pfoot")?.clientHeight ?? 0);
+  const box = field.getBoundingClientRect();
+  const gap = 8;
+  if (box.bottom + gap > bottom) body.scrollTop += box.bottom + gap - bottom;
+  else if (box.top - gap < top) body.scrollTop -= top - (box.top - gap);
+}
+
 export function SheetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ content: ReactNode; label: string; key: number } | null>(
     null,
@@ -46,6 +62,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   const lastFocus = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const scrimRef = useRef<HTMLDivElement | null>(null);
   const keyRef = useRef(0);
 
   const close = useCallback(() => {
@@ -118,6 +135,42 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, [isOpen, state?.key]);
 
+  // Keep the sheet inside what the on-screen keypad leaves. Chrome on Android shortens the page;
+  // Safari on iPhone lays the keypad over it, which would cover the sheet's bottom button, so the
+  // sheet is lifted by the covered height. Either way the field being typed in stays in view.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const panel = panelRef.current;
+    if (!isOpen || !viewport || !panel) return;
+    const clear = () => {
+      panel.style.removeProperty("--keypad");
+      panel.style.removeProperty("--visible-h");
+    };
+    const fit = () => {
+      // The scrim fills the page, so its bottom edge is where the sheet rests.
+      const pageBottom = scrimRef.current?.getBoundingClientRect().bottom ?? 0;
+      const covered = pageBottom - (viewport.offsetTop + viewport.height);
+      // A small gap is the browser's own bars, and a zoomed page is a pinch: neither is a keypad.
+      if (viewport.scale > 1.01 || pageBottom - viewport.height < KEYPAD_MIN_PX) clear();
+      else {
+        panel.style.setProperty("--keypad", `${Math.max(0, covered)}px`);
+        panel.style.setProperty("--visible-h", `${viewport.height}px`);
+      }
+    };
+    const onResize = () => {
+      fit();
+      showFocusedField(bodyRef.current);
+    };
+    fit();
+    viewport.addEventListener("resize", onResize);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", onResize);
+      viewport.removeEventListener("scroll", fit);
+      clear();
+    };
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -188,6 +241,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     <SheetContext.Provider value={api}>
       {children}
       <div
+        ref={scrimRef}
         className={`scrim${isOpen ? " open" : ""}`}
         onClick={close}
         aria-hidden="true"
