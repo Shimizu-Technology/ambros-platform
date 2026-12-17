@@ -782,9 +782,11 @@ export function AppStateProvider({
       requestNotify: async (key, on) => {
         const target = parseNotifyKey(key);
         // The ref, not `session`, so a call right after Join (same render) already counts as the
-        // live member. Nobody signed in (the session just ended): nothing to save it to.
+        // live member. Nobody signed in, or a live session that just ended (`session` still shows
+        // it until the next render): nothing to save it to.
         const live = liveMember.current;
-        if (target && !live && session.status !== "member") return "dropped";
+        const demo = session.status === "member" && session.kind === "demo";
+        if (target && !live && !demo) return "dropped";
         setNotified(key, on);
         // A demo drop, or the demo member: this device only.
         if (!target || !live) return "saved";

@@ -581,6 +581,35 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     expect(app.notified.has("promotion:42")).toBe(false);
   });
 
+  it("drops a Notify me sent as the session ends, and never shows it to the next member", async () => {
+    const api = memberApi();
+    let app!: ReturnType<typeof useAppState>;
+    function Probe() {
+      app = useAppState();
+      return null;
+    }
+    render(
+      <AppStateProvider
+        clients={clients([upcoming()])}
+        rewardsApi={api}
+        initialSession={{ status: "member", kind: "live", account: MEMBER }}
+      >
+        <Probe />
+      </AppStateProvider>,
+    );
+    // Both in one render: the session has ended, but this call still sees the old member's.
+    let late!: Promise<string>;
+    await act(async () => {
+      app.endSession();
+      late = app.requestNotify("promotion:42", true);
+    });
+    await expect(late).resolves.toBe("dropped");
+    expect(api.setNotifyInterest).not.toHaveBeenCalled();
+
+    await act(async () => app.setLiveMember({ ...MEMBER, public_reference: "CGR-SYNTHETIC9" }));
+    expect(app.notified.has("promotion:42")).toBe(false);
+  });
+
   it("shows what the server already has as saved", async () => {
     renderMember(
       memberApi({
