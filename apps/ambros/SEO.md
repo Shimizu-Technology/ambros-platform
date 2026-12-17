@@ -50,6 +50,10 @@ variables, decided with D-01/D-02.
   per route in `dist/shells/`, with those tags and its canonical link already in `<head>`, because
   WhatsApp and iMessage don't run JavaScript. `<RouteMeta>` keeps them right as visitors navigate.
   Brand and event detail pages keep their existing edge function (`netlify/edge-functions/og-meta.ts`).
+- The shells of `/`, `/brands`, `/about` and `/careers` also carry the page itself, rendered at build
+  time (`vite/prerenderPlugin.ts`), so it shows before the JavaScript loads. React then takes over
+  that HTML and asks the API as usual; lists show their loading state until it answers. The wording
+  is the API's at build time, or the built-in wording when the build can't reach it.
 - The card image (`public/og-card.png`) and icons are rendered from the crest vectors by
   `scripts/render-ambros-brand-images.mjs`. No product or alcohol imagery: links unfurl outside any age
   context.

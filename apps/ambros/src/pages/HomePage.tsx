@@ -31,7 +31,7 @@ interface HomePageProps {
   initialLeadership?: PublicLeadershipProfile[];
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
-  /** The photo the build prerendered (already open-page safe); used only while the API loads. */
+  /** The photo the build prerendered (already open-page safe); used only until the API answers. */
   initialHeroPhoto?: PrerenderHeroPhoto | null;
 }
 
@@ -105,12 +105,12 @@ export function HomePage({
   const crests = useMemo(() => crestMapFromBranches(branches), [branches]);
 
   // The settled hero photo is whatever the API says the target is. `target: null` means no
-  // photo (empty frame), whatever the tile count. While the API is still loading, the photo
-  // the build prerendered stays up; there is never a hardcoded fallback.
+  // photo (empty frame), whatever the tile count. Until the API answers (still loading, or down),
+  // the photo the build prerendered stays up; there is never a hardcoded fallback.
   const mosaic = skipRemoteFetch ? (siteSettings.hero_mosaic ?? null) : siteSettings.hero_mosaic;
   const target = mosaic?.target ?? null;
   const heroPhoto: MosaicHeroPhoto | null = useMemo(() => {
-    if (mosaic === undefined) return initialHeroPhoto;
+    if (!mosaic) return initialHeroPhoto;
     if (!target?.url) return null;
     return { url: target.url, alt: target.alt_text };
   }, [mosaic, target, initialHeroPhoto]);

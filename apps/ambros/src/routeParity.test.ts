@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseRedirects, ruleMatches, type RedirectRule } from "../vite/netlifyPreview";
 import { ROUTE_META } from "./lib/routeMeta";
 
 // Ties netlify.toml to App.tsx and ROUTE_META. The toml's last rule answers 404, so a route added
@@ -12,30 +13,9 @@ const APP_DIR = path.resolve(__dirname, "..");
 const toml = fs.readFileSync(path.join(APP_DIR, "netlify.toml"), "utf8");
 const appSource = fs.readFileSync(path.join(APP_DIR, "src/App.tsx"), "utf8");
 
-interface Rule {
-  from: string;
-  to: string;
-  status: number;
-}
+const RULES = parseRedirects(toml);
 
-const RULES: Rule[] = toml
-  .split("[[redirects]]")
-  .slice(1)
-  .map((block) => ({
-    from: block.match(/from = "([^"]+)"/)?.[1] ?? "",
-    to: block.match(/to = "([^"]+)"/)?.[1] ?? "",
-    status: Number(block.match(/status = (\d+)/)?.[1] ?? 0),
-  }));
-
-function ruleMatches(from: string, pathname: string): boolean {
-  const pattern = from
-    .replace(/\/\*$/, "(?:/.*)?")
-    .replace(/:[a-z]+/gi, "[^/]+")
-    .replace(/\.(?!\*)/g, "\\.");
-  return new RegExp(`^${pattern}/?$`, "i").test(pathname);
-}
-
-function firstRule(pathname: string): Rule | undefined {
+function firstRule(pathname: string): RedirectRule | undefined {
   return RULES.find((rule) => ruleMatches(rule.from, pathname));
 }
 

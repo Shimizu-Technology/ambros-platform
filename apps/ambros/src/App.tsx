@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { ScrollManager } from "./components/ScrollManager";
 import { RouteMeta } from "./components/RouteMeta";
-import { BrowserRouter, Route, Routes, useParams } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AmbrosLayout } from "./components/AmbrosLayout";
+import { armReveal } from "./components/Reveal";
 import {
   isBrandDivisionSlug,
   type PublicBrandCategory,
@@ -18,26 +19,34 @@ import {
   resolveCurrentGuamTarget,
   type PublicSiteSettings,
 } from "./lib/siteSettings";
-import { BrandDetailPage } from "./pages/BrandDetailPage";
-import { BrandsDirectoryPage } from "./pages/BrandsDirectoryPage";
-import { BranchHubPage } from "./pages/BranchHubPage";
-import { CareersPage } from "./pages/CareersPage";
-import { CommunityPage } from "./pages/CommunityPage";
-import { ContactPage } from "./pages/ContactPage";
-import { EventDetailPage } from "./pages/EventDetailPage";
-import { EventsPage } from "./pages/EventsPage";
-import { HomePage } from "./pages/HomePage";
-import { JobApplyPage } from "./pages/JobApplyPage";
-import { NotFoundPage } from "./pages/NotFoundPage";
-import { OceaniaDirectoryPage } from "./pages/OceaniaDirectoryPage";
-import { PrivacyPage } from "./pages/PrivacyPage";
-import { TobaccoDivisionPage } from "./pages/TobaccoDivisionPage";
-import { AboutStubPage, TermsPage } from "./pages/SectionStubPages";
+import {
+  AboutPage,
+  BranchHubPage,
+  BrandDetailPage,
+  BrandsDirectoryPage,
+  CareersPage,
+  CommunityPage,
+  ContactPage,
+  EventDetailPage,
+  EventsPage,
+  HomePage,
+  JobApplyPage,
+  NotFoundPage,
+  OceaniaDirectoryPage,
+  PrivacyPage,
+  TermsPage,
+  TobaccoDivisionPage,
+} from "./pages";
 import type { PrerenderHeroPhoto } from "./lib/heroPrerender";
 import { usePageTitle } from "./lib/pageTitle";
+import { normalizePath } from "./lib/routeMeta";
+import { dismissRetryNotice } from "./lib/recoverLoad";
+import { initialSettingsFrom, type PrerenderData } from "./lib/prerenderData";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
+  /** The page `initialSettings` were baked into; without it they apply everywhere. */
+  initialPath?: string;
   initialAnnouncements?: PublicAnnouncement[];
   initialBranches?: PublicBranch[];
   initialBranch?: PublicBranch | null;
@@ -54,8 +63,10 @@ export interface AmbrosAppRoutesProps {
   currentGuamUrlOverride?: string | null;
   reducedMotionOverride?: boolean;
   turnstileSiteKeyOverride?: string;
-  /** The settled hero photo the build prerendered (read from the DOM before React mounts). */
+  /** The settled hero photo the build prerendered; used only until the API answers. */
   initialHeroPhoto?: PrerenderHeroPhoto | null;
+  /** Runs once, when the whole page is live. */
+  onReady?: () => void;
 }
 
 function BrandSlugOrDivisionRoute({
@@ -132,8 +143,29 @@ function CurrentGuamExternalRedirect({ overrideUrl }: { overrideUrl?: string | n
   );
 }
 
+/**
+ * Sits after the page inside its Suspense boundary, so these run once the page itself is live
+ * (React hydrates the boundary after the layout around it). `data-app-ready` lets tests and audits
+ * tell the working app from the prerendered HTML.
+ */
+function PageReady({ onReady }: { onReady?: () => void }) {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    armReveal();
+    document.documentElement.dataset.appReady = "true";
+    // After React finishes the update that follows hydration and before any newer input.
+    if (onReady) queueMicrotask(onReady);
+    // Once per visit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The address only changes here once its page could be shown.
+  useEffect(dismissRetryNotice, [pathname]);
+  return null;
+}
+
 export function AmbrosAppRoutes({
   initialSettings = DEFAULT_SITE_SETTINGS,
+  initialPath,
   initialAnnouncements,
   initialBranches,
   initialBranch,
@@ -151,24 +183,28 @@ export function AmbrosAppRoutes({
   reducedMotionOverride,
   turnstileSiteKeyOverride,
   initialHeroPhoto = null,
+  onReady,
 }: AmbrosAppRoutesProps) {
-  const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
-
-  // Signals that React has mounted and run its effects, so tests and audits can tell the
-  // hydrated app from the prerendered HTML.
-  useEffect(() => {
-    document.documentElement.dataset.appReady = "true";
-  }, []);
+  const { pathname } = useLocation();
+  /** undefined while loading, null when the API can't be reached. */
+  const [answer, setAnswer] = useState<PublicSiteSettings | null>();
+  // Until the API answers, a page shows the wording baked into it and any other page the built-in
+  // wording, so an old build's privacy notice never travels from Careers to the Privacy page.
+  const siteSettings = useMemo(() => {
+    if (answer) return answer;
+    const onInitialPage = initialPath === undefined || normalizePath(pathname) === initialPath;
+    const shown = onInitialPage ? initialSettings : DEFAULT_SITE_SETTINGS;
+    // No answer is coming: stop waiting for the mosaic.
+    return answer === null ? { ...shown, hero_mosaic: null } : shown;
+  }, [answer, initialPath, initialSettings, pathname]);
 
   useEffect(() => {
     if (skipRemoteFetch) return;
     const controller = new AbortController();
     let active = true;
 
-    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((hydrated) => {
-      if (active) {
-        setSiteSettings(hydrated);
-      }
+    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((result) => {
+      if (active) setAnswer(result);
     });
 
     return () => {
@@ -188,160 +224,176 @@ export function AmbrosAppRoutes({
       {/* One app-wide scroll policy: new pages start at the top, Back restores, #hash scrolls. */}
       <ScrollManager />
       <RouteMeta />
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <HomePage
-              siteSettings={siteSettings}
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialEvents={initialEvents}
-              currentGuamUrlOverride={currentGuamUrlOverride}
-              reducedMotionOverride={reducedMotionOverride}
-              initialHeroPhoto={initialHeroPhoto}
-            />
-          }
-        />
-        <Route
-          path="/community"
-          element={<CommunityPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
-        />
-        <Route
-          path="/events"
-          element={
-            <EventsPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialEvents={initialEvents}
-            />
-          }
-        />
-        <Route
-          path="/events/:slug"
-          element={
-            <EventDetailPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialEventDetail={initialEventDetail}
-            />
-          }
-        />
-        <Route
-          path="/current-guam"
-          element={<CurrentGuamExternalRedirect overrideUrl={currentGuamUrlOverride} />}
-        />
-        <Route
-          path="/about"
-          element={
-            <AboutStubPage
-              siteSettings={siteSettings}
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              reducedMotionOverride={reducedMotionOverride}
-            />
-          }
-        />
-        <Route
-          path="/brands"
-          element={
-            <BrandsDirectoryPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialCategories={initialBrandCategories}
-              initialBrands={initialBrands}
-            />
-          }
-        />
-        <Route
-          path="/brands/tobacco"
-          element={
-            <TobaccoDivisionPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialManufacturers={initialBrands}
-            />
-          }
-        />
-        <Route
-          path="/brands/:slugOrCategory"
-          element={
-            <BrandSlugOrDivisionRoute
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialBrandCategories={initialBrandCategories}
-              initialBrands={initialBrands}
-              initialBrandDetail={initialBrandDetail}
-            />
-          }
-        />
-        <Route
-          path="/oceania"
-          element={
-            <OceaniaDirectoryPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialBranches={initialBranches}
-            />
-          }
-        />
-        <Route
-          path="/oceania/:slug"
-          element={
-            <BranchHubPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialBranch={initialBranch}
-              initialJobs={initialBranchJobs}
-              initialBrands={initialBrands}
-            />
-          }
-        />
-        <Route
-          path="/careers"
-          element={
-            <CareersPage
-              siteSettings={siteSettings}
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialJobs={initialJobs}
-            />
-          }
-        />
-        <Route
-          path="/careers/:slug/apply"
-          element={
-            <JobApplyPage
-              siteSettings={siteSettings}
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialJob={initialJob}
-              turnstileSiteKey={turnstileSiteKeyOverride}
-            />
-          }
-        />
-        <Route
-          path="/contact"
-          element={
-            <ContactPage
-              apiBaseUrl={apiBaseUrl}
-              skipRemoteFetch={skipRemoteFetch}
-              initialBranches={initialBranches}
-            />
-          }
-        />
-        <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
-        <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      {/* A page still downloading keeps the footer below the fold. */}
+      <Suspense fallback={<div className="min-h-[100svh]" aria-busy="true" />}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <HomePage
+                siteSettings={siteSettings}
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialEvents={initialEvents}
+                currentGuamUrlOverride={currentGuamUrlOverride}
+                reducedMotionOverride={reducedMotionOverride}
+                initialHeroPhoto={initialHeroPhoto}
+              />
+            }
+          />
+          <Route
+            path="/community"
+            element={<CommunityPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+          />
+          <Route
+            path="/events"
+            element={
+              <EventsPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialEvents={initialEvents}
+              />
+            }
+          />
+          <Route
+            path="/events/:slug"
+            element={
+              <EventDetailPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialEventDetail={initialEventDetail}
+              />
+            }
+          />
+          <Route
+            path="/current-guam"
+            element={<CurrentGuamExternalRedirect overrideUrl={currentGuamUrlOverride} />}
+          />
+          <Route
+            path="/about"
+            element={
+              <AboutPage
+                siteSettings={siteSettings}
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                reducedMotionOverride={reducedMotionOverride}
+              />
+            }
+          />
+          <Route
+            path="/brands"
+            element={
+              <BrandsDirectoryPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialCategories={initialBrandCategories}
+                initialBrands={initialBrands}
+              />
+            }
+          />
+          <Route
+            path="/brands/tobacco"
+            element={
+              <TobaccoDivisionPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialManufacturers={initialBrands}
+              />
+            }
+          />
+          <Route
+            path="/brands/:slugOrCategory"
+            element={
+              <BrandSlugOrDivisionRoute
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialBrandCategories={initialBrandCategories}
+                initialBrands={initialBrands}
+                initialBrandDetail={initialBrandDetail}
+              />
+            }
+          />
+          <Route
+            path="/oceania"
+            element={
+              <OceaniaDirectoryPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialBranches={initialBranches}
+              />
+            }
+          />
+          <Route
+            path="/oceania/:slug"
+            element={
+              <BranchHubPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialBranch={initialBranch}
+                initialJobs={initialBranchJobs}
+                initialBrands={initialBrands}
+              />
+            }
+          />
+          <Route
+            path="/careers"
+            element={
+              <CareersPage
+                siteSettings={siteSettings}
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialJobs={initialJobs}
+              />
+            }
+          />
+          <Route
+            path="/careers/:slug/apply"
+            element={
+              <JobApplyPage
+                siteSettings={siteSettings}
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialJob={initialJob}
+                turnstileSiteKey={turnstileSiteKeyOverride}
+              />
+            }
+          />
+          <Route
+            path="/contact"
+            element={
+              <ContactPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialBranches={initialBranches}
+              />
+            }
+          />
+          <Route path="/privacy" element={<PrivacyPage siteSettings={siteSettings} />} />
+          <Route path="/terms" element={<TermsPage siteSettings={siteSettings} />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+        <PageReady onReady={onReady} />
+      </Suspense>
     </AmbrosLayout>
   );
 }
 
-export function App({ initialHeroPhoto = null }: { initialHeroPhoto?: PrerenderHeroPhoto | null }) {
+export function App({
+  prerendered = null,
+  onReady,
+}: {
+  prerendered?: PrerenderData | null;
+  onReady?: () => void;
+}) {
+  const initialSettings = useMemo(() => initialSettingsFrom(prerendered), [prerendered]);
   return (
     <BrowserRouter>
-      <AmbrosAppRoutes initialHeroPhoto={initialHeroPhoto} />
+      <AmbrosAppRoutes
+        initialSettings={initialSettings}
+        initialPath={prerendered?.path}
+        initialHeroPhoto={prerendered?.heroPhoto ?? null}
+        onReady={onReady}
+      />
     </BrowserRouter>
   );
 }

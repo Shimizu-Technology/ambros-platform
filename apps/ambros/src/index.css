@@ -940,6 +940,7 @@ h3.ambros-display {
   visibility: hidden;
   pointer-events: none;
 }
+.play[hidden],
 .no-play .play {
   display: none;
 }
@@ -2219,6 +2220,56 @@ h3.ambros-display {
   text-decoration: underline;
   text-decoration-color: rgba(244, 239, 230, 0.35);
   text-underline-offset: 3px;
+}
+
+/* The italic cut (80 KB) is for words below the homepage hero. Until the app is live they use the
+   upright cut, so the font doesn't compete with the hero photo on a phone connection. Without
+   JavaScript they are italic from the start. */
+@media (scripting: enabled) {
+  html:not([data-app-ready]) .hero ~ .section em {
+    font-style: normal;
+  }
+}
+
+/* The page is in the HTML before the app runs. Taps made by then are kept (src/lib/earlyInput.ts),
+   but these controls would never answer: every one without JavaScript, and the then/now handle
+   under reduced motion, where the app swaps the slider for two photos side by side. */
+@media (scripting: none) {
+  #app button,
+  #app [role="search"] {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-app-ready]) .tn-handle {
+    visibility: hidden;
+  }
+}
+
+/* Part of the site didn't load (src/lib/recoverLoad.ts). */
+.load-retry {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-btn);
+  background: var(--mat);
+  color: var(--ink);
+  font-size: 15px;
+}
+.load-retry p {
+  margin: 0;
+}
+.load-retry .btn {
+  white-space: nowrap;
 }
 
 /* Quiet fade-up: 12px, 400ms, ease-out, once (useReveal). */

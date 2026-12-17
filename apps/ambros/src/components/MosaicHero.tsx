@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
+import { useHydrated } from "../lib/hydration";
 import type { PublicHeroMosaic } from "../lib/siteSettings";
 
 /*
@@ -103,13 +104,26 @@ export function MosaicHero({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const photoFailed = Boolean(photo && failedUrl === photo.url);
   // `running` = the mosaic owns the frame. Anything else is the settled photo.
-  const [mode, setMode] = useState<"waiting" | "running" | "settled">(() => {
+  const startMode = () => {
     if (reduced || mosaic === null) return "settled";
     // Still loading: wait (the photo, if any, stays visible meanwhile).
     if (mosaic === undefined) return "waiting";
     if (!photo || mosaic.tiles.length === 0) return "settled";
     return "running";
-  });
+  };
+  // The prerendered page shows the settled photo, so hydration starts there too.
+  const hydrated = useHydrated();
+  const startedRef = useRef(hydrated);
+  const [mode, setMode] = useState<"waiting" | "running" | "settled">(() =>
+    hydrated ? startMode() : "settled",
+  );
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    setMode(startMode());
+    // Once, right after hydration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Settle if the data never arrives, or arrives without usable tiles.
   useEffect(() => {
@@ -164,6 +178,8 @@ export function MosaicHero({
   }, [mode]);
 
   const [photoReady, setPhotoReady] = useState(0);
+  // Play shows only while something answers it.
+  const [playable, setPlayable] = useState(false);
   const tileKey = tiles.map((t) => `${t.url}|${t.focal_point ?? ""}`).join(",");
 
   useEffect(() => {
@@ -408,6 +424,7 @@ export function MosaicHero({
     draw(current);
     mark(current);
     play?.addEventListener("click", onPlay);
+    setPlayable(true);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
@@ -415,6 +432,7 @@ export function MosaicHero({
     reduceQuery.addEventListener?.("change", onReduce);
 
     return () => {
+      setPlayable(false);
       if (raf) cancelAnimationFrame(raf);
       play?.removeEventListener("click", onPlay);
       window.removeEventListener("scroll", onScroll);
@@ -492,7 +510,7 @@ export function MosaicHero({
             className="play"
             type="button"
             aria-label="Play the mosaic"
-            hidden={settled}
+            hidden={!playable}
           >
             <svg viewBox="0 0 12 12" aria-hidden="true">
               <path d="M1 .8v10.4L11 6z" fill="currentColor" />

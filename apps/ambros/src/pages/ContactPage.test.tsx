@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
+import { preloadAllPages } from "./index";
 import type { PublicBranch } from "../lib/oceania";
 import { CONTACT_DRAFT_STORAGE_KEY } from "./ContactPage";
 
@@ -59,6 +60,9 @@ afterEach(() => {
   window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
+
+// Pages load as chunks; with them in memory a route renders at once.
+beforeAll(preloadAllPages);
 
 describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
   it("supports all 5 doors, mobile scroll chips, URL search param persistence, and draft preservation on error", async () => {

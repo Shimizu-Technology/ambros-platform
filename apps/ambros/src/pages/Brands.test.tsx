@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
+import { preloadAllPages } from "./index";
 import type { PublicBrandCategory, PublicBrandItem } from "../lib/brands";
 import type { PublicBranch } from "../lib/oceania";
 
@@ -193,6 +194,9 @@ function expectNoGate(appRoot: HTMLElement) {
   expect(document.querySelector(".tag21, .card-badge-21")).toBeNull();
   expect(document.body.textContent).not.toMatch(/Verify age|Reset age gate/i);
 }
+
+// Pages load as chunks; with them in memory a route renders at once.
+beforeAll(preloadAllPages);
 
 describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Territory Brands", () => {
   beforeEach(() => {

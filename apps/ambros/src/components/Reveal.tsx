@@ -1,4 +1,5 @@
-import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { createElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useHydrated } from "../lib/hydration";
 
 function prefersReducedMotion(): boolean {
   return (
@@ -31,12 +32,29 @@ export function Reveal({
   id?: string;
 }) {
   const ref = useRef<HTMLElement | null>(null);
+  const hydrated = useHydrated();
+  const [prerendered] = useState(!hydrated);
   const [shown, setShown] = useState(
-    () => typeof IntersectionObserver === "undefined" || prefersReducedMotion(),
+    () => hydrated && (typeof IntersectionObserver === "undefined" || prefersReducedMotion()),
   );
+
+  // A prerendered block the visitor can already see stays put: fading it in now would blank
+  // text they are reading. The class goes on directly so it is there before armReveal runs.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!prerendered || !el) return;
+    const { top, bottom } = el.getBoundingClientRect();
+    if (top >= window.innerHeight || bottom <= 0) return;
+    el.classList.add("in");
+    setShown(true);
+  }, [prerendered]);
 
   useEffect(() => {
     if (shown) return;
+    if (typeof IntersectionObserver === "undefined" || prefersReducedMotion()) {
+      setShown(true);
+      return;
+    }
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver(

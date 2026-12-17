@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
   brandMatchesQuery,
@@ -16,6 +16,7 @@ import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
+import { usePageSearchParams } from "../lib/pageSearchParams";
 import { usePageTitle } from "../lib/pageTitle";
 
 /**
@@ -30,6 +31,8 @@ function CardBadges({ isNew }: { isNew: boolean }) {
     </span>
   );
 }
+
+const wantsNew = (params: URLSearchParams) => ["1", "true"].includes(params.get("new") ?? "");
 
 export interface BrandsDirectoryPageProps {
   fixedCategory?: BrandDivisionSlug | null;
@@ -63,14 +66,14 @@ export function BrandsDirectoryPage({
     skipRemoteFetch,
     initialDesks: initialContactDesks,
   });
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { ready, searchParams, latest, setSearchParams } = usePageSearchParams();
 
   const urlQuery = searchParams.get("q") ?? "";
   const urlCategoryRaw = (searchParams.get("category") ?? "").trim().toLowerCase();
   const activeCategory: BrandDivisionSlug | "" =
     fixedCategory ?? (isBrandDivisionSlug(urlCategoryRaw) ? urlCategoryRaw : "");
   const activeTerritory = (searchParams.get("territory") ?? "").trim().toLowerCase();
-  const onlyNewArrivals = searchParams.get("new") === "1" || searchParams.get("new") === "true";
+  const onlyNewArrivals = wantsNew(searchParams);
   const rawMarket = (searchParams.get("market") ?? "").trim();
   const activeMarketId = /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
 
@@ -88,9 +91,12 @@ export function BrandsDirectoryPage({
   }, [apiBaseUrl, skipRemoteFetch]);
 
   const [searchDraft, setSearchDraft] = useState(urlQuery);
+  // A link or Back changes the box. The visitor's own typing (a REPLACE) must not come back from
+  // the URL, which is trimmed and a step behind: it would undo a space or the newest letters.
+  const typed = useNavigationType() === "REPLACE";
   useEffect(() => {
-    setSearchDraft(urlQuery);
-  }, [urlQuery]);
+    if (!typed) setSearchDraft(urlQuery);
+  }, [urlQuery, typed]);
 
   const [categories, setCategories] = useState<PublicBrandCategory[]>(initialCategories ?? []);
   const [categoriesLoading, setCategoriesLoading] = useState(
@@ -151,6 +157,7 @@ export function BrandsDirectoryPage({
       setBrandsLoading(false);
       return;
     }
+    if (!ready) return;
 
     const controller = new AbortController();
     let active = true;
@@ -185,6 +192,7 @@ export function BrandsDirectoryPage({
     activeTerritory,
     activeMarketId,
     onlyNewArrivals,
+    ready,
     apiBaseUrl,
     skipRemoteFetch,
     initialBrands,
@@ -198,7 +206,7 @@ export function BrandsDirectoryPage({
     market?: string;
     newArrivals?: boolean;
   }) {
-    const next = new URLSearchParams(searchParams);
+    const next = latest();
 
     if (patch.q !== undefined) {
       const trimmed = patch.q.trim();
@@ -238,7 +246,7 @@ export function BrandsDirectoryPage({
       else next.delete("new");
     }
 
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   }
 
   function clearAllFilters() {
@@ -246,7 +254,7 @@ export function BrandsDirectoryPage({
     if (fixedCategory) {
       navigate("/brands");
     } else {
-      setSearchParams({}, { replace: true });
+      setSearchParams(new URLSearchParams());
     }
   }
 
@@ -441,7 +449,7 @@ export function BrandsDirectoryPage({
               data-chip-active={changedChip === "new" ? "true" : undefined}
               onClick={() => {
                 setChangedChip("new");
-                updateFilters({ newArrivals: !onlyNewArrivals });
+                updateFilters({ newArrivals: !wantsNew(latest()) });
               }}
             >
               <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />

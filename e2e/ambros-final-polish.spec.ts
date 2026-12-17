@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 // p1.16: final Phase 1 polish from the live re-audit (issue #44). Hermetic: the public API is
 // stubbed with synthetic data, so these run against the local preview build only. Desk
@@ -410,5 +410,454 @@ test.describe("p1.16 final Phase 1 polish", () => {
       Boolean(document.activeElement?.closest('[data-testid="mobile-menu"]')),
     );
     expect(focusedInMenu).toBe(true);
+  });
+});
+
+// The prerendered pages show their controls before React runs. These hold the app back, use the
+// controls, then let it start. (They live here because a new spec file would have to be named in
+// package.json, which rebuilds all three sites on Netlify.)
+test.describe("what a visitor does before the app is ready", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic: needs the stubbed API and the local preview build.");
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  const READY = "html[data-app-ready]";
+  const APP_CHUNK = "**/assets/start-*.js";
+
+  /** Opens a page on a slow phone whose app can't load until `start` is called. */
+  async function openEarly(page: Page, path: string, options: RouteOptions = {}) {
+    const errors: string[] = [];
+    page.on("console", (message) => {
+      // The photo and API hosts don't exist in this build.
+      if (
+        message.type() === "error" &&
+        !/^Failed to (load resource|preconnect)/.test(message.text())
+      )
+        errors.push(message.text());
+    });
+    page.on("pageerror", (error) => errors.push(error.message));
+    await installRoutes(page, options);
+    if (page.context().browser()?.browserType().name() === "chromium") {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    }
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(APP_CHUNK, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(path, { waitUntil: "commit" });
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator(READY)).toHaveCount(0);
+    return {
+      errors,
+      start: async () => {
+        release();
+        await expect(page.locator(READY)).toHaveCount(1);
+      },
+    };
+  }
+
+  const countPageLoads = (page: Page) => {
+    const loads: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) loads.push(request.url());
+    });
+    return loads;
+  };
+
+  /** Answers for the media host, which doesn't exist, so the baked hero photo loads. */
+  const serveHeroPhoto = (page: Page) =>
+    page.route("https://media.ambros-e2e.invalid/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"/>',
+      }),
+    );
+  const heroPhotoWidth = (page: Page) =>
+    page.getByTestId("mosaic-hero-photo").evaluate((img: HTMLImageElement) => img.naturalWidth);
+
+  for (const path of ["/", "/about", "/brands", "/careers"]) {
+    test(`the menu opens once from impatient early taps on ${path}`, async ({ page }) => {
+      const { errors, start } = await openEarly(page, path);
+      const button = page.getByRole("button", { name: "Open navigation menu" });
+      await button.tap();
+      await button.tap();
+      await start();
+      await expect(page.getByTestId("mobile-menu")).toBeVisible();
+      // Still open a moment later: the second tap didn't close it again.
+      await page.waitForTimeout(300);
+      await expect(page.getByTestId("mobile-menu")).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
+
+  for (const key of ["Enter", "Space"]) {
+    test(`${key} on the menu button counts too`, async ({ page }) => {
+      const { start } = await openEarly(page, "/about");
+      await page.getByRole("button", { name: "Open navigation menu" }).press(key);
+      await start();
+      await expect(page.getByTestId("mobile-menu")).toBeVisible();
+    });
+  }
+
+  test("an early tap isn't replayed after the visitor followed a link, or came Back", async ({
+    page,
+  }) => {
+    const { start } = await openEarly(page, "/brands");
+    await page.getByRole("button", { name: "Open navigation menu" }).tap();
+    await page.locator("footer").getByRole("link", { name: "Our story" }).click();
+    await expect(page).toHaveURL(/\/about$/);
+    await start();
+    await expect(page.getByTestId("mobile-menu")).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/brands$/);
+    await expect(page.locator(READY)).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("mobile-menu")).toHaveCount(0);
+  });
+
+  for (const query of ["", "?q=snack"]) {
+    test(`brand filters and typing survive on /brands${query}`, async ({ page }) => {
+      const { errors, start } = await openEarly(page, `/brands${query}`);
+      const search = page.getByRole("searchbox");
+      await page.getByRole("button", { name: "New arrivals" }).tap();
+      await page.getByRole("button", { name: "Guam", exact: true }).tap();
+      await search.click();
+      await page.keyboard.type("tea");
+      await start();
+      await expect(page).toHaveURL(/[?&]q=tea(&|$)/);
+      const params = new URL(page.url()).searchParams;
+      expect(params.get("new")).toBe("1");
+      expect(params.get("territory")).toBe("guam-hq");
+      await expect(search).toHaveValue("tea");
+      // The same box, still focused: the visitor just keeps typing.
+      await page.keyboard.type(" 10");
+      await expect(search).toHaveValue("tea 10");
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("search text typed across startup keeps its space", async ({ page }) => {
+    const { start } = await openEarly(page, "/brands");
+    const search = page.getByRole("searchbox");
+    await search.click();
+    await page.keyboard.type("fiji ");
+    await start();
+    await page.keyboard.type("water");
+    await expect(search).toHaveValue("fiji water");
+    await expect(page).toHaveURL(/[?&]q=fiji\+water$/);
+  });
+
+  test("the caret stays where the visitor put it", async ({ page }) => {
+    const { start } = await openEarly(page, "/brands");
+    const search = page.getByRole("searchbox");
+    await search.click();
+    await page.keyboard.type("fii");
+    await page.keyboard.press("ArrowLeft");
+    await start();
+    await page.keyboard.type("j");
+    await expect(search).toHaveValue("fiji");
+  });
+
+  test("fast typing keeps every letter, and Back still updates the box", async ({ page }) => {
+    const { start } = await openEarly(page, "/brands?q=snack");
+    await start();
+    const search = page.getByRole("searchbox");
+    const text = "fiji water and tea for the whole family";
+    await search.fill("");
+    await page.keyboard.type(text);
+    await expect(page).toHaveURL(/q=fiji\+water\+and\+tea\+for\+the\+whole\+family$/);
+    await expect(search).toHaveValue(text);
+    // Another address for the same page, opened and left again without a reload.
+    await page.evaluate(() => {
+      history.pushState({}, "", "/brands?q=tea");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(search).toHaveValue("tea");
+    await page.goBack();
+    await expect(search).toHaveValue(text);
+  });
+
+  for (const [path, list] of [
+    ["/brands?territory=guam-hq", "brands"],
+    ["/careers?branch=guam-hq", "jobs"],
+  ] as const) {
+    test(`${path} asks the API for the filtered list only`, async ({ page }) => {
+      const asked: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.endsWith(`/public/${list}`)) asked.push(url.search);
+      });
+      const { start } = await openEarly(page, path);
+      await start();
+      await expect.poll(() => asked.length).toBeGreaterThan(0);
+      await page.waitForTimeout(300);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain("guam-hq");
+    });
+  }
+
+  test("a filtered link shows its results", async ({ page }) => {
+    const { errors, start } = await openEarly(page, "/brands?q=snack");
+    await start();
+    await expect(page.getByRole("searchbox")).toHaveValue("snack");
+    await expect(page.getByText("Synthetic Snack 200").first()).toBeVisible();
+    await expect(page.getByText("Synthetic Tea 100")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("an early island choice on careers is applied", async ({ page }) => {
+    const { start } = await openEarly(page, "/careers");
+    await page.getByRole("button", { name: "Guam", exact: true }).tap();
+    await start();
+    await expect(page).toHaveURL(/branch=guam-hq/);
+  });
+
+  test("the then/now slider carries on with a drag still held at startup", async ({ page }) => {
+    const { errors, start } = await openEarly(page, "/");
+    const slider = page.getByRole("slider");
+    const photo = page.getByTestId("then-now");
+    await photo.scrollIntoViewIfNeeded();
+    const box = (await photo.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.3, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, y, { steps: 4 });
+    await start();
+    await expect(slider).toHaveAttribute("aria-valuenow", "80");
+    await page.mouse.move(box.x + box.width * 0.2, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(slider).toHaveAttribute("aria-valuenow", "20");
+    // Released: moving the mouse no longer drags.
+    await page.mouse.move(box.x + box.width * 0.6, y, { steps: 4 });
+    await expect(slider).toHaveAttribute("aria-valuenow", "20");
+    expect(errors).toEqual([]);
+  });
+
+  test("early arrow keys move the then/now slider one step each", async ({ page }) => {
+    const { start } = await openEarly(page, "/");
+    const slider = page.getByRole("slider");
+    await slider.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await start();
+    await expect(slider).toHaveAttribute("aria-valuenow", "75");
+  });
+
+  test("controls that can't work yet aren't shown", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { start } = await openEarly(page, "/");
+    // Reduced motion swaps the slider for two photos; the timeline's controls come with its data.
+    await expect(page.locator(".tn-handle")).toBeHidden();
+    await expect(page.locator(".play")).toBeHidden();
+    const shown = page.locator("main button:visible");
+    await expect(shown).toHaveCount(0);
+    await start();
+    await expect(page.locator("[data-compare-mode=side-by-side]")).toBeVisible();
+  });
+
+  test("Play stays hidden while the mosaic is loading", async ({ page }) => {
+    const { start } = await openEarly(page, "/");
+    await page.route("**/api/v1/public/site_settings", () => new Promise(() => {}));
+    await start();
+    await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "waiting");
+    await expect(page.locator(".play")).toBeHidden();
+  });
+
+  test("the hero photo and wording stay when the API is down", async ({ page }) => {
+    await serveHeroPhoto(page);
+    const { start } = await openEarly(page, "/");
+    await page.route("**/api/v1/public/**", (route) => route.abort());
+    const photo = page.getByTestId("mosaic-hero-photo");
+    const baked = {
+      src: await photo.getAttribute("src"),
+      headline: await page.getByRole("heading", { level: 1 }).innerText(),
+      lede: await page.locator(".hero-lede").innerText(),
+    };
+    expect(baked.src).toContain("https://media.ambros-e2e.invalid/");
+    await start();
+    await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "settled");
+    // The failed answer has arrived once the hero has stopped waiting, so look again after it.
+    await expect(page.locator(".hero-frame--empty")).toHaveCount(0);
+    await expect(photo).toHaveCount(1);
+    await expect(photo).toHaveAttribute("src", baked.src!);
+    await expect.poll(() => heroPhotoWidth(page)).toBeGreaterThan(0);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(baked.headline);
+    await expect(page.locator(".hero-lede")).toHaveText(baked.lede);
+  });
+
+  test("the hero photo comes down when the API says staff withdrew it", async ({ page }) => {
+    // The stubbed answer has no hero photo; the build's has one, and it loads fine.
+    await serveHeroPhoto(page);
+    const { start } = await openEarly(page, "/");
+    await expect.poll(() => heroPhotoWidth(page)).toBeGreaterThan(0);
+    await start();
+    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCount(0);
+  });
+
+  test("a page whose app is gone reloads once and recovers", async ({ page }) => {
+    await installRoutes(page);
+    let asked = 0;
+    await page.route(APP_CHUNK, (route) =>
+      (asked += 1) === 1 ? route.fulfill({ status: 404, body: "" }) : route.continue(),
+    );
+    await page.goto("/about");
+    await expect(page.locator(READY)).toHaveCount(1);
+    await expect(page.locator("#load-retry")).toHaveCount(0);
+  });
+
+  test("a page that keeps failing reloads once, then offers to try again", async ({ page }) => {
+    await installRoutes(page);
+    let broken = true;
+    await page.route(APP_CHUNK, (route) =>
+      broken ? route.fulfill({ status: 404, body: "" }) : route.continue(),
+    );
+    const loads = countPageLoads(page);
+    await page.goto("/about");
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(loads).toHaveLength(2);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    broken = false;
+    await retry.click();
+    await expect(page.locator(READY)).toHaveCount(1);
+    await expect(retry).toHaveCount(0);
+  });
+
+  test("a missing page chunk reloads the new address once, then keeps the page", async ({
+    page,
+  }) => {
+    await installRoutes(page);
+    await page.route("**/assets/EventsPage-*.js", (route) =>
+      route.fulfill({ status: 404, body: "" }),
+    );
+    await page.goto("/");
+    await expect(page.locator(READY)).toHaveCount(1);
+    const loads = countPageLoads(page);
+    await page.locator("footer").getByRole("link", { name: "Events", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(loads).toHaveLength(1);
+  });
+
+  test("a page chunk that fails after the visitor moved on does nothing", async ({ page }) => {
+    await installRoutes(page);
+    let fail: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    await page.route("**/assets/EventsPage-*.js", async (route) => {
+      await held;
+      await route.fulfill({ status: 404, body: "" });
+    });
+    await page.goto("/");
+    await expect(page.locator(READY)).toHaveCount(1);
+    const loads = countPageLoads(page);
+    const footer = page.locator("footer");
+    await footer.getByRole("link", { name: "Events", exact: true }).click();
+    await expect(page).toHaveURL(/\/events$/);
+    await footer.getByRole("link", { name: "Contact", exact: true }).first().click();
+    await expect(page.locator("form")).toBeVisible();
+    const failed = page.waitForResponse("**/assets/EventsPage-*.js");
+    fail();
+    await failed;
+    await page.waitForTimeout(500);
+    expect(loads).toEqual([]);
+    await expect(page.locator("#load-retry")).toHaveCount(0);
+    await expect(page.locator("form")).toBeVisible();
+  });
+
+  // What Netlify answers for a file a deploy replaced, and a connection that dropped.
+  const STYLESHEET_FAILURES = {
+    "is gone": (route: Route) =>
+      route.fulfill({
+        status: 404,
+        headers: { "content-type": "text/html", "x-content-type-options": "nosniff" },
+        body: "<!doctype html><title>Not found</title>",
+      }),
+    "never arrives": (route: Route) => route.abort(),
+  };
+  for (const [what, failWith] of Object.entries(STYLESHEET_FAILURES)) {
+    test(`a page whose stylesheet ${what} reloads once and recovers`, async ({ page }) => {
+      await installRoutes(page);
+      let asked = 0;
+      await page.route("**/assets/index-*.css", (route) =>
+        (asked += 1) === 1 ? failWith(route) : route.continue(),
+      );
+      const loads = countPageLoads(page);
+      await page.goto("/about");
+      await expect.poll(() => loads.length).toBe(2);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await page.waitForLoadState();
+      await page.waitForTimeout(300);
+      expect(loads).toHaveLength(2);
+      await expect(page.locator("#load-retry")).toHaveCount(0);
+    });
+
+    test(`a stylesheet that ${what} every time ends in Try again`, async ({ page }) => {
+      await installRoutes(page);
+      await page.route("**/assets/index-*.css", failWith);
+      const loads = countPageLoads(page);
+      await page.goto("/about");
+      await expect.poll(() => loads.length).toBe(2);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await page.waitForLoadState();
+      await page.waitForTimeout(500);
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+      expect(loads).toHaveLength(2);
+    });
+  }
+
+  test("a page whose files are all fine loads once", async ({ page }) => {
+    await installRoutes(page);
+    const loads = countPageLoads(page);
+    for (const path of ["/about", "/contact"]) {
+      await page.goto(path);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await page.waitForTimeout(300);
+      await expect(page.locator("#load-retry")).toHaveCount(0);
+    }
+    expect(loads).toHaveLength(2);
+  });
+
+  test("coming Back to a page left while it was starting starts it again", async ({ page }) => {
+    await installRoutes(page);
+    // Left before the browser's own first pageshow, which would otherwise end "leaving" early.
+    await page.addInitScript(() =>
+      window.addEventListener("pageshow", (event) => {
+        if (event.isTrusted) event.stopImmediatePropagation();
+      }),
+    );
+    let left = false;
+    await page.route(APP_CHUNK, async (route) => {
+      if (left) return route.continue();
+      // Following a link cancels the download. The browser then keeps this page as it was.
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeunload")));
+      await route.abort();
+    });
+    await page.goto("/about");
+    await page.waitForTimeout(300);
+    await expect(page.locator(READY)).toHaveCount(0);
+    left = true;
+    // Playwright turns the back/forward cache off, so this is the event a return from it sends.
+    await page.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    );
+    await expect(page.locator(READY)).toHaveCount(1);
+    await expect(page.locator("#load-retry")).toHaveCount(0);
+  });
+
+  test("pages open the connection to the API early", async ({ request }) => {
+    for (const path of ["/", "/contact"]) {
+      const html = await (await request.get(path)).text();
+      expect(html).toMatch(
+        /<link rel="preconnect" href="https:\/\/api\.ambros-e2e\.invalid" crossorigin/,
+      );
+    }
   });
 });

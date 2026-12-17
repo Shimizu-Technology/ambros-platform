@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { RichText } from "@ambros/rich-text";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowRight, Briefcase, Building2, Download, MapPin, ShieldCheck } from "lucide-react";
 import {
   CAREERS_UNAVAILABLE_MESSAGE,
@@ -13,6 +13,7 @@ import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import type { PublicSiteSettings } from "../lib/siteSettings";
 import { ChipRow } from "../components/ChipRow";
 import { EqualOpportunityNotice } from "../components/EqualOpportunityNotice";
+import { usePageSearchParams } from "../lib/pageSearchParams";
 import { usePageTitle } from "../lib/pageTitle";
 
 const BRANCH_FILTER_CHIPS = [
@@ -58,7 +59,7 @@ export function CareersPage({
   skipRemoteFetch = false,
   initialJobs,
 }: CareersPageProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { ready, searchParams, latest, setSearchParams } = usePageSearchParams();
   const activeBranch = (searchParams.get("branch") ?? "").trim().toLowerCase();
   const activeDepartment = (searchParams.get("department") ?? "").trim();
   usePageTitle("Careers");
@@ -92,6 +93,7 @@ export function CareersPage({
       setState({ status: "ready", jobs: [], departments: [] });
       return;
     }
+    if (!ready) return;
 
     const controller = new AbortController();
     let active = true;
@@ -115,30 +117,30 @@ export function CareersPage({
       active = false;
       controller.abort();
     };
-  }, [activeBranch, activeDepartment, apiBaseUrl, skipRemoteFetch, initialJobs, retryCount]);
+  }, [ready, activeBranch, activeDepartment, apiBaseUrl, skipRemoteFetch, initialJobs, retryCount]);
 
   function handleSelectBranch(slug: string) {
-    const next = new URLSearchParams(searchParams);
+    const next = latest();
     if (!slug) {
       next.delete("branch");
     } else {
       next.set("branch", slug);
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   }
 
   function handleSelectDepartment(department: string) {
-    const next = new URLSearchParams(searchParams);
+    const next = latest();
     if (!department) {
       next.delete("department");
     } else {
       next.set("department", department);
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   }
 
   function handleClearFilters() {
-    setSearchParams({}, { replace: true });
+    setSearchParams(new URLSearchParams());
   }
 
   const availableDepartments =

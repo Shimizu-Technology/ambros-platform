@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
+import { preloadAllPages } from "./index";
 import { HomePage } from "./HomePage";
 import { AnnouncementBanner } from "../components/AnnouncementBanner";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
@@ -31,6 +32,9 @@ const TILE = {
   alt_text: "Synthetic tile",
   focal_point: null,
 };
+
+// Pages load as chunks; with them in memory a route renders at once.
+beforeAll(preloadAllPages);
 
 describe("HomePage open-page media (p1.13 rework)", () => {
   afterEach(() => {

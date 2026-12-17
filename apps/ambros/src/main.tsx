@@ -1,15 +1,25 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { readPrerenderedHeroPhoto } from "./lib/heroPrerender";
 import "./index.css";
-import "./errorTracking";
+import { recordEarlyInput } from "./lib/earlyInput";
+import { firstPaint } from "./lib/firstPaint";
+import { recoverFromFailedLoad, stylesheetFailed, watchForLeaving } from "./lib/recoverLoad";
 
-// Keep the photo the build prerendered (already open-page safe) while the API loads.
-const initialHeroPhoto = readPrerenderedHeroPhoto(document);
+// This file is small and keeps the same name in every build, so it runs before a prerendered
+// page shows (vite/prerenderPlugin.ts) and still loads for a page from before a deploy. The app is
+// its own chunk, so running it never holds up that first paint. The shells preload the chunk: it
+// downloads alongside this file, not after it.
+const prerendered = document.getElementById("prerender-data") !== null;
+const early = recordEarlyInput(document.getElementById("app")!);
+watchForLeaving();
 
-createRoot(document.getElementById("app")!).render(
-  <StrictMode>
-    <App initialHeroPhoto={initialHeroPhoto} />
-  </StrictMode>,
-);
+void (prerendered ? firstPaint() : Promise.resolve())
+  .then(() => import("./start"))
+  .then(({ start }) => start(early))
+  .catch((error: unknown) => {
+    early.stop();
+    recoverFromFailedLoad(error);
+  });
+
+// A page from before a deploy can also lose its stylesheet. By `load` every one has settled.
+window.addEventListener("load", () => {
+  if (stylesheetFailed()) recoverFromFailedLoad(new Error("A stylesheet didn't load."));
+});
