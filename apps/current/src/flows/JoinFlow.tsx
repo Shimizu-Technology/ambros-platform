@@ -1,14 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { ConsentText } from "../components/ConsentText";
 import { IconCheck } from "../components/Icons";
-import { DobInput } from "../components/DobInput";
+import { DobInput, type DobPartId } from "../components/DobInput";
+import { revealInSheet, useStepStartsAtTop, withItsError } from "../components/sheetScroll";
 import { getTurnstileSiteKey } from "../lib/config";
 import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
 import { parseDob } from "../lib/dob";
 import { formatPhone, phoneComplete, phoneForApi } from "../lib/phone";
-import { ERROR_COPY, RewardsApiError, type OtpSent, type SignInContact } from "../lib/rewardsApi";
+import {
+  ERROR_COPY,
+  RewardsApiError,
+  type OtpSent,
+  type RewardsErrorCode,
+  type SignInContact,
+} from "../lib/rewardsApi";
 import {
   removeTurnstileWidget,
   renderTurnstileWidget,
@@ -42,6 +49,65 @@ function errorMessage(error: unknown): string {
   return error instanceof RewardsApiError ? ERROR_COPY[error.code] : ERROR_COPY.unknown;
 }
 
+const ERROR_ID = "join-error";
+const CHECK_ID = "join-check";
+
+/** The inputs an error can be about, by element id. The first one named takes focus. */
+type FieldId = "suPhone" | "suSignInEmail" | "suEmail" | "suAttest" | "otp" | DobPartId;
+
+const DOB_PARTS: readonly DobPartId[] = ["dobM", "dobD", "dobY"];
+const MONTH_AND_DAY: readonly DobPartId[] = ["dobM", "dobD"];
+const YEAR: readonly DobPartId[] = ["dobY"];
+
+interface JoinError {
+  /** New for every report, so the same message twice in a row is a new message. */
+  id: number;
+  text: string;
+  /** The inputs it's about (empty when it isn't about one), or "check" for the human check. */
+  about: readonly FieldId[] | "check";
+  /**
+   * How a screen reader hears it, once: announced (role="alert") when focus stays where it is, or
+   * read out because focus moves to the field it describes, or to the message itself.
+   */
+  announce: boolean;
+}
+
+/** What a refusal is about; every other code is about nothing on the form. */
+const ABOUT_CODE: Partial<Record<RewardsErrorCode, JoinError["about"]>> = {
+  invalid_phone: ["suPhone"],
+  sandbox_number_not_allowed: ["suPhone"],
+  invalid_email: ["suSignInEmail", "suEmail"],
+  invalid_sign_in_email: ["suSignInEmail", "suEmail"],
+  sandbox_email_not_allowed: ["suSignInEmail", "suEmail"],
+  email_required: ["suSignInEmail", "suEmail"],
+  invalid_birth_date: MONTH_AND_DAY,
+  attestation_required: ["suAttest"],
+  turnstile_failed: "check",
+  otp_invalid: ["otp"],
+};
+
+/**
+ * The part of `about` that's on screen at this step. An error with none left is pinned above the
+ * button, so it's never tied to a field that isn't there and lost.
+ */
+function onScreen(about: JoinError["about"], step: Step, method: Method): JoinError["about"] {
+  if (about === "check") return step !== "otp" && getTurnstileSiteKey() ? about : [];
+  const contact: FieldId = method === "email" ? "suSignInEmail" : "suPhone";
+  const shown: readonly FieldId[] =
+    step === "otp"
+      ? ["otp"]
+      : step === "signin"
+        ? [contact]
+        : [contact, ...DOB_PARTS, "suAttest", ...(method === "phone" ? ["suEmail" as const] : [])];
+  return about.filter((id) => shown.includes(id));
+}
+
+/** The focused element, unless focus was lost (to <body>, or on a button that's now disabled). */
+function heldFocus(): Element | null {
+  const active = document.activeElement;
+  return active && active !== document.body && !active.matches(":disabled") ? active : null;
+}
+
 /**
  * One Turnstile widget per phone step. `key` is the step that shows it ("form" or "signin"), or
  * null on every other step. Each new key renders a fresh widget into that step's container and
@@ -53,6 +119,7 @@ function useTurnstile(key: "form" | "signin" | null) {
   const ref = useRef<HTMLDivElement | null>(null);
   const widget = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [solvedByHand, setSolvedByHand] = useState(0);
   useEffect(() => {
     setToken(null);
     if (!siteKey || !key || !ref.current) return;
@@ -61,7 +128,11 @@ function useTurnstile(key: "form" | "signin" | null) {
     renderTurnstileWidget(container, {
       sitekey: siteKey,
       // Ignore late callbacks from a widget that has already been replaced.
-      callback: (t) => live && setToken(t),
+      callback: (t) => {
+        if (!live) return;
+        setToken(t);
+        if (container.contains(document.activeElement)) setSolvedByHand((n) => n + 1);
+      },
       "expired-callback": () => live && setToken(null),
       "error-callback": () => live && setToken(null),
     })
@@ -80,6 +151,11 @@ function useTurnstile(key: "form" | "signin" | null) {
   return {
     required: Boolean(siteKey),
     token,
+    /**
+     * Goes up when the person solves the check themselves (focus is in the widget). It often
+     * passes by itself a moment after a reset, with nobody touching it.
+     */
+    solvedByHand,
     ref,
     reset: () => {
       setToken(null);
@@ -121,11 +197,86 @@ export function JoinFlow({
   const [emailOptIn, setEmailOptIn] = useState(false);
   /** Where the code step came from, so Change and a Turnstile-gated resend go back there. */
   const [origin, setOrigin] = useState<"form" | "signin">(firstStep);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<JoinError | null>(null);
+  const errorCount = useRef(0);
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState<OtpSent | null>(null);
   const turnstile = useTurnstile(step === "form" || step === "signin" ? step : null);
+
+  useStepStartsAtTop(step === "done" && notifySave === "ended" ? "ended" : step);
+
+  /** `at`: the step that will show it. */
+  function report(text: string, about: JoinError["about"] = [], at: Step = step) {
+    const held = heldFocus();
+    const shown = onScreen(about, at, method);
+    // About a field: that field takes focus unless it already has it. About nothing on the form:
+    // focus stays put, or goes to the message if it was lost.
+    const announce =
+      held !== null && shown !== "check" && (shown.length === 0 || held.id === shown[0]);
+    errorCount.current += 1;
+    setError({ id: errorCount.current, text, about, announce });
+  }
+
+  function reportRefusal(err: unknown) {
+    report(errorMessage(err), err instanceof RewardsApiError ? ABOUT_CODE[err.code] : []);
+  }
+
+  /** The person changed these fields, so an error about any of them is out of date. */
+  function edited(...ids: readonly FieldId[]) {
+    setError((cur) =>
+      cur && cur.about !== "check" && cur.about.some((id) => ids.includes(id)) ? null : cur,
+    );
+  }
+  useEffect(() => {
+    if (turnstile.solvedByHand) setError((cur) => (cur?.about === "check" ? null : cur));
+  }, [turnstile.solvedByHand]);
+
+  const about = error ? onScreen(error.about, step, method) : [];
+
+  // Every error is in view as soon as it's shown: the sheet scrolls to what it's about, and one
+  // about nothing on the form is pinned above the button. A layout effect, so focus is settled
+  // before the sheet looks for lost focus.
+  useLayoutEffect(() => {
+    const message = document.getElementById(ERROR_ID);
+    if (!error || !message) return;
+    const target = about === "check" ? CHECK_ID : about[0];
+    const el = target ? document.getElementById(target) : null;
+    if (!error.announce) {
+      (about === "check" ? message : (el ?? message)).focus({ preventScroll: true });
+    }
+    const body = message.closest<HTMLElement>(".pbody");
+    if (!target || !body) return;
+    revealInSheet(body, about === "check" ? (el ? [message, el] : [message]) : withItsError(el!));
+    // Once per error: where it goes is settled when it's shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error]);
+
+  const isAbout = (id: FieldId) => about !== "check" && about.includes(id);
+  /** Marks an input invalid and ties it to the message while the error is about it. */
+  const invalidProps = (id: FieldId) =>
+    isAbout(id) ? { "aria-invalid": true, "aria-describedby": ERROR_ID } : {};
+  const message = error ? (
+    <p
+      key={error.id}
+      id={ERROR_ID}
+      className="msg"
+      role={error.announce ? "alert" : undefined}
+      tabIndex={-1}
+      data-testid="join-error"
+    >
+      {error.text}
+    </p>
+  ) : null;
+  const messageFor = (id: FieldId) => (isAbout(id) ? message : null);
+  /** An error about nothing on the form: pinned between the agreement and the button. */
+  const pinnedMessage = error && about.length === 0 ? <div className="pmsg">{message}</div> : null;
+  const humanCheck = (
+    <>
+      {about === "check" ? message : null}
+      {turnstile.required ? <div ref={turnstile.ref} className="ts" id={CHECK_ID} /> : null}
+    </>
+  );
 
   const lead =
     pending?.type === "scan"
@@ -154,10 +305,17 @@ export function JoinFlow({
   async function submitSignup(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    setError("");
+    setError(null);
     const checked = parseDob(dob[0], dob[1], dob[2]);
     if (!checked.ok) {
-      setError(checked.message);
+      report(
+        checked.message,
+        checked.reason === "not_a_date"
+          ? MONTH_AND_DAY
+          : checked.reason === "incomplete"
+            ? DOB_PARTS
+            : YEAR,
+      );
       return;
     }
     setBusy(true);
@@ -174,6 +332,9 @@ export function JoinFlow({
         emailConsentVersion: emailOptIn ? EMAIL_WORDING.version : undefined,
         turnstileToken: turnstile.token ?? undefined,
       });
+      // The code step is for the contact the code went to, even if it was edited meanwhile.
+      setPhone(phone);
+      setEmail(email);
       setDob(["", "", ""]); // checked once by the server, never kept
       setSent(res);
       setOtp("");
@@ -186,7 +347,7 @@ export function JoinFlow({
         setPendingScanCode(null);
         setStep("under");
       } else {
-        setError(errorMessage(err));
+        reportRefusal(err);
         turnstile.reset();
       }
     } finally {
@@ -197,24 +358,28 @@ export function JoinFlow({
   async function submitSignin(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    setError("");
+    setError(null);
     setBusy(true);
     try {
       const res = await rewardsApi.requestCode(contact(), turnstile.token ?? undefined);
+      setPhone(phone);
+      setEmail(email);
       setSent(res);
       setOtp("");
       setOrigin("signin");
       setStep("otp");
     } catch (err) {
-      setError(errorMessage(err));
+      reportRefusal(err);
       turnstile.reset();
     } finally {
       setBusy(false);
     }
   }
 
-  function backToPhone(message = "") {
-    setError(message);
+  /** Back to the first step, saying why when there's a reason (the birth date, or the check). */
+  function backToPhone(reason = "") {
+    if (reason) report(reason, origin === "form" ? DOB_PARTS : "check", origin);
+    else setError(null);
     setOtp("");
     setStep(origin);
   }
@@ -234,13 +399,13 @@ export function JoinFlow({
       );
       return;
     }
-    setError("");
+    setError(null);
     setBusy(true);
     try {
       setSent(await rewardsApi.requestCode(contact()));
       setOtp("");
     } catch (err) {
-      setError(errorMessage(err));
+      reportRefusal(err);
     } finally {
       setBusy(false);
     }
@@ -249,7 +414,7 @@ export function JoinFlow({
   async function submitOtp(e: FormEvent) {
     e.preventDefault();
     if (busy || otp.length !== 6) return;
-    setError("");
+    setError(null);
     setBusy(true);
     try {
       const account = await rewardsApi.verify(contact(), otp);
@@ -268,7 +433,7 @@ export function JoinFlow({
       if (pending?.type === "notify") saveNotify(pending.key);
       setStep("done");
     } catch (err) {
-      setError(errorMessage(err));
+      reportRefusal(err);
     } finally {
       setBusy(false);
     }
@@ -295,8 +460,11 @@ export function JoinFlow({
     return (
       <div data-testid="join-under-21">
         <div className="done">
-          <h2>Come see us when you hit the big 2‑1.</h2>
-          <p>
+          {/* Takes focus, so a screen reader hears the answer rather than just "Close". */}
+          <h2 tabIndex={-1} aria-describedby="join-under-21-why" data-autofocus>
+            Come see us when you hit the big 2‑1.
+          </h2>
+          <p id="join-under-21-why">
             Rewards are for adults 21 and older. You can still browse events and drops. We didn’t
             save your birth date.
           </p>
@@ -386,7 +554,7 @@ export function JoinFlow({
           <h2 className="p-title">Enter your code</h2>
           <p className="su-lead">
             We sent a 6-digit code to {byEmail ? email.trim() : phone}.{" "}
-            <button type="button" className="linkbtn" onClick={() => backToPhone()}>
+            <button type="button" className="linkbtn" onClick={() => backToPhone()} disabled={busy}>
               Change
             </button>
           </p>
@@ -406,9 +574,14 @@ export function JoinFlow({
             maxLength={6}
             placeholder="––––––"
             value={otp}
-            onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            onChange={(e) => {
+              edited("otp");
+              setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+            }}
+            {...invalidProps("otp")}
             data-autofocus
           />
+          {messageFor("otp")}
           {/* Local dev only (SHOW_SANDBOX_OTP); compiled out of every build. */}
           {SHOW_SANDBOX_OTP && sent?.sandbox_otp ? (
             <div className="demo-otp" data-testid="sandbox-otp-banner">
@@ -424,21 +597,21 @@ export function JoinFlow({
               </button>
             </div>
           ) : null}
-          <p className="msg" role="alert">
-            {error}
-          </p>
           <button type="button" className="linkbtn" onClick={() => void resend()} disabled={busy}>
             Send a new code
           </button>
         </div>
-        <div className="pfoot">
-          <button
-            type="submit"
-            className="btn btn-primary btn-block"
-            disabled={otp.length !== 6 || busy}
-          >
-            {busy ? "Checking…" : "Verify"}
-          </button>
+        <div className="pdock">
+          {pinnedMessage}
+          <div className="pfoot">
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={otp.length !== 6 || busy}
+            >
+              {busy ? "Checking…" : "Verify"}
+            </button>
+          </div>
         </div>
       </form>
     );
@@ -452,8 +625,9 @@ export function JoinFlow({
           type="button"
           className="method-opt"
           aria-pressed={method === m}
+          disabled={busy}
           onClick={() => {
-            setError("");
+            setError(null);
             setMethod(m);
           }}
           data-testid={`join-method-${m}`}
@@ -475,9 +649,14 @@ export function JoinFlow({
         autoComplete="email"
         maxLength={254}
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => {
+          edited("suSignInEmail", "suEmail");
+          setEmail(e.target.value);
+        }}
+        {...invalidProps("suSignInEmail")}
         data-autofocus
       />
+      {messageFor("suSignInEmail")}
       <p className="hint">We’ll email you a 6-digit code.</p>
     </div>
   );
@@ -494,10 +673,15 @@ export function JoinFlow({
           autoComplete="tel-national"
           placeholder="(671) 000-0000"
           value={phone}
-          onChange={(e) => setPhone(formatPhone(e.target.value))}
+          onChange={(e) => {
+            edited("suPhone");
+            setPhone(formatPhone(e.target.value));
+          }}
+          {...invalidProps("suPhone")}
           data-autofocus
         />
       </div>
+      {messageFor("suPhone")}
       <p className="hint">A Guam mobile number. We’ll text you a 6-digit code.</p>
     </div>
   );
@@ -517,29 +701,30 @@ export function JoinFlow({
           </p>
           {methodSwitch}
           {byEmail ? emailField : phoneField}
-          {turnstile.required ? <div ref={turnstile.ref} className="ts" /> : null}
-          <p className="msg" role="alert">
-            {error}
-          </p>
+          {humanCheck}
           <button
             type="button"
             className="linkbtn"
+            disabled={busy}
             onClick={() => {
-              setError("");
+              setError(null);
               setStep("form");
             }}
           >
             New here? Join instead
           </button>
         </div>
-        <div className="pfoot">
-          <button
-            type="submit"
-            className="btn btn-primary btn-block"
-            disabled={!contactReady || busy || (turnstile.required && !turnstile.token)}
-          >
-            {busy ? "Sending…" : sendLabel}
-          </button>
+        <div className="pdock">
+          {pinnedMessage}
+          <div className="pfoot">
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={!contactReady || busy || (turnstile.required && !turnstile.token)}
+            >
+              {busy ? "Sending…" : sendLabel}
+            </button>
+          </div>
         </div>
       </form>
     );
@@ -555,22 +740,37 @@ export function JoinFlow({
         {byEmail ? emailField : phoneField}
         <fieldset className="field">
           <legend>Birth date</legend>
-          <DobInput value={dob} onChange={setDob} />
+          <DobInput
+            value={dob}
+            onChange={(next) => {
+              edited(...DOB_PARTS);
+              setDob(next);
+            }}
+            invalid={DOB_PARTS.filter(isAbout)}
+            describedBy={ERROR_ID}
+          />
+          {DOB_PARTS.some(isAbout) ? message : null}
           <p className="hint">
             Rewards are for adults 21+. We check once and don’t keep your birth date.
           </p>
         </fieldset>
         <label className="check">
           <input
+            id="suAttest"
             type="checkbox"
             checked={attested}
-            onChange={(e) => setAttested(e.target.checked)}
+            onChange={(e) => {
+              edited("suAttest");
+              setAttested(e.target.checked);
+            }}
+            {...invalidProps("suAttest")}
           />
           <span>
             <b>I’m 21 or older and live in Guam.</b> I don’t work for Ambros Inc., its suppliers,
             agencies or retail licensees, and no one in my household does.
           </span>
         </label>
+        {messageFor("suAttest")}
         {/* Texts need a number, so joining by email has no texts box. */}
         {byEmail ? null : (
           <>
@@ -595,8 +795,13 @@ export function JoinFlow({
                 autoComplete="email"
                 maxLength={254}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  edited("suSignInEmail", "suEmail");
+                  setEmail(e.target.value);
+                }}
+                {...invalidProps("suEmail")}
               />
+              {messageFor("suEmail")}
             </div>
           </>
         )}
@@ -616,39 +821,40 @@ export function JoinFlow({
             Add your email above to get Current Guam emails.
           </p>
         ) : null}
-        {turnstile.required ? <div ref={turnstile.ref} className="ts" /> : null}
-        <p className="msg" role="alert" data-testid="join-error">
-          {error}
-        </p>
+        {humanCheck}
         <button
           type="button"
           className="linkbtn"
+          disabled={busy}
           onClick={() => {
-            setError("");
+            setError(null);
             setStep("signin");
           }}
         >
           Already a member? Sign in
         </button>
       </div>
-      {/* legal-compliance §6.4, the join agreement line. */}
-      <p className="pagree" data-testid="join-agreement">
-        By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
-        <Link className="linkbtn" to="/terms" onClick={sheet.close}>
-          Terms
-        </Link>{" "}
-        and{" "}
-        <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
-          Privacy Policy
-        </Link>
-        {byEmail
-          ? ", and ask us to email a one-time sign-in code to this address."
-          : ", and ask us to text a one-time sign-in code to this number."}
-      </p>
-      <div className="pfoot">
-        <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
-          {busy ? "Sending…" : sendLabel}
-        </button>
+      <div className="pdock">
+        {/* legal-compliance §6.4, the join agreement line. */}
+        <p className="pagree" data-testid="join-agreement">
+          By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
+          <Link className="linkbtn" to="/terms" onClick={sheet.close}>
+            Terms
+          </Link>{" "}
+          and{" "}
+          <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
+            Privacy Policy
+          </Link>
+          {byEmail
+            ? ", and ask us to email a one-time sign-in code to this address."
+            : ", and ask us to text a one-time sign-in code to this number."}
+        </p>
+        {pinnedMessage}
+        <div className="pfoot">
+          <button type="submit" className="btn btn-primary btn-block" disabled={!formReady || busy}>
+            {busy ? "Sending…" : sendLabel}
+          </button>
+        </div>
       </div>
     </form>
   );

@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type SetStateAction,
 } from "react";
+import { flushSync } from "react-dom";
 import { cleanDobField, DOB_MAX_LENGTHS, splitPastedDob } from "../lib/dob";
 
 const FIELDS = [
@@ -12,6 +13,8 @@ const FIELDS = [
   { id: "dobD", placeholder: "DD", label: "Day, 2 digits", className: "" },
   { id: "dobY", placeholder: "YYYY", label: "Year, 4 digits", className: "y" },
 ] as const;
+
+export type DobPartId = (typeof FIELDS)[number]["id"];
 
 /**
  * MM / DD / YYYY as three numeric text fields: `inputmode="numeric"`, 20px text (no iOS zoom),
@@ -21,20 +24,28 @@ const FIELDS = [
 export function DobInput({
   value,
   onChange,
+  invalid = [],
+  describedBy,
 }: {
   value: [string, string, string];
   /** A state setter: each edit is applied to the latest value, never a stale render's copy. */
   onChange: Dispatch<SetStateAction<[string, string, string]>>;
+  /** The ids of the parts an error is about, and the id of its message. */
+  invalid?: readonly DobPartId[];
+  describedBy?: string;
 }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
 
   const set = (index: 0 | 1 | 2, raw: string) => {
     const clean = cleanDobField(raw, index);
-    onChange((prev) => {
-      const next = [...prev] as [string, string, string];
-      next[index] = clean;
-      return next;
-    });
+    // Rendered before focus moves on, so the next part isn't read out with an error this edit clears.
+    flushSync(() =>
+      onChange((prev) => {
+        const next = [...prev] as [string, string, string];
+        next[index] = clean;
+        return next;
+      }),
+    );
     if (clean.length === DOB_MAX_LENGTHS[index] && index < 2) refs.current[index + 1]?.focus();
   };
 
@@ -47,7 +58,13 @@ export function DobInput({
     const parts = splitPastedDob(e.clipboardData.getData("text"));
     if (!parts) return;
     e.preventDefault();
-    onChange([cleanDobField(parts[0], 0), cleanDobField(parts[1], 1), cleanDobField(parts[2], 2)]);
+    flushSync(() =>
+      onChange([
+        cleanDobField(parts[0], 0),
+        cleanDobField(parts[1], 1),
+        cleanDobField(parts[2], 2),
+      ]),
+    );
     refs.current[2]?.focus();
   };
 
@@ -72,6 +89,8 @@ export function DobInput({
             autoComplete="off"
             placeholder={f.placeholder}
             aria-label={f.label}
+            aria-invalid={invalid.includes(f.id) || undefined}
+            aria-describedby={invalid.includes(f.id) ? describedBy : undefined}
             maxLength={DOB_MAX_LENGTHS[i]}
             value={value[i]}
             onChange={(e) => set(i as 0 | 1 | 2, e.target.value)}

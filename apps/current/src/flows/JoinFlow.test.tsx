@@ -4,7 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
-import { RewardsApiError, type RewardsApi, type RewardsErrorCode } from "../lib/rewardsApi";
+import {
+  ERROR_COPY,
+  RewardsApiError,
+  type RewardsApi,
+  type RewardsErrorCode,
+} from "../lib/rewardsApi";
 
 afterEach(cleanup);
 
@@ -144,6 +149,44 @@ describe("Join: error states", () => {
     const alert = await within(form).findByTestId("join-error");
     await waitFor(() => expect(alert.textContent).toContain(text));
     expect(screen.getByTestId("join-form")).toBeTruthy();
+  });
+
+  it.each<[RewardsErrorCode, string]>([
+    ["invalid_phone", "suPhone"],
+    ["sandbox_number_not_allowed", "suPhone"],
+    ["invalid_birth_date", "dobM"],
+    ["attestation_required", "suAttest"],
+    // Joining by phone, so this is about the optional email.
+    ["invalid_email", "suEmail"],
+  ])("ties %s to its field, which takes focus", async (code, id) => {
+    const api = fakeApi({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError(code, 422))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const message = await within(form).findByTestId("join-error");
+    const field = document.getElementById(id)!;
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(message.id);
+    expect(document.activeElement).toBe(field);
+    // Heard once: read with the field that takes focus, so not announced as well.
+    expect(message.getAttribute("role")).toBeNull();
+  });
+
+  it("marks no field for an error that isn't about one", async () => {
+    const api = fakeApi({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError("network", 0))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const message = await within(form).findByTestId("join-error");
+    expect(form.querySelector("[aria-invalid], [aria-describedby]")).toBeNull();
+    // Pinned with the agreement and the button, not at the end of the form.
+    expect(message.closest(".pdock")?.contains(within(form).getByTestId("join-agreement"))).toBe(
+      true,
+    );
   });
 
   it("never shows a sandbox code on screen: the member types the code they were sent", async () => {
@@ -328,5 +371,231 @@ describe("Join: a new code", () => {
     expect((within(again).getByLabelText("Mobile number") as HTMLInputElement).value).toBe(
       "(671) 000-0000",
     );
+  });
+});
+
+describe("Join: while a request is pending", () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+  const SENT = {
+    status: "otp_sent" as const,
+    message: "",
+    preview_mode: true,
+    expires_in_seconds: 600,
+  };
+  type Sent = typeof SENT;
+  const off = (name: string | RegExp) =>
+    expect(screen.getByRole("button", { name })).toHaveProperty("disabled", true);
+
+  it("can't switch to email or Sign in, so a late refusal still lands on its field", async () => {
+    const answer = deferred<Sent>();
+    const form = await openJoin(fakeApi({ signup: vi.fn(() => answer.promise) }));
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    off("Email");
+    off("Already a member? Sign in");
+    fireEvent.click(screen.getByTestId("join-method-email"));
+    fireEvent.click(screen.getByRole("button", { name: "Already a member? Sign in" }));
+
+    answer.reject(new RewardsApiError("sandbox_number_not_allowed", 422));
+    const message = await screen.findByTestId("join-error");
+    expect(message.textContent).toContain("reserved demo numbers");
+    expect(document.activeElement).toBe(within(form).getByLabelText("Mobile number"));
+    expect(screen.getByTestId("join-method-email")).toHaveProperty("disabled", false);
+  });
+
+  it("a late success goes on with the number the code was sent to", async () => {
+    const answer = deferred<Sent>();
+    const api = fakeApi({ signup: vi.fn(() => answer.promise) });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    fireEvent.click(screen.getByTestId("join-method-email"));
+    fireEvent.change(within(form).getByLabelText("Mobile number"), {
+      target: { value: "6710000009" },
+    });
+    answer.resolve(SENT);
+    expect((await screen.findByTestId("join-otp")).textContent).toContain("(671) 000-0000");
+    fireEvent.change(screen.getByLabelText("6-digit code"), { target: { value: "246810" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() =>
+      expect(api.verify).toHaveBeenCalledWith({ phone: "+16710000000" }, "246810"),
+    );
+  });
+
+  it("Sign in can't switch either", async () => {
+    const answer = deferred<Sent>();
+    const form = await openJoin(fakeApi({ requestCode: vi.fn(() => answer.promise) }));
+    fireEvent.click(within(form).getByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+      target: { value: "6710000000" },
+    });
+    submit(signin);
+    off("Email");
+    off("New here? Join instead");
+    answer.resolve(SENT);
+    expect(await screen.findByTestId("join-otp")).toBeTruthy();
+  });
+
+  it("the code step's Change and Send a new code wait for the answer", async () => {
+    const answer = deferred<never>();
+    const form = await openJoin(fakeApi({ verify: vi.fn(() => answer.promise) }));
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    off("Change");
+    off("Send a new code");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    answer.reject(new RewardsApiError("otp_invalid", 422));
+    await screen.findByTestId("join-error");
+    expect(document.activeElement).toBe(screen.getByLabelText("6-digit code"));
+  });
+});
+
+describe("Join: an error that has no field on this step is pinned", () => {
+  async function toOtp(api: RewardsApi, via: "form" | "signin" = "form") {
+    const form = await openJoin(api);
+    if (via === "form") {
+      fill(form, ["01", "15", "1990"]);
+      submit(form);
+    } else {
+      fireEvent.click(within(form).getByRole("button", { name: "Already a member? Sign in" }));
+      const signin = await screen.findByTestId("join-signin");
+      fireEvent.change(within(signin).getByLabelText("Mobile number"), {
+        target: { value: "6710000000" },
+      });
+      submit(signin);
+    }
+    return screen.findByTestId("join-otp");
+  }
+  const expectPinned = async (text: string) => {
+    const message = await screen.findByTestId("join-error");
+    expect(message.textContent).toBe(text);
+    expect(message.closest(".pdock")).not.toBeNull();
+    expect(screen.getByTestId("sheet").querySelector("[aria-invalid]")).toBeNull();
+  };
+
+  it.each<RewardsErrorCode>(["account_suspended", "signup_conflict"])(
+    "%s on the code step",
+    async (code) => {
+      await toOtp(
+        fakeApi({ verify: vi.fn(async () => Promise.reject(new RewardsApiError(code, 403))) }),
+      );
+      fireEvent.change(screen.getByLabelText("6-digit code"), { target: { value: "246810" } });
+      fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      await expectPinned(ERROR_COPY[code]);
+    },
+  );
+
+  it("a refused number when asking for another code", async () => {
+    const api = fakeApi();
+    await toOtp(api, "signin");
+    vi.mocked(api.requestCode).mockRejectedValueOnce(
+      new RewardsApiError("sandbox_number_not_allowed", 422),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));
+    await expectPinned(ERROR_COPY.sandbox_number_not_allowed);
+  });
+
+  it("invalid_sign_in_email stays with the email field when there is one", async () => {
+    const form = await openJoin(
+      fakeApi({
+        requestCode: vi.fn(async () =>
+          Promise.reject(new RewardsApiError("invalid_sign_in_email", 422)),
+        ),
+      }),
+    );
+    fireEvent.click(within(form).getByRole("button", { name: "Already a member? Sign in" }));
+    const signin = await screen.findByTestId("join-signin");
+    fireEvent.click(within(signin).getByTestId("join-method-email"));
+    const field = within(signin).getByLabelText("Email");
+    fireEvent.change(field, { target: { value: "member@example.test" } });
+    fireEvent.click(within(signin).getByRole("button", { name: "Email me a code" }));
+    const message = await screen.findByTestId("join-error");
+    expect(message.textContent).toBe(ERROR_COPY.invalid_sign_in_email);
+    expect(field.getAttribute("aria-describedby")).toBe(message.id);
+  });
+});
+
+describe("Join: editing clears the error it's about", () => {
+  const invalid = () => screen.getByTestId("sheet").querySelectorAll("[aria-invalid]").length;
+
+  it("clears the date error before focus moves on, so the next part isn't read with it", async () => {
+    const form = await openJoin(fakeApi());
+    fill(form, ["02", "30", "1995"]);
+    submit(form);
+    await screen.findByTestId("join-error");
+    expect(invalid()).toBe(2);
+    const day = within(form).getByLabelText("Day, 2 digits");
+    let described: string | null = "never focused";
+    day.addEventListener("focus", () => {
+      described = day.getAttribute("aria-describedby");
+    });
+    fireEvent.change(within(form).getByLabelText("Month, 2 digits"), { target: { value: "03" } });
+    expect(document.activeElement).toBe(day);
+    expect(described).toBeNull();
+    expect(invalid()).toBe(0);
+    expect(screen.queryByTestId("join-error")).toBeNull();
+  });
+
+  it("clears a refused number when the number is edited, not when something else is", async () => {
+    const form = await openJoin(
+      fakeApi({
+        signup: vi.fn(async () =>
+          Promise.reject(new RewardsApiError("sandbox_number_not_allowed", 422)),
+        ),
+      }),
+    );
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    await screen.findByTestId("join-error");
+    fireEvent.change(within(form).getByLabelText("Email (optional)"), { target: { value: "m" } });
+    expect(screen.queryByTestId("join-error")).not.toBeNull();
+    fireEvent.change(within(form).getByLabelText("Mobile number"), {
+      target: { value: "6710000001" },
+    });
+    expect(screen.queryByTestId("join-error")).toBeNull();
+    expect(invalid()).toBe(0);
+  });
+
+  it("keeps an error that isn't about a field", async () => {
+    const form = await openJoin(
+      fakeApi({
+        signup: vi.fn(async () => Promise.reject(new RewardsApiError("otp_rate_limited", 429))),
+      }),
+    );
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    await screen.findByTestId("join-error");
+    fireEvent.change(within(form).getByLabelText("Mobile number"), {
+      target: { value: "6710000001" },
+    });
+    expect(screen.queryByTestId("join-error")).not.toBeNull();
+  });
+
+  it("clears a wrong code when the code is edited", async () => {
+    const form = await openJoin(
+      fakeApi({
+        verify: vi.fn(async () => Promise.reject(new RewardsApiError("otp_invalid", 422))),
+      }),
+    );
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const otp = await screen.findByLabelText("6-digit code");
+    fireEvent.change(otp, { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await screen.findByTestId("join-error");
+    fireEvent.change(otp, { target: { value: "00000" } });
+    expect(screen.queryByTestId("join-error")).toBeNull();
+    expect(otp.getAttribute("aria-invalid")).toBeNull();
   });
 });

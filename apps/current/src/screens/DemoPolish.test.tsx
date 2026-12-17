@@ -166,3 +166,49 @@ describe("Rewards header while a returning member's session comes back (B-15 rev
     expect(screen.queryByTestId("rewards-restoring")).toBeNull();
   });
 });
+
+describe("Prize drawings on Rewards", () => {
+  const clients = (drawings: boolean): DataClients => {
+    const base = createFixtureClients();
+    return {
+      ...base,
+      promotions: {
+        ...base.promotions,
+        getPromotions: async () => ({ ...(await base.promotions.getPromotions()), drops: [] }),
+      },
+      catalog: {
+        ...base.catalog,
+        getCatalog: async () => {
+          const catalog = await base.catalog.getCatalog();
+          return drawings ? catalog : { ...catalog, raffleIds: [] };
+        },
+      },
+    } as DataClients;
+  };
+
+  it("lists the drawings beside Shop all", async () => {
+    render(
+      <MemoryRouter initialEntries={["/rewards"]}>
+        <App clients={clients(true)} rewardsApi={rewardsApi} />
+      </MemoryRouter>,
+    );
+    const lists = await screen.findByTestId("rewards-lists");
+    const section = within(lists).getByRole("region", { name: "Prize drawings" });
+    expect(within(section).getAllByRole("listitem").length).toBeGreaterThan(0);
+    expect(within(lists).getByRole("region", { name: "Shop all" })).toBeTruthy();
+    expect(lists.className).toBe("a-two");
+  });
+
+  it("leaves the whole section and its desktop column out when there are none", async () => {
+    render(
+      <MemoryRouter initialEntries={["/rewards"]}>
+        <App clients={clients(false)} rewardsApi={rewardsApi} />
+      </MemoryRouter>,
+    );
+    const lists = await screen.findByTestId("rewards-lists");
+    expect(within(lists).queryByRole("heading", { name: "Prize drawings" })).toBeNull();
+    expect(within(lists).getByRole("region", { name: "Shop all" })).toBeTruthy();
+    expect(lists.className).toBe("");
+    expect(lists.children).toHaveLength(1);
+  });
+});

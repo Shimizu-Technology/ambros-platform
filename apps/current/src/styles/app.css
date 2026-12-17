@@ -1835,19 +1835,48 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .pagree .linkbtn {
   vertical-align: middle;
 }
-.pagree + .pfoot {
+/* Join, Sign in and the code step: what stays at the bottom of the sheet, as one block. */
+.pdock {
+  position: sticky;
+  bottom: 0;
+}
+/* An error about nothing on the form (Join): right on top of the button, always in view. */
+.pmsg {
+  position: sticky;
+  bottom: calc(75px + env(safe-area-inset-bottom));
+  padding: 10px var(--g) 0;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.pmsg .msg {
+  margin: 0;
+  min-height: 0;
+}
+.pagree + .pmsg,
+.pagree + .pfoot,
+.pmsg + .pfoot {
   border-top-color: transparent;
+}
+/* With a keypad up the parts aren't one block: the agreement scrolls, the others stay pinned. */
+.panel[data-keypad] .pdock {
+  display: contents;
 }
 .panel[data-keypad] .pagree {
   position: static;
 }
+.panel[data-keypad] .pagree + .pmsg,
 .panel[data-keypad] .pagree + .pfoot {
   border-top-color: var(--line);
 }
 @media (max-height: 500px) {
+  .pdock {
+    display: contents;
+  }
   .pagree {
     position: static;
   }
+  .pagree + .pmsg,
   .pagree + .pfoot {
     border-top-color: var(--line);
   }
@@ -2175,6 +2204,17 @@ body[data-view="scan"] .tab[aria-current="page"] {
   outline: 0;
   border-color: var(--teal-ink);
   box-shadow: 0 0 0 3px rgba(10, 106, 99, 0.18);
+}
+/* A field with an error: after the :focus rules, so it stays red while it's being fixed. */
+.phone:has(input[aria-invalid="true"]),
+.dob input[aria-invalid="true"],
+input.receipt-input[aria-invalid="true"],
+.otp[aria-invalid="true"] {
+  border-color: #a1261f;
+}
+.msg:focus,
+.done h2:focus {
+  outline: 0;
 }
 /* Join and Sign in: get the code by text or by email. */
 .method {
@@ -2797,6 +2837,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
     margin-right: 28px;
   }
   .pfoot,
+  .pmsg,
   .pagree {
     padding-left: 28px;
     padding-right: 28px;

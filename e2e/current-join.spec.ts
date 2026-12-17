@@ -165,6 +165,48 @@ async function toCodeStep(page: Page, method: Method = "phone") {
   await expect(page.getByTestId("join-otp")).toBeVisible();
 }
 
+// Not a real iOS keypad: Playwright has none. These only check the layout in the space a keypad
+// leaves, in the two ways browsers give it up: the page itself gets shorter (Chrome on Android,
+// our `interactive-widget=resizes-content`), or only the visual viewport does and the keypad lies
+// over a full-height page (Safari on iPhone).
+const KEYPAD = 260; // digits plus the AutoFill bar
+
+/** A stand-in visualViewport the test can shrink while the page keeps its full height. */
+async function stubVisualViewport(page: Page) {
+  await page.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), {
+      covered: 0,
+      offsetTop: 0,
+      offsetLeft: 0,
+      scale: 1,
+    });
+    Object.defineProperty(viewport, "height", {
+      get: () => window.innerHeight - viewport.covered,
+    });
+    Object.defineProperty(viewport, "width", { get: () => window.innerWidth });
+    Object.defineProperty(window, "visualViewport", { value: viewport });
+  });
+}
+
+/** Puts the stand-in keypad up or away, in one of the two ways above. */
+async function moveKeypad(
+  page: Page,
+  keypad: "shortens" | "covers",
+  { width, height }: { width: number; height: number },
+  up: boolean,
+) {
+  const px = up ? KEYPAD : 0;
+  if (keypad === "shortens") {
+    await page.setViewportSize({ width, height: height - px });
+    return;
+  }
+  await page.evaluate((covered) => {
+    const viewport = window.visualViewport as unknown as EventTarget & { covered: number };
+    viewport.covered = covered;
+    viewport.dispatchEvent(new Event("resize"));
+  }, px);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubTurnstile(page);
@@ -230,7 +272,7 @@ test.describe("Join to signed in", () => {
     await expect(verify).toBeDisabled();
     await page.getByLabel("6-digit code").fill("111111");
     await verify.click();
-    await expect(page.getByTestId("join-otp").getByRole("alert")).toHaveText(WRONG_CODE);
+    await expect(page.getByTestId("join-error")).toHaveText(WRONG_CODE);
     await expect(page.getByTestId("join-done")).toHaveCount(0);
     await page.getByLabel("6-digit code").fill(CODE);
     await verify.click();
@@ -298,7 +340,7 @@ test.describe("accessibility of each Join step", () => {
       await expectNoSerious(page, "code step");
       await page.getByLabel("6-digit code").fill("111111");
       await page.getByRole("button", { name: "Verify" }).click();
-      await expect(page.getByTestId("join-otp").getByRole("alert")).toHaveText(WRONG_CODE);
+      await expect(page.getByTestId("join-error")).toHaveText(WRONG_CODE);
       await expectNoSerious(page, "code step with an error");
       await page.getByLabel("6-digit code").fill(CODE);
       await page.getByRole("button", { name: "Verify" }).click();
@@ -381,12 +423,6 @@ test.describe("Join on an iPhone SE", () => {
     });
   }
 
-  // Not a real iOS keypad: Playwright has none. These only check the layout in the space a keypad
-  // leaves, in the two ways browsers give it up: the page itself gets shorter (Chrome on Android,
-  // our `interactive-widget=resizes-content`), or only the visual viewport does and the keypad lies
-  // over a full-height page (Safari on iPhone).
-  const KEYPAD = 260; // digits plus the AutoFill bar
-
   /**
    * The whole focused field and the whole button are inside the part of the page still showing,
    * and the field is below the sheet's top edge and clear of the pinned footer.
@@ -407,40 +443,13 @@ test.describe("Join on an iPhone SE", () => {
     }).toPass({ timeout: 5_000 });
   }
 
-  /** A stand-in visualViewport the test can shrink while the page keeps its full height. */
-  async function stubVisualViewport(page: Page) {
-    await page.addInitScript(() => {
-      const viewport = Object.assign(new EventTarget(), {
-        covered: 0,
-        offsetTop: 0,
-        offsetLeft: 0,
-        scale: 1,
-      });
-      Object.defineProperty(viewport, "height", {
-        get: () => window.innerHeight - viewport.covered,
-      });
-      Object.defineProperty(viewport, "width", { get: () => window.innerWidth });
-      Object.defineProperty(window, "visualViewport", { value: viewport });
-    });
-  }
-
   for (const [width, height] of [
     [375, 667],
     [320, 568],
   ] as const) {
     for (const keypad of ["shortens", "covers"] as const) {
-      const setKeypad = async (page: Page, up: boolean) => {
-        const px = up ? KEYPAD : 0;
-        if (keypad === "shortens") {
-          await page.setViewportSize({ width, height: height - px });
-          return;
-        }
-        await page.evaluate((covered) => {
-          const viewport = window.visualViewport as unknown as EventTarget & { covered: number };
-          viewport.covered = covered;
-          viewport.dispatchEvent(new Event("resize"));
-        }, px);
-      };
+      const setKeypad = (page: Page, up: boolean) =>
+        moveKeypad(page, keypad, { width, height }, up);
       const start = async (page: Page) => {
         await stubJoinApi(page);
         if (keypad === "covers") await stubVisualViewport(page);
@@ -532,5 +541,374 @@ test.describe("Join on an iPhone SE", () => {
         await expect(page.getByTestId("scan-result")).toBeVisible();
       });
     }
+  }
+});
+
+test.describe("every Join error is in view without scrolling", () => {
+  const RATE_LIMITED = "Too many codes requested. Wait a few minutes, then try again.";
+  const BAD_DATE = "That date doesn’t exist. Check the month and day.";
+  const LOCKED = "Too many wrong codes. Wait 15 minutes, then ask for a new code.";
+  const NUMBER =
+    "This preview only accepts the reserved demo numbers. Use one from your test list.";
+  const ADDRESS =
+    "This preview only sends codes to approved email addresses. Use one from your test list.";
+
+  const refuse = (page: Page, path: string, code: string, status = 422) =>
+    page.route(`**/api/v1/rewards/${path}`, (route) =>
+      json(route, status, { error: code, code, message: "x" }),
+    );
+
+  async function openSignin(page: Page, method: Method) {
+    await openJoin(page);
+    await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+    await page.getByTestId(`join-method-${method}`).click();
+    await contactField(page, method).fill(method === "phone" ? PHONE : EMAIL);
+  }
+
+  async function sendCode(page: Page, code: string) {
+    await page.getByLabel("6-digit code").fill(code);
+    await page.getByRole("button", { name: "Verify" }).click();
+  }
+
+  interface Case {
+    name: string;
+    text: string;
+    /** Everything up to the tap that brings up the error. */
+    fill: (page: Page) => Promise<void>;
+    tap: (page: Page) => Promise<void>;
+    /** The id of the field it's about; none when it isn't about one. */
+    field?: string;
+    /** Above the pinned agreement and button. */
+    pinned?: boolean;
+  }
+
+  const join = (method: Method, dob?: Dob) => async (page: Page) => {
+    await openJoin(page, method);
+    await fillJoin(page, method, dob);
+  };
+  const tapSend = (method: Method) => (page: Page) => sendButton(page, method).click();
+
+  const cases: Case[] = [
+    ...(["phone", "email"] as const).map((method) => ({
+      name: `a date that doesn't exist (${method})`,
+      text: BAD_DATE,
+      fill: join(method, ["02", "30", "1995"]),
+      tap: tapSend(method),
+      field: "dobM",
+    })),
+    {
+      name: "a year in the future",
+      text: "Check the year.",
+      fill: join("phone", ["01", "15", "2999"]),
+      tap: tapSend("phone"),
+      field: "dobY",
+    },
+    {
+      name: "a refused number",
+      text: NUMBER,
+      fill: async (page) => {
+        await refuse(page, "signup", "sandbox_number_not_allowed");
+        await join("phone")(page);
+      },
+      tap: tapSend("phone"),
+      field: "suPhone",
+    },
+    {
+      name: "a refused email",
+      text: ADDRESS,
+      fill: async (page) => {
+        await refuse(page, "signup", "sandbox_email_not_allowed");
+        await join("email")(page);
+      },
+      tap: tapSend("email"),
+      field: "suSignInEmail",
+    },
+    {
+      name: "too many codes",
+      text: RATE_LIMITED,
+      fill: async (page) => {
+        await refuse(page, "signup", "otp_rate_limited", 429);
+        await join("phone")(page);
+      },
+      tap: tapSend("phone"),
+      pinned: true,
+    },
+    {
+      name: "no connection, by email",
+      text: "We couldn’t reach Rewards. Check your connection and try again.",
+      fill: async (page) => {
+        await page.route("**/api/v1/rewards/signup", (route) => route.abort());
+        await join("email")(page);
+      },
+      tap: tapSend("email"),
+      pinned: true,
+    },
+    {
+      name: "a failed human check",
+      text: "We couldn’t confirm you’re human. Try again.",
+      fill: async (page) => {
+        await refuse(page, "signup", "turnstile_failed");
+        await join("phone")(page);
+      },
+      tap: tapSend("phone"),
+    },
+    {
+      name: "under 21",
+      text: "Come see us when you hit the big 2‑1.",
+      fill: join("phone", ["06", "15", "2010"]),
+      tap: tapSend("phone"),
+    },
+    {
+      name: "a refused number on Sign in",
+      text: NUMBER,
+      fill: async (page) => {
+        await refuse(page, "otp", "sandbox_number_not_allowed");
+        await openSignin(page, "phone");
+      },
+      tap: tapSend("phone"),
+      field: "suPhone",
+    },
+    {
+      name: "too many codes on Sign in by email",
+      text: RATE_LIMITED,
+      fill: async (page) => {
+        await refuse(page, "otp", "otp_rate_limited", 429);
+        await openSignin(page, "email");
+      },
+      tap: tapSend("email"),
+      pinned: true,
+    },
+    {
+      name: "a wrong code",
+      text: WRONG_CODE,
+      fill: (page) => toCodeStep(page),
+      tap: (page) => sendCode(page, "111111"),
+      field: "otp",
+    },
+    {
+      name: "too many wrong codes",
+      text: LOCKED,
+      fill: async (page) => {
+        await refuse(page, "otp/verify", "otp_locked", 429);
+        await toCodeStep(page, "email");
+      },
+      tap: (page) => sendCode(page, "111111"),
+      pinned: true,
+    },
+    {
+      name: "a new code needs the birth date again",
+      text: "Enter your birth date again and confirm the check below to get a new code.",
+      fill: (page) => toCodeStep(page),
+      tap: (page) => page.getByRole("button", { name: "Send a new code" }).click(),
+      field: "dobM",
+    },
+    {
+      name: "a new sign-in code needs the check again",
+      text: "Confirm the check below to get a new code.",
+      fill: async (page) => {
+        await openSignin(page, "phone");
+        await sendButton(page, "phone").click();
+        await expect(page.getByTestId("join-otp")).toBeVisible();
+      },
+      tap: (page) => page.getByRole("button", { name: "Send a new code" }).click(),
+    },
+  ];
+
+  /**
+   * By position: the whole message is inside the sheet's scrolling area and the part of the page
+   * still showing, with nothing (the pinned agreement or button) drawn over it.
+   */
+  async function expectInView(page: Page, message: Locator, visibleHeight: number) {
+    await expect(async () => {
+      const seen = await message.evaluate((el) => {
+        const { top, bottom, left, right } = el.getBoundingClientRect();
+        const body = el.closest(".pbody")!.getBoundingClientRect();
+        const x = (left + right) / 2;
+        return {
+          top,
+          bottom,
+          bodyTop: body.top,
+          bodyBottom: body.bottom,
+          uncovered: [top + 2, (top + bottom) / 2, bottom - 2].every((y) => {
+            const hit = document.elementFromPoint(x, y);
+            return hit !== null && el.contains(hit);
+          }),
+        };
+      });
+      expect(seen.top).toBeGreaterThanOrEqual(seen.bodyTop);
+      expect(seen.bottom).toBeLessThanOrEqual(Math.min(seen.bodyBottom, visibleHeight));
+      expect(seen.uncovered, "nothing covers it").toBe(true);
+    }).toPass({ timeout: 3_000 });
+  }
+
+  /** Announced as an alert, or read out because focus is on it or on the field it describes. */
+  async function expectHeardOnce(message: Locator) {
+    const ways = await message.evaluate((el) => {
+      const active = document.activeElement;
+      const described = (active?.getAttribute("aria-describedby") ?? "").split(" ");
+      return {
+        alert: el.closest('[role="alert"], [role="status"], [aria-live]') !== null,
+        focus: active === el || (el.id !== "" && described.includes(el.id)),
+      };
+    });
+    expect(Number(ways.alert) + Number(ways.focus), JSON.stringify(ways)).toBe(1);
+  }
+
+  for (const [width, height] of [
+    [390, 844],
+    [320, 568],
+  ] as const) {
+    for (const keypad of ["away", "shortens", "covers"] as const) {
+      const where = keypad === "away" ? "no keypad" : `the keypad ${keypad} the page`;
+      for (const c of cases) {
+        test(`${c.name}: ${width}x${height}, ${where}`, async ({ page }) => {
+          await stubJoinApi(page);
+          if (keypad === "covers") await stubVisualViewport(page);
+          await page.setViewportSize({ width, height });
+          await c.fill(page);
+          if (keypad !== "away") await moveKeypad(page, keypad, { width, height }, true);
+          await c.tap(page);
+
+          const message = page.getByTestId("sheet").getByText(c.text, { exact: true });
+          await expect(message).toHaveCount(1);
+          await expectInView(page, message, keypad === "away" ? height : height - KEYPAD);
+          await expectHeardOnce(message);
+
+          const marked = page.getByTestId("sheet").locator('[aria-invalid="true"]');
+          if (c.field) {
+            const field = page.locator(`#${c.field}`);
+            await expect(field).toBeFocused();
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+            await expect(field).toHaveAccessibleDescription(c.text);
+            await expectInView(page, field, keypad === "away" ? height : height - KEYPAD);
+          } else {
+            await expect(marked).toHaveCount(0);
+          }
+          if (c.pinned) {
+            // It stays put however the form is scrolled, and the button is still all there.
+            for (const to of [0, 10_000]) {
+              await page.locator(".pbody").evaluate((el, y) => el.scrollTo(0, y), to);
+              await expectInView(page, message, keypad === "away" ? height : height - KEYPAD);
+            }
+            await expect(page.locator(".pfoot").getByRole("button")).toBeInViewport({ ratio: 1 });
+          }
+        });
+      }
+    }
+  }
+
+  test("an error on the field already in use is announced, as focus doesn't move", async ({
+    page,
+  }) => {
+    await stubJoinApi(page);
+    await refuse(page, "signup", "sandbox_number_not_allowed");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openJoin(page);
+    await fillJoin(page, "phone");
+    await expect(sendButton(page, "phone")).toBeEnabled();
+    await contactField(page, "phone").press("Enter");
+    const message = page.getByRole("alert").filter({ hasText: NUMBER });
+    await expect(message).toHaveText(NUMBER);
+    await expect(contactField(page, "phone")).toBeFocused();
+    await expect(contactField(page, "phone")).toHaveAttribute("aria-invalid", "true");
+    await expectInView(page, message, 568);
+  });
+
+  test("the same bad date twice is pointed out twice", async ({ page }) => {
+    await stubJoinApi(page);
+    await join("phone", ["02", "30", "1995"])(page);
+    for (let i = 0; i < 2; i += 1) {
+      await sendButton(page, "phone").click();
+      await expect(page.locator("#dobM")).toBeFocused();
+      await expectInView(page, page.getByTestId("join-error"), 844);
+      await page.locator(".pbody").evaluate((el) => el.scrollTo(0, 10_000));
+    }
+    await fillDob(page, ADULT);
+    await sendButton(page, "phone").click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+    await expect(page.getByTestId("join-error")).toHaveCount(0);
+  });
+
+  for (const method of ["phone", "email"] as const) {
+    test(`switching is off while a ${method} Join is pending, and a late refusal is in view`, async ({
+      page,
+    }) => {
+      await stubJoinApi(page);
+      await page.setViewportSize({ width: 320, height: 568 });
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      const code = method === "phone" ? "sandbox_number_not_allowed" : "sandbox_email_not_allowed";
+      await page.route("**/api/v1/rewards/signup", async (route) => {
+        await held;
+        await json(route, 422, { error: code, code, message: "x" });
+      });
+      await join(method)(page);
+      await sendButton(page, method).click();
+      await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+      await expect(page.getByTestId("join-method-phone")).toBeDisabled();
+      await expect(page.getByTestId("join-method-email")).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Already a member? Sign in" })).toBeDisabled();
+      answer();
+      await expect(page.getByTestId("join-error")).toHaveText(
+        method === "phone" ? NUMBER : ADDRESS,
+      );
+      await expectInView(page, page.getByTestId("join-error"), 568);
+      await expect(contactField(page, method)).toBeFocused();
+      await expect(page.getByTestId("join-method-email")).toBeEnabled();
+    });
+  }
+
+  test("a late success verifies the number the code went to", async ({ page }) => {
+    const calls = await stubJoinApi(page);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/v1/rewards/signup", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await join("phone")(page);
+    await sendButton(page, "phone").click();
+    await expect(page.getByTestId("join-method-email")).toBeDisabled();
+    await contactField(page, "phone").fill("6710000009");
+    answer();
+    await expect(page.getByTestId("join-otp")).toContainText("(671) 000-0000");
+    await sendCode(page, CODE);
+    await expect(page.getByTestId("join-done")).toBeVisible();
+    expect(calls.at(-1)!.body).toEqual({ phone: `+1${PHONE}`, code: CODE });
+  });
+
+  for (const keypad of ["shortens", "covers"] as const) {
+    test(`fixing the date clears its error and leaves the fields where they are (the keypad ${keypad} the page)`, async ({
+      page,
+    }) => {
+      const size = { width: 320, height: 568 };
+      await stubJoinApi(page);
+      if (keypad === "covers") await stubVisualViewport(page);
+      await page.setViewportSize(size);
+      await join("phone", ["02", "30", "1995"])(page);
+      await moveKeypad(page, keypad, size, true);
+      await sendButton(page, "phone").click();
+      await expectInView(page, page.getByTestId("join-error"), 568 - KEYPAD);
+      const month = page.locator("#dobM");
+      const before = (await month.boundingBox())!.y;
+      await month.press("Backspace");
+      await expect(page.getByTestId("join-error")).toHaveCount(0);
+      await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
+      await expect(month).toBeFocused();
+      expect(Math.abs((await month.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+    });
+
+    test(`"You're in" starts at its top when the keypad ${keypad} the page`, async ({ page }) => {
+      const size = { width: 320, height: 568 };
+      await stubJoinApi(page);
+      if (keypad === "covers") await stubVisualViewport(page);
+      await page.setViewportSize(size);
+      await toCodeStep(page);
+      await moveKeypad(page, keypad, size, true);
+      await sendCode(page, CODE);
+      await expect(page.getByRole("button", { name: "Done" })).toBeFocused();
+      expect(await page.locator(".pbody").evaluate((el) => el.scrollTop)).toBe(0);
+      await expectInView(page, page.getByTestId("join-done").locator(".ok"), 568 - KEYPAD);
+    });
   }
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Burst } from "../components/Burst";
 import { IconBack, IconCheck } from "../components/Icons";
 import { useSheet } from "../components/Sheet";
+import { useStepStartsAtTop } from "../components/sheetScroll";
 import { randomCode, type MemberWin } from "../data/rewards";
 import { tapHaptic, useReducedMotion } from "../lib/motion";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
@@ -49,6 +50,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
   const { now } = useDrop();
   const sheet = useSheet();
   const [step, setStep] = useState<Step>("store");
+  useStepStartsAtTop(step);
   const [storeId, setStoreId] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [windowId, setWindowId] = useState<string | null>(null);
