@@ -13,6 +13,8 @@ const FIELDS = [
   { id: "dobY", placeholder: "YYYY", label: "Year, 4 digits", className: "y" },
 ] as const;
 
+export type DobPartId = (typeof FIELDS)[number]["id"];
+
 /**
  * MM / DD / YYYY as three numeric text fields: `inputmode="numeric"`, 20px text (no iOS zoom),
  * `autocomplete="off"` (never `bday`, never `type="date"`). The cursor moves on when a field is
@@ -21,10 +23,15 @@ const FIELDS = [
 export function DobInput({
   value,
   onChange,
+  invalid = [],
+  describedBy,
 }: {
   value: [string, string, string];
   /** A state setter: each edit is applied to the latest value, never a stale render's copy. */
   onChange: Dispatch<SetStateAction<[string, string, string]>>;
+  /** The ids of the parts an error is about, and the id of its message. */
+  invalid?: readonly DobPartId[];
+  describedBy?: string;
 }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -72,6 +79,8 @@ export function DobInput({
             autoComplete="off"
             placeholder={f.placeholder}
             aria-label={f.label}
+            aria-invalid={invalid.includes(f.id) || undefined}
+            aria-describedby={invalid.includes(f.id) ? describedBy : undefined}
             maxLength={DOB_MAX_LENGTHS[i]}
             value={value[i]}
             onChange={(e) => set(i as 0 | 1 | 2, e.target.value)}

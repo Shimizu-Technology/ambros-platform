@@ -146,6 +146,44 @@ describe("Join: error states", () => {
     expect(screen.getByTestId("join-form")).toBeTruthy();
   });
 
+  it.each<[RewardsErrorCode, string]>([
+    ["invalid_phone", "suPhone"],
+    ["sandbox_number_not_allowed", "suPhone"],
+    ["invalid_birth_date", "dobM"],
+    ["attestation_required", "suAttest"],
+    // Joining by phone, so this is about the optional email.
+    ["invalid_email", "suEmail"],
+  ])("ties %s to its field, which takes focus", async (code, id) => {
+    const api = fakeApi({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError(code, 422))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const message = await within(form).findByTestId("join-error");
+    const field = document.getElementById(id)!;
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(message.id);
+    expect(document.activeElement).toBe(field);
+    // Heard once: read with the field that takes focus, so not announced as well.
+    expect(message.getAttribute("role")).toBeNull();
+  });
+
+  it("marks no field for an error that isn't about one", async () => {
+    const api = fakeApi({
+      signup: vi.fn(async () => Promise.reject(new RewardsApiError("network", 0))),
+    });
+    const form = await openJoin(api);
+    fill(form, ["01", "15", "1990"]);
+    submit(form);
+    const message = await within(form).findByTestId("join-error");
+    expect(form.querySelector("[aria-invalid], [aria-describedby]")).toBeNull();
+    // Pinned with the agreement and the button, not at the end of the form.
+    expect(message.closest(".pdock")?.contains(within(form).getByTestId("join-agreement"))).toBe(
+      true,
+    );
+  });
+
   it("never shows a sandbox code on screen: the member types the code they were sent", async () => {
     const api = fakeApi({
       signup: vi.fn(async () => ({

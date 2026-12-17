@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { IconClose } from "./Icons";
+import { revealInSheet, withItsError } from "./sheetScroll";
 
 /**
  * One sheet at a time: a bottom sheet on phones (swipe down on the grab bar to dismiss, with a
@@ -44,7 +45,10 @@ const KEYPAD_MIN_PX = 120;
 /** Inputs a tap toggles or presses: scrolling on their focus would move them under the finger. */
 const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "file"]);
 
-/** Scrolls the sheet so the field being typed in isn't above its top or behind its sticky footer. */
+/**
+ * Scrolls the sheet so the field being typed in (with its error message, if it has one) isn't
+ * above its top or behind its sticky footer.
+ */
 function showFocusedField(body: HTMLElement | null) {
   const field = document.activeElement;
   const typed =
@@ -52,15 +56,7 @@ function showFocusedField(body: HTMLElement | null) {
     field instanceof HTMLTextAreaElement ||
     field instanceof HTMLSelectElement;
   if (!body || !typed || !body.contains(field) || field.closest(".pfoot")) return;
-  const { top, bottom: end } = body.getBoundingClientRect();
-  let bottom = end;
-  for (const el of body.querySelectorAll<HTMLElement>(".pfoot, .pagree")) {
-    if (getComputedStyle(el).position === "sticky") bottom -= el.offsetHeight;
-  }
-  const box = field.getBoundingClientRect();
-  const gap = 8;
-  if (box.bottom + gap > bottom) body.scrollTop += box.bottom + gap - bottom;
-  else if (box.top - gap < top) body.scrollTop -= top - (box.top - gap);
+  revealInSheet(body, withItsError(field));
 }
 
 export function SheetProvider({ children }: { children: ReactNode }) {
@@ -139,6 +135,8 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         body.querySelector<HTMLElement>("[data-autofocus]") ??
         panelRef.current?.querySelector<HTMLElement>(".pclose");
       target?.focus({ preventScroll: true });
+      // The new step starts at the old one's scroll position, so bring that target into view.
+      if (target && body.contains(target)) revealInSheet(body, [target]);
     });
     observer.observe(body, { childList: true, subtree: true });
     return () => observer.disconnect();

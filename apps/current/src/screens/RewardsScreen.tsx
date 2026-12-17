@@ -374,50 +374,53 @@ export function RewardsScreen() {
         ) : null}
       </section>
 
-      <div className="a-two">
-        <section className="rs" aria-labelledby="h-dr">
-          <div className="sh-row">
-            <h2 className="sh" id="h-dr">
-              Prize drawings
-            </h2>
-          </div>
-          <ul className="draws">
-            {raffles.map((item) => {
-              const at = item.drawAt ? Date.parse(item.drawAt) : NaN;
-              const n = app.entries[item.id] ?? 0;
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="draw"
-                    onClick={() => sheet.open(<ItemFlow itemId={item.id} />, item.name)}
-                  >
-                    <span className="draw-d">
-                      <span>{Number.isNaN(at) ? "" : monthShort(at)}</span>
-                      <b className="num">{Number.isNaN(at) ? "" : guamDay(at).day}</b>
-                    </span>
-                    <ItemPhoto item={item} className="draw-ph" />
-                    <span className="draw-m">
-                      <b>
-                        {item.name}
-                        {item.category === "drop" ? " · drop draw" : ""}
-                      </b>
-                      <span>
-                        Drawn {Number.isNaN(at) ? "soon" : weekdayMonthDay(at)}
-                        {n ? ` · You have ${n} ${n > 1 ? "entries" : "entry"}` : ""}
+      {/* Two columns on desktop only when there are drawings to fill the first one. */}
+      <div className={raffles.length ? "a-two" : undefined} data-testid="rewards-lists">
+        {raffles.length ? (
+          <section className="rs" aria-labelledby="h-dr">
+            <div className="sh-row">
+              <h2 className="sh" id="h-dr">
+                Prize drawings
+              </h2>
+            </div>
+            <ul className="draws">
+              {raffles.map((item) => {
+                const at = item.drawAt ? Date.parse(item.drawAt) : NaN;
+                const n = app.entries[item.id] ?? 0;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="draw"
+                      onClick={() => sheet.open(<ItemFlow itemId={item.id} />, item.name)}
+                    >
+                      <span className="draw-d">
+                        <span>{Number.isNaN(at) ? "" : monthShort(at)}</span>
+                        <b className="num">{Number.isNaN(at) ? "" : guamDay(at).day}</b>
                       </span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {__DEMO_CONTENT__ && raffles.some((r) => r.raffleNotice !== null) ? (
-            <p className="demo-note" data-testid="raffle-rules-note">
-              {DEMO_RULES_LABEL}. Draw dates are demo dates.
-            </p>
-          ) : null}
-        </section>
+                      <ItemPhoto item={item} className="draw-ph" />
+                      <span className="draw-m">
+                        <b>
+                          {item.name}
+                          {item.category === "drop" ? " · drop draw" : ""}
+                        </b>
+                        <span>
+                          Drawn {Number.isNaN(at) ? "soon" : weekdayMonthDay(at)}
+                          {n ? ` · You have ${n} ${n > 1 ? "entries" : "entry"}` : ""}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {__DEMO_CONTENT__ && raffles.some((r) => r.raffleNotice !== null) ? (
+              <p className="demo-note" data-testid="raffle-rules-note">
+                {DEMO_RULES_LABEL}. Draw dates are demo dates.
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <div>
           <WinsSection />
