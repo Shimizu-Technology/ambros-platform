@@ -28,9 +28,10 @@ function PointsHeader() {
     app.session.status === "member" && app.session.kind === "live"
       ? app.session.account.public_reference
       : null;
-  if (app.restoringMember) {
+  if (app.restoringMember || (app.isMember && app.data.status === "loading")) {
     // A returning member: hold the points row's space (same parts, hidden) until the session is
-    // back, instead of showing the taller visitor pitch and then swapping (a layout shift).
+    // back, instead of showing the taller visitor pitch and then swapping (a layout shift). The
+    // next goal comes from the catalog, so a member's row waits for that too.
     return (
       <div
         className="slim slim-wait"
@@ -319,7 +320,36 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
   );
 }
 
+/**
+ * The heading, Join and the points row don't need the catalog, so they show while it loads, and
+ * stay the same elements when it arrives: an early tap or an open Join keeps its place (p3.02).
+ */
 export function RewardsScreen() {
+  const { data, reload } = useAppState();
+  if (data.status === "error") return <ScreenState status="error" onRetry={reload} />;
+  const loading = data.status === "loading";
+  return (
+    <div className="wrap rew rew-a" aria-busy={loading}>
+      <header className="rew-hd">
+        <h1 className="dh" id="h-ladder" tabIndex={-1}>
+          The ladder
+        </h1>
+        <p className="line">Every rung is real merch. Climb at your own pace.</p>
+        <PointsHeader />
+      </header>
+      {loading ? (
+        <div data-testid="screen-loading">
+          <div className="sk" />
+          <div className="sk" />
+        </div>
+      ) : (
+        <RewardsLists />
+      )}
+    </div>
+  );
+}
+
+function RewardsLists() {
   const app = useAppState();
   const memberRef =
     app.session.status === "member" && app.session.kind === "live"
@@ -327,8 +357,6 @@ export function RewardsScreen() {
       : null;
   const { rungs, hero, goal } = useDrop();
   const sheet = useSheet();
-  if (app.data.status !== "ready")
-    return <ScreenState status={app.data.status} onRetry={app.reload} />;
 
   const drop = hero.kind === "drop" ? hero : null;
   const raffles = app.data.catalog.raffleIds
@@ -341,15 +369,7 @@ export function RewardsScreen() {
   const cats = shownCategories(app.data.catalog, all);
 
   return (
-    <div className="wrap rew rew-a">
-      <header className="rew-hd">
-        <h1 className="dh" id="h-ladder" tabIndex={-1}>
-          The ladder
-        </h1>
-        <p className="line">Every rung is real merch. Climb at your own pace.</p>
-        <PointsHeader />
-      </header>
-
+    <>
       <section className="rs rs-first" aria-label="Rewards ladder">
         <ol className={`lad-a${rungs.length % 2 ? " odd" : ""}`} data-testid="ladder">
           {rungs.map((item) => {
@@ -478,6 +498,6 @@ export function RewardsScreen() {
         </div>
       </div>
       <Footer />
-    </div>
+    </>
   );
 }

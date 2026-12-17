@@ -117,7 +117,8 @@ describe("live promotions client", () => {
     expect(promos.map((p) => p.slug)).toEqual(["synthetic-flyaway"]);
     expect(fetchImpl).toHaveBeenCalledWith(
       "https://api.test/api/v1/public/promotions",
-      expect.objectContaining({ credentials: "omit" }),
+      // Matches the preload in the HTML; another origin, so still no cookie.
+      expect.objectContaining({ credentials: "same-origin" }),
     );
   });
 

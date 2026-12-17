@@ -39,4 +39,27 @@ describe("RichText loaded on first use (p3.02)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it("lets the sheet paint before it asks for the renderer", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    const load = vi.fn(() => import("@ambros/rich-text"));
+    const Text = createRichText(load);
+    render(<Text markdown={RULES} className="rules" data-testid="rules" />);
+    expect(screen.getByText("Second paragraph.")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(load).not.toHaveBeenCalled();
+
+    while (frames.length) frames.shift()!(0);
+    expect(await screen.findByTestId("rules")).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the renderer in a background tab, which draws no frames", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+    const Text = createRichText(() => import("@ambros/rich-text"));
+    render(<Text markdown={RULES} className="rules" data-testid="rules" />);
+    expect(await screen.findByTestId("rules")).toBeTruthy();
+  });
 });

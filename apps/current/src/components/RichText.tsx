@@ -12,6 +12,18 @@ function plainParagraphs(markdown: string | null | undefined) {
 }
 
 /**
+ * Waits until the page on screen has painted. On a shared promo link the sheet opens along with the
+ * Drop, and the renderer would compete with them for a phone's connection. The words already show as
+ * plain paragraphs meanwhile. A background tab draws no frames, so it doesn't wait for one.
+ */
+function afterPaint(): Promise<void> {
+  if (document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)));
+  });
+}
+
+/**
  * Catches a failed load of the renderer chunk (offline, or a deploy replaced it). Without it the
  * error would reach the root and blank the whole app. The member still gets the words,
  * unformatted, and a way to try again.
@@ -50,7 +62,11 @@ class LoadFailure extends Component<
  * has its height and nothing jumps.
  */
 export function createRichText(load: () => Promise<{ RichText: ComponentType<Props> }>) {
-  const MarkdownText = lazy(() => load().then((m) => ({ default: m.RichText })));
+  const MarkdownText = lazy(() =>
+    afterPaint()
+      .then(load)
+      .then((m) => ({ default: m.RichText })),
+  );
   return function RichText(props: Props) {
     return (
       <LoadFailure markdown={props.markdown} className={props.className}>

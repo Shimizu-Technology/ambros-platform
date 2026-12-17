@@ -1,29 +1,4 @@
 {
   "about": "Mobile performance runs that don't reach 95 yet (p3.02). Each floor is the lowest CI median across three runs of the same head (48915785803, 48917420314, 48918902625 on 29d1ed9: synthetic API over HTTPS with real-weight photos, median of 5 samples per run) minus 2. A run whose median falls under its floor fails; one that clears it by more than 2 or reaches 95 warns (raise the floor, or remove the entry). On pull requests the file may not add an entry or lower a floor against the PR's base commit (e2e/lighthouse/gaps.ts). Every other run and category must reach 95.",
-  "gaps": {
-    "current / cold mobile": {
-      "performance": 86,
-      "why": "CI medians 88/88/88 (runs 48915785803, 48917420314, 48918902625 on 29d1ed9). LCP is the Drop hero photo, found only after the 137 KB bundle runs and the promotions API answers. Needs the photo discoverable from the HTML (DropScreen, motion pass)."
-    },
-    "current / member mobile": {
-      "performance": 86,
-      "why": "CI medians 88/88/88 (runs 48915785803, 48917420314, 48918902625 on 29d1ed9). As cold, plus the session restore before the Drop settles."
-    },
-    "current /rewards cold mobile": {
-      "performance": 88,
-      "why": "CI medians 90/90/92 (runs 48915785803, 48917420314, 48918902625 on 29d1ed9). The ladder heading, drawn after the bundle and the catalog API, with the merch photos loading alongside."
-    },
-    "current /rewards member mobile": {
-      "performance": 88,
-      "why": "CI medians 90/91/90 (runs 48915785803, 48917420314, 48918902625 on 29d1ed9). As cold, plus the session restore."
-    },
-    "current /promos/synthetic-promo-1 cold mobile": {
-      "performance": 85,
-      "why": "CI medians 88/87/88 (runs 48915785803, 48917420314, 48918902625 on 29d1ed9). The Drop hero photo behind the promo sheet, plus the rules renderer chunk (39 KB) the open sheet needs."
-    },
-    "current /promos/synthetic-promo-1 member mobile": {
-      "performance": 85,
-      "why": "CI medians 88/88/87 (runs 48915785803, 48917420314, 48918902625 on 29d1ed9). As the cold promo run, plus the session restore."
-    }
-  }
+  "gaps": {}
 }

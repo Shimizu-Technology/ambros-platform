@@ -12,6 +12,7 @@
  * promo rows (UX-02) instead of an error, as with the events feed.
  */
 import { getApiBaseUrl, getMediaBaseUrl } from "../lib/config";
+import { PROMOTIONS_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
 import type { DataSource, MediaRef, Promotion, PromotionsPayload } from "./types";
 
 export interface PromotionsClient {
@@ -209,9 +210,9 @@ export async function fetchLivePromotions(
     }, deadlineMs);
   });
   const load = async () => {
-    const response = await fetchImpl(`${baseUrl}/api/v1/public/promotions`, {
+    const response = await fetchImpl(`${baseUrl}${PROMOTIONS_FEED}`, {
       headers: { Accept: "application/json" },
-      credentials: "omit",
+      credentials: STARTUP_CREDENTIALS,
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`promotions ${response.status}`);

@@ -17,6 +17,7 @@ import {
   type ApiWin,
   type RewardsApi,
 } from "../lib/rewardsApi";
+import { CATALOG_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
 import { mediaOriginUrl } from "./promotions";
 import type { Catalog, CatalogCategory, PickupStore, PickupWindow, RewardItem } from "./types";
 
@@ -315,9 +316,9 @@ export async function fetchLiveCatalog(
     }, deadlineMs);
   });
   const load = async () => {
-    const response = await fetchImpl(`${baseUrl}/api/v1/public/rewards_catalog`, {
+    const response = await fetchImpl(`${baseUrl}${CATALOG_FEED}`, {
       headers: { Accept: "application/json" },
-      credentials: "omit",
+      credentials: STARTUP_CREDENTIALS,
       signal: controller.signal,
       cache: cacheMode,
     });
