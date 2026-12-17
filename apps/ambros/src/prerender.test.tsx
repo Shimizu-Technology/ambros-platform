@@ -20,6 +20,7 @@ const PAYLOAD = {
     hero_headline: "Generations <b>$& serving</b> Micronesia.</script>",
     then_now_heading: "Synthetic heading from the API.",
     hero_mosaic: { target: PHOTO, tiles: [] },
+    applicant_privacy_notice: "Synthetic applicant notice from the build.",
     founder_media: { ...PHOTO, url: `${MEDIA}/founder.jpg` },
     team_media: { ...PHOTO, url: `${MEDIA}/team.jpg` },
     headquarters: { name: "HQ", address: "Synthetic address", phone: "(671) 000-0100" },
@@ -28,7 +29,14 @@ const PAYLOAD = {
   },
 };
 
-afterEach(() => {
+// A page left mounted keeps its timers (the hero waits 2.5 s for its mosaic), and they would fire in
+// the middle of a later test.
+let unmount: (() => Promise<void>) | null = null;
+let actClick: (el: HTMLElement) => Promise<void>;
+
+afterEach(async () => {
+  await unmount?.();
+  unmount = null;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -38,16 +46,16 @@ afterEach(() => {
 interface HydrateOptions {
   reduced?: boolean;
   search?: string;
-  /** What the visitor does before React takes over, and right after it does. */
+  /** What the visitor does before React takes over, and while it is doing so. */
   before?: (root: HTMLElement, window: JSDOM["window"]) => void;
-  handedOff?: (root: HTMLElement) => void;
+  whileHydrating?: (root: HTMLElement) => void;
   api?: () => Promise<unknown>;
 }
 
 async function hydrate(
   path: string,
   page: { html: string; data: string },
-  { reduced = false, search = "", before, handedOff, api }: HydrateOptions = {},
+  { reduced = false, search = "", before, whileHydrating, api }: HydrateOptions = {},
 ) {
   const dom = new JSDOM(
     `<!doctype html><html><head></head><body><div id="app">${page.html}</div>${page.data}</body></html>`,
@@ -71,6 +79,7 @@ async function hydrate(
     "Element",
     "Event",
     "KeyboardEvent",
+    "PointerEvent",
     "AbortController",
   ] as const;
   for (const key of globals) vi.stubGlobal(key, key === "window" ? window : window[key]);
@@ -86,6 +95,7 @@ async function hydrate(
 
   vi.resetModules();
   const { act, createElement, StrictMode } = await import("react");
+  const { flushSync } = await import("react-dom");
   const { hydrateRoot } = await import("react-dom/client");
   const { App } = await import("./App");
   const { recordEarlyInput } = await import("./lib/earlyInput");
@@ -99,17 +109,19 @@ async function hydrate(
   const input = container.querySelector("input");
   const early = recordEarlyInput(container);
   before?.(container, window);
-  let replayed: Promise<void> | undefined;
-  const onReady = () => void (replayed = early.replay());
+  actClick = (el) => act(async () => el.click());
+  const onReady = () => early.replay(flushSync);
   await act(async () => {
-    early.handOff();
     const app = createElement(App, { prerendered, onReady });
-    hydrateRoot(container, createElement(StrictMode, null, app), {
+    const reactRoot = hydrateRoot(container, createElement(StrictMode, null, app), {
       onRecoverableError: (error) => recovered.push(error),
     });
-    handedOff?.(container);
+    unmount = async () => {
+      await act(async () => reactRoot.unmount());
+      window.close();
+    };
+    whileHydrating?.(container);
   });
-  await act(async () => replayed);
   return { window, container, heading, input, errors, recovered };
 }
 
@@ -187,11 +199,11 @@ describe("prerendered pages", () => {
     expect(container.querySelector("[data-testid=mobile-menu]")).not.toBeNull();
   });
 
-  it("doesn't repeat a tap React already answered", async () => {
+  it("opens the menu once for taps on both sides of React taking over", async () => {
     const page = await renderPage("/about", null, OPTIONS);
     const { container } = await hydrate("/about", page, {
       before: (root) => root.querySelector<HTMLElement>(".menu-btn")!.click(),
-      handedOff: (root) => root.querySelector<HTMLElement>(".menu-btn")!.click(),
+      whileHydrating: (root) => root.querySelector<HTMLElement>(".menu-btn")!.click(),
     });
     expect(container.querySelector("[data-testid=mobile-menu]")).not.toBeNull();
   });
@@ -217,6 +229,146 @@ describe("prerendered pages", () => {
       },
     });
     expect(window.location.search).toBe("?new=1&territory=guam-hq");
+  });
+
+  const chip = (root: HTMLElement, name: string) =>
+    [...root.querySelectorAll("button")].find((button) => button.textContent === name)!;
+  /** Runs `then` at the first chance after the replay has tapped `button`. */
+  const afterReplayOf = (button: HTMLElement, then: () => void) => {
+    button.click = () => {
+      HTMLElement.prototype.click.call(button);
+      queueMicrotask(then);
+    };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const type = (win: JSDOM["window"], box: HTMLInputElement, text: string) => {
+    const { set } = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")!;
+    set!.call(box, text);
+    box.dispatchEvent(new win.Event("input", { bubbles: true }));
+  };
+  const point = (
+    win: JSDOM["window"],
+    area: Element,
+    type: "pointerdown" | "pointermove" | "pointerup",
+    clientX: number,
+  ) =>
+    area.dispatchEvent(
+      new win.PointerEvent(type, { pointerId: 7, pointerType: "touch", clientX, bubbles: true }),
+    );
+  const dragArea = (root: HTMLElement) => {
+    const area = root.querySelector<HTMLElement>("[data-testid=then-now]")!;
+    area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 50 }) as DOMRect;
+    return area;
+  };
+  const sliderAt = (root: HTMLElement) =>
+    root.querySelector("[role=slider]")!.getAttribute("aria-valuenow");
+
+  it("ends on the last filter tapped, even one tapped before", async () => {
+    const page = await renderPage("/brands", null, OPTIONS);
+    const { window } = await hydrate("/brands", page, {
+      before: (root) => {
+        for (const name of ["Guam", "Saipan", "Guam"]) chip(root, name).click();
+      },
+    });
+    expect(window.location.search).toBe("?territory=guam-hq");
+  });
+
+  it("switches a filter on and off again in the order it was tapped", async () => {
+    const page = await renderPage("/brands", null, OPTIONS);
+    const { window } = await hydrate("/brands", page, {
+      before: (root) => {
+        for (const name of ["New arrivals", "Guam", "New arrivals"]) chip(root, name).click();
+      },
+    });
+    expect(window.location.search).toBe("?territory=guam-hq");
+  });
+
+  it("clears a link's search when the visitor emptied the box", async () => {
+    const page = await renderPage("/brands", null, OPTIONS);
+    const { window, input } = await hydrate("/brands", page, {
+      search: "?q=fiji",
+      before: (root, win) => {
+        type(win, root.querySelector("input")!, "w");
+        type(win, root.querySelector("input")!, "");
+      },
+    });
+    expect(input!.value).toBe("");
+    expect(window.location.search).toBe("");
+  });
+
+  it("never puts older text over what the visitor typed since", async () => {
+    const page = await renderPage("/brands", null, OPTIONS);
+    const { window, input } = await hydrate("/brands", page, {
+      before: (root, win) => {
+        const box = root.querySelector("input")!;
+        chip(root, "New arrivals").click();
+        type(win, box, "tea");
+        afterReplayOf(chip(root, "New arrivals"), () => type(win, box, "water"));
+      },
+    });
+    await settle();
+    expect(input!.value).toBe("water");
+    expect(new URLSearchParams(window.location.search).get("q")).toBe("water");
+  });
+
+  it("keeps slider keys in order when some land while React is taking over", async () => {
+    const page = await renderPage("/", null, OPTIONS);
+    const press = (root: HTMLElement, key: string) =>
+      root
+        .querySelector("[role=slider]")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    const { container } = await hydrate("/", page, {
+      before: (root) => press(root, "ArrowRight"),
+      whileHydrating: (root) => press(root, "Home"),
+    });
+    expect(sliderAt(container)).toBe("0");
+  });
+
+  it("leaves a released drag where it ended, not following the pointer", async () => {
+    const page = await renderPage("/", null, OPTIONS);
+    const { container, window } = await hydrate("/", page, {
+      before: (root, win) => {
+        const area = dragArea(root);
+        point(win, area, "pointerdown", 30);
+        point(win, area, "pointermove", 80);
+        point(win, area, "pointerup", 80);
+      },
+    });
+    expect(sliderAt(container)).toBe("80");
+    point(window, dragArea(container), "pointermove", 10);
+    await settle();
+    expect(sliderAt(container)).toBe("80");
+  });
+
+  it("lets go of a drag released in the middle of the replay", async () => {
+    const page = await renderPage("/", null, OPTIONS);
+    const { container, window } = await hydrate("/", page, {
+      before: (root, win) => {
+        const menu = root.querySelector<HTMLElement>(".menu-btn")!;
+        const area = dragArea(root);
+        menu.click();
+        point(win, area, "pointerdown", 70);
+        afterReplayOf(menu, () => point(win, area, "pointerup", 70));
+      },
+    });
+    await settle();
+    expect(sliderAt(container)).toBe("70");
+    point(window, dragArea(container), "pointermove", 10);
+    await settle();
+    expect(sliderAt(container)).toBe("70");
+  });
+
+  it("shows a page's baked wording on that page only", async () => {
+    const page = await renderPage("/careers", PAYLOAD, OPTIONS);
+    const { container } = await hydrate("/careers", page, {
+      api: () => Promise.reject(new Error("down")),
+    });
+    const baked = "Synthetic applicant notice from the build.";
+    expect(container.textContent).toContain(baked);
+    await actClick(container.querySelector<HTMLElement>("footer a[href='/privacy']")!);
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toMatch(/Privacy/));
+    expect(container.textContent).not.toContain(baked);
+    expect(container.textContent).toContain("encrypted at rest");
   });
 
   it("keeps each early key press on the then/now slider", async () => {

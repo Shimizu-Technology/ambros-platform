@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { App } from "./App";
 import type { EarlyInput } from "./lib/earlyInput";
@@ -17,10 +18,9 @@ export async function start(early: EarlyInput) {
   await preloadPageFor(pathname);
   const app = (
     <StrictMode>
-      <App prerendered={prerendered} onReady={() => void early.replay()} />
+      <App prerendered={prerendered} onReady={() => early.replay(flushSync)} />
     </StrictMode>
   );
-  early.handOff();
   if (prerendered) hydrateRoot(container, app);
   else createRoot(container).render(app);
 

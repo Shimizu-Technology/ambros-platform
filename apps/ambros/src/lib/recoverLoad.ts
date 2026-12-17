@@ -13,21 +13,28 @@ function claimReload(): boolean {
   }
 }
 
-let leaving = false;
-const LEAVING_GRACE_MS = 5000;
+/** How long after a link or a reload a failed load is put down to the visitor leaving. */
+const LEAVING_MS = 5000;
+let leavingUntil = 0;
+let laterNotice: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Following a link cancels what the page was still loading, and that looks like a failed load.
- * iOS Safari has no beforeunload, so a click the browser itself will follow counts too.
+ * iOS Safari has no beforeunload, so a click the browser itself will follow counts too. Either can
+ * turn out not to leave the page (the server may answer with a download), so it wears off.
  */
 export function watchForLeaving() {
-  window.addEventListener("beforeunload", () => (leaving = true));
-  window.addEventListener("pageshow", () => (leaving = false));
+  const leave = () => (leavingUntil = Date.now() + LEAVING_MS);
+  window.addEventListener("beforeunload", leave);
+  window.addEventListener("pageshow", () => (leavingUntil = 0));
+  window.addEventListener("popstate", dismissRetryNotice);
   window.addEventListener("click", (event) => {
     const link = event.target instanceof Element ? event.target.closest("a") : null;
-    const newTab = event.metaKey || event.ctrlKey || event.shiftKey || link?.target === "_blank";
-    const samePage = link?.getAttribute("href")?.startsWith("#");
-    if (link?.href && !event.defaultPrevented && !newTab && !samePage) leaving = true;
+    if (!link || event.defaultPrevented) return;
+    const newTab = event.metaKey || event.ctrlKey || event.shiftKey || link.target === "_blank";
+    const samePage = link.getAttribute("href")?.startsWith("#");
+    const opensPage = /^https?:$/.test(link.protocol) && !link.hasAttribute("download");
+    if (opensPage && !newTab && !samePage) leave();
   });
 }
 
@@ -37,9 +44,10 @@ export function watchForLeaving() {
  * If it fails again, or the phone is offline, keep what is on screen and offer to try again.
  */
 export function recoverFromFailedLoad(error: unknown) {
-  if (leaving) {
+  if (Date.now() < leavingUntil) {
     // Never interrupt the visitor's own navigation; if it didn't happen after all, say so.
-    setTimeout(showRetryNotice, LEAVING_GRACE_MS);
+    clearTimeout(laterNotice);
+    laterNotice = setTimeout(showRetryNotice, LEAVING_MS);
     return;
   }
   console.error(error);
@@ -63,10 +71,10 @@ function showRetryNotice() {
   button.addEventListener("click", () => window.location.reload());
   notice.append(text, button);
   document.body.append(notice);
-  window.addEventListener("popstate", dismissRetryNotice, { once: true });
 }
 
 /** Another page opened fine, or the visitor went Back to one that had. */
 export function dismissRetryNotice() {
+  clearTimeout(laterNotice);
   document.getElementById(NOTICE_ID)?.remove();
 }

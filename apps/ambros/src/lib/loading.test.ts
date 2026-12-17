@@ -7,6 +7,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  // Later tests start on a page nobody is leaving.
+  window.dispatchEvent(new Event("pageshow"));
   dismissRetryNotice();
   sessionStorage.clear();
 });
@@ -62,6 +64,49 @@ describe("recoverFromFailedLoad", () => {
     expect(reload).not.toHaveBeenCalled();
     expect(notice()).not.toBeNull();
     window.dispatchEvent(new Event("pageshow"));
+  });
+
+  it("still reloads after a phone, email or download link, which don't leave the page", () => {
+    watchForLeaving();
+    for (const [href, download] of [
+      ["tel:+16710000100", null],
+      ["mailto:name@example.com", null],
+      ["/application.pdf", ""],
+    ] as const) {
+      const link = document.createElement("a");
+      link.href = href;
+      if (download !== null) link.download = download;
+      document.body.append(link);
+      link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      link.remove();
+      reload.mockReset();
+      sessionStorage.clear();
+      recoverFromFailedLoad(new Error("gone"));
+      expect(reload, href).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("counts a visitor as leaving for a few seconds only", () => {
+    vi.useFakeTimers();
+    watchForLeaving();
+    // A download the server starts also fires beforeunload, and the page stays.
+    window.dispatchEvent(new Event("beforeunload"));
+    vi.advanceTimersByTime(6000);
+    recoverFromFailedLoad(new Error("gone"));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the waiting notice once a page opens, and never queues two", () => {
+    vi.useFakeTimers();
+    watchForLeaving();
+    window.dispatchEvent(new Event("beforeunload"));
+    recoverFromFailedLoad(new Error("cancelled"));
+    recoverFromFailedLoad(new Error("cancelled"));
+    expect(vi.getTimerCount()).toBe(1);
+    dismissRetryNotice();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10000);
+    expect(notice()).toBeNull();
   });
 
   it("never reloads when the tab can't remember that it did", () => {

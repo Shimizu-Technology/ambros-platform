@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { ScrollManager } from "./components/ScrollManager";
 import { RouteMeta } from "./components/RouteMeta";
 import { BrowserRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
@@ -39,11 +39,14 @@ import {
 } from "./pages";
 import type { PrerenderHeroPhoto } from "./lib/heroPrerender";
 import { usePageTitle } from "./lib/pageTitle";
+import { normalizePath } from "./lib/routeMeta";
 import { dismissRetryNotice } from "./lib/recoverLoad";
 import { initialSettingsFrom, type PrerenderData } from "./lib/prerenderData";
 
 export interface AmbrosAppRoutesProps {
   initialSettings?: PublicSiteSettings;
+  /** The page `initialSettings` were baked into; without it they apply everywhere. */
+  initialPath?: string;
   initialAnnouncements?: PublicAnnouncement[];
   initialBranches?: PublicBranch[];
   initialBranch?: PublicBranch | null;
@@ -150,7 +153,8 @@ function PageReady({ onReady }: { onReady?: () => void }) {
   useEffect(() => {
     armReveal();
     document.documentElement.dataset.appReady = "true";
-    onReady?.();
+    // After React finishes the update that follows hydration and before any newer input.
+    if (onReady) queueMicrotask(onReady);
     // Once per visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -161,6 +165,7 @@ function PageReady({ onReady }: { onReady?: () => void }) {
 
 export function AmbrosAppRoutes({
   initialSettings = DEFAULT_SITE_SETTINGS,
+  initialPath,
   initialAnnouncements,
   initialBranches,
   initialBranch,
@@ -180,17 +185,26 @@ export function AmbrosAppRoutes({
   initialHeroPhoto = null,
   onReady,
 }: AmbrosAppRoutesProps) {
-  const [siteSettings, setSiteSettings] = useState<PublicSiteSettings>(initialSettings);
+  const { pathname } = useLocation();
+  /** undefined while loading, null when the API can't be reached. */
+  const [answer, setAnswer] = useState<PublicSiteSettings | null>();
+  // Until the API answers, a page shows the wording baked into it and any other page the built-in
+  // wording, so an old build's privacy notice never travels from Careers to the Privacy page.
+  const siteSettings = useMemo(() => {
+    if (answer) return answer;
+    const onInitialPage = initialPath === undefined || normalizePath(pathname) === initialPath;
+    const shown = onInitialPage ? initialSettings : DEFAULT_SITE_SETTINGS;
+    // No answer is coming: stop waiting for the mosaic.
+    return answer === null ? { ...shown, hero_mosaic: null } : shown;
+  }, [answer, initialPath, initialSettings, pathname]);
 
   useEffect(() => {
     if (skipRemoteFetch) return;
     const controller = new AbortController();
     let active = true;
 
-    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((answer) => {
-      if (!active) return;
-      // No answer: keep the wording on screen and stop waiting for the mosaic.
-      setSiteSettings((shown) => answer ?? { ...shown, hero_mosaic: null });
+    void fetchPublicSiteSettings(apiBaseUrl, controller.signal).then((result) => {
+      if (active) setAnswer(result);
     });
 
     return () => {
@@ -371,10 +385,12 @@ export function App({
   prerendered?: PrerenderData | null;
   onReady?: () => void;
 }) {
+  const initialSettings = useMemo(() => initialSettingsFrom(prerendered), [prerendered]);
   return (
     <BrowserRouter>
       <AmbrosAppRoutes
-        initialSettings={initialSettingsFrom(prerendered)}
+        initialSettings={initialSettings}
+        initialPath={prerendered?.path}
         initialHeroPhoto={prerendered?.heroPhoto ?? null}
         onReady={onReady}
       />

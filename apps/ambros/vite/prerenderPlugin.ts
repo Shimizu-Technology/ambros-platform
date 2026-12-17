@@ -32,6 +32,7 @@ export interface PrerenderPluginOptions {
   siteUrl: string;
   platformMode: string;
   mediaBaseUrl: string | undefined;
+  apiBaseUrl: string | undefined;
   define: Record<string, string>;
   /** The public site-settings payload, or null when the build can't get one. */
   loadSiteSettings: () => Promise<unknown>;
@@ -111,7 +112,12 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
       outDir = path.resolve(resolved.root, resolved.build.outDir);
     },
     transformIndexHtml(html) {
-      return html.replace(SITE_URL_TOKEN, options.siteUrl);
+      const page = html.replace(SITE_URL_TOKEN, options.siteUrl);
+      const api = options.apiBaseUrl?.trim();
+      if (!api?.startsWith("https://")) return page;
+      // Every page asks the API as soon as it runs, so the connection can open meanwhile.
+      const link = `<link rel="preconnect" href="${new URL(api).origin}" crossorigin />`;
+      return page.replace("</head>", () => `  ${link}\n  </head>`);
     },
     async writeBundle(_output, bundle) {
       const indexPath = path.join(outDir, "index.html");

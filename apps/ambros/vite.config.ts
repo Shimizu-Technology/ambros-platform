@@ -124,6 +124,7 @@ export default defineConfig(({ mode }) => {
         siteUrl,
         platformMode,
         mediaBaseUrl: env.VITE_MEDIA_BASE_URL,
+        apiBaseUrl: env.VITE_API_BASE_URL,
         define,
         loadSiteSettings: () => loadPublicSiteSettings(env),
       }),

@@ -1,191 +1,154 @@
 /**
- * The prerendered pages show their controls before React can answer them. This records what a
- * visitor does in that gap and replays it, once, when the app is ready. Links aren't recorded:
- * the browser follows them without JavaScript.
+ * The prerendered pages show their controls before React can answer them. Until the whole page is
+ * live this owns what a visitor does with those controls: it keeps each action, in order, and away
+ * from React. Then `replay` runs them all in one go and steps aside for good. With one owner at a
+ * time, and no pause in the replay, newer input can't get in between.
  *
- * React listens from the moment hydrateRoot is called and answers taps itself from then on, even
- * while it is still hydrating. So recording stops there (`handOff`), and a control the visitor
- * uses again after that is dropped from the list: the newer tap already did the job.
+ * Covered: buttons (the menu, the filters), text fields (the brand search) and the then/now
+ * slider. Links aren't touched, because the browser follows them without JavaScript.
  */
 export interface EarlyInput {
-  /** Call right before React takes over the page. */
-  handOff(): void;
-  /** Call when the whole page is live. */
-  replay(): Promise<void>;
+  /** Call once the page is live. `flush` is React's flushSync. */
+  replay(flush: (run: () => void) => void): void;
 }
 
-type Kind = "tap" | "text" | "key" | "drag";
-
-interface Entry {
-  kind: Kind;
-  el: HTMLElement;
-  /** The control's name when it was used; a control that has since changed isn't replayed. */
-  name: string;
-  run: () => void;
-}
-
-interface Drag {
-  pointerId: number;
-  pointerType: string;
-  /** Where the pointer is across the control, 0 to 1. */
-  at: number;
-  down: boolean;
-}
+type Action =
+  | { kind: "tap"; el: HTMLElement }
+  | { kind: "text"; el: HTMLInputElement; text: string }
+  | { kind: "key"; el: HTMLElement; key: string; shiftKey: boolean }
+  | {
+      kind: "drag";
+      el: HTMLElement;
+      pointerId: number;
+      pointerType: string;
+      at: number;
+      held: boolean;
+    };
 
 const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "Home", "End"]);
 
-/** Lets React finish one event before the next, so each handler sees the last one's result. */
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const nameOf = (el: HTMLElement) => el.getAttribute("aria-label") ?? el.textContent;
 
-const nameOf = (el: HTMLElement) => el.getAttribute("aria-label") ?? el.textContent ?? "";
+/** How far across the control the pointer is, 0 to 1. */
+function across(el: HTMLElement, clientX: number) {
+  const { left, width } = el.getBoundingClientRect();
+  return width > 0 ? (clientX - left) / width : 0.5;
+}
 
-/** Sets a field's text the way typing does, so React's onChange sees it. */
-function retype(input: HTMLInputElement, text: string) {
-  const caret = document.activeElement === input;
-  input.value = "";
-  const proto = Object.getPrototypeOf(input) as HTMLInputElement;
-  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, text);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  if (caret) input.setSelectionRange(text.length, text.length);
+/** Sends one action to React as the browser event it was. */
+function perform(action: Action) {
+  const { el } = action;
+  if (action.kind === "tap") {
+    el.click();
+  } else if (action.kind === "text") {
+    const input = action.el;
+    // React skips onChange when the text matches what it last saw, so let it see something else
+    // first; the prototype's setter then changes the text without telling it.
+    input.value = `${action.text} `;
+    const { set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!;
+    set!.call(input, action.text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  } else if (action.kind === "key") {
+    const { key, shiftKey } = action;
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
+    );
+  } else {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const { pointerId, pointerType, at, held } = action;
+    const init: PointerEventInit = {
+      pointerId,
+      pointerType,
+      isPrimary: true,
+      clientX: left + at * width,
+      clientY: top + height / 2,
+      bubbles: true,
+    };
+    el.dispatchEvent(new PointerEvent("pointerdown", init));
+    // A finger still down carries on from here; a lifted one leaves the slider where it ended.
+    if (!held) el.dispatchEvent(new PointerEvent("pointerup", init));
+  }
 }
 
 export function recordEarlyInput(root: HTMLElement): EarlyInput {
   const { pathname } = window.location;
   const listeners = new AbortController();
-  let entries: Entry[] = [];
-  let recording = true;
+  const { signal } = listeners;
+  let log: { action: Action; name: string | null }[] = [];
 
-  const find = (kind: Kind, el: HTMLElement) =>
-    entries.find((entry) => entry.kind === kind && entry.el === el);
-  const drop = (kind: Kind, el: HTMLElement) => {
-    entries = entries.filter((entry) => entry.kind !== kind || entry.el !== el);
+  const control = (event: Event, selector: string) => {
+    const el = event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null;
+    return el && root.contains(el) ? el : null;
   };
-  const closest = (event: Event, selector: string) =>
-    event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null;
-  const on = <K extends keyof DocumentEventMap>(
+  /** Listens ahead of React and keeps every event `record` returns true for. */
+  const own = <K extends keyof DocumentEventMap>(
     type: K,
-    handle: (event: DocumentEventMap[K]) => void,
+    record: (event: DocumentEventMap[K]) => boolean,
   ) =>
-    document.addEventListener(type, handle, {
-      capture: true,
-      signal: listeners.signal,
-    });
-
-  // Keyboard activation (Enter, Space) arrives as a click too.
-  on("click", (event) => {
-    const button = closest(event, "button:not([role=slider])");
-    if (!button || !root.contains(button)) return;
-    if (!recording) drop("tap", button);
-    // Tapping again because nothing happened yet is the same request, not a second one.
-    else if (!find("tap", button)) {
-      entries.push({
-        kind: "tap",
-        el: button,
-        name: nameOf(button),
-        run: () => button.click(),
-      });
-    }
-  });
-
-  on("input", (event) => {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement) || !root.contains(input)) return;
-    drop("text", input);
-    if (!recording) return;
-    const text = input.value;
-    entries.push({
-      kind: "text",
-      el: input,
-      name: nameOf(input),
-      run: () => retype(input, text),
-    });
-  });
-
-  on("keydown", (event) => {
-    const slider = closest(event, "[role=slider]");
-    if (!recording || !slider || !root.contains(slider) || !SLIDER_KEYS.has(event.key)) return;
-    event.preventDefault();
-    const { key, shiftKey } = event;
-    // Each press is its own step, so every one is kept.
-    entries.push({
-      kind: "key",
-      el: slider,
-      name: nameOf(slider),
-      run: () =>
-        slider.dispatchEvent(
-          new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
-        ),
-    });
-  });
-
-  const drags = new Map<HTMLElement, Drag>();
-  const across = (el: HTMLElement, clientX: number) => {
-    const { left, width } = el.getBoundingClientRect();
-    return width > 0 ? (clientX - left) / width : 0.5;
-  };
-  on("pointerdown", (event) => {
-    const area = closest(event, "[data-drag-area]");
-    if (!area || !root.contains(area)) return;
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    drop("drag", area);
-    if (!recording) return;
-    const drag: Drag = {
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      at: across(area, event.clientX),
-      down: true,
-    };
-    drags.set(area, drag);
-    entries.push({
-      kind: "drag",
-      el: area,
-      name: nameOf(area),
-      run: () => {
-        const { left, top, width, height } = area.getBoundingClientRect();
-        const init: PointerEventInit = {
-          pointerId: drag.pointerId,
-          pointerType: drag.pointerType,
-          isPrimary: true,
-          clientX: left + drag.at * width,
-          clientY: top + height / 2,
-          bubbles: true,
-        };
-        area.dispatchEvent(new PointerEvent("pointerdown", init));
-        // Still held: the visitor's own next moves carry on from here.
-        if (!drag.down) area.dispatchEvent(new PointerEvent("pointerup", init));
+    document.addEventListener(
+      type,
+      (event) => {
+        if (record(event)) event.stopImmediatePropagation();
       },
-    });
+      { capture: true, signal },
+    );
+  /** Trying again because nothing happened yet is the same request, so a repeat replaces it. */
+  const keep = (action: Action) => {
+    const last = log.at(-1)?.action;
+    if (action.kind !== "key" && last?.kind === action.kind && last.el === action.el) log.pop();
+    log.push({ action, name: nameOf(action.el) });
+    return true;
+  };
+
+  // Enter and Space on a button arrive as a click too.
+  own("click", (event) => {
+    const el = control(event, "button:not([role=slider])");
+    return el !== null && keep({ kind: "tap", el });
+  });
+  own("input", (event) => {
+    const el = control(event, "input");
+    return el instanceof HTMLInputElement && keep({ kind: "text", el, text: el.value });
+  });
+  own("keydown", (event) => {
+    const el = control(event, "[role=slider]");
+    if (!el || !SLIDER_KEYS.has(event.key)) return false;
+    event.preventDefault();
+    return keep({ kind: "key", el, key: event.key, shiftKey: event.shiftKey });
+  });
+  own("pointerdown", (event) => {
+    const el = control(event, "[data-drag-area]");
+    if (!el || (event.pointerType === "mouse" && event.button !== 0)) return false;
+    const { pointerId, pointerType, clientX } = event;
+    return keep({ kind: "drag", el, pointerId, pointerType, at: across(el, clientX), held: true });
   });
   const follow = (event: PointerEvent) => {
-    for (const [area, drag] of drags) {
-      if (!drag.down || drag.pointerId !== event.pointerId) continue;
-      // The browser took the gesture over to scroll the page.
-      if (event.type === "pointercancel") drop("drag", area);
-      else drag.at = across(area, event.clientX);
-      if (event.type !== "pointermove") drag.down = false;
-    }
+    const drag = log
+      .map(({ action }) => action)
+      .find((a) => a.kind === "drag" && a.held && a.pointerId === event.pointerId);
+    if (drag?.kind !== "drag") return false;
+    // Cancelled: the browser took the gesture over to scroll the page.
+    if (event.type === "pointercancel") log = log.filter(({ action }) => action !== drag);
+    else drag.at = across(drag.el, event.clientX);
+    drag.held = event.type === "pointermove";
+    return true;
   };
-  on("pointermove", follow);
-  on("pointerup", follow);
-  on("pointercancel", follow);
+  own("pointermove", follow);
+  own("pointerup", follow);
+  own("pointercancel", follow);
 
   // Leaving the page drops everything, so coming Back to it doesn't act on an old tap.
-  window.addEventListener("pagehide", () => (entries = []), { signal: listeners.signal });
+  window.addEventListener("pagehide", () => (log = []), { signal });
 
   return {
-    handOff() {
-      recording = false;
-    },
-    async replay() {
-      // After the re-render that follows hydration, when handlers see the real URL.
-      await nextTask();
+    replay(flush) {
       listeners.abort();
-      for (let entry = entries.shift(); entry; entry = entries.shift()) {
-        const { el, name, run } = entry;
+      // Checked before the first action, because an action may rename its own control (Menu, Close).
+      const actions = log.filter(({ action, name }) => nameOf(action.el) === name);
+      log = [];
+      for (const { action } of actions) {
         if (window.location.pathname !== pathname) return;
-        if (!root.contains(el) || nameOf(el) !== name || el.matches(":disabled")) continue;
-        run();
-        await nextTask();
+        if (!root.contains(action.el) || action.el.matches(":disabled")) continue;
+        flush(() => perform(action));
       }
     },
   };

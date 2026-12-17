@@ -427,8 +427,11 @@ test.describe("what a visitor does before the app is ready", () => {
   async function openEarly(page: Page, path: string, options: RouteOptions = {}) {
     const errors: string[] = [];
     page.on("console", (message) => {
-      // The hero photo's host doesn't exist in this build.
-      if (message.type() === "error" && !message.text().startsWith("Failed to load resource"))
+      // The photo and API hosts don't exist in this build.
+      if (
+        message.type() === "error" &&
+        !/^Failed to (load resource|preconnect)/.test(message.text())
+      )
         errors.push(message.text());
     });
     page.on("pageerror", (error) => errors.push(error.message));
@@ -589,16 +592,38 @@ test.describe("what a visitor does before the app is ready", () => {
   });
 
   test("the hero photo and wording stay when the API is down", async ({ page }) => {
+    await page.route("https://media.ambros-e2e.invalid/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"/>',
+      }),
+    );
     const { start } = await openEarly(page, "/");
     await page.route("**/api/v1/public/**", (route) => route.abort());
-    const headline = await page.getByRole("heading", { level: 1 }).textContent();
-    const lede = await page.locator(".hero-lede").textContent();
-    const photos = await page.getByTestId("mosaic-hero-photo").count();
+    const photo = page.getByTestId("mosaic-hero-photo");
+    const baked = {
+      src: await photo.getAttribute("src"),
+      headline: await page.getByRole("heading", { level: 1 }).innerText(),
+      lede: await page.locator(".hero-lede").innerText(),
+    };
+    expect(baked.src).toContain("https://media.ambros-e2e.invalid/");
     await start();
     await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "settled");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(headline!);
-    await expect(page.locator(".hero-lede")).toHaveText(lede!);
-    expect(photos).toBe(1);
+    // The failed answer has arrived once the hero has stopped waiting, so look again after it.
+    await expect(page.locator(".hero-frame--empty")).toHaveCount(0);
+    await expect(photo).toHaveCount(1);
+    await expect(photo).toHaveAttribute("src", baked.src!);
+    expect(await photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(baked.headline);
+    await expect(page.locator(".hero-lede")).toHaveText(baked.lede);
+  });
+
+  test("the hero photo comes down when the API says staff withdrew it", async ({ page }) => {
+    // The stubbed answer has no hero photo; the build's has one.
+    const { start } = await openEarly(page, "/");
+    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCount(1);
+    await start();
+    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCount(0);
   });
 
   test("a page whose app is gone reloads once and recovers", async ({ page }) => {

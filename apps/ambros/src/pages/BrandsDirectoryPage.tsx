@@ -32,6 +32,8 @@ function CardBadges({ isNew }: { isNew: boolean }) {
   );
 }
 
+const wantsNew = (params: URLSearchParams) => ["1", "true"].includes(params.get("new") ?? "");
+
 export interface BrandsDirectoryPageProps {
   fixedCategory?: BrandDivisionSlug | null;
   apiBaseUrl?: string;
@@ -71,7 +73,7 @@ export function BrandsDirectoryPage({
   const activeCategory: BrandDivisionSlug | "" =
     fixedCategory ?? (isBrandDivisionSlug(urlCategoryRaw) ? urlCategoryRaw : "");
   const activeTerritory = (searchParams.get("territory") ?? "").trim().toLowerCase();
-  const onlyNewArrivals = searchParams.get("new") === "1" || searchParams.get("new") === "true";
+  const onlyNewArrivals = wantsNew(searchParams);
   const rawMarket = (searchParams.get("market") ?? "").trim();
   const activeMarketId = /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
 
@@ -442,7 +444,7 @@ export function BrandsDirectoryPage({
               data-chip-active={changedChip === "new" ? "true" : undefined}
               onClick={() => {
                 setChangedChip("new");
-                updateFilters({ newArrivals: !onlyNewArrivals });
+                updateFilters({ newArrivals: !wantsNew(latest()) });
               }}
             >
               <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />

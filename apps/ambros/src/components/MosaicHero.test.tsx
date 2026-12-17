@@ -78,6 +78,19 @@ describe("MosaicHero settled state", () => {
     vi.useRealTimers();
   });
 
+  it("stops waiting for the mosaic once it is gone from the page", () => {
+    vi.useFakeTimers();
+    stubMatchMedia();
+    const errors = vi.spyOn(console, "error");
+    const { unmount } = renderHero({ mosaic: undefined });
+    expect(screen.getByTestId("mosaic-hero").dataset.heroState).toBe("waiting");
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5000);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it("prints the short caption, keeping the full alt text on the photo", () => {
     stubMatchMedia({ reduced: true });
     renderHero({ caption: "Ambros headquarters · Harmon, Guam" });
