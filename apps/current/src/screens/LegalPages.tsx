@@ -31,6 +31,7 @@ function useLegalPage(key: LegalPageKey) {
   useEffect(() => {
     let active = true;
     setState({ status: "loading" });
+    RichText.preload();
     void loadLegalPages().then((pages) => {
       if (!active) return;
       setState(pages ? { status: "ready", page: pages[key] } : { status: "error" });

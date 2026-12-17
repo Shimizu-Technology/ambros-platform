@@ -31,7 +31,8 @@ function PointsHeader() {
   if (app.restoringMember || (app.isMember && app.data.status === "loading")) {
     // A returning member: hold the points row's space (same parts, hidden) until the session is
     // back, instead of showing the taller visitor pitch and then swapping (a layout shift). The
-    // next goal comes from the catalog, so a member's row waits for that too.
+    // next goal comes from the catalog, so a member's row waits for that too. The hidden words only
+    // make the row wrap like the shortest real one.
     return (
       <div
         className="slim slim-wait"
@@ -39,19 +40,22 @@ function PointsHeader() {
         aria-busy="true"
         data-testid="rewards-restoring"
       >
-        <span className="slim-n num">0</span>
+        <span className="slim-n num">{app.isMember ? app.points : 100}</span>
         <div className="slim-t">
-          pts · <b>Checking your points</b>
+          pts · <b>Top of the ladder</b>
           <div className="bar">
             <i />
           </div>
           <p className="member-code">
-            Member code <b className="num">CGR-0000000</b>
+            Member code <b className="num">{memberCode ?? "CGR-0000000000"}</b>
           </p>
           <p className="member-code">
             <span className="linkbtn">Texts, email and account</span>
           </p>
         </div>
+        <span className="btn btn-primary btn-sm">
+          <IconScan /> Scan
+        </span>
       </div>
     );
   }
@@ -78,7 +82,13 @@ function PointsHeader() {
     <div className="slim" key="points" data-testid="rewards-points">
       <span className="slim-n num">{app.points}</span>
       <div className="slim-t">
-        pts · <b data-testid="rewards-to-next">{goal.say}</b>
+        {app.data.status === "ready" ? (
+          <>
+            pts · <b data-testid="rewards-to-next">{goal.say}</b>
+          </>
+        ) : (
+          "pts"
+        )}
         {goal.goal ? (
           <div
             className="bar"
@@ -90,7 +100,10 @@ function PointsHeader() {
           >
             <i style={{ transform: `scaleX(${progressTo(app.points, goal.goal)})` }} />
           </div>
-        ) : null}
+        ) : (
+          // Nothing left to climb to: keep the bar's space, as the row above held it.
+          <div className="bar bar-none" />
+        )}
         {app.balanceStale ? (
           <p className="zero-note" data-testid="balance-stale">
             Your points may be out of date.{" "}
@@ -322,14 +335,13 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
 
 /**
  * The heading, Join and the points row don't need the catalog, so they show while it loads, and
- * stay the same elements when it arrives: an early tap or an open Join keeps its place (p3.02).
+ * stay the same elements when it arrives or fails: an early tap or an open Join keeps its place
+ * (p3.02).
  */
 export function RewardsScreen() {
   const { data, reload } = useAppState();
-  if (data.status === "error") return <ScreenState status="error" onRetry={reload} />;
-  const loading = data.status === "loading";
   return (
-    <div className="wrap rew rew-a" aria-busy={loading}>
+    <div className="wrap rew rew-a">
       <header className="rew-hd">
         <h1 className="dh" id="h-ladder" tabIndex={-1}>
           The ladder
@@ -337,11 +349,13 @@ export function RewardsScreen() {
         <p className="line">Every rung is real merch. Climb at your own pace.</p>
         <PointsHeader />
       </header>
-      {loading ? (
-        <div data-testid="screen-loading">
+      {data.status === "loading" ? (
+        <div aria-busy="true" data-testid="screen-loading">
           <div className="sk" />
           <div className="sk" />
         </div>
+      ) : data.status === "error" ? (
+        <ScreenState status="error" onRetry={reload} section />
       ) : (
         <RewardsLists />
       )}

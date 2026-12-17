@@ -268,7 +268,8 @@ body[data-view="drop"] .top {
 }
 /* A returning member's chip and points row, held in place while the session comes back. */
 .ptschip-wait,
-.slim-wait > * {
+.slim-wait > *,
+.bar-none {
   visibility: hidden;
 }
 .ptschip {
@@ -2314,7 +2315,8 @@ input.receipt-input[aria-invalid="true"],
 .state .sh {
   margin-top: 8px;
 }
-.state .btn {
+.state .btn,
+.rs[role="alert"] .btn {
   margin-top: 18px;
 }
 .sk {

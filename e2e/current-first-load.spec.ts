@@ -204,17 +204,182 @@ test("a catalog request that hangs doesn't hold up Try again", async ({ page }) 
   expect(requests).toBe(2);
 });
 
-test("a shared promo shows its rules at once, then loads the formatting", async ({ page }) => {
-  const formatter = gate();
+test("Join opened while the catalog loads gives focus back when the catalog fails", async ({
+  page,
+}) => {
+  const catalog = gate();
   await stubApi(page);
-  await page.route(/\/assets\/dist-.*\.js/, async (route) => {
-    await formatter.opened;
-    await route.continue();
+  await page.route("**/api/v1/public/rewards_catalog", async (route) => {
+    await catalog.opened;
+    await route.fulfill({ status: 500, body: "{}" });
   });
-  await page.goto("/promos/synthetic-promo-1");
-  const sheet = page.getByTestId("promo-sheet");
-  await expect(sheet).toContainText("NO PURCHASE NECESSARY TO ENTER OR WIN.");
-  await expect(page.getByTestId("promo-rules")).toHaveCount(0);
-  formatter.open();
-  await expect(page.getByTestId("promo-rules").locator("strong").first()).toBeVisible();
+  await page.goto("/rewards");
+  const join = page.getByTestId("rewards-pitch").getByRole("button", { name: "Join, it’s free" });
+  await join.press("Enter");
+  await expect(page.getByTestId("sheet").locator("input").first()).toBeFocused();
+  catalog.open();
+  await expect(page.getByTestId("screen-error")).toBeAttached();
+
+  await page.keyboard.press("Escape");
+  await expect(join).toBeFocused();
+  await expect(join).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 });
+
+test("a member whose catalog fails sees their points, and no guessed goal", async ({ page }) => {
+  await stubApi(page);
+  await signedIn(page);
+  await page.route("**/api/v1/public/rewards_catalog", (route) =>
+    route.fulfill({ status: 500, body: "{}" }),
+  );
+  await page.goto("/rewards");
+  await expect(page.getByTestId("screen-error")).toBeVisible();
+  await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("30");
+  await expect(page.getByTestId("rewards-to-next")).toHaveCount(0);
+});
+
+test("only the part of Rewards that is loading says it is busy", async ({ page }) => {
+  const catalog = gate();
+  await stubApi(page, { "/api/v1/public/rewards_catalog": catalog.opened });
+  await page.goto("/rewards");
+  await expect(page.getByTestId("screen-loading")).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator('[aria-busy="true"]:has(h1)')).toHaveCount(0);
+  catalog.open();
+  await expect(page.getByTestId("ladder")).toBeVisible();
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
+});
+
+// The stand-in row has the same parts as the real one, so it wraps the same way. Between two phone
+// widths a long goal can still take one more line than the stand-in: nobody knows its words until
+// the catalog and the points are both in.
+for (const { points, says, width } of [
+  { points: 30, says: "10 to the Fōkai towel", width: 390 },
+  { points: 30, says: "10 to the Fōkai towel", width: 1280 },
+  { points: 900, says: "Top of the ladder", width: 360 },
+  { points: 900, says: "Top of the ladder", width: 390 },
+  { points: 900, says: "Top of the ladder", width: 1280 },
+]) {
+  test(`a member with ${points} points sees nothing move when the ladder loads (${width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const catalog = gate();
+    await stubApi(page, { "/api/v1/public/rewards_catalog": catalog.opened });
+    await signedIn(page);
+    await page.route("**/api/v1/rewards/me", (route) =>
+      route.fulfill({ json: { ...MEMBER, points_balance: points } }),
+    );
+    await page.goto("/rewards");
+    await expect(page.getByTestId("site-header").getByText(String(points))).toBeVisible();
+    const waiting = (await page.getByTestId("rewards-restoring").boundingBox())!;
+    catalog.open();
+    await expect(page.getByTestId("rewards-to-next")).toHaveText(says);
+    const row = (await page.getByTestId("rewards-points").boundingBox())!;
+    expect(row).toEqual(waiting);
+  });
+}
+
+const MARKUP = /[*#_]{1,}|\]\(/;
+const LONG_RULES = [
+  "# Who can enter",
+  "**NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase will not improve your chances. Open to Guam residents 21 or older who have not won in the last 30 days.",
+  "## How to enter",
+  "- Scan a **code** from a participating 12-pack",
+  "- Or mail a card, as the [Official Rules](/rules) explain",
+  "_Synthetic template wording._",
+].join("\n\n");
+
+/** Where every block of the sheet sits, from the top of the sheet's own content. */
+const boxes = (page: Page) =>
+  page.getByTestId("promo-sheet").evaluate((sheet) => {
+    const from = sheet.getBoundingClientRect().top;
+    return [...sheet.querySelectorAll("h2,h3,h4,h5,p,li,ul,.pfoot")].map((el) => {
+      const box = el.getBoundingClientRect();
+      return [el.tagName, Math.round(box.top - from), Math.round(box.height)].join(" ");
+    });
+  });
+
+for (const width of [390, 1280]) {
+  test(`a shared promo paints readable rules, then loads the formatter, and nothing moves (${width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await stubApi(page);
+    await page.route("**/api/v1/public/promotions", (route) =>
+      route.fulfill({
+        json: { promotions: [promotionRow(1, { official_rules_markdown: LONG_RULES })] },
+      }),
+    );
+    const formatter = gate();
+    let formatterAsked = false;
+    await page.route(/\/assets\/dist-.*\.js/, async (route) => {
+      formatterAsked = true;
+      await formatter.opened;
+      await route.continue();
+    });
+    // The page draws no frame until this test says so.
+    await page.addInitScript(() => {
+      const real = window.requestAnimationFrame.bind(window);
+      const held: FrameRequestCallback[] = [];
+      let holding = true;
+      window.requestAnimationFrame = (cb) => (holding ? -held.push(cb) : real(cb));
+      (window as unknown as { paint: () => void }).paint = () => {
+        holding = false;
+        held.forEach((cb) => real(cb));
+      };
+    });
+    await page.goto("/promos/synthetic-promo-1");
+    const sheet = page.getByTestId("promo-sheet");
+    await expect(sheet).toContainText("NO PURCHASE NECESSARY TO ENTER OR WIN.");
+    // Long enough for a formatter that didn't wait to have been asked for.
+    await page.waitForTimeout(500);
+    expect(formatterAsked, "the formatter waits for the first paint").toBe(false);
+
+    await page.evaluate(() => (window as unknown as { paint: () => void }).paint());
+    await expect.poll(() => formatterAsked).toBe(true);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await sheet.innerText()).not.toMatch(MARKUP);
+    await expect(page.getByTestId("promo-rules")).toHaveCount(0);
+    const before = await boxes(page);
+
+    formatter.open();
+    await expect(page.getByTestId("promo-rules").getByRole("link")).toHaveAttribute(
+      "href",
+      "/rules",
+    );
+    expect(await boxes(page)).toEqual(before);
+  });
+}
+
+for (const path of ["/terms", "/privacy", "/rules"]) {
+  test(`${path} loads the formatter alongside its text, and never shows raw markup`, async ({
+    page,
+  }) => {
+    await stubApi(page);
+    const text = gate();
+    const formatter = gate();
+    let formatterAsked = false;
+    await page.route("**/api/v1/public/current_legal_pages", async (route) => {
+      await text.opened;
+      const row = { markdown: LONG_RULES, updated_at: null };
+      await route.fulfill({
+        json: { legal_pages: { terms: row, privacy: row, official_rules: row } },
+      });
+    });
+    await page.route(/\/assets\/dist-.*\.js/, async (route) => {
+      formatterAsked = true;
+      await formatter.opened;
+      await route.continue();
+    });
+    await page.goto(path);
+    await expect(page.getByTestId("legal-loading")).toBeVisible();
+    await expect.poll(() => formatterAsked).toBe(true);
+
+    text.open();
+    await expect(page.getByText("Open to Guam residents 21 or older")).toBeVisible();
+    await expect(page.getByTestId("legal-body")).toHaveCount(0);
+    expect(await page.locator("main").innerText()).not.toMatch(MARKUP);
+    formatter.open();
+    await expect(page.getByTestId("legal-body").getByRole("link")).toBeVisible();
+  });
+}
