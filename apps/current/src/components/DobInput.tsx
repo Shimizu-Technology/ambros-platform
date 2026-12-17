@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type SetStateAction,
 } from "react";
+import { flushSync } from "react-dom";
 import { cleanDobField, DOB_MAX_LENGTHS, splitPastedDob } from "../lib/dob";
 
 const FIELDS = [
@@ -37,11 +38,14 @@ export function DobInput({
 
   const set = (index: 0 | 1 | 2, raw: string) => {
     const clean = cleanDobField(raw, index);
-    onChange((prev) => {
-      const next = [...prev] as [string, string, string];
-      next[index] = clean;
-      return next;
-    });
+    // Rendered before focus moves on, so the next part isn't read out with an error this edit clears.
+    flushSync(() =>
+      onChange((prev) => {
+        const next = [...prev] as [string, string, string];
+        next[index] = clean;
+        return next;
+      }),
+    );
     if (clean.length === DOB_MAX_LENGTHS[index] && index < 2) refs.current[index + 1]?.focus();
   };
 
@@ -54,7 +58,13 @@ export function DobInput({
     const parts = splitPastedDob(e.clipboardData.getData("text"));
     if (!parts) return;
     e.preventDefault();
-    onChange([cleanDobField(parts[0], 0), cleanDobField(parts[1], 1), cleanDobField(parts[2], 2)]);
+    flushSync(() =>
+      onChange([
+        cleanDobField(parts[0], 0),
+        cleanDobField(parts[1], 1),
+        cleanDobField(parts[2], 2),
+      ]),
+    );
     refs.current[2]?.focus();
   };
 

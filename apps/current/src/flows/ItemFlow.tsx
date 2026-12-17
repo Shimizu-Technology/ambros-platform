@@ -11,6 +11,7 @@ import { ChipRow } from "../components/ChipRow";
 import { IconBack, IconBell, IconCheck } from "../components/Icons";
 import { itemCardPhoto, ItemPhoto } from "../components/Media";
 import { useSheet } from "../components/Sheet";
+import { useStepStartsAtTop } from "../components/sheetScroll";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { RewardItem } from "../data/types";
@@ -84,6 +85,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const sheet = useSheet();
   const item = app.itemById(itemId);
   const [step, setStep] = useState<Step>("detail");
+  useStepStartsAtTop(step);
   const [qty, setQty] = useState(1);
   const [size, setSize] = useState<string | null>(null);
   const [storeId, setStoreId] = useState<string | null>(null);

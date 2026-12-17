@@ -135,8 +135,6 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         body.querySelector<HTMLElement>("[data-autofocus]") ??
         panelRef.current?.querySelector<HTMLElement>(".pclose");
       target?.focus({ preventScroll: true });
-      // The new step starts at the old one's scroll position, so bring that target into view.
-      if (target && body.contains(target)) revealInSheet(body, [target]);
     });
     observer.observe(body, { childList: true, subtree: true });
     return () => observer.disconnect();

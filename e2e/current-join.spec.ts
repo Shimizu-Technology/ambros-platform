@@ -828,4 +828,87 @@ test.describe("every Join error is in view without scrolling", () => {
     await expect(page.getByTestId("join-otp")).toBeVisible();
     await expect(page.getByTestId("join-error")).toHaveCount(0);
   });
+
+  for (const method of ["phone", "email"] as const) {
+    test(`switching is off while a ${method} Join is pending, and a late refusal is in view`, async ({
+      page,
+    }) => {
+      await stubJoinApi(page);
+      await page.setViewportSize({ width: 320, height: 568 });
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      const code = method === "phone" ? "sandbox_number_not_allowed" : "sandbox_email_not_allowed";
+      await page.route("**/api/v1/rewards/signup", async (route) => {
+        await held;
+        await json(route, 422, { error: code, code, message: "x" });
+      });
+      await join(method)(page);
+      await sendButton(page, method).click();
+      await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+      await expect(page.getByTestId("join-method-phone")).toBeDisabled();
+      await expect(page.getByTestId("join-method-email")).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Already a member? Sign in" })).toBeDisabled();
+      answer();
+      await expect(page.getByTestId("join-error")).toHaveText(
+        method === "phone" ? NUMBER : ADDRESS,
+      );
+      await expectInView(page, page.getByTestId("join-error"), 568);
+      await expect(contactField(page, method)).toBeFocused();
+      await expect(page.getByTestId("join-method-email")).toBeEnabled();
+    });
+  }
+
+  test("a late success verifies the number the code went to", async ({ page }) => {
+    const calls = await stubJoinApi(page);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/v1/rewards/signup", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await join("phone")(page);
+    await sendButton(page, "phone").click();
+    await expect(page.getByTestId("join-method-email")).toBeDisabled();
+    await contactField(page, "phone").fill("6710000009");
+    answer();
+    await expect(page.getByTestId("join-otp")).toContainText("(671) 000-0000");
+    await sendCode(page, CODE);
+    await expect(page.getByTestId("join-done")).toBeVisible();
+    expect(calls.at(-1)!.body).toEqual({ phone: `+1${PHONE}`, code: CODE });
+  });
+
+  for (const keypad of ["shortens", "covers"] as const) {
+    test(`fixing the date clears its error and leaves the fields where they are (the keypad ${keypad} the page)`, async ({
+      page,
+    }) => {
+      const size = { width: 320, height: 568 };
+      await stubJoinApi(page);
+      if (keypad === "covers") await stubVisualViewport(page);
+      await page.setViewportSize(size);
+      await join("phone", ["02", "30", "1995"])(page);
+      await moveKeypad(page, keypad, size, true);
+      await sendButton(page, "phone").click();
+      await expectInView(page, page.getByTestId("join-error"), 568 - KEYPAD);
+      const month = page.locator("#dobM");
+      const before = (await month.boundingBox())!.y;
+      await month.press("Backspace");
+      await expect(page.getByTestId("join-error")).toHaveCount(0);
+      await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
+      await expect(month).toBeFocused();
+      expect(Math.abs((await month.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+    });
+
+    test(`"You're in" starts at its top when the keypad ${keypad} the page`, async ({ page }) => {
+      const size = { width: 320, height: 568 };
+      await stubJoinApi(page);
+      if (keypad === "covers") await stubVisualViewport(page);
+      await page.setViewportSize(size);
+      await toCodeStep(page);
+      await moveKeypad(page, keypad, size, true);
+      await sendCode(page, CODE);
+      await expect(page.getByRole("button", { name: "Done" })).toBeFocused();
+      expect(await page.locator(".pbody").evaluate((el) => el.scrollTop)).toBe(0);
+      await expectInView(page, page.getByTestId("join-done").locator(".ok"), 568 - KEYPAD);
+    });
+  }
 });

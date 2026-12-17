@@ -4,7 +4,7 @@ import { useSheet } from "../components/Sheet";
 import { ConsentText } from "../components/ConsentText";
 import { IconCheck } from "../components/Icons";
 import { DobInput, type DobPartId } from "../components/DobInput";
-import { revealInSheet, withItsError } from "../components/sheetScroll";
+import { revealInSheet, useStepStartsAtTop, withItsError } from "../components/sheetScroll";
 import { getTurnstileSiteKey } from "../lib/config";
 import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
 import { parseDob } from "../lib/dob";
@@ -72,28 +72,34 @@ interface JoinError {
   announce: boolean;
 }
 
-/** Which input on this step a refusal is about. */
-function aboutCode(code: RewardsErrorCode, step: Step, method: Method): JoinError["about"] {
-  if (step === "otp") return code === "otp_invalid" ? ["otp"] : [];
-  switch (code) {
-    case "invalid_phone":
-    case "sandbox_number_not_allowed":
-      return method === "phone" ? ["suPhone"] : [];
-    case "invalid_email":
-    case "invalid_sign_in_email":
-    case "sandbox_email_not_allowed":
-    case "email_required":
-      if (method === "email") return ["suSignInEmail"];
-      return step === "form" ? ["suEmail"] : [];
-    case "invalid_birth_date":
-      return step === "form" ? MONTH_AND_DAY : [];
-    case "attestation_required":
-      return step === "form" ? ["suAttest"] : [];
-    case "turnstile_failed":
-      return getTurnstileSiteKey() ? "check" : [];
-    default:
-      return [];
-  }
+/** What a refusal is about; every other code is about nothing on the form. */
+const ABOUT_CODE: Partial<Record<RewardsErrorCode, JoinError["about"]>> = {
+  invalid_phone: ["suPhone"],
+  sandbox_number_not_allowed: ["suPhone"],
+  invalid_email: ["suSignInEmail", "suEmail"],
+  invalid_sign_in_email: ["suSignInEmail", "suEmail"],
+  sandbox_email_not_allowed: ["suSignInEmail", "suEmail"],
+  email_required: ["suSignInEmail", "suEmail"],
+  invalid_birth_date: MONTH_AND_DAY,
+  attestation_required: ["suAttest"],
+  turnstile_failed: "check",
+  otp_invalid: ["otp"],
+};
+
+/**
+ * The part of `about` that's on screen at this step. An error with none left is pinned above the
+ * button, so it's never tied to a field that isn't there and lost.
+ */
+function onScreen(about: JoinError["about"], step: Step, method: Method): JoinError["about"] {
+  if (about === "check") return step !== "otp" && getTurnstileSiteKey() ? about : [];
+  const contact: FieldId = method === "email" ? "suSignInEmail" : "suPhone";
+  const shown: readonly FieldId[] =
+    step === "otp"
+      ? ["otp"]
+      : step === "signin"
+        ? [contact]
+        : [contact, ...DOB_PARTS, "suAttest", ...(method === "phone" ? ["suEmail" as const] : [])];
+  return about.filter((id) => shown.includes(id));
 }
 
 /** The focused element, unless focus was lost (to <body>, or on a button that's now disabled). */
@@ -113,6 +119,7 @@ function useTurnstile(key: "form" | "signin" | null) {
   const ref = useRef<HTMLDivElement | null>(null);
   const widget = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [solvedByHand, setSolvedByHand] = useState(0);
   useEffect(() => {
     setToken(null);
     if (!siteKey || !key || !ref.current) return;
@@ -121,7 +128,11 @@ function useTurnstile(key: "form" | "signin" | null) {
     renderTurnstileWidget(container, {
       sitekey: siteKey,
       // Ignore late callbacks from a widget that has already been replaced.
-      callback: (t) => live && setToken(t),
+      callback: (t) => {
+        if (!live) return;
+        setToken(t);
+        if (container.contains(document.activeElement)) setSolvedByHand((n) => n + 1);
+      },
       "expired-callback": () => live && setToken(null),
       "error-callback": () => live && setToken(null),
     })
@@ -140,6 +151,11 @@ function useTurnstile(key: "form" | "signin" | null) {
   return {
     required: Boolean(siteKey),
     token,
+    /**
+     * Goes up when the person solves the check themselves (focus is in the widget). It often
+     * passes by itself a moment after a reset, with nobody touching it.
+     */
+    solvedByHand,
     ref,
     reset: () => {
       setToken(null);
@@ -188,22 +204,35 @@ export function JoinFlow({
   const [sent, setSent] = useState<OtpSent | null>(null);
   const turnstile = useTurnstile(step === "form" || step === "signin" ? step : null);
 
-  function report(text: string, about: JoinError["about"] = []) {
+  useStepStartsAtTop(step === "done" && notifySave === "ended" ? "ended" : step);
+
+  /** `at`: the step that will show it. */
+  function report(text: string, about: JoinError["about"] = [], at: Step = step) {
     const held = heldFocus();
+    const shown = onScreen(about, at, method);
     // About a field: that field takes focus unless it already has it. About nothing on the form:
     // focus stays put, or goes to the message if it was lost.
     const announce =
-      held !== null && about !== "check" && (about.length === 0 || held.id === about[0]);
+      held !== null && shown !== "check" && (shown.length === 0 || held.id === shown[0]);
     errorCount.current += 1;
     setError({ id: errorCount.current, text, about, announce });
   }
 
   function reportRefusal(err: unknown) {
-    report(
-      errorMessage(err),
-      err instanceof RewardsApiError ? aboutCode(err.code, step, method) : [],
+    report(errorMessage(err), err instanceof RewardsApiError ? ABOUT_CODE[err.code] : []);
+  }
+
+  /** The person changed these fields, so an error about any of them is out of date. */
+  function edited(...ids: readonly FieldId[]) {
+    setError((cur) =>
+      cur && cur.about !== "check" && cur.about.some((id) => ids.includes(id)) ? null : cur,
     );
   }
+  useEffect(() => {
+    if (turnstile.solvedByHand) setError((cur) => (cur?.about === "check" ? null : cur));
+  }, [turnstile.solvedByHand]);
+
+  const about = error ? onScreen(error.about, step, method) : [];
 
   // Every error is in view as soon as it's shown: the sheet scrolls to what it's about, and one
   // about nothing on the form is pinned above the button. A layout effect, so focus is settled
@@ -211,7 +240,6 @@ export function JoinFlow({
   useLayoutEffect(() => {
     const message = document.getElementById(ERROR_ID);
     if (!error || !message) return;
-    const { about } = error;
     const target = about === "check" ? CHECK_ID : about[0];
     const el = target ? document.getElementById(target) : null;
     if (!error.announce) {
@@ -220,10 +248,11 @@ export function JoinFlow({
     const body = message.closest<HTMLElement>(".pbody");
     if (!target || !body) return;
     revealInSheet(body, about === "check" ? (el ? [message, el] : [message]) : withItsError(el!));
+    // Once per error: where it goes is settled when it's shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error]);
 
-  const isAbout = (id: FieldId) =>
-    error !== null && error.about !== "check" && error.about.includes(id);
+  const isAbout = (id: FieldId) => about !== "check" && about.includes(id);
   /** Marks an input invalid and ties it to the message while the error is about it. */
   const invalidProps = (id: FieldId) =>
     isAbout(id) ? { "aria-invalid": true, "aria-describedby": ERROR_ID } : {};
@@ -241,11 +270,10 @@ export function JoinFlow({
   ) : null;
   const messageFor = (id: FieldId) => (isAbout(id) ? message : null);
   /** An error about nothing on the form: pinned between the agreement and the button. */
-  const pinnedMessage =
-    error && error.about.length === 0 ? <div className="pmsg">{message}</div> : null;
+  const pinnedMessage = error && about.length === 0 ? <div className="pmsg">{message}</div> : null;
   const humanCheck = (
     <>
-      {error?.about === "check" ? message : null}
+      {about === "check" ? message : null}
       {turnstile.required ? <div ref={turnstile.ref} className="ts" id={CHECK_ID} /> : null}
     </>
   );
@@ -304,6 +332,9 @@ export function JoinFlow({
         emailConsentVersion: emailOptIn ? EMAIL_WORDING.version : undefined,
         turnstileToken: turnstile.token ?? undefined,
       });
+      // The code step is for the contact the code went to, even if it was edited meanwhile.
+      setPhone(phone);
+      setEmail(email);
       setDob(["", "", ""]); // checked once by the server, never kept
       setSent(res);
       setOtp("");
@@ -331,6 +362,8 @@ export function JoinFlow({
     setBusy(true);
     try {
       const res = await rewardsApi.requestCode(contact(), turnstile.token ?? undefined);
+      setPhone(phone);
+      setEmail(email);
       setSent(res);
       setOtp("");
       setOrigin("signin");
@@ -345,7 +378,7 @@ export function JoinFlow({
 
   /** Back to the first step, saying why when there's a reason (the birth date, or the check). */
   function backToPhone(reason = "") {
-    if (reason) report(reason, origin === "form" ? DOB_PARTS : "check");
+    if (reason) report(reason, origin === "form" ? DOB_PARTS : "check", origin);
     else setError(null);
     setOtp("");
     setStep(origin);
@@ -521,7 +554,7 @@ export function JoinFlow({
           <h2 className="p-title">Enter your code</h2>
           <p className="su-lead">
             We sent a 6-digit code to {byEmail ? email.trim() : phone}.{" "}
-            <button type="button" className="linkbtn" onClick={() => backToPhone()}>
+            <button type="button" className="linkbtn" onClick={() => backToPhone()} disabled={busy}>
               Change
             </button>
           </p>
@@ -541,7 +574,10 @@ export function JoinFlow({
             maxLength={6}
             placeholder="––––––"
             value={otp}
-            onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            onChange={(e) => {
+              edited("otp");
+              setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+            }}
             {...invalidProps("otp")}
             data-autofocus
           />
@@ -589,6 +625,7 @@ export function JoinFlow({
           type="button"
           className="method-opt"
           aria-pressed={method === m}
+          disabled={busy}
           onClick={() => {
             setError(null);
             setMethod(m);
@@ -612,7 +649,10 @@ export function JoinFlow({
         autoComplete="email"
         maxLength={254}
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => {
+          edited("suSignInEmail", "suEmail");
+          setEmail(e.target.value);
+        }}
         {...invalidProps("suSignInEmail")}
         data-autofocus
       />
@@ -633,7 +673,10 @@ export function JoinFlow({
           autoComplete="tel-national"
           placeholder="(671) 000-0000"
           value={phone}
-          onChange={(e) => setPhone(formatPhone(e.target.value))}
+          onChange={(e) => {
+            edited("suPhone");
+            setPhone(formatPhone(e.target.value));
+          }}
           {...invalidProps("suPhone")}
           data-autofocus
         />
@@ -662,6 +705,7 @@ export function JoinFlow({
           <button
             type="button"
             className="linkbtn"
+            disabled={busy}
             onClick={() => {
               setError(null);
               setStep("form");
@@ -698,7 +742,10 @@ export function JoinFlow({
           <legend>Birth date</legend>
           <DobInput
             value={dob}
-            onChange={setDob}
+            onChange={(next) => {
+              edited(...DOB_PARTS);
+              setDob(next);
+            }}
             invalid={DOB_PARTS.filter(isAbout)}
             describedBy={ERROR_ID}
           />
@@ -712,7 +759,10 @@ export function JoinFlow({
             id="suAttest"
             type="checkbox"
             checked={attested}
-            onChange={(e) => setAttested(e.target.checked)}
+            onChange={(e) => {
+              edited("suAttest");
+              setAttested(e.target.checked);
+            }}
             {...invalidProps("suAttest")}
           />
           <span>
@@ -745,7 +795,10 @@ export function JoinFlow({
                 autoComplete="email"
                 maxLength={254}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  edited("suSignInEmail", "suEmail");
+                  setEmail(e.target.value);
+                }}
                 {...invalidProps("suEmail")}
               />
               {messageFor("suEmail")}
@@ -772,6 +825,7 @@ export function JoinFlow({
         <button
           type="button"
           className="linkbtn"
+          disabled={busy}
           onClick={() => {
             setError(null);
             setStep("signin");

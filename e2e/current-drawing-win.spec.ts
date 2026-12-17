@@ -105,6 +105,20 @@ async function winner(page: Page) {
   return booking;
 }
 
+/** Each step of a sheet starts at its top, even after the one before was scrolled to its end. */
+async function expectStepAtTop(page: Page, step: string) {
+  const body = page.locator(".pbody");
+  await expect(page.getByTestId(step)).toBeVisible();
+  expect(await body.evaluate((el) => el.scrollTop), step).toBe(0);
+  expect(
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    }),
+    `${step} is long enough to scroll`,
+  ).toBeGreaterThan(0);
+}
+
 for (const width of [390, 1280]) {
   test(`a winner sees the notice and books the free prize pickup at ${width}px`, async ({
     page,
@@ -145,3 +159,19 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId("win-5")).toContainText("Your pickup is booked (code CG-WIN234)");
   });
 }
+
+test("each step of the prize sheet starts at its top", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 308 });
+  await winner(page);
+  await page.goto("/rewards");
+  await page.getByTestId("win-5").getByRole("button", { name: "Choose a pickup" }).click();
+  for (const step of ["prize-store", "prize-day", "prize-window"]) {
+    await expectStepAtTop(page, step);
+    await page.getByTestId(step).getByRole("group").getByRole("button").first().click();
+    await page.locator(".pbody").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.getByTestId(step).getByRole("button", { name: "Continue" }).click();
+  }
+  await expectStepAtTop(page, "prize-review");
+  await page.getByRole("button", { name: "Confirm pickup" }).click();
+  await expectStepAtTop(page, "prize-done");
+});

@@ -1,3 +1,5 @@
+import { useLayoutEffect } from "react";
+
 /**
  * Scrolls a sheet's body (`.pbody`) so the given elements, taken together, sit below its top edge
  * and above whatever is pinned to its bottom. Anything already in view stays put.
@@ -15,14 +17,25 @@ export function revealInSheet(body: HTMLElement, els: readonly HTMLElement[]) {
   const gap = 8;
   const above = first - gap - top; // negative: hidden above the sheet's top edge
   const below = last + gap - bottom; // positive: hidden behind the pinned footer
-  // Too tall to fit: the top (the field) wins.
-  if (below > 0) body.scrollTop += Math.min(below, Math.max(above, 0));
-  else if (above < 0) body.scrollTop += above;
+  // Too tall to fit: the top (the field) wins, whichever way it has to scroll.
+  if (above < 0) body.scrollTop += above;
+  else if (below > 0) body.scrollTop += Math.min(below, above);
 }
 
-/** A field and, while it's marked invalid, the error message that describes it. */
+/** A field and, while it's marked invalid, whatever describes it (its error message, a hint). */
 export function withItsError(field: HTMLElement): HTMLElement[] {
   if (field.getAttribute("aria-invalid") !== "true") return [field];
-  const message = document.getElementById(field.getAttribute("aria-describedby") ?? "");
-  return message ? [field, message] : [field];
+  const ids = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  return [field, ...ids.map((id) => document.getElementById(id)).filter((el) => el !== null)];
+}
+
+/**
+ * For a flow that changes step inside one open sheet: each step starts at its top, not wherever
+ * the last one was scrolled to. (A sheet opened or replaced already starts at its top.)
+ */
+export function useStepStartsAtTop(step: string) {
+  useLayoutEffect(() => {
+    const body = document.querySelector('[data-testid="sheet"] .pbody');
+    if (body) body.scrollTop = 0;
+  }, [step]);
 }

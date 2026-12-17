@@ -105,6 +105,20 @@ async function sheetSettled(page: Page) {
     .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
 }
 
+/** Each step of a sheet starts at its top, even after the one before was scrolled to its end. */
+async function expectStepAtTop(page: Page, step: string) {
+  const body = page.locator(".pbody");
+  await expect(page.getByTestId(step)).toBeVisible();
+  expect(await body.evaluate((el) => el.scrollTop), step).toBe(0);
+  expect(
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    }),
+    `${step} is long enough to scroll`,
+  ).toBeGreaterThan(0);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   // Catch-all: any API call a test doesn't stub fails fast. Later routes take precedence.
@@ -388,3 +402,49 @@ for (const vp of VIEWPORTS) {
     });
   });
 }
+
+test.describe("each step of an item's sheet starts at its top", () => {
+  const answer = (page: Page, body: Record<string, unknown>) =>
+    page.route("**/api/v1/rewards/redemptions", (route) =>
+      route.request().method() === "POST"
+        ? json(route, 201, { redemption: body, points_balance: 100, preview_mode: true })
+        : route.fallback(),
+    );
+
+  test("booking a pickup", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 308 });
+    await stubCatalog(page);
+    await signedIn(page, 200);
+    await answer(page, redemption());
+    await page.goto("/rewards");
+    await page.getByTestId("rung-bl-trucker").click();
+    await sheetSettled(page);
+    await expectStepAtTop(page, "item-detail");
+    await page.getByRole("button", { name: /Redeem · 80 pts/ }).click();
+    for (const step of ["pickup-store", "pickup-day", "pickup-window"]) {
+      await expectStepAtTop(page, step);
+      await page.getByTestId(step).getByRole("group").getByRole("button").first().click();
+      await page.locator(".pbody").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await page.getByTestId(step).getByRole("button", { name: "Continue" }).click();
+    }
+    await expectStepAtTop(page, "pickup-review");
+    await page.getByRole("button", { name: "Back" }).click();
+    await expectStepAtTop(page, "pickup-window");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Confirm pickup" }).click();
+    await expectStepAtTop(page, "pickup-done");
+  });
+
+  test("entering a drawing", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 308 });
+    await stubCatalog(page);
+    await signedIn(page, 200);
+    await answer(page, redemption({ kind: "raffle_entry", status: "entered" }));
+    await page.goto("/rewards");
+    await page.locator(".draw").first().click();
+    await sheetSettled(page);
+    await expectStepAtTop(page, "item-detail");
+    await page.getByRole("button", { name: /^Enter · / }).click();
+    await expectStepAtTop(page, "raffle-done");
+  });
+});

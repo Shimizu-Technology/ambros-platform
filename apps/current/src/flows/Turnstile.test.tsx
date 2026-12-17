@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import type { RewardsApi } from "../lib/rewardsApi";
+import { RewardsApiError, type RewardsApi } from "../lib/rewardsApi";
 import type { TurnstileApi, TurnstileRenderOptions } from "../lib/turnstile";
 
 // Turnstile is on in the preview: VITE_TURNSTILE_SITE_KEY is set and window.turnstile is stubbed.
@@ -158,6 +158,30 @@ describe("Turnstile in Join and Sign in", () => {
       "disabled",
       true,
     );
+  });
+});
+
+describe("a failed human check", () => {
+  it("keeps its message when the check passes by itself, and clears it when the person solves it", async () => {
+    const api = fakeApi();
+    vi.mocked(api.requestCode).mockRejectedValue(new RewardsApiError("turnstile_failed", 422));
+    await openJoin(api);
+    const signin = await toSignin();
+    await waitFor(() => expect(widgets).toHaveLength(2));
+    fillSignin(signin);
+    await solve(last(), "tok-1");
+    fireEvent.click(within(signin).getByRole("button", { name: "Text me a code" }));
+    await screen.findByTestId("join-error");
+
+    // Straight after the reset, with nobody touching it: the message has only just appeared.
+    await solve(last(), "tok-2");
+    expect(screen.queryByTestId("join-error")).not.toBeNull();
+
+    const box = document.createElement("button");
+    last()!.container.append(box);
+    box.focus();
+    await solve(last(), "tok-3");
+    expect(screen.queryByTestId("join-error")).toBeNull();
   });
 });
 
