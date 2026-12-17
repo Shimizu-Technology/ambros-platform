@@ -7,8 +7,8 @@ import { dropPhoto, promotionRow } from "../fixtures/current-promotions.ts";
 // The synthetic public API both preview builds talk to during the Lighthouse run (p3.02).
 // Lighthouse can't use Playwright's page.route stubs, so this serves the same shapes the e2e
 // specs stub, over HTTPS on 127.0.0.1 (both apps drop media that isn't https, so plain HTTP would
-// measure Ambros without its hero photo). Current's Drop photo is real WebP files at the API's
-// sizes (../fixtures/drop-photo). Other media are labelled SVGs: photos carry about 120 KB of
+// measure Ambros without its hero photo). Current's promotion has no photo unless `dropPhoto` is on
+// (run.ts's report-only runs); it is then real WebP files at the API's sizes. Other media are labelled SVGs: photos carry about 120 KB of
 // shapes, merch about 20 KB, like the compressed variants production serves, so the largest image
 // costs what a real one would. Every path it
 // doesn't know is logged and answered 404, so a route that starts calling a new endpoint shows
@@ -221,10 +221,15 @@ function svg(label: string, width: number, height: number, bytes = 0) {
 
 const DROP_PHOTO_FILE = /^\/media\/drop-photo\/(thumb|medium|large)\.webp$/;
 
-function route(origin: string, method: string, url: URL): [number, unknown] | null {
+function route(
+  origin: string,
+  method: string,
+  url: URL,
+  withDropPhoto: boolean,
+): [number, unknown] | null {
   const p = url.pathname.replace(/\/+$/, "");
   const now = Date.now();
-  const hero = dropPhoto(`${origin}/media`);
+  const hero = withDropPhoto ? dropPhoto(`${origin}/media`) : null;
   if (method === "GET") {
     switch (p) {
       case "/api/v1/public/site_settings":
@@ -293,6 +298,8 @@ export interface MockApi {
   /** Paths served since the last reset, e.g. to prove a signed-in run reached /rewards/me. */
   hits: string[];
   unknown: string[];
+  /** Gives the running promotion its photo. Off, as in the gated runs, until someone sets it. */
+  dropPhoto: boolean;
   close(): Promise<void>;
 }
 
@@ -301,6 +308,13 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
   const origin = `https://127.0.0.1:${port}`;
   const hits: string[] = [];
   const unknown: string[] = [];
+  const api: MockApi = {
+    origin,
+    hits,
+    unknown,
+    dropPhoto: false,
+    close: () => new Promise((done) => server.close(() => done())),
+  };
   const server = https.createServer(tls, (req, res) => {
     const url = new URL(req.url ?? "/", origin);
     // The app sends credentials to the Rewards refresh routes (the httpOnly cookie), which a "*"
@@ -339,7 +353,7 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
       res.end(svg(label, w, h, bytes));
       return;
     }
-    const answer = route(origin, req.method ?? "GET", url);
+    const answer = route(origin, req.method ?? "GET", url, api.dropPhoto);
     if (!answer) {
       unknown.push(`${req.method} ${url.pathname}`);
       res.writeHead(404, { "Content-Type": "application/json" }).end('{"error":"not_found"}');
@@ -351,13 +365,6 @@ export function startMockApi(port: number, tls: { key: string; cert: string }): 
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () =>
-      resolve({
-        origin,
-        hits,
-        unknown,
-        close: () => new Promise((done) => server.close(() => done())),
-      }),
-    );
+    server.listen(port, "127.0.0.1", () => resolve(api));
   });
 }
