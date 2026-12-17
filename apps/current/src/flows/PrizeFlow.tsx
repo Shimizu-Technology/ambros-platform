@@ -187,7 +187,10 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
             {notice}
           </p>
         ) : null}
-        <p className="lbl">Where do you want to pick it up?</p>
+        {/* Not on opening, when "You won" comes first. */}
+        <p className="lbl" tabIndex={-1} data-autofocus={intro ? undefined : true}>
+          Where do you want to pick it up?
+        </p>
         {app.data.stores.length === 0 ? (
           <p className="hint">No stores are taking pickups right now. Check back soon.</p>
         ) : null}
@@ -232,7 +235,9 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     return (
       <div key="day" data-testid="prize-day">
         {head}
-        <p className="lbl">Pick a day at {store.name}</p>
+        <p className="lbl" tabIndex={-1} data-autofocus>
+          Pick a day at {store.name}
+        </p>
         <div className="opts" role="group" aria-label="Pickup day">
           {days.map((d) => (
             <button
@@ -272,7 +277,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     return (
       <div key="window" data-testid="prize-window">
         {head}
-        <p className="lbl">
+        <p className="lbl" tabIndex={-1} data-autofocus>
           Pick a time{chosenDay ? ` on ${chosenDay.dow} ${chosenDay.label}` : ""}
         </p>
         {windows.length === 0 ? (
@@ -316,7 +321,9 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     return (
       <div key="review" data-testid="prize-review">
         {head}
-        <p className="lbl">Check your pickup</p>
+        <p className="lbl" tabIndex={-1} data-autofocus>
+          Check your pickup
+        </p>
         <dl className="summary">
           <div>
             <dt>Store</dt>
@@ -369,7 +376,9 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           <div className="ok">
             <IconCheck />
           </div>
-          <h2>Prize pickup booked</h2>
+          <h2 tabIndex={-1} data-autofocus>
+            Prize pickup booked
+          </h2>
           <p>Show this code and a 21+ photo ID at {booked.storeName}.</p>
           <div className="code num" aria-label={`Pickup code ${code}`}>
             {code}

@@ -38,6 +38,23 @@ describe("loading the Turnstile script again after it didn't load", () => {
     expect(loadTurnstileScript()).toBe(second);
   });
 
+  it("a new request differs only by Cloudflare's own onload setting", () => {
+    void loadTurnstileScript();
+    const first = scripts()[0]!.src;
+    forgetTurnstileScript();
+    void loadTurnstileScript();
+    const again = new URL(scripts()[0]!.src);
+    // The same address would join the request that hung (Chromium) instead of making a new one.
+    expect(again.href).not.toBe(first);
+    expect(again.origin + again.pathname).toBe(
+      "https://challenges.cloudflare.com/turnstile/v0/api.js",
+    );
+    expect([...again.searchParams.keys()]).toEqual(["render", "onload"]);
+    expect(again.searchParams.get("render")).toBe("explicit");
+    const named = again.searchParams.get("onload")!;
+    expect(typeof (window as unknown as Record<string, unknown>)[named]).toBe("function");
+  });
+
   it("keeps a script that did load", () => {
     void loadTurnstileScript();
     window.turnstile = api;

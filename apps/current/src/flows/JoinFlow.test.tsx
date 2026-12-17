@@ -84,9 +84,9 @@ describe("Join: DOB input", () => {
   it("keeps the submit disabled until phone, full DOB and the attestation are in", async () => {
     const form = await openJoin(fakeApi());
     const button = within(form).getByRole("button", { name: "Text me a code" });
-    expect(button).toHaveProperty("disabled", true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     fill(form, ["01", "15", "1990"]);
-    expect(button).toHaveProperty("disabled", false);
+    expect(button.getAttribute("aria-disabled")).toBeNull();
   });
 });
 
@@ -222,10 +222,9 @@ describe("Join: error states", () => {
     fireEvent.click(within(form).getByTestId("join-email-opt-in"));
     // The email box needs an address.
     expect(within(form).getByTestId("join-email-needed")).toBeTruthy();
-    expect(within(form).getByRole("button", { name: "Text me a code" })).toHaveProperty(
-      "disabled",
-      true,
-    );
+    expect(
+      within(form).getByRole("button", { name: "Text me a code" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     fireEvent.change(within(form).getByLabelText("Email (optional)"), {
       target: { value: " member@example.test " },
     });
@@ -282,14 +281,14 @@ describe("Join and Sign in by email", () => {
     expect(within(form).getByTestId("join-method-email").getAttribute("aria-pressed")).toBe("true");
     expect(within(form).queryByTestId("join-sms-opt-in")).toBeNull();
     expect(within(form).queryByLabelText("Mobile number")).toBeNull();
-    expect(button()).toHaveProperty("disabled", true);
+    expect(button().getAttribute("aria-disabled")).toBe("true");
 
     fillByEmail(form, "not-an-address");
-    expect(button()).toHaveProperty("disabled", true);
+    expect(button().getAttribute("aria-disabled")).toBe("true");
     fireEvent.change(within(form).getByLabelText("Email"), {
       target: { value: " member@example.test " },
     });
-    expect(button()).toHaveProperty("disabled", false);
+    expect(button().getAttribute("aria-disabled")).toBeNull();
     expect(within(form).getByTestId("join-agreement").textContent).toBe(
       "By tapping “Email me a code,” you confirm you’re 21 or older and live in Guam, agree to the Terms and Privacy Policy, and ask us to email a one-time sign-in code to this address.",
     );

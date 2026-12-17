@@ -144,28 +144,36 @@ function useTurnstile(key: "form" | "signin" | null) {
       setToken(null);
       setPhase("failed");
     };
-    renderTurnstileWidget(container, {
-      sitekey: siteKey,
-      // Ignore late callbacks from a widget that has already been replaced.
-      callback: (t) => {
-        if (!live) return;
-        setToken(t);
-        setPhase("checking");
-        if (asked.current || container.contains(document.activeElement)) {
-          setSolvedByHand((n) => n + 1);
-        }
-        asked.current = false;
+    renderTurnstileWidget(
+      container,
+      {
+        sitekey: siteKey,
+        // Ignore late callbacks from a widget that has already been replaced.
+        callback: (t) => {
+          if (!live) return;
+          setToken(t);
+          setPhase("checking");
+          if (asked.current || container.contains(document.activeElement)) {
+            setSolvedByHand((n) => n + 1);
+          }
+          asked.current = false;
+        },
+        "expired-callback": () => live && restart(),
+        "error-callback": fail,
+        "before-interactive-callback": () => {
+          if (!live) return;
+          asked.current = true;
+          setPhase("interactive");
+        },
+        "after-interactive-callback": () => live && setPhase("checking"),
+        // Not answered in time: the button offers another try, so the widget doesn't start its own.
+        "timeout-callback": fail,
+        "refresh-timeout": "never",
       },
-      "expired-callback": () => live && restart(),
-      "error-callback": fail,
-      "before-interactive-callback": () => {
-        if (!live) return;
-        asked.current = true;
-        setPhase("interactive");
-      },
-      "after-interactive-callback": () => live && setPhase("checking"),
-    })
+      () => live,
+    )
       .then((id) => {
+        // `live` can still end between drawing the widget and this.
         if (live) widget.current = id;
         else removeTurnstileWidget(id);
       })
@@ -180,7 +188,12 @@ function useTurnstile(key: "form" | "signin" | null) {
   const timed = Boolean(siteKey && key && !token && phase === "checking");
   useEffect(() => {
     if (!timed) return;
-    const id = window.setTimeout(() => setPhase("failed"), CHECK_TIMEOUT_MS);
+    const id = window.setTimeout(() => {
+      setPhase("failed");
+      // If it's the script that hung, whoever asks next (Try again, or Join opened again) makes a
+      // new request.
+      forgetTurnstileScript();
+    }, CHECK_TIMEOUT_MS);
     return () => window.clearTimeout(id);
   }, [timed, key, attempt]);
   return {
@@ -243,7 +256,10 @@ export function JoinFlow({
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState<OtpSent | null>(null);
-  const turnstile = useTurnstile(step === "form" || step === "signin" ? step : null);
+  const turnstile = useTurnstile(
+    // Stops when the sheet closes: its content stays mounted until the next one opens.
+    sheet.isOpen && (step === "form" || step === "signin") ? step : null,
+  );
 
   useStepStartsAtTop(step === "done" && notifySave === "ended" ? "ended" : step);
 
@@ -341,24 +357,28 @@ export function JoinFlow({
   const unchecked = turnstile.required && !turnstile.token;
   const checkFailed = unchecked && turnstile.phase === "failed";
   const checkHolds = unchecked && !checkFailed && fieldsReady && !busy;
+  // Someone told to wait hears when it's done, once: until they edit the form again or send it.
+  const heldUp = unchecked && fieldsReady && !busy;
+  const doneIsNews = !unchecked && fieldsReady && !busy;
   const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (checkHolds) setWaited(true);
-  }, [checkHolds]);
+    if (heldUp) setWaited(true);
+    else if (!unchecked && !doneIsNews) setWaited(false);
+  }, [heldUp, unchecked, doneIsNews]);
   const holdLabel =
     turnstile.phase === "interactive" ? "Verify you’re human first" : "Checking you’re human…";
   const checkStatus = checkFailed
     ? "We couldn’t check that you’re human. Check your connection or turn off any ad blocker, then try again."
     : checkHolds
       ? holdLabel
-      : waited && fieldsReady && !unchecked && !busy
+      : waited && doneIsNews
         ? "Check done. You can get your code now."
         : "";
   const humanCheck = (
     <>
       {about === "check" ? message : null}
       {turnstile.required ? (
-        <div className="ts" id={CHECK_ID} tabIndex={-1} data-failed={checkFailed || undefined}>
+        <div className="ts" id={CHECK_ID} data-failed={checkFailed || undefined}>
           <div ref={turnstile.ref} />
           {/* Never empty: filling an empty element counts as new content, and the sheet would then
               pull focus back to the first field from someone who has tapped away from it. */}
@@ -373,11 +393,15 @@ export function JoinFlow({
       ) : null}
     </>
   );
+  const canSend = fieldsReady && !unchecked;
   const sendButton = (
     <button
       type="submit"
       className="btn btn-primary btn-block"
-      disabled={busy || (!checkFailed && (!fieldsReady || unchecked))}
+      disabled={busy}
+      // Not `disabled`: the check can turn this off while it has focus, which would drop focus out
+      // of the sheet. The submit handlers do nothing until `canSend`.
+      aria-disabled={!canSend && !checkFailed ? true : undefined}
     >
       {busy
         ? "Sending…"
@@ -389,17 +413,17 @@ export function JoinFlow({
     </button>
   );
 
-  function retryCheck() {
-    // The button is about to turn off, which would drop focus out of the sheet.
-    document.getElementById(CHECK_ID)?.focus({ preventScroll: true });
-    turnstile.retry();
+  /** True when a code can be asked for. Otherwise tries a failed check again, or does nothing. */
+  function readyToSend() {
+    if (busy || (!canSend && !checkFailed)) return false;
+    setError(null);
+    if (checkFailed) turnstile.retry();
+    return canSend;
   }
 
   async function submitSignup(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    setError(null);
-    if (checkFailed) return retryCheck();
+    if (!readyToSend()) return;
     const checked = parseDob(dob[0], dob[1], dob[2]);
     if (!checked.ok) {
       report(
@@ -451,9 +475,7 @@ export function JoinFlow({
 
   async function submitSignin(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    setError(null);
-    if (checkFailed) return retryCheck();
+    if (!readyToSend()) return;
     setBusy(true);
     try {
       const res = await rewardsApi.requestCode(contact(), turnstile.token ?? undefined);

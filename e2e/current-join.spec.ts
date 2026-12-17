@@ -465,6 +465,99 @@ test.describe("the human check", () => {
   });
 });
 
+test.describe("a hung check script", () => {
+  const API = /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/;
+
+  /** Hangs the first request; a later one gets a script whose widget passes at once. */
+  async function hangFirst(page: Page) {
+    const asked: Route[] = [];
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      delete w.turnstile;
+      w.drawn = [];
+    });
+    await page.route(API, (route) => {
+      asked.push(route);
+      if (asked.length > 1) return arrive(route);
+    });
+    return asked;
+  }
+  const arrive = (route: Route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `window.turnstile ||= { render(el, o) { window.drawn.push(el.isConnected); el.append(document.createElement("i")); setTimeout(() => o.callback("tok"), 50); return "w"; }, reset() {}, remove() {} };`,
+    });
+  const drawn = (page: Page) =>
+    page.evaluate(() => (window as unknown as { drawn: boolean[] }).drawn);
+
+  test("Try again makes a new request, and only one widget is drawn", async ({ page }) => {
+    await page.clock.install();
+    await stubJoinApi(page);
+    const asked = await hangFirst(page);
+    await openJoin(page);
+    await fillJoin(page, "phone");
+    await expect.poll(() => asked.length).toBe(1);
+    await page.clock.fastForward(15_000);
+    await page.getByRole("button", { name: "Check didn’t work. Try again" }).click();
+    await expect.poll(() => asked.length).toBe(2);
+    await expect(sendButton(page, "phone")).toBeEnabled();
+    await arrive(asked[0]!).catch(() => undefined); // the first one turns up after all
+    await page.waitForTimeout(200);
+    expect(await drawn(page)).toEqual([true]);
+    await sendButton(page, "phone").click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+  });
+
+  test("closing and opening Join again makes a new request", async ({ page }) => {
+    await page.clock.install();
+    await stubJoinApi(page);
+    const asked = await hangFirst(page);
+    await openJoin(page);
+    await expect.poll(() => asked.length).toBe(1);
+    await page.clock.fastForward(15_000);
+    await expect(page.getByRole("button", { name: "Check didn’t work. Try again" })).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).click();
+    await openJoinAgain(page);
+    await expect.poll(() => asked.length).toBe(2);
+    await fillJoin(page, "phone");
+    await expect(sendButton(page, "phone")).toBeEnabled();
+  });
+
+  const openJoinAgain = async (page: Page) => {
+    await page
+      .getByTestId("rewards-pitch")
+      .getByRole("button", { name: "Join, it’s free" })
+      .click();
+    await sheetSettled(page);
+  };
+
+  test("a late pass keeps a keyboard user's place on the button", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 308 });
+    await stubJoinApi(page);
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      w.turnstile = {
+        render: (_el: HTMLElement, opts: unknown) => ((w.check = opts), "held"),
+        reset() {},
+        remove() {},
+      };
+    });
+    const call = (name: string) =>
+      page.evaluate((n) => {
+        (window as unknown as { check: Record<string, (t: string) => void> }).check[n]!("tok");
+      }, name);
+    await openJoin(page);
+    await call("error-callback");
+    const button = page.locator(".pfoot button");
+    await button.focus();
+    await call("callback");
+    await expect(button).toHaveText("Text me a code");
+    await expect(button).toBeDisabled();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveCSS("opacity", "0.4");
+  });
+});
+
 test.describe("choosing a mobile number or email", () => {
   for (const keypad of ["none", "shortens", "covers"] as const) {
     test(`both choices and the question are in view on open (keypad: ${keypad})`, async ({

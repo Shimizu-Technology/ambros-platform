@@ -175,3 +175,27 @@ test("each step of the prize sheet starts at its top", async ({ page }) => {
   await page.getByRole("button", { name: "Confirm pickup" }).click();
   await expectStepAtTop(page, "prize-done");
 });
+
+test("each step of the prize sheet puts focus on its heading", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await winner(page);
+  await page.goto("/rewards");
+  await page.getByTestId("win-5").getByRole("button", { name: "Choose a pickup" }).click();
+  const press = async (name: string, step: string, heading: string | RegExp) => {
+    await page.getByTestId("sheet").getByRole("button", { name }).press("Enter");
+    const target = page.getByTestId(step).locator("[data-autofocus]");
+    await expect(target).toBeFocused();
+    await expect(target).toHaveText(heading);
+  };
+  const pick = (step: string) =>
+    page.getByTestId(step).getByRole("group").getByRole("button").first().press("Enter");
+  await pick("prize-store");
+  await press("Continue", "prize-day", /^Pick a day at /);
+  await press("Back", "prize-store", "Where do you want to pick it up?");
+  await press("Continue", "prize-day", /^Pick a day at /);
+  await pick("prize-day");
+  await press("Continue", "prize-window", /^Pick a time/);
+  await pick("prize-window");
+  await press("Continue", "prize-review", "Check your pickup");
+  await press("Confirm pickup", "prize-done", /booked/);
+});
