@@ -201,7 +201,8 @@ test.describe("Join to signed in", () => {
           JSON.stringify({ ...localStorage }) +
           JSON.stringify({ ...sessionStorage }),
       );
-      expect(kept).not.toContain("1990");
+      // Millisecond timestamps go first: one can contain "1990" by chance.
+      expect(kept.replace(/\b\d{13}\b/g, "")).not.toContain("1990");
       expect(kept).not.toContain("synthetic-access-join");
     });
 
