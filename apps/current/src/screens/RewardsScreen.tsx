@@ -12,7 +12,7 @@ import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { PrizeFlow } from "../flows/PrizeFlow";
 import { isRaffle, progressTo } from "../lib/ladder";
-import { shopItems, itemsInCategory } from "../lib/shop";
+import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
@@ -338,6 +338,7 @@ export function RewardsScreen() {
   if (drawItem) raffles.push(drawItem);
   raffles.sort((a, b) => Date.parse(a.drawAt ?? "") - Date.parse(b.drawAt ?? ""));
   const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
+  const cats = shownCategories(app.data.catalog, all);
 
   return (
     <div className="wrap rew rew-a">
@@ -453,25 +454,27 @@ export function RewardsScreen() {
           ) : null}
           {/* Keyed by member: a shared phone never shows one member's history to the next. */}
           <RewardsHistory key={memberRef ?? "none"} />
-          <section className="rs" aria-labelledby="h-sa">
-            <div className="sh-row">
-              <h2 className="sh" id="h-sa">
-                Shop all
-              </h2>
-              <span className="k">{all.length} items</span>
-            </div>
-            <ul className="cat-rows" data-testid="shop-categories">
-              {app.data.catalog.categories.map((c) => (
-                <li key={c.id}>
-                  <Link className="cat" to={`/rewards/shop/${c.id}`}>
-                    <b>{c.label}</b>
-                    <span className="c num">{itemsInCategory(all, c.id).length}</span>
-                    <IconChevron />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {cats.length ? (
+            <section className="rs" aria-labelledby="h-sa">
+              <div className="sh-row">
+                <h2 className="sh" id="h-sa">
+                  Shop all
+                </h2>
+                <span className="k">{all.length} items</span>
+              </div>
+              <ul className="cat-rows" data-testid="shop-categories">
+                {cats.map((c) => (
+                  <li key={c.id}>
+                    <Link className="cat" to={`/rewards/shop/${c.id}`}>
+                      <b>{c.label}</b>
+                      <span className="c num">{itemsInCategory(all, c.id).length}</span>
+                      <IconChevron />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
       </div>
       <Footer />

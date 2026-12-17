@@ -1,4 +1,5 @@
-// Ported from apps/ambros/src/lib/turnstile.ts (same behaviour; keep the two in step).
+// Ported from apps/ambros/src/lib/turnstile.ts. Only this one can ask for the script again after it
+// failed or hung, and tells the form when the check needs the person.
 export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
@@ -7,6 +8,10 @@ export interface TurnstileRenderOptions {
   callback: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;
+  /** The check now needs the person to act (tick its box). */
+  "before-interactive-callback"?: () => void;
+  /** They've acted; the check carries on by itself. */
+  "after-interactive-callback"?: () => void;
 }
 
 export interface TurnstileApi {
@@ -43,9 +48,9 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
     return pendingLoad;
   }
 
-  pendingLoad = new Promise<TurnstileApi | null>((resolve) => {
+  const load = new Promise<TurnstileApi | null>((resolve) => {
     const finish = () => {
-      pendingLoad = null;
+      if (pendingLoad === load) forgetTurnstileScript();
       resolve(getTurnstileApi());
     };
 
@@ -54,10 +59,6 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
     );
 
     if (existingScript) {
-      if (getTurnstileApi()) {
-        finish();
-        return;
-      }
       existingScript.addEventListener("load", finish, { once: true });
       existingScript.addEventListener("error", finish, { once: true });
       return;
@@ -71,8 +72,21 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
     script.addEventListener("error", finish, { once: true });
     document.head.appendChild(script);
   });
+  pendingLoad = load;
 
-  return pendingLoad;
+  return load;
+}
+
+/**
+ * Lets the next load ask for the script again. A script that failed or hung never reports again,
+ * so it's taken off the page; one that loaded stays.
+ */
+export function forgetTurnstileScript(): void {
+  pendingLoad = null;
+  if (typeof document === "undefined" || getTurnstileApi()) return;
+  document
+    .querySelectorAll('script[src*="challenges.cloudflare.com/turnstile"]')
+    .forEach((script) => script.remove());
 }
 
 export async function renderTurnstileWidget(

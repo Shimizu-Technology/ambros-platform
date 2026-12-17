@@ -598,4 +598,46 @@ describe("Join: editing clears the error it's about", () => {
     expect(screen.queryByTestId("join-error")).toBeNull();
     expect(otp.getAttribute("aria-invalid")).toBeNull();
   });
+
+  it("clears a wrong code when the local dev banner fills the right one in", async () => {
+    vi.stubEnv("VITE_SHOW_SANDBOX_OTP", "true");
+    vi.resetModules(); // the banner is switched on as the module loads
+    try {
+      const { App: DevApp } = await import("../App");
+      const { RewardsApiError: DevError } = await import("../lib/rewardsApi");
+      const router = await import("react-router-dom");
+      const api = fakeApi({
+        signup: vi.fn(async () => ({
+          status: "otp_sent" as const,
+          message: "",
+          preview_mode: true,
+          expires_in_seconds: 600,
+          sandbox_otp: "246810",
+        })),
+        verify: vi.fn(async () => Promise.reject(new DevError("otp_invalid", 422))),
+      });
+      const rtl = await import("@testing-library/react");
+      rtl.render(
+        <router.MemoryRouter initialEntries={["/rewards"]}>
+          <DevApp rewardsApi={api} />
+        </router.MemoryRouter>,
+      );
+      const header = screen.getByTestId("site-header");
+      rtl.fireEvent.click(within(header).getByRole("button", { name: "Join" }));
+      const form = await screen.findByTestId("join-form");
+      fill(form, ["01", "15", "1990"]);
+      submit(form);
+      const otp = await screen.findByLabelText<HTMLInputElement>("6-digit code");
+      rtl.fireEvent.change(otp, { target: { value: "000000" } });
+      rtl.fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+      await screen.findByTestId("join-error");
+      rtl.fireEvent.click(screen.getByRole("button", { name: "Fill it in" }));
+      expect(otp.value).toBe("246810");
+      expect(screen.queryByTestId("join-error")).toBeNull();
+      rtl.cleanup();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
 });

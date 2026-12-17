@@ -180,7 +180,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "store") {
     return (
-      <div data-testid="prize-store" className={reveal ? "win-rv-after" : undefined}>
+      <div key="store" data-testid="prize-store" className={reveal ? "win-rv-after" : undefined}>
         {head}
         {notice ? (
           <p className="msg pad" role="status" data-testid="prize-notice">
@@ -230,7 +230,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "day" && store) {
     return (
-      <div data-testid="prize-day">
+      <div key="day" data-testid="prize-day">
         {head}
         <p className="lbl">Pick a day at {store.name}</p>
         <div className="opts" role="group" aria-label="Pickup day">
@@ -270,7 +270,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "window" && store) {
     return (
-      <div data-testid="prize-window">
+      <div key="window" data-testid="prize-window">
         {head}
         <p className="lbl">
           Pick a time{chosenDay ? ` on ${chosenDay.dow} ${chosenDay.label}` : ""}
@@ -314,7 +314,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "review" && store) {
     return (
-      <div data-testid="prize-review">
+      <div key="review" data-testid="prize-review">
         {head}
         <p className="lbl">Check your pickup</p>
         <dl className="summary">
@@ -364,7 +364,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "done" && booked) {
     return (
-      <div data-testid="prize-done">
+      <div key="done" data-testid="prize-done">
         <div className="done">
           <div className="ok">
             <IconCheck />

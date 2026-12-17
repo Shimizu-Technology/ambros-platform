@@ -2186,9 +2186,27 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .check b {
   color: var(--ink);
 }
+/* The human check's room is kept from the start. If it fails, the reason takes its place. */
 .ts {
+  position: relative;
+  display: grid;
   margin: 8px 0;
   min-height: 65px;
+}
+.ts > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.ts[data-failed] > :first-child {
+  visibility: hidden;
+}
+.ts-failed {
+  margin: 0;
+  align-self: center;
+  font-size: 14px;
+  line-height: 20px;
+  color: #a1261f;
+  font-weight: 600;
 }
 .otp {
   width: 100%;
@@ -2213,15 +2231,21 @@ input.receipt-input[aria-invalid="true"],
   border-color: #a1261f;
 }
 .msg:focus,
+.ts:focus,
+.lbl:focus,
 .done h2:focus {
   outline: 0;
 }
 /* Join and Sign in: get the code by text or by email. */
+.method-q {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
 .method {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
-  margin: 4px 0 14px;
+  margin: 0 0 14px;
   padding: 4px;
   border-radius: calc(var(--r-btn) + 4px);
   background: var(--sunlit);
@@ -2235,6 +2259,7 @@ input.receipt-input[aria-invalid="true"],
   color: var(--ink-2);
   font: inherit;
   font-weight: 600;
+  text-align: center;
   cursor: pointer;
   touch-action: manipulation;
 }

@@ -19,3 +19,8 @@ export function itemsInCategory(
   if (category === "all") return items;
   return items.filter((i) => i.category === category || i.alsoIn?.includes(category));
 }
+
+/** The "Shop all" rows to list: the ones with something in them, in the API's order. */
+export function shownCategories(catalog: Catalog, items: RewardItem[]): CatalogCategory[] {
+  return catalog.categories.filter((c) => itemsInCategory(items, c.id).length > 0);
+}

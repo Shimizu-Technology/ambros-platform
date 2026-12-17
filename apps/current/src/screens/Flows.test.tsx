@@ -843,6 +843,53 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
   });
 });
 
+describe("Shop all leaves out categories with nothing in them", () => {
+  async function without(keep: (category: string) => boolean) {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.filter((i) => keep(i.category)),
+      raffleIds: keep("raffle") ? base.raffleIds : [],
+      categories: [
+        { id: "raffle", label: "Prize drawings" },
+        { id: "hats", label: "Hats" },
+        { id: "all", label: "All" },
+      ],
+    });
+    return clients;
+  }
+
+  it("on Rewards and in the Shop, where an old link to one lands on All", async () => {
+    const clients = await without((c) => c !== "raffle");
+    renderApp("/rewards", { session: DEMO, clients });
+    const rows = await screen.findByTestId("shop-categories");
+    expect([...rows.querySelectorAll("a b")].map((b) => b.textContent)).toEqual(["Hats", "All"]);
+    cleanup();
+
+    renderApp("/rewards/shop/raffle", { session: DEMO, clients });
+    const chips = await screen.findByTestId("shop-chips");
+    const links = within(chips).getAllByRole("link");
+    expect(links.map((a) => a.textContent!.replace(/[\s\d]+$/, ""))).toEqual(["Hats", "All"]);
+    expect(links[1]!.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("with nothing in the shop at all, says so", async () => {
+    const clients = await without(() => false);
+    renderApp("/rewards", { session: DEMO, clients });
+    await screen.findByTestId("rewards-lists");
+    expect(screen.queryByTestId("shop-categories")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Shop all" })).toBeNull();
+    cleanup();
+
+    renderApp("/rewards/shop", { session: DEMO, clients });
+    expect((await screen.findByTestId("shop-empty")).textContent).toBe(
+      "Nothing in the shop right now. Check back soon.",
+    );
+    expect(screen.queryByTestId("shop-chips")).toBeNull();
+  });
+});
+
 describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", () => {
   const ACCOUNT = {
     public_reference: "CGR-SYNTHETIC2",

@@ -366,6 +366,143 @@ test.describe("accessibility of each Join step", () => {
   });
 });
 
+test.describe("the human check", () => {
+  const BLOCKED = "https://challenges.cloudflare.com/**";
+
+  /** Every sheet box that could move, so each state can be compared with the one before. */
+  const boxes = (page: Page) =>
+    page.getByTestId("sheet").evaluate((sheet) =>
+      [...sheet.querySelectorAll(".pbody, .field, .linkbtn, .pdock, .pfoot, .pfoot button")].map(
+        (el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return [el.className, x, y, width, height].join(" ");
+        },
+      ),
+    );
+
+  for (const [width, height] of [
+    [390, 844],
+    [390, 584], // what a keypad leaves
+    [320, 308],
+  ] as const) {
+    for (const method of ["phone", "email"] as const) {
+      test(`says it's checking, fails and recovers with nothing moving: ${method}, ${width}x${height}`, async ({
+        page,
+      }) => {
+        await stubJoinApi(page);
+        // Held until the test answers it, unlike the stub that passes by itself.
+        await page.addInitScript(() => {
+          const w = window as unknown as { turnstile: unknown; check: unknown };
+          w.turnstile = {
+            render: (_el: HTMLElement, opts: unknown) => {
+              w.check = opts;
+              return "held";
+            },
+            reset() {},
+            remove() {},
+          };
+        });
+        const answer = (name: string, token?: string) =>
+          page.evaluate(
+            ([n, t]) =>
+              (window as unknown as { check: Record<string, (t?: string) => void> }).check[n!]!(t),
+            [name, token] as const,
+          );
+        await page.setViewportSize({ width, height });
+        await openJoin(page, method);
+        await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+        await contactField(page, method).fill(method === "phone" ? PHONE : EMAIL);
+        const button = page.locator(".pfoot button");
+        const status = page.getByTestId("join-check-status");
+
+        await expect(button).toHaveText("Checking you’re human…");
+        await expect(button).toBeDisabled();
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await expect(status).toHaveText("Checking you’re human…");
+        const checking = await boxes(page);
+
+        await answer("error-callback");
+        await expect(button).toHaveText("Check didn’t work. Try again");
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await expect(status).toContainText("We couldn’t check that you’re human.");
+        expect(await boxes(page)).toEqual(checking);
+        // One line, and the reason fits the room kept for the check.
+        expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          0,
+        );
+
+        await button.click();
+        await expect(button).toHaveText("Checking you’re human…");
+        await answer("callback", "tok-after-retry");
+        await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
+        await expect(button).toBeEnabled();
+        expect(await boxes(page)).toEqual(checking);
+      });
+    }
+  }
+
+  test("a blocked check script can be asked for again", async ({ page }) => {
+    await stubJoinApi(page);
+    await page.addInitScript(() => {
+      delete (window as unknown as { turnstile?: unknown }).turnstile;
+    });
+    await page.route(BLOCKED, (route) => route.abort());
+    await openJoin(page);
+    await fillJoin(page, "phone");
+    const retry = page.getByRole("button", { name: "Check didn’t work. Try again" });
+    await expect(retry).toBeEnabled();
+
+    await page.unroute(BLOCKED);
+    await page.route(BLOCKED, (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `window.turnstile = { render(_e, o) { setTimeout(() => o.callback("tok-2nd"), 50); return "w"; }, reset() {}, remove() {} };`,
+      }),
+    );
+    await retry.click();
+    await sendButton(page, "phone").click();
+    await expect(page.getByTestId("join-otp")).toBeVisible();
+  });
+});
+
+test.describe("choosing a mobile number or email", () => {
+  for (const keypad of ["none", "shortens", "covers"] as const) {
+    test(`both choices and the question are in view on open (keypad: ${keypad})`, async ({
+      page,
+    }) => {
+      const size = { width: 390, height: 844 };
+      await stubJoinApi(page);
+      if (keypad === "covers") await stubVisualViewport(page);
+      await openJoin(page);
+      await expect(contactField(page, "phone")).toBeFocused();
+      if (keypad !== "none") await moveKeypad(page, keypad, size, true);
+      const group = page.getByRole("group", { name: "How do you want to join?" });
+      await expect(async () => {
+        const top = (await page.locator(".pbody").boundingBox())!.y;
+        const foot = (await page.locator(".pfoot").boundingBox())!.y;
+        for (const el of [
+          group.getByText("How do you want to join?"),
+          group.getByRole("button", { name: "Mobile number", pressed: true }),
+          group.getByRole("button", { name: "Email", pressed: false }),
+        ]) {
+          const box = (await el.boundingBox())!;
+          expect(box.y).toBeGreaterThanOrEqual(top);
+          expect(box.y + box.height).toBeLessThanOrEqual(foot);
+        }
+      }).toPass({ timeout: 5_000 });
+    });
+  }
+
+  test("Sign in asks too", async ({ page }) => {
+    await stubJoinApi(page);
+    await openJoin(page);
+    await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+    const group = page.getByRole("group", { name: "How do you want to sign in?" });
+    await expect(group.getByText("How do you want to sign in?")).toBeVisible();
+    await expect(group.getByRole("button")).toHaveText(["Mobile number", "Email"]);
+  });
+});
+
 test.describe("Join on an iPhone SE", () => {
   /** Text under 16px makes iOS Safari zoom the page when the field is focused. */
   async function expectNoZoomFields(step: Locator, count: number) {
@@ -388,6 +525,7 @@ test.describe("Join on an iPhone SE", () => {
   }
 
   for (const [width, height] of [
+    [390, 844],
     [375, 667],
     [320, 568],
   ] as const) {

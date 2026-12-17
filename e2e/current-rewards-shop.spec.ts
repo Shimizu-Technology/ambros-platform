@@ -403,6 +403,19 @@ for (const vp of VIEWPORTS) {
   });
 }
 
+test("a category with nothing in it isn't listed", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page, () => catalogBody(catalogItems().filter((i) => i.kind !== "raffle")));
+  await signedIn(page, 0);
+  await page.goto("/rewards");
+  const rows = page.getByTestId("shop-categories");
+  await expect(rows.getByRole("link", { name: /^All/ })).toBeVisible();
+  await expect(rows).not.toContainText("Prize drawings");
+  await page.goto("/rewards/shop/raffle");
+  await expect(page).toHaveURL(/\/rewards\/shop\/all$/);
+  await expect(page.getByTestId("shop-chips")).not.toContainText("Prize drawings");
+});
+
 test.describe("each step of an item's sheet starts at its top", () => {
   const answer = (page: Page, body: Record<string, unknown>) =>
     page.route("**/api/v1/rewards/redemptions", (route) =>
@@ -447,4 +460,53 @@ test.describe("each step of an item's sheet starts at its top", () => {
     await page.getByRole("button", { name: /^Enter · / }).click();
     await expectStepAtTop(page, "raffle-done");
   });
+});
+
+test.describe("each step of an item's sheet takes the focus", () => {
+  for (const [width, height] of [
+    [390, 844],
+    [320, 308], // what a keypad leaves
+  ] as const) {
+    test(`booking by keyboard at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await stubCatalog(page);
+      await signedIn(page, 200);
+      await page.route("**/api/v1/rewards/redemptions", (route) =>
+        route.request().method() === "POST"
+          ? json(route, 201, {
+              redemption: redemption(),
+              points_balance: 120,
+              preview_mode: true,
+            })
+          : route.fallback(),
+      );
+      await page.goto("/rewards");
+      await page.getByTestId("rung-bl-trucker").click();
+      await sheetSettled(page);
+      /** Presses the button, then checks focus is on the new step's own heading, at its top. */
+      const press = async (name: string | RegExp, step: string, heading: string | RegExp) => {
+        await page.getByTestId("sheet").getByRole("button", { name }).press("Enter");
+        const root = page.getByTestId(step);
+        await expect(root.locator("[data-autofocus]")).toBeFocused();
+        await expect(root.locator("[data-autofocus]")).toHaveText(heading);
+        await expect(root.locator("[data-autofocus]")).toBeInViewport();
+      };
+      const pick = (step: string) =>
+        page.getByTestId(step).getByRole("group").getByRole("button").first().press("Enter");
+
+      await press(/Redeem · 80 pts/, "pickup-store", "Where do you want to pick it up?");
+      // A second Enter on the spot used to press Back, which had taken Redeem's place.
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("pickup-store")).toBeVisible();
+      await pick("pickup-store");
+      await press("Continue", "pickup-day", /^Pick a day at /);
+      await pick("pickup-day");
+      await press("Continue", "pickup-window", /^Pick a time/);
+      await press("Back", "pickup-day", /^Pick a day at /);
+      await press("Continue", "pickup-window", /^Pick a time/);
+      await pick("pickup-window");
+      await press("Continue", "pickup-review", "Check your pickup");
+      await press("Confirm pickup", "pickup-done", "Pickup booked");
+    });
+  }
 });
