@@ -827,6 +827,12 @@ test.describe("what a visitor does before the app is ready", () => {
 
   test("coming Back to a page left while it was starting starts it again", async ({ page }) => {
     await installRoutes(page);
+    // Left before the browser's own first pageshow, which would otherwise end "leaving" early.
+    await page.addInitScript(() =>
+      window.addEventListener("pageshow", (event) => {
+        if (event.isTrusted) event.stopImmediatePropagation();
+      }),
+    );
     let left = false;
     await page.route(APP_CHUNK, async (route) => {
       if (left) return route.continue();
