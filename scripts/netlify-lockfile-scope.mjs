@@ -123,8 +123,8 @@ export function parseLockfile(text) {
       } else {
         throw new Error(`${where}: unexpected importer line`);
       }
-    } else if (section === "snapshots" && indent === 6) {
-      const match = line.match(/^ {6}('[^']+'|[^\s':]+): (.+)$/);
+    } else if (section === "snapshots") {
+      const match = indent === 6 && line.match(/^ {6}('[^']+'|[^\s':]+): (.+)$/);
       if (!match) throw new Error(`${where}: unexpected snapshot dependency`);
       entry.deps.set(unquote(match[1]), match[2]);
     }

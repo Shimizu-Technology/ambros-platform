@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TEST_ONLY, isTestOnly } from "./netlify-lockfile-scope.mjs";
@@ -11,7 +12,8 @@ import { TEST_ONLY, isTestOnly } from "./netlify-lockfile-scope.mjs";
  *  - the build script type-checks tsconfig.build.json, never the full tsconfig.json;
  *  - that tsc program holds no *.test.ts(x) file and no file from a TEST_ONLY package (tsc
  *    --listFilesOnly, so imports, type references and auto-included @types all count);
- *  - the vite config and the scripts/ files it loads import no TEST_ONLY package.
+ *  - the vite config and every module it loads by relative import, wherever it lives, import no
+ *    TEST_ONLY package (a self-test proves the walk follows extensionless and index imports).
  * Needs node_modules and the packages built (pnpm build); CI runs it after the build.
  */
 
@@ -58,31 +60,91 @@ function checkProgram(dir) {
   checked += 1;
 }
 
-// Bare imports of a module and of the scripts/ files it loads by relative path.
-function checkBuildModules(file, seen = new Set()) {
-  if (seen.has(file)) return;
+const CODE = /\.(?:[cm]?[jt]sx?)$/;
+const PROBES = [
+  "",
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".js",
+  ".mjs",
+  "/index.ts",
+  "/index.tsx",
+  "/index.mjs",
+  "/index.js",
+];
+
+// Where a relative import lands, the way vite resolves it: exact path, then the usual extensions,
+// then a directory index. Null if nothing is there.
+function resolveRelative(root, from, spec) {
+  const base = path.resolve(root, path.dirname(from), spec.replace(/[?#].*$/, ""));
+  for (const probe of PROBES) {
+    const candidate = `${base}${probe}`;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return path.relative(root, candidate);
+    }
+  }
+  return null;
+}
+
+/**
+ * Every module a vite config loads, followed through all its relative imports wherever they live
+ * (scripts/, apps/<app>/vite/, the app's own root): each bare import must not be TEST_ONLY, and a
+ * relative import that resolves to nothing fails, so the walk can't silently stop short.
+ */
+function checkBuildModules(root, file, report, seen = new Set()) {
+  if (seen.has(file)) return 0;
   seen.add(file);
-  const source = fs.readFileSync(path.join(repoRoot, file), "utf8");
+  if (!CODE.test(file)) return 0;
+  let count = 1;
+  const source = fs.readFileSync(path.join(root, file), "utf8");
   for (const [, spec] of source.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
     if (spec.startsWith(".")) {
-      const target = path.relative(repoRoot, path.resolve(repoRoot, path.dirname(file), spec));
-      if (target.startsWith("scripts/") && fs.existsSync(path.join(repoRoot, target))) {
-        checkBuildModules(target, seen);
-      }
+      const target = resolveRelative(root, file, spec);
+      if (target === null) report(`${file}: can't resolve ${spec}`);
+      else count += checkBuildModules(root, target, report, seen);
       continue;
     }
+    if (spec.startsWith("node:") || spec.startsWith("/")) continue;
     const name = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
-    if (isTestOnly(name)) failures.add(`${file}: imports ${spec}, a TEST_ONLY package`);
+    if (isTestOnly(name)) report(`${file}: imports ${spec}, a TEST_ONLY package`);
   }
-  checked += 1;
+  return count;
+}
+
+// The walk must catch a test tool imported two hops away, from outside scripts/, by an
+// extensionless path and a directory index; and an import that resolves to nothing.
+function selfTest() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "build-test-deps-"));
+  const put = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  try {
+    put("apps/x/vite.config.ts", 'import { a } from "./vite/helper";\nimport "vite";\n');
+    put("apps/x/vite/helper.ts", 'export { b } from "../lib/deep";\n');
+    put("apps/x/lib/deep/index.mjs", 'import { JSDOM } from "jsdom";\nimport "./missing";\n');
+    const found = [];
+    checkBuildModules(root, "apps/x/vite.config.ts", (message) => found.push(message));
+    const want = [
+      "apps/x/lib/deep/index.mjs: imports jsdom, a TEST_ONLY package",
+      "apps/x/lib/deep/index.mjs: can't resolve ./missing",
+    ];
+    if (JSON.stringify(found) !== JSON.stringify(want)) {
+      failures.add(`self-test: the module walk reported ${JSON.stringify(found)}`);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 for (const app of APPS) {
   const dirs = ignorePaths(app).filter((p) => /^(apps|packages)\/[^/]+$/.test(p));
   if (!dirs.includes(`apps/${app}`)) failures.add(`apps/${app}: missing from its ignore line`);
   for (const dir of dirs) checkProgram(dir);
-  checkBuildModules(`apps/${app}/vite.config.ts`);
+  checked += checkBuildModules(repoRoot, `apps/${app}/vite.config.ts`, (m) => failures.add(m));
 }
+selfTest();
 
 if (failures.size > 0) {
   console.error(`check:build-test-deps failed (${failures.size}):`);

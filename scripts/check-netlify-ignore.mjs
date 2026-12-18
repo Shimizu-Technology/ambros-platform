@@ -432,11 +432,13 @@ try {
     return lgit("rev-parse", "HEAD");
   };
 
+  const caseCommits = new Map();
   for (const { label, lock, manifest, want } of LOCKFILE_CASES) {
     const files = {};
     if (lock !== undefined) files["pnpm-lock.yaml"] = lock;
     if (manifest !== undefined) files["package.json"] = manifest;
     const commit = commitWith(label, files);
+    caseCommits.set(label, commit);
     for (const app of APPS) {
       const got = runIgnore(lockScratch, lines[app].command, lockBase, commit);
       expect(
@@ -460,18 +462,42 @@ try {
     expect(`lockfile ${app}: vitest bump + apps/current`, got.decision === want, got.reason);
   }
 
-  // No node on the PATH: the lockfile can't be read, so every site builds.
-  const noNode = { ...process.env, PATH: "/usr/bin:/bin" };
-  const nodeMissing = spawnSync("bash", ["-c", "command -v node"], { env: noNode });
-  if (nodeMissing.status !== 0) {
-    for (const app of APPS) {
-      const result = spawnSync("bash", ["-c", lines[app].command], {
+  // No node on the PATH: the lockfile can't be read, so every site builds. The PATH is a bin
+  // directory holding only the tools the script needs, so this runs on every runner (even one with
+  // /usr/bin/node), on the vitest-only commit that skips every site when node is there. The
+  // control run, with node added to the same directory, proves nothing else is missing from it.
+  const tools = fs.mkdtempSync(path.join(os.tmpdir(), "netlify-ignore-bin-"));
+  try {
+    for (const tool of ["bash", "git", "sed", "grep"]) {
+      const real = execFileSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim();
+      fs.symlinkSync(real, path.join(tools, tool));
+    }
+    const vitestCommit = caseCommits.get(LOCKFILE_CASES[0].label);
+    const runWithTools = (app) =>
+      spawnSync(path.join(tools, "bash"), ["-c", lines[app].command], {
         cwd: lockScratch,
-        env: { ...noNode, CACHED_COMMIT_REF: lockBase, COMMIT_REF: lgit("rev-parse", "HEAD") },
+        env: { ...process.env, PATH: tools, CACHED_COMMIT_REF: lockBase, COMMIT_REF: vitestCommit },
         encoding: "utf8",
       });
-      expect(`lockfile ${app}: no node`, result.status !== 0, result.stdout);
+    for (const app of APPS) {
+      const result = runWithTools(app);
+      expect(
+        `lockfile ${app}: no node`,
+        result.status !== 0 && result.stdout.includes("node is not available"),
+        `${result.status} ${result.stdout}${result.stderr}`.trim().split("\n").at(-1),
+      );
     }
+    fs.symlinkSync(process.execPath, path.join(tools, "node"));
+    for (const app of APPS) {
+      const result = runWithTools(app);
+      expect(
+        `lockfile ${app}: same PATH plus node (control)`,
+        result.status === 0,
+        `${result.status} ${result.stdout}${result.stderr}`.trim().split("\n").at(-1),
+      );
+    }
+  } finally {
+    fs.rmSync(tools, { recursive: true, force: true });
   }
 } finally {
   fs.rmSync(lockScratch, { recursive: true, force: true });

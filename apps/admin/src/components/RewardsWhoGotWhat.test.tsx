@@ -216,37 +216,40 @@ describe("Pickups list (slice R5)", () => {
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
-    render(<RewardPickupsPanel api={api} canManage={false} />);
-    const panel = await screen.findByTestId("reward-redemptions-panel");
-    await within(panel).findByText("CG-ABC234");
-    const calls = (api.listRewardRedemptions as ReturnType<typeof vi.fn>).mock.calls.length;
-    fireEvent.change(within(panel).getByLabelText(/Member code/), {
-      target: { value: `671 555 ${["01", "00"].join("")}` },
-    });
-    fireEvent.click(within(panel).getByRole("button", { name: "Find" }));
-    expect(await within(panel).findByText(/Type the whole member code/)).toBeTruthy();
-    expect((api.listRewardRedemptions as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
+    try {
+      render(<RewardPickupsPanel api={api} canManage={false} />);
+      const panel = await screen.findByTestId("reward-redemptions-panel");
+      await within(panel).findByText("CG-ABC234");
+      const calls = (api.listRewardRedemptions as ReturnType<typeof vi.fn>).mock.calls.length;
+      fireEvent.change(within(panel).getByLabelText(/Member code/), {
+        target: { value: `671 555 ${["01", "00"].join("")}` },
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Find" }));
+      expect(await within(panel).findByText(/Type the whole member code/)).toBeTruthy();
+      expect((api.listRewardRedemptions as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
 
-    fireEvent.change(within(panel).getByLabelText(/Member code/), {
-      target: { value: "cgr-ab12cd34ef" },
-    });
-    fireEvent.click(within(panel).getByRole("button", { name: "Find" }));
-    await waitFor(() =>
-      expect(api.listRewardRedemptions).toHaveBeenLastCalledWith(
-        expect.objectContaining({ member: "CGR-AB12CD34EF" }),
-      ),
-    );
-    await within(panel).findByText("CG-ABC234");
-    fireEvent.click(within(panel).getByRole("button", { name: "Download spreadsheet" }));
-    await waitFor(() =>
-      expect(api.exportRewardRedemptions).toHaveBeenCalledWith(
-        expect.objectContaining({ member: "CGR-AB12CD34EF", status: "pending_pickup" }),
-      ),
-    );
-    expect(await within(panel).findByText(/Members show by code only/)).toBeTruthy();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
+      fireEvent.change(within(panel).getByLabelText(/Member code/), {
+        target: { value: "cgr-ab12cd34ef" },
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Find" }));
+      await waitFor(() =>
+        expect(api.listRewardRedemptions).toHaveBeenLastCalledWith(
+          expect.objectContaining({ member: "CGR-AB12CD34EF" }),
+        ),
+      );
+      await within(panel).findByText("CG-ABC234");
+      fireEvent.click(within(panel).getByRole("button", { name: "Download spreadsheet" }));
+      await waitFor(() =>
+        expect(api.exportRewardRedemptions).toHaveBeenCalledWith(
+          expect.objectContaining({ member: "CGR-AB12CD34EF", status: "pending_pickup" }),
+        ),
+      );
+      expect(await within(panel).findByText(/Members show by code only/)).toBeTruthy();
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
+    }
   });
 });
 

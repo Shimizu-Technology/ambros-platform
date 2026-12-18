@@ -158,23 +158,26 @@ describe("RewardsReportView", () => {
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
-    render(<RewardsReportView api={api} />);
-    const download = await screen.findByRole("button", { name: "Download the member list" });
-    fireEvent.click(download);
-    await waitFor(() =>
-      expect(api.exportMembers).toHaveBeenCalledWith({ wholePhoneNumbers: false }),
-    );
-    expect(await screen.findByText(/last 4 digits only/)).toBeTruthy();
+    try {
+      render(<RewardsReportView api={api} />);
+      const download = await screen.findByRole("button", { name: "Download the member list" });
+      fireEvent.click(download);
+      await waitFor(() =>
+        expect(api.exportMembers).toHaveBeenCalledWith({ wholePhoneNumbers: false }),
+      );
+      expect(await screen.findByText(/last 4 digits only/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("switch"));
-    fireEvent.click(screen.getByRole("button", { name: "Download the member list" }));
-    await waitFor(() =>
-      expect(api.exportMembers).toHaveBeenLastCalledWith({ wholePhoneNumbers: true }),
-    );
-    expect(await screen.findByText(/Keep the file somewhere safe/)).toBeTruthy();
-    expect(createObjectURL).toHaveBeenCalledTimes(2);
-    expect(clickSpy).toHaveBeenCalledTimes(2);
-    for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
+      fireEvent.click(screen.getByRole("switch"));
+      fireEvent.click(screen.getByRole("button", { name: "Download the member list" }));
+      await waitFor(() =>
+        expect(api.exportMembers).toHaveBeenLastCalledWith({ wholePhoneNumbers: true }),
+      );
+      expect(await screen.findByText(/Keep the file somewhere safe/)).toBeTruthy();
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
+    }
   });
 
   it("shows the API's words when a download is refused", async () => {
