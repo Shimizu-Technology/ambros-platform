@@ -171,3 +171,58 @@ for (const width of [390, 1280]) {
     await expect(notice).toHaveCount(0);
   });
 }
+
+// A returning member's session restore and reads (token refresh, me, pickups, history, Notify me)
+// wait until the first screen's content is on the display, so on a phone they don't hold back the
+// screen's largest paint. They still all arrive.
+test("a returning member's reads start after the first screen's largest paint", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await signedIn(page);
+  await page.route("**/api/v1/rewards/notify_interests", (route) =>
+    json(route, 200, { notify_interests: [] }),
+  );
+  await page.addInitScript(() => {
+    const paints: { t: number; inMain: boolean }[] = [];
+    (window as unknown as { __paints: typeof paints }).__paints = paints;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as LargestContentfulPaint[]) {
+        paints.push({ t: e.startTime, inMain: Boolean(e.element?.closest("#main")) });
+      }
+    }).observe({ type: "largest-contentful-paint", buffered: true });
+  });
+  await page.goto("/");
+  // The member came back: their one-time notice (from history) shows.
+  await expect(page.getByTestId("member-notice")).toBeVisible();
+  const timing = () =>
+    page.evaluate(() => ({
+      paints: (window as unknown as { __paints: { t: number; inMain: boolean }[] }).__paints,
+      reads: performance
+        .getEntriesByType("resource")
+        .filter((r) => r.name.includes("/api/v1/rewards/"))
+        .map((r) => ({
+          name: r.name.replace(/.*\/api\/v1\/rewards/, "").split("?")[0]!,
+          t: r.startTime,
+        })),
+    }));
+  await expect
+    .poll(async () => (await timing()).reads.map((r) => r.name).sort())
+    .toEqual(
+      expect.arrayContaining([
+        "/history",
+        "/me",
+        "/notify_interests",
+        "/redemptions",
+        "/token/refresh",
+      ]),
+    );
+  const { paints, reads } = await timing();
+  const screenPaint = paints.find((p) => p.inMain);
+  expect(screenPaint, JSON.stringify(paints)).toBeTruthy();
+  for (const read of reads) {
+    expect(read.t, `${read.name} started before the screen's largest paint`).toBeGreaterThanOrEqual(
+      screenPaint!.t,
+    );
+  }
+});

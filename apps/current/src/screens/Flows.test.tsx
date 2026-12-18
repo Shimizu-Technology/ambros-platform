@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,15 @@ function api(overrides: Partial<RewardsApi> = {}): RewardsApi {
     resendEmailConfirmation: vi.fn(async () => "sent" as const),
     ...overrides,
   } as RewardsApi;
+}
+
+/**
+ * The stored session is restored once the first screen is up (AppState holds the restore until
+ * then): waits for the restore to be asked for and to settle.
+ */
+async function restoredBy(rewardsApi: RewardsApi) {
+  await waitFor(() => expect(rewardsApi.restore).toHaveBeenCalled());
+  await act(async () => {});
 }
 
 function renderApp(
@@ -183,6 +192,7 @@ describe("Scan claims a captured code once the session and data are ready", () =
     const restore = vi.fn(() => new Promise<null>((r) => (finish = r)));
     setPendingScanCode("7K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
     renderApp("/scan", { rewardsApi: api({ restore }) });
+    await waitFor(() => expect(restore).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByTestId("join-form")).toBeNull();
     finish(null);
@@ -325,6 +335,7 @@ describe("Scan with live claims", () => {
     }));
     const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 40 })) });
     renderApp("/scan", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
     fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
     const sheet = await screen.findByTestId("code-sheet");
     const field = within(sheet).getByLabelText("12-pack code") as HTMLTextAreaElement;
@@ -946,6 +957,62 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
 
   const restoring = (me = vi.fn(async () => ACCOUNT)) =>
     api({ restore: vi.fn(async () => ACCOUNT), me });
+
+  it("holds the session restore and the member's reads until the first screen's feeds are in", async () => {
+    const promotions = deferred<Awaited<ReturnType<DataClients["promotions"]["getPromotions"]>>>();
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-LATE234", "retired-cap")],
+        balance: 200,
+      })),
+    });
+    const base = clients.promotions;
+    clients.promotions = { ...base, getPromotions: vi.fn(() => promotions.promise) };
+    const rewardsApi = restoring();
+    const history = vi.fn(async () => ({ rows: [], next: null }));
+    clients.pickup.listHistory = history;
+    renderApp("/rewards", { clients, rewardsApi });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(rewardsApi.restore).not.toHaveBeenCalled();
+    expect(clients.pickup.listRedemptions).not.toHaveBeenCalled();
+    expect(rewardsApi.notifyInterests).not.toHaveBeenCalled();
+    expect(history).not.toHaveBeenCalled();
+
+    promotions.resolve(await base.getPromotions());
+    // The member and their pickups still arrive once the screen is up.
+    expect(await screen.findByTestId("order-CG-LATE234")).toBeTruthy();
+    expect(rewardsApi.restore).toHaveBeenCalledTimes(1);
+    expect(rewardsApi.notifyInterests).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalled();
+  });
+
+  it("a public feed that never answers holds the restore only so long", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [pickupRow("CG-SLOW234", "retired-cap")],
+        balance: 200,
+      })),
+    });
+    clients.events = { ...clients.events, listEvents: vi.fn(() => new Promise<never>(() => {})) };
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    expect(await screen.findByTestId("order-CG-SLOW234", {}, { timeout: 4000 })).toBeTruthy();
+    expect(rewardsApi.restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("a member whose pickups are still on their way sees them loading, then the list", async () => {
+    const list = deferred<{ redemptions: MemberRedemption[]; balance: number | null }>();
+    const clients = liveClients({ listRedemptions: vi.fn(() => list.promise) });
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
+    expect(await screen.findByTestId("pickups-loading")).toBeTruthy();
+    list.reject(new Error("offline"));
+    expect(await screen.findByTestId("pickups-error")).toBeTruthy();
+    // Try again still reads the list.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(clients.pickup.listRedemptions).toHaveBeenCalledTimes(2));
+  });
 
   it("asks before cancelling a pickup, and Keep my pickup leaves it as it was", async () => {
     const cancelPickup = vi.fn();
@@ -1701,7 +1768,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       listRedemptions: vi.fn(() => list.promise),
       enterRaffle: vi.fn(async () => ({ confirmationCode: "CG-RAF234", balance: 180 })),
     });
-    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
     fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
     const detail = await screen.findByTestId("item-detail");
     fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
@@ -1795,7 +1864,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
         receiptQueued: false,
       })),
     });
-    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.change(within(review).getByTestId("receipt-email"), {
       target: { value: "member@example.test" },
@@ -2040,7 +2111,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
         replayed: true,
       })),
     });
-    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.change(within(review).getByTestId("receipt-email"), {
       target: { value: "member@example.test" },
@@ -2060,7 +2133,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
         replayed: true,
       })),
     });
-    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
     expect(
@@ -2121,7 +2196,9 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       })),
       cancelPickup: vi.fn(async () => Promise.reject(new RewardsApiError("not_pending", 409))),
     });
-    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    const rewardsApi = restoring();
+    renderApp("/rewards", { clients, rewardsApi });
+    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
     fireEvent.click(

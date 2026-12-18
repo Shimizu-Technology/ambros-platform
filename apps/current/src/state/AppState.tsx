@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
+import { afterFirstScreen } from "../lib/afterFirstScreen";
 import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import { DEMO_MEMBER_POINTS } from "../data/fixtures";
@@ -44,6 +45,9 @@ import {
   seenHistory,
   type PendingNotice,
 } from "../lib/memberNotices";
+
+/** The longest the session restore waits for the public feeds (see `firstScreenShown`). */
+const RESTORE_HOLD_MAX_MS = 2000;
 
 /** How many history pages the notice check reads at most, looking for unseen changes. */
 const NOTICE_PAGES = 4;
@@ -386,13 +390,37 @@ export function AppStateProvider({
     };
   }, [clients, attempt]);
 
+  // The first screen is on the display: the public feeds have settled and its content has
+  // painted (see afterFirstScreen), or a feed took longer than RESTORE_HOLD_MAX_MS. Stays true.
+  const firstFeedsSettled =
+    data.status !== "loading" &&
+    data.promotionsStatus !== "loading" &&
+    data.eventsStatus !== "loading";
+  const [firstScreenShown, setFirstScreenShown] = useState(false);
+  useEffect(() => {
+    if (firstScreenShown) return;
+    if (firstFeedsSettled) {
+      return afterFirstScreen(
+        () => setFirstScreenShown(true),
+        () => document.getElementById("main"),
+      );
+    }
+    const hold = setTimeout(() => setFirstScreenShown(true), RESTORE_HOLD_MAX_MS);
+    return () => clearTimeout(hold);
+  }, [firstFeedsSettled, firstScreenShown]);
+
   // A member signed in earlier on this device (the API cookie) is restored. Screens that act for
   // the member on arrival (the /scan claim) wait until this settles.
+  //
+  // It starts once the first screen is on the display. Nothing on that screen waits for it (the
+  // header and Rewards hold the member's place meanwhile), but on a phone its chain (token
+  // refresh, then `/me` and its CORS preflight, then the member's pickups, history and Notify me
+  // list) otherwise runs ahead of the screen's largest paint and pushes it back.
   const [restoring, setRestoring] = useState(() => !initialSession && rewardsApi.available);
   const [hadStoredSession] = useState(() => tokenStore.hinted());
   const restored = useRef(false);
   useEffect(() => {
-    if (restored.current || initialSession || !rewardsApi.available) return;
+    if (restored.current || initialSession || !rewardsApi.available || !firstScreenShown) return;
     restored.current = true;
     void rewardsApi
       .restore()
@@ -403,7 +431,7 @@ export function AppStateProvider({
         }
       })
       .finally(() => setRestoring(false));
-  }, [rewardsApi, initialSession, applyBalance]);
+  }, [rewardsApi, initialSession, applyBalance, firstScreenShown]);
 
   const resetMemberState = useCallback(() => {
     balanceVersion.current += 1;

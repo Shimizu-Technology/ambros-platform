@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -153,6 +153,7 @@ describe("Rewards header while a returning member's session comes back (B-15 rev
     expect(within(header).queryByRole("button", { name: "Sign in" })).toBeNull();
 
     // The token turned out to be dead: now the visitor version shows.
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
     await act(async () => finish(null));
     expect(await screen.findByTestId("rewards-pitch")).toBeTruthy();
     expect(screen.queryByTestId("rewards-restoring")).toBeNull();
