@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "./test/editorDom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminShell, App } from "./App";
 import { lockScroll, scrollLockCount, unlockScroll } from "./ui";
@@ -2079,7 +2079,7 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     // Toggle active -> hidden on row 1. The answer takes a moment, as on a real connection: the
     // row's buttons wait for it (and the test with them), so a slow CI runner can't click Delete
     // while the row is still busy.
-    const update = api.updateHistoryMilestone as ReturnType<typeof vi.fn>;
+    const update = api.updateHistoryMilestone as Mock;
     const hideAnswer = update.getMockImplementation();
     update.mockImplementationOnce(async (...args: unknown[]) => {
       await new Promise((resolve) => setTimeout(resolve, 30));

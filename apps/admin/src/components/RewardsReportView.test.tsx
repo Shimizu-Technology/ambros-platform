@@ -152,6 +152,12 @@ describe("RewardsReportView", () => {
 
   it("downloads the member list with phone numbers hidden unless asked for", async () => {
     const api = makeApi(BUSY);
+    // Under Vitest 4, URL is Node's: its createObjectURL exists but rejects jsdom's Blob.
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
     render(<RewardsReportView api={api} />);
     const download = await screen.findByRole("button", { name: "Download the member list" });
     fireEvent.click(download);
@@ -166,6 +172,9 @@ describe("RewardsReportView", () => {
       expect(api.exportMembers).toHaveBeenLastCalledWith({ wholePhoneNumbers: true }),
     );
     expect(await screen.findByText(/Keep the file somewhere safe/)).toBeTruthy();
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+    for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
   });
 
   it("shows the API's words when a download is refused", async () => {

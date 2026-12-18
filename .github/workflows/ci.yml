@@ -165,6 +165,9 @@ jobs:
           SITE_INDEXABLE: "false"
         run: pnpm build
 
+      - name: No site build loads a test-only tool (lets test-tool bumps skip Netlify)
+        run: pnpm check:build-test-deps
+
       - name: Verify indexability guards
         run: pnpm check:indexability
 

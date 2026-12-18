@@ -13,7 +13,10 @@ import { fileURLToPath } from "node:url";
  *     and the root build config), so a new workspace dependency or vite plugin can't be missed.
  *  2. Synthetic: in a scratch repo, a commit touching one path at a time must build or skip as
  *     expected, and every fallback (empty, equal or unknown refs) must build.
- *  3. History: real commits from main, diffed against their first parent the way Netlify sets
+ *  3. Lockfile scope: the repo's real pnpm-lock.yaml and package.json, changed the way a
+ *     dependency bump changes them. A test-tool bump must skip every site, a bump of something a
+ *     build uses must build exactly the sites that use it, and anything unreadable must build.
+ *  4. History: real commits from main, diffed against their first parent the way Netlify sets
  *     CACHED_COMMIT_REF and COMMIT_REF. Needs full history (CI checks out with fetch-depth 0).
  */
 
@@ -27,6 +30,7 @@ const ROOT_INPUTS = [
   "pnpm-workspace.yaml",
   "tsconfig.base.json",
   "scripts/netlify-ignore.sh",
+  "scripts/netlify-lockfile-scope.mjs",
 ];
 
 const failures = [];
@@ -147,7 +151,7 @@ function runIgnore(cwd, command, cached, commit) {
   if (commit !== undefined) env.COMMIT_REF = commit;
   const result = spawnSync("bash", ["-c", command], { cwd, env, encoding: "utf8" });
   const decision = result.status === 0 ? "skip" : "build";
-  const reason = `${result.stdout}${result.stderr}`.trim().split("\n")[0];
+  const reason = `${result.stdout}${result.stderr}`.trim().split("\n").at(-1);
   return { decision, reason };
 }
 
@@ -193,10 +197,9 @@ try {
   git("config", "user.name", "check-netlify-ignore");
   git("config", "commit.gpgsign", "false");
   for (const input of allPaths) write(input, "v0\n");
-  fs.copyFileSync(
-    path.join(repoRoot, "scripts/netlify-ignore.sh"),
-    path.join(scratch, "scripts/netlify-ignore.sh"),
-  );
+  for (const script of ["scripts/netlify-ignore.sh", "scripts/netlify-lockfile-scope.mjs"]) {
+    fs.copyFileSync(path.join(repoRoot, script), path.join(scratch, script));
+  }
   git("add", "-A");
   git("commit", "-q", "-m", "base");
   const base = git("rev-parse", "HEAD");
@@ -262,7 +265,219 @@ try {
   fs.rmSync(scratch, { recursive: true, force: true });
 }
 
-// ---- 3. History ---------------------------------------------------------------------------
+// ---- 3. Lockfile scope ---------------------------------------------------------------------
+
+// Changes `name@from` to `name@to` everywhere pnpm writes it: the packages and snapshots keys,
+// peer suffixes like "(react@19.3.1)", snapshot dependency lines, and importer versions.
+function bump(lock, name, from, to) {
+  const n = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const v = from.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const out = lock
+    .replace(new RegExp(`(^|[\\s'(])${n}@${v}(?=[:'()]|$)`, "gm"), `$1${name}@${to}`)
+    .replace(new RegExp(`^( {6}'?${n}'?: )${v}(?=$|\\()`, "gm"), `$1${to}`)
+    .replace(
+      new RegExp(`^( {6}'?${n}'?:\\n {8}specifier: [^\\n]*\\n {8}version: )${v}(?=$|\\()`, "gm"),
+      `$1${to}`,
+    );
+  if (out === lock) throw new Error(`bump ${name}@${from}: nothing to change in the lockfile`);
+  return out;
+}
+const bumpAll = (lock, bumps) => bumps.reduce((text, args) => bump(text, ...args), lock);
+const setDevDependency = (manifest, name, range) => {
+  const json = JSON.parse(manifest);
+  json.devDependencies[name] = range;
+  return `${JSON.stringify(json, null, 2)}\n`;
+};
+
+const realLock = fs.readFileSync(path.join(repoRoot, "pnpm-lock.yaml"), "utf8");
+const realManifest = fs.readFileSync(path.join(repoRoot, "package.json"), "utf8");
+const versionOf = (name) => {
+  const match = realLock.match(
+    new RegExp(`^ {2}'?${name.replace(/[/.]/g, "\\$&")}@([^(':]+)`, "m"),
+  );
+  if (!match) throw new Error(`${name} is not in pnpm-lock.yaml; update the lockfile cases`);
+  return match[1];
+};
+const next = (version) => version.replace(/(\d+)$/, (patch) => String(Number(patch) + 1));
+const bumpOf = (name) => [name, versionOf(name), next(versionOf(name))];
+const vitestFamily = [
+  ...new Set([...realLock.matchAll(/^ {2}'?(vitest|@vitest\/[\w-]+)@/gm)].map((m) => m[1])),
+];
+
+// A vitest release (already bumped) that also pulls in a new transitive tool, as tinypool did.
+function withNewVitestDependency(lock) {
+  const vitest = new RegExp(
+    `^( {2}vitest@${next(versionOf("vitest"))}[^\\n]*:\\n {4}dependencies:\\n)`,
+    "m",
+  );
+  if (!vitest.test(lock)) throw new Error("vitest has no snapshot dependencies to extend");
+  return lock
+    .replace(vitest, "$1      tinypool-probe: 9.9.9\n")
+    .replace(
+      /^packages:\n\n/m,
+      "packages:\n\n  tinypool-probe@9.9.9:\n    resolution: {integrity: sha512-probe}\n\n",
+    )
+    .replace(/^snapshots:\n\n/m, "snapshots:\n\n  tinypool-probe@9.9.9: {}\n\n");
+}
+
+const ALL = { ambros: "build", current: "build", admin: "build" };
+const NONE = { ambros: "skip", current: "skip", admin: "skip" };
+const LOCKFILE_CASES = [
+  {
+    label: "vitest, @vitest/* and a new transitive tool, plus the root devDependency",
+    lock: withNewVitestDependency(bumpAll(realLock, vitestFamily.map(bumpOf))),
+    manifest: setDevDependency(realManifest, "vitest", `^${next(versionOf("vitest"))}`),
+    want: NONE,
+  },
+  {
+    label: "playwright (the e2e runner and its browsers)",
+    lock: bumpAll(realLock, ["@playwright/test", "playwright", "playwright-core"].map(bumpOf)),
+    want: NONE,
+  },
+  {
+    label: "jsdom (an app devDependency used only by tests)",
+    lock: bumpAll(realLock, [bumpOf("jsdom")]),
+    want: NONE,
+  },
+  { label: "lighthouse", lock: bumpAll(realLock, [bumpOf("lighthouse")]), want: NONE },
+  { label: "react", lock: bumpAll(realLock, [bumpOf("react")]), want: ALL },
+  { label: "vite", lock: bumpAll(realLock, [bumpOf("vite")]), want: ALL },
+  {
+    label: "typescript (root; every build runs tsc)",
+    lock: bumpAll(realLock, [bumpOf("typescript")]),
+    want: ALL,
+  },
+  {
+    label: "@sentry/browser (packages/error-tracking)",
+    lock: bumpAll(realLock, [bumpOf("@sentry/browser")]),
+    want: ALL,
+  },
+  {
+    label: "jsqr (apps/current only)",
+    lock: bumpAll(realLock, [bumpOf("jsqr")]),
+    want: { ...NONE, current: "build" },
+  },
+  {
+    label: "@clerk/react (apps/admin only)",
+    lock: bumpAll(realLock, [bumpOf("@clerk/react")]),
+    want: { ...NONE, admin: "build" },
+  },
+  {
+    label: "@fontsource/oswald (apps/ambros only)",
+    lock: bumpAll(realLock, [bumpOf("@fontsource/oswald")]),
+    want: { ...NONE, ambros: "build" },
+  },
+  {
+    label: "@fontsource-variable/oswald (packages/current-cards: current and admin)",
+    lock: bumpAll(realLock, [bumpOf("@fontsource-variable/oswald")]),
+    want: { ...NONE, current: "build", admin: "build" },
+  },
+  {
+    label: "a lockfile setting",
+    lock: realLock.replace("autoInstallPeers: true", "autoInstallPeers: false"),
+    want: ALL,
+  },
+  {
+    label: "root package.json script only (install hooks run on Netlify)",
+    manifest: realManifest.replace('"scripts": {', '"scripts": {\n    "postinstall": "true",'),
+    want: ALL,
+  },
+  {
+    label: "root package.json typescript range",
+    manifest: setDevDependency(realManifest, "typescript", "^5.9.4"),
+    want: ALL,
+  },
+  {
+    label: "malformed lockfile (cut mid-entry)",
+    lock: realLock.slice(0, realLock.length / 2) + "\n  oops: [\n",
+    want: ALL,
+  },
+  {
+    label: "lockfile from another pnpm major",
+    lock: realLock.replace("lockfileVersion: '9.0'", "lockfileVersion: '10.0'"),
+    want: ALL,
+  },
+  { label: "lockfile deleted", lock: null, want: ALL },
+  { label: "malformed root package.json", manifest: realManifest.slice(0, 40), want: ALL },
+];
+
+const lockScratch = fs.mkdtempSync(path.join(os.tmpdir(), "netlify-lockfile-"));
+const lgit = (...args) => execFileSync("git", args, { cwd: lockScratch, encoding: "utf8" }).trim();
+try {
+  lgit("init", "-q", "-b", "main");
+  lgit("config", "user.email", "check@example.invalid");
+  lgit("config", "user.name", "check-netlify-ignore");
+  lgit("config", "commit.gpgsign", "false");
+  const put = (file, text) => {
+    const target = path.join(lockScratch, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (text === null) fs.rmSync(target, { force: true });
+    else fs.writeFileSync(target, text);
+  };
+  for (const script of ["scripts/netlify-ignore.sh", "scripts/netlify-lockfile-scope.mjs"]) {
+    put(script, fs.readFileSync(path.join(repoRoot, script), "utf8"));
+  }
+  put("pnpm-lock.yaml", realLock);
+  put("package.json", realManifest);
+  for (const app of APPS) put(`apps/${app}/probe.txt`, "v0\n");
+  lgit("add", "-A");
+  lgit("commit", "-q", "-m", "base");
+  const lockBase = lgit("rev-parse", "HEAD");
+
+  const commitWith = (label, files) => {
+    lgit("checkout", "-q", "--detach", lockBase);
+    for (const [file, text] of Object.entries(files)) put(file, text);
+    lgit("add", "-A");
+    lgit("commit", "-q", "--allow-empty", "-m", label);
+    return lgit("rev-parse", "HEAD");
+  };
+
+  for (const { label, lock, manifest, want } of LOCKFILE_CASES) {
+    const files = {};
+    if (lock !== undefined) files["pnpm-lock.yaml"] = lock;
+    if (manifest !== undefined) files["package.json"] = manifest;
+    const commit = commitWith(label, files);
+    for (const app of APPS) {
+      const got = runIgnore(lockScratch, lines[app].command, lockBase, commit);
+      expect(
+        `lockfile ${app}: ${label}`,
+        got.decision === want[app],
+        `want ${want[app]}, got ${got.decision} (${got.reason})`,
+      );
+    }
+  }
+
+  // A test-tool bump in the same commit as one app's file: that app builds, the others skip.
+  const vitestOnly = LOCKFILE_CASES[0];
+  const mixed = commitWith("vitest bump + apps/current", {
+    "pnpm-lock.yaml": vitestOnly.lock,
+    "package.json": vitestOnly.manifest,
+    "apps/current/probe.txt": "changed\n",
+  });
+  for (const app of APPS) {
+    const want = app === "current" ? "build" : "skip";
+    const got = runIgnore(lockScratch, lines[app].command, lockBase, mixed);
+    expect(`lockfile ${app}: vitest bump + apps/current`, got.decision === want, got.reason);
+  }
+
+  // No node on the PATH: the lockfile can't be read, so every site builds.
+  const noNode = { ...process.env, PATH: "/usr/bin:/bin" };
+  const nodeMissing = spawnSync("bash", ["-c", "command -v node"], { env: noNode });
+  if (nodeMissing.status !== 0) {
+    for (const app of APPS) {
+      const result = spawnSync("bash", ["-c", lines[app].command], {
+        cwd: lockScratch,
+        env: { ...noNode, CACHED_COMMIT_REF: lockBase, COMMIT_REF: lgit("rev-parse", "HEAD") },
+        encoding: "utf8",
+      });
+      expect(`lockfile ${app}: no node`, result.status !== 0, result.stdout);
+    }
+  }
+} finally {
+  fs.rmSync(lockScratch, { recursive: true, force: true });
+}
+
+// ---- 4. History ---------------------------------------------------------------------------
 
 // Real main commits [sha, what it touched, expected per app]. B = build, S = skip.
 const HISTORY = [
@@ -279,7 +494,8 @@ const HISTORY = [
     { ambros: "B", current: "B", admin: "B" },
   ],
   ["550811c", "packages/current-cards + apps/admin", { ambros: "S", current: "B", admin: "B" }],
-  ["380f29f", "pnpm-lock.yaml + apps/admin (#60)", { ambros: "B", current: "B", admin: "B" }],
+  // An admin-only dependency (Clerk): the lockfile no longer rebuilds the other two.
+  ["380f29f", "pnpm-lock.yaml + apps/admin (#60)", { ambros: "S", current: "S", admin: "B" }],
   ["cae7f4f", "apps/admin/netlify.toml + apps/admin", { ambros: "S", current: "S", admin: "B" }],
 ];
 const WORDS = { B: "build", S: "skip" };

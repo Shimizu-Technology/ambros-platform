@@ -210,6 +210,12 @@ describe("Pickups list (slice R5)", () => {
 
   it("asks for a whole member code before searching, and downloads the filtered list", async () => {
     const api = pickupsApi();
+    // Under Vitest 4, URL is Node's: its createObjectURL exists but rejects jsdom's Blob.
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
     render(<RewardPickupsPanel api={api} canManage={false} />);
     const panel = await screen.findByTestId("reward-redemptions-panel");
     await within(panel).findByText("CG-ABC234");
@@ -238,6 +244,9 @@ describe("Pickups list (slice R5)", () => {
       ),
     );
     expect(await within(panel).findByText(/Members show by code only/)).toBeTruthy();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
   });
 });
 

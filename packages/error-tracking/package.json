@@ -12,14 +12,15 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude 'dist/**'"
   },
   "dependencies": {
     "@sentry/browser": "11.17.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "jsdom": "^31.0.1"
   }
 }
