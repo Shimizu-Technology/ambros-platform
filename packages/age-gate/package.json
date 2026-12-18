@@ -17,9 +17,9 @@
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
-    "build": "node scripts/generate-styles.mjs && tsc -p tsconfig.json",
+    "build": "node scripts/generate-styles.mjs && tsc -p tsconfig.build.json",
     "typecheck": "node scripts/generate-styles.mjs && tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude 'dist/**'"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",

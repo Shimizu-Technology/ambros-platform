@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type { AdminPickupStore, AdminRewardItem, AdminRewardRedemption } from "../types/admin";
 import { RewardsShopView } from "./RewardsShopView";
@@ -867,7 +867,7 @@ describe("How members will see it (slice R1a)", () => {
 
   it("says when the store count is unknown, and Check again asks again", async () => {
     const api = makeApi(true);
-    const ok = await (api.listRewardItems as ReturnType<typeof vi.fn>)();
+    const ok = await (api.listRewardItems as Mock)();
     (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...ok,
       bookable_store_count: undefined,
@@ -892,7 +892,7 @@ describe("How members will see it (slice R1a)", () => {
 
   it("drops a drawing's demo notice on the live site once it has rules and free entry", async () => {
     const api = makeApi(true);
-    const ok = await (api.listRewardItems as ReturnType<typeof vi.fn>)();
+    const ok = await (api.listRewardItems as Mock)();
     (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...ok,
       platform_mode: "production",
@@ -934,7 +934,7 @@ describe("How members will see it (slice R1a)", () => {
     await waitFor(() =>
       expect(sheet.querySelector("img")?.getAttribute("src")).toContain("81-medium"),
     );
-    const ok = await (api.listRewardItems as ReturnType<typeof vi.fn>)();
+    const ok = await (api.listRewardItems as Mock)();
     (api.listRewardItems as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...ok,
       reward_items: [

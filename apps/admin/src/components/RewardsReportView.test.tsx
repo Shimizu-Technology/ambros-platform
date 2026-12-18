@@ -152,20 +152,32 @@ describe("RewardsReportView", () => {
 
   it("downloads the member list with phone numbers hidden unless asked for", async () => {
     const api = makeApi(BUSY);
-    render(<RewardsReportView api={api} />);
-    const download = await screen.findByRole("button", { name: "Download the member list" });
-    fireEvent.click(download);
-    await waitFor(() =>
-      expect(api.exportMembers).toHaveBeenCalledWith({ wholePhoneNumbers: false }),
-    );
-    expect(await screen.findByText(/last 4 digits only/)).toBeTruthy();
+    // Under Vitest 4, URL is Node's: its createObjectURL exists but rejects jsdom's Blob.
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    try {
+      render(<RewardsReportView api={api} />);
+      const download = await screen.findByRole("button", { name: "Download the member list" });
+      fireEvent.click(download);
+      await waitFor(() =>
+        expect(api.exportMembers).toHaveBeenCalledWith({ wholePhoneNumbers: false }),
+      );
+      expect(await screen.findByText(/last 4 digits only/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("switch"));
-    fireEvent.click(screen.getByRole("button", { name: "Download the member list" }));
-    await waitFor(() =>
-      expect(api.exportMembers).toHaveBeenLastCalledWith({ wholePhoneNumbers: true }),
-    );
-    expect(await screen.findByText(/Keep the file somewhere safe/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("switch"));
+      fireEvent.click(screen.getByRole("button", { name: "Download the member list" }));
+      await waitFor(() =>
+        expect(api.exportMembers).toHaveBeenLastCalledWith({ wholePhoneNumbers: true }),
+      );
+      expect(await screen.findByText(/Keep the file somewhere safe/)).toBeTruthy();
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
+    }
   });
 
   it("shows the API's words when a download is refused", async () => {

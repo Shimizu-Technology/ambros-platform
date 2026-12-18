@@ -264,7 +264,7 @@ describe("Applications", () => {
       .mockImplementation(() => undefined);
     const createObjectURL = vi.fn().mockReturnValue("blob:https://admin.example.test/doc");
     const revokeObjectURL = vi.fn();
-    // Own properties, put back exactly as they were (jsdom has neither), so no later test sees them.
+    // Own properties, put back exactly as they were, so no later test sees them.
     const saved = (["createObjectURL", "revokeObjectURL"] as const).map(
       (name) => [name, Object.getOwnPropertyDescriptor(URL, name)] as const,
     );
@@ -1355,6 +1355,9 @@ describe("Slices C4 and C5: printing blank applications and paper applications",
         can_manage_all_branches: true,
       }),
     });
+    // Under Vitest 4, URL is Node's: its createObjectURL exists but rejects jsdom's Blob.
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
@@ -1372,7 +1375,9 @@ describe("Slices C4 and C5: printing blank applications and paper applications",
     const own = within(screen.getByTestId("admin-job-row-posting-62")).getByTestId("job-print-62");
     expect(own.tagName).toBe("A");
     expect(own.getAttribute("href")).toBe("https://media.example.test/forms/driver.pdf");
-    clickSpy.mockRestore();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    for (const spy of [createObjectURL, revokeObjectURL, clickSpy]) spy.mockRestore();
   });
 
   it("marks paper applications, filters by how they came in, and says which notice they signed", async () => {
