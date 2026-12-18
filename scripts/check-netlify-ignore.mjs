@@ -321,12 +321,29 @@ function withNewVitestDependency(lock) {
 }
 
 const ALL = { ambros: "build", current: "build", admin: "build" };
+const vitestBump = withNewVitestDependency(bumpAll(realLock, vitestFamily.map(bumpOf)));
+const vitestManifest = setDevDependency(realManifest, "vitest", `^${next(versionOf("vitest"))}`);
+// Damage one metadata line of an excluded package's packages entry; the result must build.
+function breakResolution(lock, name) {
+  const at = new RegExp(
+    `(\\n {2}'?${name.replace(/[/.]/g, "\\$&")}@[^\\n(]*:\\n {4}resolution: \\{[^}\\n]+)\\}`,
+  );
+  const out = lock.replace(at, "$1");
+  if (out === lock) throw new Error(`no resolution line to break for ${name}`);
+  return out;
+}
+function breakQuote(lock, name) {
+  const at = new RegExp(`(\\n {2})'(${name.replace(/[/.]/g, "\\$&")}@[^'\\n]*)':`);
+  const out = lock.replace(at, "$1'$2:");
+  if (out === lock) throw new Error(`no quoted key to break for ${name}`);
+  return out;
+}
 const NONE = { ambros: "skip", current: "skip", admin: "skip" };
 const LOCKFILE_CASES = [
   {
     label: "vitest, @vitest/* and a new transitive tool, plus the root devDependency",
-    lock: withNewVitestDependency(bumpAll(realLock, vitestFamily.map(bumpOf))),
-    manifest: setDevDependency(realManifest, "vitest", `^${next(versionOf("vitest"))}`),
+    lock: vitestBump,
+    manifest: vitestManifest,
     want: NONE,
   },
   {
@@ -385,6 +402,18 @@ const LOCKFILE_CASES = [
   {
     label: "root package.json typescript range",
     manifest: setDevDependency(realManifest, "typescript", "^5.9.4"),
+    want: ALL,
+  },
+  {
+    label: "vitest-only bump with vitest's resolution line missing its closing brace",
+    lock: breakResolution(vitestBump, "vitest"),
+    manifest: vitestManifest,
+    want: ALL,
+  },
+  {
+    label: "vitest-only bump with an unclosed quote in @vitest/spy's entry",
+    lock: breakQuote(vitestBump, "@vitest/spy"),
+    manifest: vitestManifest,
     want: ALL,
   },
   {

@@ -53,6 +53,53 @@ const SECTIONS = new Set(["importers", "packages", "snapshots"]);
 const DEP_GROUPS = new Set(["dependencies", "devDependencies", "optionalDependencies"]);
 const unquote = (text) => text.replace(/^'(.*)'$/, "$1");
 
+// A flow collection ({...} or [...]) whose quotes and brackets all close, ending where it closes.
+function validFlow(value) {
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < value.length; i += 1) {
+    const char = value[i];
+    if (quote === "'") {
+      if (char === "'" && value[i + 1] === "'") i += 1;
+      else if (char === "'") quote = null;
+    } else if (quote === '"') {
+      if (char === "\\") i += 1;
+      else if (char === '"') quote = null;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+    } else if (char === "{" || char === "[") {
+      depth += 1;
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+      if (depth < 0 || (depth === 0 && i !== value.length - 1)) return false;
+    }
+  }
+  return depth === 0 && quote === null;
+}
+
+function validScalar(value) {
+  if (value.startsWith("{") || value.startsWith("[")) return validFlow(value);
+  if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value);
+  if (value.startsWith('"')) return /^"(?:[^"\\]|\\.)*"$/.test(value);
+  return !/^[&*!|>%@`#,\]}]/.test(value) && !/: |\s#|[{}[\]]$/.test(value);
+}
+
+/**
+ * Checks one lockfile line is YAML in the shapes pnpm writes: two-space indents, an optional
+ * "- " list marker, a plain or quoted key, and a scalar or flow value that closes. Every line is
+ * checked before anything is set aside as test-only, so a damaged entry builds every site.
+ */
+function validLine(line) {
+  const indent = line.length - line.trimStart().length;
+  if (indent % 2 !== 0 || /[\t\r]/.test(line)) return false;
+  let rest = line.slice(indent);
+  if (rest.startsWith("- ")) return validScalar(rest.slice(2));
+  const key = rest.match(/^(?:'(?:[^']|'')+'|[^\s'"{}[\],#&*!|>%@`:][^:]*|@[^\s:'"]+):/);
+  if (!key) return false;
+  rest = rest.slice(key[0].length);
+  return rest === "" || (rest.startsWith(" ") && validScalar(rest.slice(1)));
+}
+
 /**
  * Reads a pnpm v9 lockfile into { header, importers, packages, snapshots }. It knows only the
  * shapes pnpm writes and throws on anything else, so an unexpected file means "build".
@@ -73,6 +120,8 @@ export function parseLockfile(text) {
   for (const [index, line] of lines.entries()) {
     const where = `line ${index + 1}`;
     if (line.trim() === "") continue;
+    if (!validLine(line))
+      throw new Error(`${where}: not a lockfile line: ${line.trim().slice(0, 60)}`);
     const indent = line.length - line.trimStart().length;
     if (indent === 0) {
       const key = line.match(/^([A-Za-z]\w*):/)?.[1];

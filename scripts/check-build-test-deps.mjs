@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { TEST_ONLY, isTestOnly } from "./netlify-lockfile-scope.mjs";
 
 /**
@@ -98,7 +99,11 @@ function checkBuildModules(root, file, report, seen = new Set()) {
   if (!CODE.test(file)) return 0;
   let count = 1;
   const source = fs.readFileSync(path.join(root, file), "utf8");
-  for (const [, spec] of source.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+  // TypeScript's own scanner: static imports, re-exports, import("literal") and require("literal"),
+  // with comments and strings understood (so `import /* note */ "jsdom"` counts, a commented-out
+  // import doesn't).
+  const specs = ts.preProcessFile(source, true, true).importedFiles.map((f) => f.fileName);
+  for (const spec of specs) {
     if (spec.startsWith(".")) {
       const target = resolveRelative(root, file, spec);
       if (target === null) report(`${file}: can't resolve ${spec}`);
@@ -113,7 +118,8 @@ function checkBuildModules(root, file, report, seen = new Set()) {
 }
 
 // The walk must catch a test tool imported two hops away, from outside scripts/, by an
-// extensionless path and a directory index; and an import that resolves to nothing.
+// extensionless path and a directory index, with a comment inside the import, by import() and
+// require(); skip a commented-out import; and report an import that resolves to nothing.
 function selfTest() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "build-test-deps-"));
   const put = (file, text) => {
@@ -121,16 +127,27 @@ function selfTest() {
     fs.writeFileSync(path.join(root, file), text);
   };
   try {
-    put("apps/x/vite.config.ts", 'import { a } from "./vite/helper";\nimport "vite";\n');
-    put("apps/x/vite/helper.ts", 'export { b } from "../lib/deep";\n');
+    put(
+      "apps/x/vite.config.ts",
+      'import { a } from "./vite/helper";\nimport "vite";\nexport * from "./vite/late.mjs";\n',
+    );
+    put(
+      "apps/x/vite/helper.ts",
+      'export { b } from "../lib/deep";\nimport /* note */ "jsdom";\n// import "prettier";\n',
+    );
+    put("apps/x/vite/late.mjs", 'await import(/* lazy */ "@vitest/spy");\nrequire("acorn");\n');
     put("apps/x/lib/deep/index.mjs", 'import { JSDOM } from "jsdom";\nimport "./missing";\n');
     const found = [];
     checkBuildModules(root, "apps/x/vite.config.ts", (message) => found.push(message));
+    // Both jsdom forms (plain, and with a comment inside the import) must report.
     const want = [
       "apps/x/lib/deep/index.mjs: imports jsdom, a TEST_ONLY package",
       "apps/x/lib/deep/index.mjs: can't resolve ./missing",
+      "apps/x/vite/helper.ts: imports jsdom, a TEST_ONLY package",
+      "apps/x/vite/late.mjs: imports @vitest/spy, a TEST_ONLY package",
+      "apps/x/vite/late.mjs: imports acorn, a TEST_ONLY package",
     ];
-    if (JSON.stringify(found) !== JSON.stringify(want)) {
+    if (JSON.stringify(found.sort()) !== JSON.stringify(want.sort())) {
       failures.add(`self-test: the module walk reported ${JSON.stringify(found)}`);
     }
   } finally {
