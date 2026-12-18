@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
+import { afterFirstScreen } from "../lib/afterFirstScreen";
 import type { ClaimResult } from "../data/types";
 import { createFixtureClients, type DataClients } from "../data/clients";
 import { DEMO_MEMBER_POINTS } from "../data/fixtures";
@@ -44,6 +45,9 @@ import {
   seenHistory,
   type PendingNotice,
 } from "../lib/memberNotices";
+
+/** The longest a returning member's restore is held after the app starts (see `restoreHeld`). */
+export const RESTORE_HOLD_MAX_MS = 2000;
 
 /** How many history pages the notice check reads at most, looking for unseen changes. */
 const NOTICE_PAGES = 4;
@@ -387,23 +391,80 @@ export function AppStateProvider({
   }, [clients, attempt]);
 
   // A member signed in earlier on this device (the API cookie) is restored. Screens that act for
-  // the member on arrival (the /scan claim) wait until this settles.
-  const [restoring, setRestoring] = useState(() => !initialSession && rewardsApi.available);
+  // the member on arrival (the /scan claim) wait until this settles. A device with no stored-
+  // session hint has nothing to restore (its restore sends nothing), so nothing waits for it.
   const [hadStoredSession] = useState(() => tokenStore.hinted());
+  const [restoring, setRestoring] = useState(
+    () => !initialSession && rewardsApi.available && hadStoredSession,
+  );
   const restored = useRef(false);
+
+  // A returning member's restore is held until the first screen is on the display: the public
+  // feeds have settled and the screen's content has painted (afterFirstScreen). On a phone its
+  // chain (token refresh, then `/me` and its CORS preflight, then the member's pickups, history
+  // and Notify me list) otherwise runs ahead of the screen's largest paint and pushes it back.
+  // Meanwhile the screens hold the member's place (`restoringMember`) and never offer Join.
+  // RESTORE_HOLD_MAX_MS from start is the one deadline for the whole hold. Nothing is held for a
+  // visitor (their restore sends nothing) or for a scan arrival (/scan claims for the member as
+  // soon as the restore settles, and needs only the catalog).
+  const [restoreHeld, setRestoreHeld] = useState(
+    () =>
+      !initialSession &&
+      rewardsApi.available &&
+      hadStoredSession &&
+      peekPendingScanCode() === null &&
+      !/^\/(scan|s)(\/|$)/.test(window.location.pathname),
+  );
   useEffect(() => {
-    if (restored.current || initialSession || !rewardsApi.available) return;
+    if (!restoreHeld) return;
+    const deadline = setTimeout(() => setRestoreHeld(false), RESTORE_HOLD_MAX_MS);
+    return () => clearTimeout(deadline);
+    // One deadline from start: it doesn't restart when the feeds settle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const firstFeedsSettled =
+    data.status !== "loading" &&
+    data.promotionsStatus !== "loading" &&
+    data.eventsStatus !== "loading";
+  useEffect(() => {
+    if (!restoreHeld || !firstFeedsSettled) return;
+    return afterFirstScreen(
+      () => setRestoreHeld(false),
+      () => document.getElementById("main"),
+    );
+  }, [restoreHeld, firstFeedsSettled]);
+
+  /**
+   * An explicit session change (sign-in, sign-out, the demo member, the server ending the
+   * session): an on-load restore that hasn't started never will, and one in flight is dropped
+   * when it answers (the restore effect checks the session generation).
+   */
+  const supersedeRestore = useCallback(() => {
     restored.current = true;
+    setRestoreHeld(false);
+    setRestoring(false);
+  }, []);
+
+  useEffect(() => {
+    if (restored.current || initialSession || !rewardsApi.available || restoreHeld) return;
+    restored.current = true;
+    const generation = sessionGen.current;
+    const version = balanceVersion.current;
     void rewardsApi
       .restore()
       .then((account) => {
-        if (account) {
-          setSession({ status: "member", kind: "live", account });
-          if (typeof account.points_balance === "number") applyBalance(account.points_balance);
+        // Someone signed in or out (or switched to the demo member) while it was out: this
+        // answer is about the session before, so it changes nothing.
+        if (!account || sessionGen.current !== generation) return;
+        setSession({ status: "member", kind: "live", account });
+        if (typeof account.points_balance === "number" && balanceVersion.current === version) {
+          applyBalance(account.points_balance);
         }
       })
-      .finally(() => setRestoring(false));
-  }, [rewardsApi, initialSession, applyBalance]);
+      .finally(() => {
+        if (sessionGen.current === generation) setRestoring(false);
+      });
+  }, [rewardsApi, initialSession, applyBalance, restoreHeld]);
 
   const resetMemberState = useCallback(() => {
     balanceVersion.current += 1;
@@ -424,10 +485,11 @@ export function AppStateProvider({
   /** The server ended the session: clear both tokens and go back to visitor. */
   const endSessionNow = useCallback(() => {
     tokenStore.clear();
+    supersedeRestore();
     resetMemberState();
     setSession({ status: "visitor" });
     setPoints(0);
-  }, [resetMemberState]);
+  }, [resetMemberState, supersedeRestore]);
 
   // A live member's pickups and raffle entries come from the server (they survive a reload).
   const liveAccountRef =
@@ -752,6 +814,7 @@ export function AppStateProvider({
         }
       },
       setLiveMember: (account) => {
+        supersedeRestore();
         nextSession();
         liveMember.current = true;
         setSession({ status: "member", kind: "live", account });
@@ -774,6 +837,7 @@ export function AppStateProvider({
             : current,
         ),
       setDemoMember: (on) => {
+        supersedeRestore();
         resetMemberState();
         if (on) {
           setSession({ status: "member", kind: "demo" });
@@ -784,6 +848,7 @@ export function AppStateProvider({
         }
       },
       signOut: async () => {
+        supersedeRestore();
         if (session.status === "member" && session.kind === "live") await rewardsApi.signOut();
         resetMemberState();
         // Signing out on purpose drops a scanned code waiting to be claimed.
@@ -856,6 +921,7 @@ export function AppStateProvider({
   }, [
     restoring,
     hadStoredSession,
+    supersedeRestore,
     clients,
     demoScan,
     rewardsApi,

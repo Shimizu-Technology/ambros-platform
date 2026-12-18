@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -134,9 +134,9 @@ describe("Rewards header while a returning member's session comes back (B-15 rev
     return { api, finish: (value: null) => finish(value) };
   }
 
-  function renderRewards(api: RewardsApi) {
+  function renderRewards(api: RewardsApi, path = "/rewards") {
     render(
-      <MemoryRouter initialEntries={["/rewards"]}>
+      <MemoryRouter initialEntries={[path]}>
         <App clients={createFixtureClients()} rewardsApi={api} />
       </MemoryRouter>,
     );
@@ -153,10 +153,54 @@ describe("Rewards header while a returning member's session comes back (B-15 rev
     expect(within(header).queryByRole("button", { name: "Sign in" })).toBeNull();
 
     // The token turned out to be dead: now the visitor version shows.
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
     await act(async () => finish(null));
     expect(await screen.findByTestId("rewards-pitch")).toBeTruthy();
     expect(screen.queryByTestId("rewards-restoring")).toBeNull();
     expect(within(header).getByRole("button", { name: "Sign in" })).toBeTruthy();
+  });
+
+  it("on the Drop page, holds the member's points row and never offers Join meanwhile", async () => {
+    tokenStore.writeHint(true);
+    const { api, finish } = restoringApi();
+    renderRewards(api, "/");
+    expect(await screen.findByTestId("points-strip-restoring")).toBeTruthy();
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    expect(screen.queryByTestId("points-strip")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Join Rewards/ })).toBeNull();
+
+    await act(async () => finish(null));
+    expect(await screen.findByTestId("points-strip")).toBeTruthy();
+    expect(screen.queryByTestId("points-strip-restoring")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Join Rewards/ }).length).toBeGreaterThan(0);
+  });
+
+  it("on Preferences, holds the page instead of saying Sign in or join", async () => {
+    tokenStore.writeHint(true);
+    const { api, finish } = restoringApi();
+    renderRewards(api, "/rewards/preferences");
+    expect(await screen.findByTestId("prefs-restoring")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign in or join" })).toBeNull();
+
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    await act(async () => finish(null));
+    expect(await screen.findByTestId("prefs-signed-out")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in or join" })).toBeTruthy();
+  });
+
+  it("an item opened meanwhile waits for the account instead of offering Join", async () => {
+    tokenStore.writeHint(true);
+    const { api, finish } = restoringApi();
+    renderRewards(api);
+    fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
+    const detail = await screen.findByTestId("item-detail");
+    const waiting = within(detail).getByTestId("item-restoring") as HTMLButtonElement;
+    expect(waiting.disabled).toBe(true);
+    expect(within(detail).queryByRole("button", { name: /Join Rewards/ })).toBeNull();
+
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    await act(async () => finish(null));
+    expect(await within(detail).findByRole("button", { name: /Join Rewards/ })).toBeTruthy();
   });
 
   it("shows a first-time visitor the pitch straight away (no stored session)", async () => {

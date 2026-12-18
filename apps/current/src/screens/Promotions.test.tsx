@@ -17,6 +17,9 @@ import {
 
 afterEach(() => {
   cleanup();
+  // A sign-in in one test mustn't leave the next one looking like a returning member's device.
+  tokenStore.clear();
+  tokenStore.writeHint(false);
   Reflect.deleteProperty(navigator, "share");
   Reflect.deleteProperty(navigator, "clipboard");
 });
@@ -451,6 +454,24 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     finishOn();
     await waitFor(() => expect(calls).toEqual([true, false]));
     expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("waits, without opening Join, while a returning member's session comes back", async () => {
+    tokenStore.writeHint(true);
+    let finish: (v: null) => void = () => {};
+    const api = memberApi({ restore: vi.fn(() => new Promise<null>((r) => (finish = r))) });
+    render(
+      <MemoryRouter initialEntries={["/promos/synthetic-upcoming"]}>
+        <App clients={clients([upcoming()])} rewardsApi={api} />
+      </MemoryRouter>,
+    );
+    const button = (await screen.findByTestId("promo-notify")) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(screen.queryByTestId("join-form")).toBeNull();
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    await act(async () => finish(null));
+    await waitFor(() => expect(button.disabled).toBe(false));
   });
 
   it("joins from Notify me, says so only once saved, and offers another try", async () => {
