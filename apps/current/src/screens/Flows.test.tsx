@@ -328,6 +328,64 @@ describe("Scan with live claims", () => {
     expect(clients.scan.claim).not.toHaveBeenCalled();
   });
 
+  /** A device that had a member, whose restore answers when the test says so. */
+  function slowRestore() {
+    tokenStore.writeHint(true);
+    type Restored = Awaited<ReturnType<RewardsApi["restore"]>>;
+    let finish: (v: Restored) => void = () => {};
+    const rewardsApi = api({ restore: vi.fn(() => new Promise<Restored>((r) => (finish = r))) });
+    return { rewardsApi, finish: (v: Restored) => finish(v) };
+  }
+
+  async function typeCode(code: string) {
+    fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
+    const sheet = await screen.findByTestId("code-sheet");
+    return () => {
+      fireEvent.change(within(sheet).getByLabelText("12-pack code"), { target: { value: code } });
+      fireEvent.click(within(sheet).getByRole("button", { name: "Add my points" }));
+    };
+  }
+
+  it("a code typed while the stored session comes back is claimed once it's back", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 10,
+      balance: 50,
+      replayed: false,
+    }));
+    const { rewardsApi, finish } = slowRestore();
+    renderApp("/scan", { clients, rewardsApi });
+    const submit = await typeCode(CODE);
+    submit();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("join-form")).toBeNull();
+
+    await waitFor(() => expect(rewardsApi.restore).toHaveBeenCalled());
+    await act(async () => finish({ ...account, points_balance: 40 }));
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    expect(clients.scan.claim).toHaveBeenCalledTimes(1);
+  });
+
+  it("a code sheet opened during the restore and submitted after it settles claims at once", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 10,
+      balance: 50,
+      replayed: false,
+    }));
+    const { rewardsApi, finish } = slowRestore();
+    renderApp("/scan", { clients, rewardsApi });
+    const submit = await typeCode(CODE);
+    await waitFor(() => expect(rewardsApi.restore).toHaveBeenCalled());
+    await act(async () => finish({ ...account, points_balance: 40 }));
+    await screen.findByRole("link", { name: /pts, open Rewards/ });
+    submit();
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    expect(clients.scan.claim).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("join-form")).toBeNull();
+  });
+
   it("the typed-code sheet takes only the 28-character printed code on live claims", async () => {
     const clients = liveClients(async () => ({
       ok: true,
@@ -748,6 +806,34 @@ describe("Rewards shop (p2.06)", () => {
       ),
     );
     await waitFor(() => expect(button.textContent).toContain("We’ll tell you when it’s back"));
+  });
+
+  it("while a returning member's session comes back, an item's Notify me waits instead of opening Join", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: base.items.map((i) =>
+        i.id === "bl-trucker" ? { ...i, soldOut: true, stockLeft: 0, numericId: 34 } : i,
+      ),
+    });
+    tokenStore.writeHint(true);
+    let finish: (v: null) => void = () => {};
+    const rewardsApi = api({ restore: vi.fn(() => new Promise<null>((r) => (finish = r))) });
+    renderApp("/rewards", { clients, rewardsApi });
+    fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    const detail = await screen.findByTestId("item-detail");
+    const button = within(detail).getByTestId("item-notify-restock") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(screen.queryByTestId("join-form")).toBeNull();
+
+    // The restore found no session: now it's a visitor's button, and it offers Join.
+    await waitFor(() => expect(rewardsApi.restore).toHaveBeenCalled());
+    await act(async () => finish(null));
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByTestId("join-form")).toBeTruthy();
   });
 
   it("tells a member with zero points how to get started", async () => {

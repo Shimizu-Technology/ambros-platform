@@ -322,7 +322,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   };
   const toggleNotify = () => {
     const words = notifyWords();
-    if (!words.key) return;
+    // A returning member's session is still coming back (the buttons are disabled meanwhile).
+    if (!words.key || app.restoringMember) return;
     if (!app.isMember) {
       sheet.replace(<JoinFlow pending={{ type: "notify", ...words }} />, "Join Rewards");
       return;
@@ -350,6 +351,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             type="button"
             className="btn btn-ghost btn-block"
             onClick={toggleNotify}
+            disabled={app.restoringMember}
+            aria-busy={app.restoringMember || undefined}
             aria-pressed={on}
             data-testid="item-notify"
           >
@@ -437,6 +440,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               type="button"
               className="btn btn-ghost btn-block"
               onClick={toggleNotify}
+              disabled={app.restoringMember}
+              aria-busy={app.restoringMember || undefined}
               aria-pressed={app.isMember && app.notified.has(restockKey)}
               data-testid="item-notify-restock"
             >

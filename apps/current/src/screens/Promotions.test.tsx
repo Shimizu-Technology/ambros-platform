@@ -15,18 +15,11 @@ import {
   type RewardsApi,
 } from "../lib/rewardsApi";
 
-/**
- * The promotion's Notify me, once it's usable: on a device that had a member (an earlier test
- * signed in), it waits while the stored session is checked.
- */
-async function readyNotify() {
-  const button = (await screen.findByTestId("promo-notify")) as HTMLButtonElement;
-  await waitFor(() => expect(button.disabled).toBe(false));
-  return button;
-}
-
 afterEach(() => {
   cleanup();
+  // A sign-in in one test mustn't leave the next one looking like a returning member's device.
+  tokenStore.clear();
+  tokenStore.writeHint(false);
   Reflect.deleteProperty(navigator, "share");
   Reflect.deleteProperty(navigator, "clipboard");
 });
@@ -362,7 +355,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
   it("saves it on the server, shows it saved, and takes it back", async () => {
     const api = memberApi();
     renderMember(api);
-    const button = await readyNotify();
+    const button = await screen.findByTestId("promo-notify");
     expect(button.textContent).toContain("Notify me when it starts");
 
     fireEvent.click(button);
@@ -392,7 +385,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
       ),
     });
     renderMember(api);
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     await waitFor(() =>
       expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("true"),
     );
@@ -408,7 +401,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
       setNotifyInterest: vi.fn(() => new Promise<void>((_resolve, reject) => (fail = reject))),
     });
     renderMember(api);
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(api.signOut).toHaveBeenCalled());
     // Someone signs in on this tab before the old request answers.
@@ -429,7 +422,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
       }),
     });
     renderMember(api);
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     fireEvent.click(screen.getByTestId("promo-notify")); // the off waits for the on
     await waitFor(() => expect(calls).toEqual([true]));
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
@@ -453,7 +446,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
       }),
     });
     renderMember(api);
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     fireEvent.click(screen.getByTestId("promo-notify"));
     // The off waits for the on, so the server can't end up holding it.
     await new Promise((r) => setTimeout(r, 0));
@@ -461,6 +454,24 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
     finishOn();
     await waitFor(() => expect(calls).toEqual([true, false]));
     expect(screen.getByTestId("promo-notify").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("waits, without opening Join, while a returning member's session comes back", async () => {
+    tokenStore.writeHint(true);
+    let finish: (v: null) => void = () => {};
+    const api = memberApi({ restore: vi.fn(() => new Promise<null>((r) => (finish = r))) });
+    render(
+      <MemoryRouter initialEntries={["/promos/synthetic-upcoming"]}>
+        <App clients={clients([upcoming()])} rewardsApi={api} />
+      </MemoryRouter>,
+    );
+    const button = (await screen.findByTestId("promo-notify")) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(screen.queryByTestId("join-form")).toBeNull();
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    await act(async () => finish(null));
+    await waitFor(() => expect(button.disabled).toBe(false));
   });
 
   it("joins from Notify me, says so only once saved, and offers another try", async () => {
@@ -483,7 +494,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
         <App clients={clients([upcoming()])} rewardsApi={api} />
       </MemoryRouter>,
     );
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
     const signin = await screen.findByTestId("join-signin");
     fireEvent.change(within(signin).getByLabelText("Mobile number"), {
@@ -533,7 +544,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
           <App clients={source} rewardsApi={api} />
         </MemoryRouter>,
       );
-      fireEvent.click(await readyNotify());
+      fireEvent.click(await screen.findByTestId("promo-notify"));
       fireEvent.click(await screen.findByRole("button", { name: "Already a member? Sign in" }));
       const signIn = async () => {
         const signin = await screen.findByTestId("join-signin");
@@ -657,7 +668,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
       }),
     });
     renderMember(api);
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     expect((await screen.findByTestId("promo-notify-error")).textContent).toBe(
       "This has already started.",
     );
@@ -670,7 +681,7 @@ describe("Notify me on a promotion that hasn't started (slice N3)", () => {
         <App clients={clients([upcoming()])} rewardsApi={rewardsApi} />
       </MemoryRouter>,
     );
-    fireEvent.click(await readyNotify());
+    fireEvent.click(await screen.findByTestId("promo-notify"));
     const form = await screen.findByTestId("join-form");
     expect(form.textContent).toContain("we’ll tell you when Synthetic Upcoming starts");
   });

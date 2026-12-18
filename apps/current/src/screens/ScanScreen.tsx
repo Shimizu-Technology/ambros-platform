@@ -171,6 +171,8 @@ export function ScanScreen() {
   const [busy, setBusy] = useState(false);
   // The ref guards re-entry between renders (a held code arriving mid-claim waits its turn).
   const busyRef = useRef(false);
+  // Codes kept while the stored session comes back: each one re-runs the claim effect below.
+  const [codesKept, setCodesKept] = useState(0);
   /** A visitor's code, kept in memory until they join or sign in (never in the URL or storage). */
   const [held, setHeld] = useState<string | null>(null);
   const prompted = useRef(false);
@@ -276,6 +278,7 @@ export function ScanScreen() {
       // The stored session is still coming back: keep the code, and the effect below claims it
       // for the member (or asks a visitor to Join) once the restore settles.
       setPendingScanCode(code);
+      setCodesKept((n) => n + 1);
       return;
     }
     if (!app.isMember) {
@@ -336,6 +339,11 @@ export function ScanScreen() {
     }
   }
 
+  // The code sheet stays open across renders (the sheet keeps the element it was opened with), so
+  // it calls the latest doScan: one from when it opened would still see the session restoring.
+  const doScanRef = useRef(doScan);
+  doScanRef.current = doScan;
+
   // A printed-QR code (captured from `#code=` or `/s/:code` before React started, or read by the
   // in-app camera) or a code held for a visitor waits in memory until the stored session and the data are ready. A member's is
   // claimed once; a visitor is asked to Join or sign in, and it's claimed as soon as they're in.
@@ -352,7 +360,7 @@ export function ScanScreen() {
     setHeld(null);
     void doScan(code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.restoring, app.data.status, app.isMember, location.key, busy, cameraReads]);
+  }, [app.restoring, app.data.status, app.isMember, location.key, busy, cameraReads, codesKept]);
 
   // The "+10" moment, about 1.1 s in all: count up, land with a burst and a tap, then fill the
   // bar and roll the balance, then the copy reacts. Reduced motion shows the settled state at once.
@@ -399,7 +407,7 @@ export function ScanScreen() {
   const openCode = () => {
     stopCamera();
     sheet.open(
-      <CodeSheet onCode={(c) => void doScan(c)} accepts={app.scanClient.accepts} />,
+      <CodeSheet onCode={(c) => void doScanRef.current(c)} accepts={app.scanClient.accepts} />,
       "Type the code",
     );
   };
