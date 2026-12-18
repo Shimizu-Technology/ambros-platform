@@ -272,6 +272,12 @@ export function ScanScreen() {
   }
 
   async function doScan(code: string) {
+    if (!app.isMember && app.restoring) {
+      // The stored session is still coming back: keep the code, and the effect below claims it
+      // for the member (or asks a visitor to Join) once the restore settles.
+      setPendingScanCode(code);
+      return;
+    }
     if (!app.isMember) {
       holdForJoin(code);
       return;
@@ -524,7 +530,7 @@ export function ScanScreen() {
           <p className="line">
             Every Bud Family or Michelob Ultra 12-pack has a code card inside, with a QR and a
             printed code.
-            {app.isMember ? "" : " Your first scan signs you up."}
+            {app.isMember || app.restoringMember ? "" : " Your first scan signs you up."}
           </p>
         </div>
         {/* The in-app camera runs only after "Scan with camera"; the phone's own camera and the
@@ -555,7 +561,7 @@ export function ScanScreen() {
           ) : null}
         </figure>
         <div className="scan-ctl">
-          {held && !app.isMember ? (
+          {held && !app.isMember && !app.restoring ? (
             <div className="scan-held" data-testid="scan-held">
               <p>Your code is saved. Join or sign in to add its points.</p>
               <button

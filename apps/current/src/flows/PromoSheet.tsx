@@ -164,7 +164,8 @@ export function PromoNotRunningSheet({
   const notifyKey = state === "scheduled" && numericId ? `promotion:${numericId}` : null;
   const waiting = notifyKey !== null && app.isMember && app.notified.has(notifyKey);
   const notify = () => {
-    if (!notifyKey) return;
+    // A returning member's session is still coming back (the button is disabled meanwhile).
+    if (!notifyKey || app.restoringMember) return;
     if (!app.isMember) {
       const whenLong = dropWhenLong(Date.parse(at));
       replace(
@@ -212,6 +213,8 @@ export function PromoNotRunningSheet({
               type="button"
               className={waiting ? "btn btn-ghost btn-block" : "btn btn-primary btn-block"}
               onClick={notify}
+              disabled={app.restoringMember}
+              aria-busy={app.restoringMember || undefined}
               aria-pressed={waiting}
               data-testid="promo-notify"
             >

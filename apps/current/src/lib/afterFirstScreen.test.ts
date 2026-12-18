@@ -106,4 +106,44 @@ describe("afterFirstScreen", () => {
     idles.shift()!({ didTimeout: false, timeRemaining: () => 10 });
     expect(run).toHaveBeenCalledTimes(1);
   });
+
+  it("without largest-paint reports or an idle callback, runs on the task after the paint", () => {
+    vi.stubGlobal("PerformanceObserver", undefined);
+    vi.stubGlobal("requestIdleCallback", undefined);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const run = vi.fn();
+    afterFirstScreen(run, () => main);
+    frames.shift()!(0);
+    // The task after the frame, then the one standing in for idle: well before the fallback.
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hidden tab (no frames) without largest-paint reports still runs at the fallback", () => {
+    vi.stubGlobal("PerformanceObserver", undefined);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const run = vi.fn();
+    afterFirstScreen(run, () => main);
+    vi.advanceTimersByTime(FIRST_SCREEN_FALLBACK_MS - 1);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancelled while waiting for the paint, it never runs", () => {
+    vi.stubGlobal("PerformanceObserver", undefined);
+    const frames: FrameRequestCallback[] = [];
+    const cancelled: number[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => cancelled.push(id));
+    const run = vi.fn();
+    const cancel = afterFirstScreen(run, () => main);
+    cancel();
+    expect(cancelled).toHaveLength(1);
+    vi.advanceTimersByTime(FIRST_SCREEN_FALLBACK_MS * 2);
+    expect(run).not.toHaveBeenCalled();
+  });
 });

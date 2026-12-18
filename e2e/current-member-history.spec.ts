@@ -181,14 +181,19 @@ test("a returning member's reads start after the first screen's largest paint", 
   await page.setViewportSize({ width: 390, height: 900 });
   await signedIn(page);
   await page.route("**/api/v1/rewards/notify_interests", (route) =>
-    json(route, 200, { notify_interests: [] }),
+    json(route, 200, { interests: [] }),
   );
   await page.addInitScript(() => {
-    const paints: { t: number; inMain: boolean }[] = [];
+    const paints: { t: number; inMain: boolean; busy: boolean }[] = [];
     (window as unknown as { __paints: typeof paints }).__paints = paints;
     new PerformanceObserver((list) => {
       for (const e of list.getEntries() as LargestContentfulPaint[]) {
-        paints.push({ t: e.startTime, inMain: Boolean(e.element?.closest("#main")) });
+        paints.push({
+          t: e.startTime,
+          inMain: Boolean(e.element?.closest("#main")),
+          // A loading placeholder isn't the screen's content.
+          busy: Boolean(e.element?.closest('[aria-busy="true"]')),
+        });
       }
     }).observe({ type: "largest-contentful-paint", buffered: true });
   });
@@ -197,7 +202,8 @@ test("a returning member's reads start after the first screen's largest paint", 
   await expect(page.getByTestId("member-notice")).toBeVisible();
   const timing = () =>
     page.evaluate(() => ({
-      paints: (window as unknown as { __paints: { t: number; inMain: boolean }[] }).__paints,
+      paints: (window as unknown as { __paints: { t: number; inMain: boolean; busy: boolean }[] })
+        .__paints,
       reads: performance
         .getEntriesByType("resource")
         .filter((r) => r.name.includes("/api/v1/rewards/"))
@@ -218,7 +224,7 @@ test("a returning member's reads start after the first screen's largest paint", 
       ]),
     );
   const { paints, reads } = await timing();
-  const screenPaint = paints.find((p) => p.inMain);
+  const screenPaint = paints.find((p) => p.inMain && !p.busy);
   expect(screenPaint, JSON.stringify(paints)).toBeTruthy();
   for (const read of reads) {
     expect(read.t, `${read.name} started before the screen's largest paint`).toBeGreaterThanOrEqual(

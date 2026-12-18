@@ -39,6 +39,19 @@ export function PreferencesScreen() {
     );
   }
 
+  if (app.restoringMember) {
+    // A returning member's session is coming back: no "Sign in" meanwhile.
+    return (
+      <div className="wrap prefs" aria-busy="true">
+        <h1 className="dh">Preferences</h1>
+        <p className="line" data-testid="prefs-restoring">
+          Loading your account…
+        </p>
+        <Footer />
+      </div>
+    );
+  }
+
   if (app.session.status !== "member" || app.session.kind !== "live") {
     return (
       <div className="wrap prefs">

@@ -269,6 +269,8 @@ body[data-view="drop"] .top {
 /* A returning member's chip and points row, held in place while the session comes back. */
 .ptschip-wait,
 .slim-wait > *,
+.member-wait,
+.pr-wait > *,
 .bar-none {
   visibility: hidden;
 }

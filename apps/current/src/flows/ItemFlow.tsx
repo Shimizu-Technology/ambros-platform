@@ -467,6 +467,19 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">No pickup times are set right now. Check back soon.</p>
         </>
       );
+    } else if (app.restoringMember) {
+      // A returning member's session is coming back: wait for it, never offer Join meanwhile.
+      footer = (
+        <button
+          type="button"
+          className="btn btn-primary btn-block"
+          disabled
+          aria-busy="true"
+          data-testid="item-restoring"
+        >
+          Checking your account…
+        </button>
+      );
     } else if (!app.isMember) {
       footer = (
         <>

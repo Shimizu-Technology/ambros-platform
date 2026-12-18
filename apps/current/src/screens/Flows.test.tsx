@@ -190,6 +190,8 @@ describe("Scan claims a captured code once the session and data are ready", () =
   it("waits for a stored session to finish restoring before it claims", async () => {
     let finish: (v: null) => void = () => {};
     const restore = vi.fn(() => new Promise<null>((r) => (finish = r)));
+    // A stored session: this device had a member.
+    tokenStore.writeHint(true);
     setPendingScanCode("7K2M-9QXR-4HTW-3N8D-PZ6V-1BC5-JE0A");
     renderApp("/scan", { rewardsApi: api({ restore }) });
     await waitFor(() => expect(restore).toHaveBeenCalled());
@@ -335,7 +337,6 @@ describe("Scan with live claims", () => {
     }));
     const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 40 })) });
     renderApp("/scan", { clients, rewardsApi });
-    await restoredBy(rewardsApi);
     fireEvent.click(await screen.findByRole("button", { name: "Type the code instead" }));
     const sheet = await screen.findByTestId("code-sheet");
     const field = within(sheet).getByLabelText("12-pack code") as HTMLTextAreaElement;
@@ -968,6 +969,8 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     const base = clients.promotions;
     clients.promotions = { ...base, getPromotions: vi.fn(() => promotions.promise) };
+    // A device that had a member: only then is the restore held.
+    tokenStore.writeHint(true);
     const rewardsApi = restoring();
     const history = vi.fn(async () => ({ rows: [], next: null }));
     clients.pickup.listHistory = history;
@@ -994,13 +997,14 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       })),
     });
     clients.events = { ...clients.events, listEvents: vi.fn(() => new Promise<never>(() => {})) };
+    tokenStore.writeHint(true);
     const rewardsApi = restoring();
     renderApp("/rewards", { clients, rewardsApi });
     expect(await screen.findByTestId("order-CG-SLOW234", {}, { timeout: 4000 })).toBeTruthy();
     expect(rewardsApi.restore).toHaveBeenCalledTimes(1);
   });
 
-  it("a member whose pickups are still on their way sees them loading, then the list", async () => {
+  it("a member whose pickups fail to load sees them loading, then the error, and Try again reads again", async () => {
     const list = deferred<{ redemptions: MemberRedemption[]; balance: number | null }>();
     const clients = liveClients({ listRedemptions: vi.fn(() => list.promise) });
     const rewardsApi = restoring();
@@ -1770,7 +1774,6 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     const rewardsApi = restoring();
     renderApp("/rewards", { clients, rewardsApi });
-    await restoredBy(rewardsApi);
     fireEvent.click(await screen.findByTestId("rung-raffle-canopy"));
     const detail = await screen.findByTestId("item-detail");
     fireEvent.click(within(detail).getByRole("button", { name: /Enter/ }));
@@ -1866,7 +1869,6 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     const rewardsApi = restoring();
     renderApp("/rewards", { clients, rewardsApi });
-    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.change(within(review).getByTestId("receipt-email"), {
       target: { value: "member@example.test" },
@@ -2113,7 +2115,6 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     const rewardsApi = restoring();
     renderApp("/rewards", { clients, rewardsApi });
-    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.change(within(review).getByTestId("receipt-email"), {
       target: { value: "member@example.test" },
@@ -2135,7 +2136,6 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     const rewardsApi = restoring();
     renderApp("/rewards", { clients, rewardsApi });
-    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
     expect(
@@ -2198,7 +2198,6 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     });
     const rewardsApi = restoring();
     renderApp("/rewards", { clients, rewardsApi });
-    await restoredBy(rewardsApi);
     const review = await toReview("rung-bl-trucker");
     fireEvent.click(within(review).getByRole("button", { name: "Confirm pickup" }));
     fireEvent.click(

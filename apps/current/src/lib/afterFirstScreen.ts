@@ -11,9 +11,9 @@ const LCP = "largest-contentful-paint";
  * Where the browser reports largest paints, that's the first one for an element inside `content`
  * (the screen, not the header's logo): its stamp is when the frame was presented, which can be a
  * frame or two after the main thread painted it, so an idle or next-paint wait would run too
- * early. A screen whose content is smaller than what already showed reports none, so
- * `FIRST_SCREEN_FALLBACK_MS` caps the wait. Elsewhere it waits for the next paint and an idle
- * moment.
+ * early. Elsewhere it waits for the next paint and an idle moment. Either way
+ * `FIRST_SCREEN_FALLBACK_MS` caps the wait: a screen whose content is smaller than what already
+ * showed reports no largest paint, and a hidden tab runs no frames.
  */
 export function afterFirstScreen(run: () => void, content: () => Element | null): () => void {
   let finished = false;
@@ -28,6 +28,8 @@ export function afterFirstScreen(run: () => void, content: () => Element | null)
   const observes =
     typeof PerformanceObserver !== "undefined" &&
     (PerformanceObserver.supportedEntryTypes ?? []).includes(LCP);
+  const fallback = setTimeout(finish, FIRST_SCREEN_FALLBACK_MS);
+  cleanups.push(() => clearTimeout(fallback));
   if (observes) {
     const observer = new PerformanceObserver((list) => {
       const region = content();
@@ -37,11 +39,7 @@ export function afterFirstScreen(run: () => void, content: () => Element | null)
       if (painted) finish();
     });
     observer.observe({ type: LCP, buffered: true });
-    const fallback = setTimeout(finish, FIRST_SCREEN_FALLBACK_MS);
-    cleanups.push(
-      () => observer.disconnect(),
-      () => clearTimeout(fallback),
-    );
+    cleanups.push(() => observer.disconnect());
   } else {
     afterNextPaint(finish, cleanups);
   }
@@ -51,7 +49,7 @@ export function afterFirstScreen(run: () => void, content: () => Element | null)
   };
 }
 
-/** The next frame's paint, then an idle moment (capped at `FIRST_SCREEN_FALLBACK_MS`). */
+/** The next frame's paint, then an idle moment. */
 function afterNextPaint(done: () => void, cleanups: (() => void)[]) {
   const idle = () => {
     if (typeof window.requestIdleCallback === "function") {

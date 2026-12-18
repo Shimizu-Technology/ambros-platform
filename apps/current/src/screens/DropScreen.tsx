@@ -219,6 +219,15 @@ export function DropScreen() {
                   Redeem · {lead?.points ?? 0} pts
                 </button>
               )
+            ) : app.restoringMember ? (
+              // A returning member's session is coming back: hold the button's place, no Join.
+              <span
+                className="btn btn-primary btn-block member-wait"
+                aria-hidden="true"
+                data-testid="notify-me-restoring"
+              >
+                <IconBell /> Notify me
+              </span>
             ) : app.isMember && notified ? (
               <button
                 type="button"
@@ -287,7 +296,16 @@ export function DropScreen() {
               : "The next drop is on its way."}
           </p>
           <div className="cd-btn">
-            {app.isMember ? (
+            {app.restoringMember ? (
+              // A returning member's session is coming back: the member's button, held hidden.
+              <span
+                className="btn btn-primary btn-block member-wait"
+                aria-hidden="true"
+                data-testid="hero-cta-restoring"
+              >
+                <IconScan /> Scan to stack points
+              </span>
+            ) : app.isMember ? (
               <Link className="btn btn-primary btn-block" to="/scan">
                 <IconScan /> Scan to stack points
               </Link>
@@ -323,31 +341,53 @@ export function DropScreen() {
     <div className="screen-drop">
       {top}
       <div className="wrap b-low">
-        <section className="pr" aria-label="Your points" data-testid="points-strip">
-          {app.isMember ? (
-            <>
-              <Link className="pr-l" to="/rewards">
-                <span className="k">Your points</span>
-                <span className="pr-v">
-                  <b className="num">{app.points}</b>
-                  <span>{dropGoal.say}</span>
-                </span>
-              </Link>
-              <Link className="btn btn-primary btn-sm" to="/scan">
-                <IconScan /> Scan
-              </Link>
-            </>
-          ) : (
-            <>
-              <p className="pr-p">
-                <b>1 twelve-pack = 10 pts.</b> Points get you into drops.
-              </p>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
-                Join Rewards
-              </button>
-            </>
-          )}
-        </section>
+        {app.restoringMember ? (
+          // A returning member: the member's row, held hidden (same parts, same height) until
+          // the session is back, so neither a Join button nor a layout shift shows.
+          <section
+            className="pr pr-wait"
+            aria-busy="true"
+            aria-label="Your points"
+            data-testid="points-strip-restoring"
+          >
+            <span className="pr-l">
+              <span className="k">Your points</span>
+              <span className="pr-v">
+                <b className="num">0</b>
+                <span>{dropGoal.say}</span>
+              </span>
+            </span>
+            <span className="btn btn-primary btn-sm">
+              <IconScan /> Scan
+            </span>
+          </section>
+        ) : (
+          <section className="pr" aria-label="Your points" data-testid="points-strip">
+            {app.isMember ? (
+              <>
+                <Link className="pr-l" to="/rewards">
+                  <span className="k">Your points</span>
+                  <span className="pr-v">
+                    <b className="num">{app.points}</b>
+                    <span>{dropGoal.say}</span>
+                  </span>
+                </Link>
+                <Link className="btn btn-primary btn-sm" to="/scan">
+                  <IconScan /> Scan
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="pr-p">
+                  <b>1 twelve-pack = 10 pts.</b> Points get you into drops.
+                </p>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
+                  Join Rewards
+                </button>
+              </>
+            )}
+          </section>
+        )}
 
         {promos.length ? (
           <section className="promos" aria-label="Promotions">
