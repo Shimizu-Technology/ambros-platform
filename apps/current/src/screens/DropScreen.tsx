@@ -263,7 +263,7 @@ export function DropScreen() {
   } else if (hero.kind === "promotion") {
     const p = hero.promotion;
     top = (
-      <div className="b-top" data-testid="drop-hero" data-phase="over">
+      <div className={p.photo ? "b-top" : "b-text"} data-testid="drop-hero" data-phase="over">
         <section className="hero" aria-labelledby="h-drop">
           {p.photo ? (
             <div className="hero-ph">
@@ -324,15 +324,26 @@ export function DropScreen() {
       </div>
     );
   } else if (data.promotionsStatus === "loading") {
-    // Drops and promotions are still on their way: hold the hero's place, don't say "soon".
-    top = <div className="wrap rew sk" aria-busy="true" data-testid="drop-hero-loading" />;
+    top = (
+      <div className="b-text b-loading" data-testid="drop-hero-loading" aria-busy="true">
+        <div className="hero-tx">
+          <p className="k hero-k">Loading</p>
+          <div className="sk sk-h" />
+          <div className="sk" />
+        </div>
+      </div>
+    );
   } else {
     top = (
-      <div className="wrap rew" data-testid="drop-hero" data-phase="over">
-        <p className="k">Current Guam</p>
-        <h1 className="dh">Next drop soon</h1>
-        <p className="line">Scan your 12-packs now and you’ll be ready when it lands.</p>
-        {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
+      <div className="b-text" data-testid="drop-hero" data-phase="over">
+        <div className="hero-tx">
+          <p className="k hero-k">Current Guam</p>
+          <h1 className="dh hero-h">
+            The next drop <span>is on its way.</span>
+          </h1>
+          <p className="line hero-l">Scan your 12-packs now and you’ll be ready when it lands.</p>
+          {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
+        </div>
       </div>
     );
   }
@@ -340,7 +351,9 @@ export function DropScreen() {
   return (
     <div className="screen-drop">
       {top}
-      <div className="wrap b-low">
+      {/* Keep points and events reachable on a stalled feed. The placeholder's rows
+          start below the fold, so mount the settled layout at its own height. */}
+      <div className="wrap b-low" key={data.promotionsStatus === "loading" ? "loading" : "ready"}>
         {app.restoringMember ? (
           // A returning member: the member's row, held hidden (same parts, same height) until
           // the session is back, so neither a Join button nor a layout shift shows.
@@ -381,9 +394,15 @@ export function DropScreen() {
                 <p className="pr-p">
                   <b>1 twelve-pack = 10 pts.</b> Points get you into drops.
                 </p>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
-                  Join Rewards
-                </button>
+                {hero.kind !== "promotion" ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => openJoin()}
+                  >
+                    Join Rewards
+                  </button>
+                ) : null}
               </>
             )}
           </section>

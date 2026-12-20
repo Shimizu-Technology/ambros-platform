@@ -83,6 +83,24 @@ const ogImage = () =>
   document.head.querySelector('meta[property="og:image"]')?.getAttribute("content");
 
 describe("Promotions on the Drop tab (p2.03)", () => {
+  it.each([
+    { state: "empty", promotions: [] },
+    { state: "text only", promotions: [livePromo()] },
+    {
+      state: "photo",
+      promotions: [{ ...livePromo(), photo: { path: "beach.webp", alt: "Beach" } }],
+    },
+  ])("offers one in-page Join Rewards action with a $state hero", async ({ promotions }) => {
+    renderAt(
+      "/",
+      clients(promotions, async () => ({ drops: [], pastDrops: [], promotions })),
+    );
+    const hero = await screen.findByTestId("drop-hero");
+    expect(hero.querySelector("img") !== null).toBe(Boolean(promotions[0]?.photo));
+    expect(hero.textContent).toContain(promotions[0]?.title ?? "The next drop is on its way.");
+    expect(screen.getAllByRole("button", { name: "Join Rewards" })).toHaveLength(1);
+  });
+
   it("opens a multi-brand promo with its rules, free entry, 21+ note and the share advisory", async () => {
     renderAt("/");
     const row = await screen.findByTestId("promo-row");

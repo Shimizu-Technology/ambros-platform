@@ -149,7 +149,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(guam.map(&:hour)).to include(be >= 17).and include(be < 12)
       ours.each do |event|
         hour = event.starts_at.in_time_zone("Pacific/Guam").hour
-        expect(hour).to be_between(6, 19)
+        expect(hour).to be_between(7, 19)
         expect(hour).to be < 12 if event.title.match?(/cleanup|sunrise|golf/i)
         expect(hour).to be >= 17 if event.title.match?(/night/i)
       end
@@ -169,9 +169,6 @@ RSpec.describe PreviewDemoRefresh do
     end
 
     it "says nothing about sample or demo data on any page it fills" do
-      promotion = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
-      text = [ promotion.title, promotion.summary, promotion.official_rules_markdown, promotion.sase_amoe_instructions ].join(" ")
-      expect(text).not_to match(/sample|demo|preview/i)
       catalog = RewardItem.where(slug: SampleRewardCatalog::ITEMS.map { |item| item[:slug] })
       expect(catalog.pluck(:title, :short_name, :image_alt).flatten.join(" ")).not_to match(/sample|demo/i)
       expect(PickupStore.bookable.pluck(:name, :address, :hours_text).flatten.compact.join(" ")).not_to match(/sample|demo/i)
@@ -190,15 +187,20 @@ RSpec.describe PreviewDemoRefresh do
       expect(RewardItem.publicly_visible.where(kind: "raffle", is_sample: true)).to be_empty
     end
 
-    it "notes in the log that the running promotion is sample data, and keeps it (B-08)" do
-      expect(out.string).to include("promotion: NOTE \"Holiday Umbrella Giveaway\" is sample data")
-      expect(Promotion.find_by!(slug: described_class::PROMOTION_SLUG)).to have_attributes(active: true, is_sample: true)
+    it "leaves Drop without a sample promotion by default (B-08)" do
+      expect(Promotion.where(is_sample: true, active: true)).to be_empty
+      expect(out.string).to include("promotion: turned off 0 sample promotions")
     end
 
-    it "leaves exactly one running sample promotion with rules and free entry, ending about 10 days out (B-08)" do
+    it "restores only the umbrella giveaway with SHOW_SAMPLE_PROMOTION=1 (B-08)" do
+      create_promotion!(brands: [ brand ], is_sample: true)
+      run("SHOW_SAMPLE_PROMOTION" => "1")
       running = Promotion.publicly_visible.where(is_sample: true).select { |promotion| promotion.running?(at: now) }
       expect(running.size).to eq(1)
-      promotion = running.first
+      promotion = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
+      text = [ promotion.title, promotion.summary, promotion.official_rules_markdown, promotion.sase_amoe_instructions ].join(" ")
+      expect(text).not_to match(/sample|demo|preview/i)
+      expect(running.first).to eq(promotion)
       expect(promotion.official_rules_markdown).to include("NO PURCHASE NECESSARY")
       expect(promotion.sase_amoe_instructions).to include("100 Spec Road, Tamuning, Guam 96913")
       expect(promotion.is_raffle_demo).to be(false)
@@ -253,7 +255,7 @@ RSpec.describe PreviewDemoRefresh do
 
     it "uses slugs that match the titles, with no sample word in any public URL" do
       slugs = CuratedEvent.where(is_sample: true, active: true).pluck(:slug) + Promotion.where(is_sample: true, active: true).pluck(:slug)
-      expect(slugs).to include("current-guam-trivia-night", "holiday-umbrella-giveaway")
+      expect(slugs).to include("current-guam-trivia-night")
       expect(slugs.join(" ")).not_to match(/sample|demo|bud-light|michelob/)
     end
 
@@ -301,7 +303,7 @@ RSpec.describe PreviewDemoRefresh do
 
     expect(demo_state).to eq(first)
     expect(second_output.string).to include("announcements: ended 0", "6 already current", "shop: 0 sample items made", "hid 0 sample Ambros",
-                                             "hid 0 unconfirmed", "hid 0 sample prize", "promotion: already current",
+                                             "hid 0 unconfirmed", "hid 0 sample prize", "promotion: turned off 0 sample promotions",
                                              "0 real Current Guam stores created", "moved 0 open pickups", "hid 0 sample stores",
                                              "cleared demo numbers on 0 desks", "0 island main lines changed")
     expect(second_output.string).not_to include("created sample member", "granted", "booked")
@@ -323,6 +325,50 @@ RSpec.describe PreviewDemoRefresh do
     expect(NotificationDelivery.count).to eq(notifications)
     expect(NotifyInterest.notified).to be_empty
     expect(member.sms_marketing_opt_in || member.email_marketing_opt_in).to be(false)
+  end
+
+  describe "holiday weeks in Guam (B-01)" do
+    [ "2026-12-21", "2026-12-28" ].each do |date|
+      it "keeps six events in the week starting #{date}, skipping both holidays" do
+        today = Date.iso8601(date)
+        at = ActiveSupport::TimeZone["Pacific/Guam"].parse("#{date} 05:00")
+        described_class.call(now: at, env: { "SKIP_MEMBER" => "1" }, out: out)
+        events = CuratedEvent.where(is_sample: true, active: true, site_scope: "current")
+        starts = events.order(:starts_at).map { |event| event.starts_at.in_time_zone("Pacific/Guam") }
+        expect(starts.size).to eq(6)
+        expect(starts.map(&:to_date).uniq).to eq([ 1, 2, 5, 6 ].map { |offset| today + offset })
+        expect(starts.map(&:hour)).to all(be >= 7)
+        expect(starts.uniq).to eq(starts)
+        expect(events.find_by!(slug: "current-guam-merch-giveaway").starts_at.in_time_zone("Pacific/Guam").to_date).to eq(today + 5)
+      end
+    end
+  end
+
+  describe "sample promotions (B-08)" do
+    it "turns off the umbrella and other running samples once, leaving scheduled and real promotions alone" do
+      run("SHOW_SAMPLE_PROMOTION" => "1")
+      umbrella = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
+      other = create_promotion!(brands: [ brand ], is_sample: true)
+      scheduled = create_promotion!(brands: [ brand ], is_sample: true, starts_at: now + 1.day)
+      real = create_promotion!(brands: [ brand ], is_sample: false)
+
+      expect(run).to include("promotion: turned off 2 sample promotions", umbrella.title, other.title)
+      expect([ umbrella, other ].map { |row| row.reload.active }).to eq([ false, false ])
+      expect([ scheduled, real ].map { |row| row.reload.active }).to eq([ true, true ])
+      expect { run }.not_to change { umbrella.reload.updated_at }
+      expect(run("SHOW_SAMPLE_PROMOTION" => "1")).to include("promotion: refreshed")
+      expect(umbrella.reload.active).to be(true)
+    end
+
+    it "respects a staff-owned umbrella in either mode and still turns off other running samples by default" do
+      real = create_promotion!(brands: [ brand ], slug: described_class::PROMOTION_SLUG, is_sample: false)
+      sample = create_promotion!(brands: [ brand ], is_sample: true)
+      expect do
+        run
+        run("SHOW_SAMPLE_PROMOTION" => "1")
+      end.not_to change { real.reload.attributes }
+      expect(sample.reload.active).to be(false)
+    end
   end
 
   describe "edge cases" do

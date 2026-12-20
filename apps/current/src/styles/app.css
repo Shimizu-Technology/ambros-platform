@@ -153,6 +153,8 @@ input {
   font: 700 var(--dh, 56px) / 0.9 var(--fl);
   text-transform: uppercase;
   letter-spacing: -0.005em;
+}
+.dh:not(.hero-h) {
   overflow-wrap: anywhere;
 }
 .sh {
@@ -758,7 +760,10 @@ main {
 /* Drop (home): hero + the teal block */
 .hero {
   position: relative;
-  height: clamp(440px, 60svh, 600px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: clamp(440px, 60svh, 600px);
   background: #111;
   color: #fff;
   overflow: hidden;
@@ -783,19 +788,25 @@ main {
     rgba(8, 8, 8, 0.86) 100%
   );
 }
+/* A promotion can put several lines of white copy over a bright photo. */
+.b-top[data-phase="over"] .hero::after {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.5),
+    rgba(0, 0, 0, 0.6) 65%,
+    rgba(0, 0, 0, 0.8)
+  );
+}
 .hero-tx {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
   z-index: 1;
-  padding: 0 var(--g) 22px;
+  padding: calc(var(--head) + env(safe-area-inset-top) + 24px) var(--g) 22px;
 }
 .hero-k {
   --k-c: #fff;
 }
 .hero-h {
-  --dh: 64px;
+  --dh: clamp(42px, 16vw, 76px);
   margin-top: 10px;
 }
 .hero-line {
@@ -806,6 +817,43 @@ main {
   font-size: 16px;
   margin-top: 12px;
   max-width: 22em;
+}
+/* Without a photo, the headline and status share the page gutters. */
+.b-text,
+.b-text .hero {
+  background: var(--ink);
+  color: #fff;
+}
+.b-text .hero {
+  min-height: auto;
+}
+.b-text .hero::after {
+  display: none;
+}
+.b-text .hero-tx,
+.b-text .cd {
+  padding-inline: max(var(--g), (100% - var(--max)) / 2 + var(--g));
+}
+.b-text .hero-tx {
+  padding-block: calc(var(--head) + env(safe-area-inset-top) + clamp(32px, 5vw, 72px))
+    clamp(32px, 4vw, 64px);
+}
+.b-text .hero-k,
+.b-text .hero-h span {
+  --k-c: var(--teal);
+  color: var(--teal);
+}
+.b-text .hero-h {
+  --dh: clamp(40px, 13.5vw, 112px);
+  text-wrap: balance;
+  line-height: 1;
+}
+.b-text .hero-l {
+  margin-top: 20px;
+  max-width: 36em;
+}
+.b-text .cd-btn {
+  max-width: 24rem;
 }
 .cd {
   background: var(--teal);
@@ -845,6 +893,7 @@ main {
 .cd-over {
   margin: 8px 0 16px;
   font: 700 30px/1 var(--fl);
+  text-wrap: balance;
   text-transform: uppercase;
 }
 .cd .btn-ghost {
@@ -2327,20 +2376,11 @@ input.receipt-input[aria-invalid="true"],
   border-radius: 4px;
   background: var(--sunlit);
 }
-/* The Drop's top slot holds a screen in every state (p3.02): the placeholder while promotions
-   load, and "Next drop soon" when they come back empty or fail, like the live hero it stands in
-   for. As an 18 px bar, the placeholder made the arriving hero push everything under it down a
-   hero's height (CLS about 1.0 on slow feeds); a short empty state would shift it back up. */
-.screen-drop > .rew:first-child {
+.b-loading {
   min-height: 100svh;
 }
-.screen-drop > .sk:first-child {
-  margin-top: 0;
-}
-.screen-drop > .rew:first-child:not(.sk) {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+.b-loading .sk {
+  background: rgba(255, 255, 255, 0.14);
 }
 .sk-h {
   height: 48px;
@@ -2452,9 +2492,6 @@ input.receipt-input[aria-invalid="true"],
 }
 
 @media (max-width: 380px) {
-  .hero-h {
-    --dh: 56px;
-  }
   .cd-n b,
   .cd-live {
     font-size: 44px;
@@ -2585,7 +2622,7 @@ input.receipt-input[aria-invalid="true"],
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.4) 0%, rgba(0, 0, 0, 0) 22%);
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0) 24%);
   }
   .hero-tx {
     grid-column: 2;
@@ -2595,7 +2632,7 @@ input.receipt-input[aria-invalid="true"],
     padding: 120px 56px 36px;
   }
   .hero-h {
-    --dh: 116px;
+    --dh: clamp(56px, 6.6vw, 116px);
     line-height: 0.98;
   }
   .hero-l {

@@ -12,11 +12,11 @@ require "securerandom"
 #
 #   announcements  (A1)    ends any live "Preview site" announcement
 #   ambros_events  (A3)    hides the is_sample Ambros events, site scope ambros or both (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)
-#   this_week      (B-01)  6 sample events over the next 7 days on Current Guam's This Week
+#   this_week      (B-01)  6 events this week from 7 AM Guam time, skipping Dec 24–25, Dec 31 and Jan 1
 #   leaders        (A6)    hides the leadership card the family hasn't confirmed (HIDE_UNCONFIRMED_LEADERS=0 shows it)
 #   shop                   the sample shop items (SampleRewardCatalog), made again after a clear
 #   drawings       (B-04)  hides the sample prize drawings and their shop category (SHOW_DRAWINGS=1 shows them)
-#   promotion      (B-08)  exactly one running sample promotion, the Drop tab's hero, with a non-alcohol merch prize
+#   promotion      (B-08)  turns off sample promotions on Drop (SHOW_SAMPLE_PROMOTION=1 features the umbrella giveaway)
 #   renames        (LC-01) "Raffle(s)" -> "Prize drawing(s)" in shop category and item names
 #   stores         (B-07)  the 6 pickup stores the public locator lists; the sample stores are hidden (SHOW_SAMPLE_STORES=1 shows them)
 #   desks                  no 555 demo numbers or demo labels on contact desks; those desks show the main line (RESTORE_DESK_NUMBERS=1 puts them back)
@@ -42,28 +42,28 @@ class PreviewDemoRefresh
   DEMO_AUDIT_ACTIONS = %w[preview.demo_hidden preview.demo_shown].freeze
   THIS_WEEK_DAYS = 7
 
-  # B-01. Day offsets from today in Guam (never today, so no "Tonight" card shows a morning time);
+  # B-01. In schedule order, starting tomorrow in Guam (no "Tonight" card with a morning time);
   # mornings for the outdoor ones, evenings for the rest. Venues are public places on Guam, and no
   # local business is named as a host. The golf card keeps the seed's slug and links to HafaGolf,
   # where members pick their own course. Slugs are public URLs, so they match the titles; a card
   # still under its first-run slug (or the seed's golf slug) is renamed in place, never duplicated.
   THIS_WEEK_EVENTS = [
-    { slug: "ypao-beach-cleanup-and-cookout", old_slug: "sample-ypao-beach-cleanup", title: "Ypao Beach Cleanup and Cookout", day: 1, hour: 7, minute: 30, hours: 3,
+    { slug: "ypao-beach-cleanup-and-cookout", old_slug: "sample-ypao-beach-cleanup", title: "Ypao Beach Cleanup and Cookout", hour: 7, minute: 30, hours: 3,
       venue: "Ypao Beach Park, Tumon", age_gate_21: false, giveaway: false,
       summary: "Bring gloves and a hat. Bags and water are on hand, and everyone who helps gets lunch off the grill." },
-    { slug: "current-guam-trivia-night", old_slug: "sample-bud-light-trivia-night", title: "Current Guam Trivia Night", day: 2, hour: 18, minute: 30, hours: 2,
+    { slug: "current-guam-trivia-night", old_slug: "sample-bud-light-trivia-night", title: "Current Guam Trivia Night", hour: 18, minute: 30, hours: 2,
       venue: "Paseo de Susana, Hagåtña", age_gate_21: true, giveaway: false,
       summary: "Teams of up to six. Island trivia and music rounds, with Current Guam merch for the top three teams." },
-    { slug: "current-guam-merch-giveaway", old_slug: "sample-current-guam-merch-giveaway", title: "Current Guam Merch Giveaway", day: 3, hour: 16, hours: 3,
+    { slug: "current-guam-merch-giveaway", old_slug: "sample-current-guam-merch-giveaway", title: "Current Guam Merch Giveaway", hour: 16, hours: 3,
       venue: "Skinner Plaza, Hagåtña", age_gate_21: true, giveaway: true,
       summary: "Show your Current Guam member code at the tent for a free towel or hat while they last." },
-    { slug: "tumon-bay-sunrise-5k", old_slug: "sample-michelob-ultra-sunrise-5k", title: "Tumon Bay Sunrise 5K", day: 4, hour: 6, hours: 2,
+    { slug: "tumon-bay-sunrise-5k", old_slug: "sample-michelob-ultra-sunrise-5k", title: "Tumon Bay Sunrise 5K", hour: 7, hours: 2,
       venue: "Tumon Bay, Tumon", age_gate_21: false, giveaway: false,
       summary: "An easy 5K along Tumon Bay at sunrise. Walkers welcome, and water at the finish." },
-    { slug: "current-guam-golf-day", old_slug: "sample-hafagolf-invitational", title: "Current Guam Golf Day", day: 5, hour: 7, hours: 5,
+    { slug: "current-guam-golf-day", old_slug: "sample-hafagolf-invitational", title: "Current Guam Golf Day", hour: 7, hours: 5,
       venue: nil, age_gate_21: true, giveaway: false, source_kind: "hafagolf",
       summary: "Get your foursome together for a morning round. Pick your course and tee time on HafaGolf." },
-    { slug: "holiday-night-market", old_slug: "sample-holiday-lights-night-market", title: "Holiday Night Market", day: 6, hour: 18, hours: 3,
+    { slug: "holiday-night-market", old_slug: "sample-holiday-lights-night-market", title: "Holiday Night Market", hour: 18, hours: 3,
       venue: "Chamorro Village, Hagåtña", age_gate_21: false, giveaway: false,
       summary: "Food stalls, live music and holiday lights. Bring the family and an appetite." }
   ].freeze
@@ -236,6 +236,17 @@ class PreviewDemoRefresh
     say "announcements: ended #{live.size} saying \"Preview site\"#{ended.empty? ? '' : " (#{ended.join('; ')})"}"
   end
 
+  # Use the six remaining Guam dates in This Week. With one holiday, golf and the
+  # night market share the last day. With two, the 5K and afternoon giveaway also
+  # share a day. This keeps the mornings separate even when the week ends on a holiday.
+  def this_week_dates
+    dates = (1...THIS_WEEK_DAYS).map { |offset| guam_today + offset }
+    dates.reject! { |date| %w[12-24 12-25 12-31 01-01].include?(date.strftime("%m-%d")) }
+    dates.insert(3, dates.fetch(2)) if dates.size == 4
+    dates << dates.last if dates.size == 5
+    dates
+  end
+
   # B-01. Made through the CuratedEvent model with is_sample, like an admin event, and rewritten in
   # place on each run. Real events come from HåfaPass curation: those are only counted, never
   # published here.
@@ -243,7 +254,7 @@ class PreviewDemoRefresh
     created = []
     refreshed = []
     skipped = []
-    THIS_WEEK_EVENTS.each do |spec|
+    THIS_WEEK_EVENTS.zip(this_week_dates).each do |spec, day|
       event = CuratedEvent.find_by(slug: spec[:slug]) ||
               CuratedEvent.find_by(slug: spec[:old_slug], is_sample: true) || CuratedEvent.new(slug: spec[:slug])
       # A row staff made real is theirs: never overwritten.
@@ -252,7 +263,6 @@ class PreviewDemoRefresh
         next
       end
 
-      day = guam_today + spec[:day]
       starts_at = guam_time(day, spec[:hour], spec.fetch(:minute, 0))
       source_kind = spec.fetch(:source_kind, "curated")
       event.assign_attributes(
@@ -355,6 +365,17 @@ class PreviewDemoRefresh
 
   # B-08
   def refresh_promotion
+    samples = Promotion.where(is_sample: true, active: true)
+    running = samples.where("starts_at <= :now AND ends_at > :now", now: @now)
+    unless @env["SHOW_SAMPLE_PROMOTION"] == "1"
+      # Retire the umbrella even outside its run window. Other scheduled samples stay scheduled.
+      umbrella = samples.where(slug: [ PROMOTION_SLUG, OLD_PROMOTION_SLUG ])
+      hidden = running.or(umbrella).order(:id).to_a
+      hidden.each { |row| hide!(row, "promotion") }
+      say "promotion: turned off #{hidden.size} sample promotions#{names(hidden)}"
+      return
+    end
+
     promotion = Promotion.find_by(slug: PROMOTION_SLUG) || Promotion.find_by(slug: OLD_PROMOTION_SLUG, is_sample: true) ||
                 Promotion.new(slug: PROMOTION_SLUG)
     if promotion.persisted? && !promotion.is_sample?
@@ -388,14 +409,12 @@ class PreviewDemoRefresh
     changed = promotion.changed?
     promotion.save! if changed
 
-    others = Promotion.where(is_sample: true, active: true).where.not(id: promotion.id)
-                      .where("starts_at <= :now AND ends_at > :now", now: @now).order(:id).to_a
+    others = running.where.not(id: promotion.id).order(:id).to_a
     others.each { |other| other.update!(active: false) }
     state = created ? "created" : (changed ? "refreshed" : "already current")
     say "promotion: #{state} \"#{promotion.title}\" (ends #{promotion.ends_at.in_time_zone(GUAM).strftime('%b %-d')}), " \
         "#{others.size} other running sample promotions turned off#{names(others)}"
-    say "promotion: NOTE \"#{promotion.title}\" is sample data (is_sample), not a real promotion. As the latest " \
-        "running promotion it is the Drop tab's hero. It stays until Leon decides; sample_data:clear removes it"
+    say "promotion: SHOW_SAMPLE_PROMOTION=1 enabled the sample giveaway on Drop"
   end
 
   def promotion_brand
