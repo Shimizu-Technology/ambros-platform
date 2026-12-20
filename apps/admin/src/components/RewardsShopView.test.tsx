@@ -76,6 +76,7 @@ const store: AdminPickupStore = {
   village: "Tamuning",
   address: "Synthetic address",
   hours_text: "10–6",
+  pickup_slots: [{ start: "10:00", end: "12:00" }],
   pickup_weekdays: [1, 3, 5],
   sort_order: 10,
   active: true,
@@ -500,12 +501,16 @@ describe("RewardsShopView", () => {
     fireEvent.click(await within(stores).findByRole("button", { name: "Edit Synthetic Store" }));
     // Staff never type the web address: there's no slug field.
     expect(within(stores).queryByLabelText(/slug|web address/i)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Pickup hours (optional)"), {
-      target: { value: "9–5" },
-    });
+    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "14:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save store" }));
+    expect(screen.getByText(/later end/)).toBeTruthy();
+    expect(api.updatePickupStore).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "16:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save store" }));
     await waitFor(() =>
-      expect(api.updatePickupStore).toHaveBeenCalledWith(5, { hours_text: "9–5" }),
+      expect(api.updatePickupStore).toHaveBeenCalledWith(5, {
+        pickup_slots: [{ start: "14:00", end: "16:00" }],
+      }),
     );
 
     (api.deletePickupStore as ReturnType<typeof vi.fn>).mockRejectedValueOnce(

@@ -22,7 +22,10 @@ class RewardRedemption < ApplicationRecord
   ACTION_KEY_FORMAT = /\A[A-Za-z0-9_-]{8,64}\z/
   HOLD_AFTER_WINDOW = 7.days
   GUAM_TIMEZONE = "Pacific/Guam".freeze
-  # Pickup windows in Pacific/Guam: id => [start hour, end hour, label].
+  # Stable ids for the original windows. Other ids snapshot the two Guam clock
+  # times, so future store edits affect neither receipts nor the booked deadline.
+  CLOCK_DIGITS = /(?:[01]\d|2[0-3])[0-5]\d/
+  CUSTOM_WINDOW = /\A(#{CLOCK_DIGITS})-(#{CLOCK_DIGITS})\z/
   PICKUP_WINDOWS = {
     "am" => [ 10, 12, "10 AM – 12 PM" ],
     "mid" => [ 13, 15, "1 – 3 PM" ],
@@ -52,7 +55,9 @@ class RewardRedemption < ApplicationRecord
   validates :points_spent, numericality: { only_integer: true, greater_than: 0 }, unless: :prize?
   validates :points_spent, numericality: { only_integer: true, equal_to: 0 }, if: :prize?
   validates :entries, numericality: { only_integer: true, in: 1..MAX_RAFFLE_ENTRIES }
-  validates :pickup_window, inclusion: { in: PICKUP_WINDOWS.keys }, allow_nil: true
+  validate do
+    errors.add(:pickup_window, :invalid) unless pickup_window.nil? || self.class.window_times(pickup_window)
+  end
 
   scope :pending_pickup, -> { where(status: "pending_pickup") }
   scope :due_to_expire, ->(at: Time.current) { pending_pickup.where(expires_at: ..at) }
@@ -62,14 +67,36 @@ class RewardRedemption < ApplicationRecord
     "CG-#{Array.new(6) { CODE_ALPHABET[SecureRandom.random_number(CODE_ALPHABET.size)] }.join}"
   end
 
-  # The end of a window on a Guam calendar date.
+  def self.window_id(from, to)
+    PICKUP_WINDOWS.keys.find { |id| window_times(id) == [ from, to ] } || "#{from}-#{to}".delete(":")
+  end
+
+  def self.window_times(window)
+    if (legacy = PICKUP_WINDOWS[window])
+      return legacy.first(2).map { |hour| format("%02d:00", hour) }
+    end
+
+    match = CUSTOM_WINDOW.match(window)
+    return unless match && match[1] < match[2]
+
+    match.captures.map { |time| time.insert(2, ":") }
+  end
+
   def self.window_ends_at(date, window)
-    _start, finish, _label = PICKUP_WINDOWS.fetch(window)
-    ActiveSupport::TimeZone[GUAM_TIMEZONE].local(date.year, date.month, date.day, finish)
+    hour, minute = window_times(window).last.split(":").map(&:to_i)
+    ActiveSupport::TimeZone[GUAM_TIMEZONE].local(date.year, date.month, date.day, hour, minute)
   end
 
   def self.window_label(window)
-    PICKUP_WINDOWS[window]&.last
+    times = window_times(window)
+    return unless times
+
+    from, to = times.map do |clock|
+      hour, minute = clock.split(":").map(&:to_i)
+      Time.utc(2000, 1, 1, hour, minute).strftime(minute.zero? ? "%-l %p" : "%-l:%M %p")
+    end
+    from = from.delete_suffix(to.last(3))
+    "#{from} – #{to}"
   end
 
   def pickup?

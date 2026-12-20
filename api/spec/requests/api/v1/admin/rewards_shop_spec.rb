@@ -160,6 +160,26 @@ RSpec.describe "Admin Rewards shop", type: :request do
       expect(RewardItem.exists?(item.id)).to be(true)
     end
 
+    it "saves store-specific times in order and refuses invalid or overlapping windows" do
+      early = { start: "09:15", end: "11:00" }
+      late = { start: "14:00", end: "16:30" }
+      post "/api/v1/admin/pickup_stores", params: store_payload(pickup_slots: [ late, early ]).to_json, headers: h(marketer)
+      expect(response).to have_http_status(:created)
+      saved = response.parsed_body.fetch("pickup_store")
+      expect(saved["pickup_slots"]).to eq([ early.stringify_keys, late.stringify_keys ])
+      expect(saved["pickup_windows"].pluck("label")).to eq([ "9:15 – 11 AM", "2 – 4:30 PM" ])
+
+      [ nil, [], late, [ nil ], [ late, early, early ], [ { start: "25:00", end: "26:00" } ],
+        [ { start: "11:00", end: "11:00" } ], [ late, { start: "15:30", end: "18:00" } ] ].each do |invalid|
+        patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { pickup_slots: invalid } }.to_json, headers: h(marketer)
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+      expect(PickupStore.find(saved["id"]).pickup_slots).to eq(saved["pickup_slots"])
+      patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { pickup_slots: [ late ] } }.to_json, headers: h(marketer)
+      expect(response).to have_http_status(:ok)
+      expect(PickupStore.find(saved["id"]).pickup_slots).to eq([ late.stringify_keys ])
+    end
+
     it "creates, updates and (when unused) deletes a pickup store" do
       post "/api/v1/admin/pickup_stores", params: store_payload.to_json, headers: h(marketer)
       expect(response).to have_http_status(:created), response.body

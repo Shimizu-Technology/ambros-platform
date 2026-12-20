@@ -93,6 +93,16 @@ module Api
         def store_attributes
           source = params[:pickup_store].is_a?(ActionController::Parameters) ? params[:pickup_store] : params
           attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active, pickup_weekdays: []).to_h
+          if source.key?(:pickup_slots)
+            # Never let strong params silently drop malformed entries or turn a
+            # single object into an array of one window.
+            raw_slots = source[:pickup_slots]
+            attrs[:pickup_slots] = if raw_slots.is_a?(Array)
+              raw_slots.map do |slot|
+                slot.permit(:start, :end).to_h if slot.is_a?(ActionController::Parameters) && slot.keys.sort == %w[end start]
+              end
+            end
+          end
           if source.key?(:pickup_weekdays)
             raw = source[:pickup_weekdays]
             if raw.blank?
@@ -129,6 +139,7 @@ module Api
           usage ||= self.class.usage_counts([ store.id ])
           counts = usage.fetch(store.id)
           RewardShopPayload.store(store).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
+                                               pickup_slots: store.pickup_slots,
                                                active: store.active, is_sample: store.is_sample,
                                                waiting_pickups: counts[:waiting], staff_count: counts[:staff],
                                                in_use: counts[:in_use], updated_at: store.updated_at.iso8601)

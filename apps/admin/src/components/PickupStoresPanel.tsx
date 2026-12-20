@@ -23,11 +23,13 @@ import {
  */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const EMPTY_STORE: AdminPickupStoreInput = {
+type StoreForm = AdminPickupStoreInput & Required<Pick<AdminPickupStore, "pickup_slots">>;
+
+const EMPTY_STORE: StoreForm = {
   name: "",
   village: "",
   address: "",
-  hours_text: "",
+  pickup_slots: [{ start: "", end: "" }],
   pickup_weekdays: [1, 2, 3, 4, 5, 6],
   active: true,
 };
@@ -36,13 +38,13 @@ function message(err: unknown, fallback: string) {
   return err instanceof AdminApiError ? err.message : fallback;
 }
 
-function formFor(store: AdminPickupStore | null): AdminPickupStoreInput {
+function formFor(store: AdminPickupStore | null): StoreForm {
   if (!store) return EMPTY_STORE;
   return {
     name: store.name,
     village: store.village,
     address: store.address ?? "",
-    hours_text: store.hours_text ?? "",
+    pickup_slots: store.pickup_slots ?? EMPTY_STORE.pickup_slots,
     pickup_weekdays: [...store.pickup_weekdays].sort(),
     active: store.active,
   };
@@ -55,7 +57,6 @@ function payloadOf(form: AdminPickupStoreInput): AdminPickupStoreInput {
     name: form.name.trim(),
     village: form.village.trim(),
     address: form.address?.trim() || null,
-    hours_text: form.hours_text?.trim() || null,
   };
 }
 
@@ -98,10 +99,10 @@ export function PickupStoresPanel({
 
   const manage = canManage && serverManage;
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState<AdminPickupStoreInput>(EMPTY_STORE);
+  const [form, setForm] = useState<StoreForm>(EMPTY_STORE);
   // What the editor opened with: an edit sends only the fields changed from it, so an untouched
   // field never overwrites another manager's change.
-  const [opened, setOpened] = useState<AdminPickupStoreInput>(EMPTY_STORE);
+  const [opened, setOpened] = useState<StoreForm>(EMPTY_STORE);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
@@ -142,6 +143,15 @@ export function PickupStoresPanel({
     if (saving || editingId === null) return;
     if (form.pickup_weekdays.length === 0) {
       setFormError("Pick at least one pickup day.");
+      return;
+    }
+    const times = [...form.pickup_slots].sort((a, b) => a.start.localeCompare(b.start));
+    if (times.some(({ start, end }) => !start || !end || start >= end)) {
+      setFormError("Each pickup time needs a start and a later end on the same day.");
+      return;
+    }
+    if (times.some((slot, i) => i > 0 && times[i - 1]!.end > slot.start)) {
+      setFormError("Pickup times can’t overlap.");
       return;
     }
     setSaving(true);
@@ -248,14 +258,64 @@ export function PickupStoresPanel({
                 onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
               />
             </Field>
-            <Field label="Pickup hours (optional)" help="For example: 10 AM – 6 PM">
-              <TextInput
-                maxLength={120}
-                value={form.hours_text ?? ""}
-                onChange={(e) => setForm((prev) => ({ ...prev, hours_text: e.target.value }))}
-              />
-            </Field>
           </div>
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-semibold text-neutral-800">Pickup times (Guam)</legend>
+            <p className="text-sm text-neutral-600">
+              Members can book these times on any pickup day. Existing bookings keep their original
+              time.
+            </p>
+            {form.pickup_slots.map((slot, index) => (
+              <div key={index} className="flex items-end gap-2">
+                {(["start", "end"] as const).map((key) => (
+                  <div key={key} className="min-w-0 flex-1">
+                    <Field label={key === "start" ? "Start" : "End"}>
+                      <TextInput
+                        type="time"
+                        required
+                        value={slot[key]}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            pickup_slots: prev.pickup_slots.map((time, i) =>
+                              i === index ? { ...time, [key]: value } : time,
+                            ),
+                          }));
+                        }}
+                      />
+                    </Field>
+                  </div>
+                ))}
+                {form.pickup_slots.length > 1 && (
+                  <Button
+                    aria-label={`Remove time ${index + 1}`}
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        pickup_slots: prev.pickup_slots.filter((_, i) => i !== index),
+                      }))
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                  </Button>
+                )}
+              </div>
+            ))}
+            {form.pickup_slots.length < 12 && (
+              <Button
+                icon={<Plus className="h-4 w-4" />}
+                onClick={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    pickup_slots: [...prev.pickup_slots, { start: "", end: "" }],
+                  }))
+                }
+              >
+                Add another time
+              </Button>
+            )}
+          </fieldset>
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold text-neutral-800">Pickup days</legend>
             <div className="flex flex-wrap gap-2">
@@ -372,7 +432,11 @@ export function PickupStoresPanel({
                       </p>
                       <p>
                         {store.pickup_weekdays.map((d) => WEEKDAYS[d]).join(", ")}
-                        {store.hours_text ? ` · ${store.hours_text}` : ""}
+                        {store.pickup_windows?.length
+                          ? ` · ${store.pickup_windows.map((w) => w.label).join(", ")}`
+                          : store.hours_text
+                            ? ` · ${store.hours_text}`
+                            : ""}
                         {" · "}
                         <span data-testid="pickup-store-staff">
                           {staff === 0

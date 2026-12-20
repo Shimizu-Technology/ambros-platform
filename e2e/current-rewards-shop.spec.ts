@@ -125,6 +125,74 @@ test.beforeEach(async ({ page }) => {
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
 });
 
+for (const width of [390, 1280]) {
+  test(`books only Inarajan’s own pickup time at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    // Serve the local app mark in place of remote media in this isolated fixture.
+    await page.route(/media\.current-e2e\.invalid/, (route) =>
+      route.fulfill({ path: "apps/current/public/favicon.svg", contentType: "image/svg+xml" }),
+    );
+    await page.route("**/api/v1/rewards/history*", (route) =>
+      json(route, 200, { history: [], history_next: null, points_balance: 200 }),
+    );
+    const catalog = catalogBody();
+    const store = {
+      id: "inarajan-papa-niyoc",
+      name: "Inarajan Papa Niyoc",
+      village: "Inalåhan",
+      hours_text: null,
+      pickup_weekdays: [3],
+      address: null,
+      pickup_windows: [{ id: "1400-1600", label: "2 – 4 PM" }],
+    };
+    await stubCatalog(page, () => ({ ...catalog, stores: [store, ...catalog.stores] }));
+    await signedIn(page, 200);
+    await page.route("**/api/v1/rewards/redemptions", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const booking = route.request().postDataJSON();
+      expect(booking).toMatchObject({ pickup_store_id: store.id, pickup_window: "1400-1600" });
+      return json(route, 201, {
+        redemption: redemption({
+          ...booking,
+          pickup_store: store,
+          pickup_window_label: "2 – 4 PM",
+          confirmation_code: "CG-SLOT23",
+        }),
+        points_balance: 120,
+      });
+    });
+    await page.goto("/rewards");
+    await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("200");
+    await page.getByTestId("rung-bl-trucker").click();
+    await sheetSettled(page);
+    await page.getByRole("button", { name: /Redeem · 80 pts/ }).click();
+    const stores = page.getByTestId("pickup-store");
+    await stores.getByRole("button", { name: /Inarajan Papa Niyoc/ }).click();
+    await stores.getByRole("button", { name: "Continue" }).click();
+    const days = page.getByTestId("pickup-day");
+    await days
+      .getByRole("button", { name: /Wednesday/ })
+      .first()
+      .click();
+    await days.getByRole("button", { name: "Continue" }).click();
+    const times = page.getByRole("group", { name: "Pickup time" });
+    await expect(times.getByRole("button")).toHaveCount(1);
+    await times.getByRole("button", { name: /2 – 4 PM/ }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({
+        path: `${process.env.E2E_SCREENSHOT_DIR}/current-inarajan-${width}.png`,
+        animations: "disabled",
+      });
+    }
+    await page.getByTestId("pickup-window").getByRole("button", { name: "Continue" }).click();
+    const review = page.getByTestId("pickup-review");
+    await expect(review).toContainText("2 – 4 PM");
+    await review.getByRole("button", { name: "Confirm pickup" }).click();
+    await expect(page.getByTestId("pickup-done")).toContainText("CG-SLOT23");
+  });
+}
+
 test("a member books a pickup in four steps and gets a confirmation code", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubCatalog(page);

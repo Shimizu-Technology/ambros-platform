@@ -69,6 +69,35 @@ const sideways = (page: Page) =>
 
 for (const width of [390, 1280]) {
   test.describe(`Rewards items at ${width}px`, () => {
+    test("edits Inarajan pickup times without changing the pickup day", async ({ page }) => {
+      await open(page, width);
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await page.getByRole("button", { name: "Pickup stores" }).click();
+      const edit = page.getByRole("button", { name: "Edit Inarajan Papa Niyoc" });
+      await edit.click();
+      const form = page.getByTestId("pickup-store-editor");
+      await expect(form.getByLabel("Start")).toHaveValue("14:00");
+      await expect(form.getByLabel("End")).toHaveValue("16:00");
+      await form.evaluate((el) => {
+        el.scrollIntoView({ block: "center" });
+        if (innerWidth < 600) window.scrollBy(0, el.getBoundingClientRect().top - 72);
+      });
+      expect(await sideways(page)).toBe(0);
+      expect(await undersized(page, "[data-testid='pickup-store-editor']")).toEqual([]);
+      if (process.env.E2E_SCREENSHOT_DIR) {
+        await page.screenshot({
+          path: `${process.env.E2E_SCREENSHOT_DIR}/admin-inarajan-${width}.png`,
+          animations: "disabled",
+        });
+      }
+      await form.getByLabel("End").fill("16:30");
+      await form.getByRole("button", { name: "Save store" }).click();
+      await expect(page.getByText("Saved Inarajan Papa Niyoc.")).toBeVisible();
+      await edit.click();
+      await expect(form.getByLabel("End")).toHaveValue("16:30");
+      await expect(form.getByLabel("Wed")).toBeChecked();
+    });
+
     test("the list shows photos, stock with the low-stock highlight, and finds items", async ({
       page,
     }) => {

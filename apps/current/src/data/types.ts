@@ -200,6 +200,8 @@ export interface PickupStore {
   area?: string;
   address?: string | null;
   hours?: string | null;
+  /** Omitted only by older catalogs and offline fixtures. */
+  windows?: PickupWindow[];
   /** Weekdays with pickup (0 = Sunday). */
   weekdays: number[];
 }

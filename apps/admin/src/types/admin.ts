@@ -2087,6 +2087,8 @@ export interface AdminPickupStore {
   village: string;
   address: string | null;
   hours_text: string | null;
+  pickup_slots?: { start: string; end: string }[];
+  pickup_windows?: { id: string; label: string }[];
   pickup_weekdays: number[];
   sort_order: number;
   active: boolean;
@@ -2100,7 +2102,7 @@ export interface AdminPickupStore {
 /** The server makes a new store's web address (slug) from its name; staff never type it. */
 export type AdminPickupStoreInput = Pick<
   AdminPickupStore,
-  "name" | "village" | "address" | "hours_text" | "pickup_weekdays" | "active"
+  "name" | "village" | "address" | "pickup_slots" | "pickup_weekdays" | "active"
 >;
 
 export interface AdminPickupStoresResponse {
@@ -2532,6 +2534,7 @@ export interface AdminCampaignsResponse {
   can_manage: boolean;
   can_approve: boolean;
   is_owner: boolean;
+  can_self_approve?: boolean;
   /** At most one campaign per member per this many days. */
   cap_days: number;
 }

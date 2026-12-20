@@ -701,7 +701,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
-    it "allows branch_manager ONLY their own branch job postings and returns 403 on all templates and all applications" do
+    it "limits island managers to their branch postings and applications and denies templates" do
       saipan_bm_headers = create_staff_headers(role: "branch_manager", branch: saipan, mfa: false, email_prefix: "saipan_bm")
 
       # Own branch job postings allowed
@@ -732,17 +732,19 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
            as: :json
       expect(response).to have_http_status(:forbidden)
 
-      # ALL job applications (including own branch Saipan!) -> 403
       get "/api/v1/admin/job_applications", headers: saipan_bm_headers
-      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["job_applications"].pluck("id")).to eq([ saipan_application.id ])
 
       get "/api/v1/admin/job_applications/#{saipan_application.id}", headers: saipan_bm_headers
-      expect(response).to have_http_status(:forbidden)
-
+      expect(response).to have_http_status(:ok)
       patch "/api/v1/admin/job_applications/#{saipan_application.id}",
-            params: { status: "reviewing" },
-            headers: saipan_bm_headers,
-            as: :json
+            params: { status: "reviewing" }, headers: saipan_bm_headers, as: :json
+      expect(saipan_application.reload.status).to eq("reviewing")
+
+      get "/api/v1/admin/job_applications/#{guam_application.id}", headers: saipan_bm_headers
+      expect(response).to have_http_status(:forbidden)
+      patch "/api/v1/admin/job_applications/#{guam_application.id}",
+            params: { status: "reviewing" }, headers: saipan_bm_headers, as: :json
       expect(response).to have_http_status(:forbidden)
     end
 

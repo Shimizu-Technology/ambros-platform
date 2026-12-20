@@ -587,8 +587,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       preview = response.parsed_body["preview"]
       expect(preview["read_only"]).to be(true)
       expect(preview["scope"]).to eq("kind" => "branch", "branch_id" => saipan.id, "pickup_store_id" => nil)
-      expect(preview["permitted_sections"]).to include("branches", "inquiries", "careers")
-      expect(preview["permitted_sections"]).not_to include("staff", "roles", "brands", "applications")
+      expect(preview["permitted_sections"]).to include("branches", "inquiries", "careers", "applications")
+      expect(preview["permitted_sections"]).not_to include("staff", "roles", "brands")
+      expect(preview.dig("permissions", "careers.applications", "manage", "branch_ids")).to eq([ saipan.id ])
       expect(preview.dig("permissions", "inquiries", "manage")).to eq("all" => false, "branch_ids" => [ saipan.id ], "pickup_store_ids" => [])
       expect(preview["dropped_by_scope"]).to eq([])
       expect(counts.call).to eq(before)

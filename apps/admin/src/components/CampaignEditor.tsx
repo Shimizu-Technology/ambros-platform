@@ -26,7 +26,10 @@ import {
 } from "../ui";
 import { SegmentPicker } from "./SegmentPicker";
 
-type Perms = Pick<AdminCampaignsResponse, "can_manage" | "can_approve" | "is_owner" | "cap_days">;
+type Perms = Pick<
+  AdminCampaignsResponse,
+  "can_manage" | "can_approve" | "can_self_approve" | "cap_days"
+>;
 
 interface Draft {
   subject: string;
@@ -170,7 +173,7 @@ export function CampaignEditor({
   const canApprove =
     perms.can_approve &&
     status === "awaiting_approval" &&
-    (!campaign?.you_wrote_it || perms.is_owner);
+    (!campaign?.you_wrote_it || perms.can_self_approve);
   const scheduleIso = guamLocalToIso(scheduleAt);
 
   return (

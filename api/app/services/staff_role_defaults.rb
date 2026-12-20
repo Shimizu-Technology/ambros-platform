@@ -4,6 +4,12 @@
 class StaffRoleDefaults
   OWNER_SLUG = "owner".freeze
 
+  # Applied to existing, unmodified roles only by staff_roles:backfill_review_access.
+  REVIEW_ACCESS = {
+    "current-guam-marketing" => { "current.campaigns" => "view", "current.campaign_approvals" => "manage" },
+    "island-manager" => { "careers.applications" => "manage" }
+  }.freeze
+
   # The CreateConfigurableStaffRoles migration's frozen copy plus ADDED_SINCE_SEED (a spec keeps
   # them equal).
   ROLES = [
@@ -27,7 +33,7 @@ class StaffRoleDefaults
       permissions: {
         "current.events" => "manage", "current.promotions" => "manage", "current.rewards_catalog" => "manage",
         "current.qr_batches" => "manage", "current.redemptions" => "manage", "media.assets" => "manage",
-        "media.rights" => "manage"
+        "media.rights" => "manage", **REVIEW_ACCESS.fetch("current-guam-marketing")
       }
     },
     {
@@ -40,7 +46,7 @@ class StaffRoleDefaults
       description: "One island's branch profile and hours, announcements, contact desks, job postings and inquiries. Assign it per branch.",
       permissions: {
         "ambros.branches" => "manage", "ambros.announcements" => "manage", "ambros.contact_desks" => "manage",
-        "careers.jobs" => "manage", "inquiries" => "manage"
+        "careers.jobs" => "manage", "inquiries" => "manage", **REVIEW_ACCESS.fetch("island-manager")
       }
     },
     {
@@ -68,11 +74,12 @@ class StaffRoleDefaults
   ].map(&:freeze).freeze
 
   # Permissions granted to a built-in after CreateConfigurableStaffRoles seeded it, with the
-  # migration that adds them to databases where that role is still unedited.
+  # migration or explicit task that adds them where permissions are still unedited.
   #   media.rights: GrantMediaRightsToMarketing. The marketing role is the marketing lead's
   #   role; the Owner holds everything already. No other built-in role may clear photos.
   ADDED_SINCE_SEED = {
-    "current-guam-marketing" => { "media.rights" => "manage" }
+    "current-guam-marketing" => { "media.rights" => "manage", **REVIEW_ACCESS.fetch("current-guam-marketing") },
+    "island-manager" => REVIEW_ACCESS.fetch("island-manager")
   }.freeze
 
   # Permissions taken off a built-in since it was seeded, with the migration that removes them.
@@ -109,6 +116,34 @@ class StaffRoleDefaults
         end
       rescue ActiveRecord::RecordNotUnique
         next
+      end
+    end
+
+    # Save the returned ids for rollback. Seeding alone never edits a role.
+    def backfill_review_access!
+      StaffRole.transaction do
+        REVIEW_ACCESS.flat_map do |slug, additions|
+          role = StaffRole.lock.find_by(slug: slug, built_in: true)
+          next [] unless role && role.permission_levels == definition(slug)[:permissions].except(*additions.keys)
+
+          additions.map do |key, level|
+            role.staff_role_permissions.create!(permission_key: key, level: level).id
+          end
+        end
+      end
+    end
+
+    def undo_review_access!(ids)
+      StaffRole.transaction do
+        REVIEW_ACCESS.each do |slug, additions|
+          role = StaffRole.lock.find_by(slug: slug, built_in: true)
+          next unless role
+
+          additions.each do |key, level|
+            role.staff_role_permissions.where(id: ids, permission_key: key, level: level)
+                .where("created_at = updated_at").delete_all
+          end
+        end
       end
     end
 
