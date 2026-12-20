@@ -28,7 +28,7 @@ export function tabFor(pathname: string): string | null {
   if (pathname.startsWith("/events")) return "/events";
   if (rewardsMode() !== "native") return null;
   if (pathname.startsWith("/scan") || pathname.startsWith("/s/")) return "/scan";
-  if (pathname.startsWith("/rewards")) return "/rewards";
+  if (/^\/(rewards|member|join|items)(\/|$)/.test(pathname)) return "/rewards";
   return null;
 }
 

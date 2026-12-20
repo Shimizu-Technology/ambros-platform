@@ -2,7 +2,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { stubCatalog } from "./fixtures/current-catalog";
 import { API_ORIGIN, relativeFeed, stubEventsFeed } from "./fixtures/current-events";
+import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
 const external = "https://rewards.example.invalid/start?from=events";
 const media = "https://media.current-e2e.invalid";
@@ -18,6 +20,26 @@ test("unknown documents return 404 with working SPA navigation", async ({ page }
   await expect(page.getByTestId("events-chips")).toBeVisible();
   expect((await page.goto("/events/synthetic-201"))?.status()).toBe(200);
   await expect(page.getByTestId("event-sheet")).toContainText("Synthetic Friday night out");
+  await expect(page).toHaveURL(/\/events$/);
+  await expect(page.getByTestId("screen")).not.toHaveClass(/screen-in/);
+});
+
+test("native member and item deep links open under the Rewards tab", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(/current-e2e\.invalid/, (route) => route.abort());
+  await stubCatalog(page);
+  for (const [path, view] of [
+    ["/join", "join-form"],
+    ["/member", "rewards-pitch"],
+    ["/member/preferences", "prefs-signed-out"],
+    ["/items/bl-trucker", "item-detail"],
+    ["/rewards/items/fokai-towel", "item-detail"],
+  ] as const) {
+    expect((await page.goto(path))?.status()).toBe(200);
+    await expect(page.getByTestId(view)).toBeVisible();
+    await expect(page.getByTestId("tab-rewards")).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("body")).toHaveAttribute("data-view", "rewards");
+  }
 });
 
 for (const mode of ["off", "external"]) {
@@ -74,6 +96,16 @@ for (const mode of ["off", "external"]) {
       );
     });
 
+    if (mode === "off") {
+      test("a live promotion keeps free entry without Rewards copy", async ({ page }) => {
+        await stubPromotionsFeed(page, [promotionRow(701)]);
+        await page.goto("/promos/synthetic-promo-701");
+        const sheet = page.getByTestId("promo-sheet");
+        await expect(sheet).toContainText("No purchase necessary.");
+        await expect(sheet).not.toContainText("Rewards are for");
+      });
+    }
+
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 1280, height: 800 },
@@ -98,6 +130,11 @@ for (const mode of ["off", "external"]) {
           await expect(nav.getByRole("link")).toHaveCount(2);
           await expect(page.getByText(/join|scan|rewards|sign in|member|points/i)).toHaveCount(0);
         } else {
+          const strip = page.locator(".b-low .pr").filter({ hasText: "Join Rewards" });
+          await expect(strip).toBeVisible();
+          expect(
+            await strip.evaluate((el) => parseFloat(getComputedStyle(el).paddingTop)),
+          ).toBeGreaterThan(0);
           for (const label of ["Join", "Sign in", "Join Rewards", "Scan", "Rewards"]) {
             await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute(
               "href",
@@ -110,8 +147,17 @@ for (const mode of ["off", "external"]) {
         await expect(chips).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         if (viewport.width >= 1024) {
-          expect(await chips.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-          await expect(chips).toHaveCSS("mask-image", "none");
+          for (const width of [1024, 1440, viewport.width]) {
+            await page.setViewportSize({ ...viewport, width });
+            await expect(chips).toHaveCSS("flex-direction", "column");
+            await expect(chips).toHaveCSS("flex-wrap", "nowrap");
+            await expect(chips).toHaveCSS("mask-image", "none");
+            expect(
+              await chips.evaluate((el) =>
+                [el, ...el.children].every((item) => item.scrollWidth <= item.clientWidth),
+              ),
+            ).toBe(true);
+          }
         }
         await chips.getByRole("button", { name: "HafaGolf" }).click();
         await expect(page.getByTestId("event-row-202")).toBeVisible();
@@ -127,6 +173,7 @@ for (const mode of ["off", "external"]) {
       for (const path of [
         "/join",
         "/scan",
+        "/scan?code=++",
         "/scan?code=A%2BB&other=ignore",
         "/scan#code=A%2BB",
         "/s/A%2BB",
@@ -145,7 +192,7 @@ for (const mode of ["off", "external"]) {
         if (mode === "external") await expect(page).toHaveURL(url);
         else {
           await expect(
-            page.getByText("Rewards is on the current Current Guam site."),
+            page.getByText("Current Guam Rewards is still on the main Current Guam site."),
           ).toBeVisible();
           await expect(page.getByRole("link", { name: "Go to Rewards" })).toHaveAttribute(
             "href",

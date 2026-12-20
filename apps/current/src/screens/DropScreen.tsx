@@ -371,9 +371,11 @@ export function DropScreen() {
           </section>
         ) : mode !== "native" ? (
           mode === "external" && hero.kind === "none" ? (
-            <a className="btn btn-primary btn-sm" href={rewardsUrl()}>
-              Join Rewards
-            </a>
+            <div className="pr">
+              <a className="btn btn-primary btn-sm" href={rewardsUrl()}>
+                Join Rewards
+              </a>
+            </div>
           ) : null
         ) : (
           <section className="pr" aria-label="Your points" data-testid="points-strip">

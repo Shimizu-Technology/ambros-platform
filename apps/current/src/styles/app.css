@@ -2658,9 +2658,15 @@ input.receipt-input[aria-invalid="true"],
   .evp .chips {
     margin-inline: 0;
     padding-inline: 0;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
     overflow: visible;
+    -webkit-mask-image: none;
     mask-image: none;
+  }
+  .evp .chip {
+    box-shadow: none;
   }
   .evp .foot {
     grid-column: 1/-1;

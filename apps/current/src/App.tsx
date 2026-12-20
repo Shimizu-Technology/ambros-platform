@@ -47,6 +47,9 @@ function ViewMarker() {
  */
 function screenKey(pathname: string): string {
   if (pathname.startsWith("/promos/")) return "/";
+  if (pathname.startsWith("/events/")) return "/events";
+  if (pathname.startsWith("/items/") || pathname.startsWith("/rewards/items/"))
+    return "/rewards/items";
   if (pathname.startsWith("/rewards/shop")) return "/rewards/shop";
   return pathname;
 }

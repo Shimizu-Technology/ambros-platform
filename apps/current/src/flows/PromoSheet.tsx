@@ -72,7 +72,10 @@ export function PromoSheet({ promo }: { promo: Promotion }) {
         </ul>
         <p className="note21">
           <span className="mk">21+</span>
-          <span>{ELIGIBILITY} No purchase necessary.</span>
+          <span>
+            {rewardsMode() !== "off" ? ELIGIBILITY + " " : null}
+            No purchase necessary.
+          </span>
         </p>
         {promo.raffleNotice ? (
           <p className="fine" data-testid="promo-raffle-notice">

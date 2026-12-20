@@ -16,13 +16,14 @@ type ScanLocation = Pick<Location, "pathname" | "hash"> & { search?: string };
 
 export function scanCodeFromUrl(loc: ScanLocation): string | null {
   const scan = loc.pathname === "/scan" || loc.pathname === "/scan/";
-  if (scan && !loc.hash.startsWith("#code=")) return new URLSearchParams(loc.search).get("code");
+  if (scan && !loc.hash.startsWith("#code="))
+    return new URLSearchParams(loc.search).get("code")?.trim() ?? null;
   const raw = scan ? loc.hash.slice("#code=".length) : loc.pathname.match(SHORT_LINK_PATH)?.[1];
   if (raw === undefined) return null;
   try {
-    return decodeURIComponent(raw);
+    return decodeURIComponent(raw).trim();
   } catch {
-    return raw;
+    return raw.trim();
   }
 }
 
@@ -33,7 +34,7 @@ export function captureScanCodeFromUrl(
   const code = scanCodeFromUrl(loc);
   if (code === null) return null;
   history.replaceState(null, "", "/scan");
-  pendingCode = code.trim() || null;
+  pendingCode = code || null;
   return pendingCode;
 }
 

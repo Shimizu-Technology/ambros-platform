@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { ItemFlow } from "../flows/ItemFlow";
 import { redirectToRewards, rewardsMode, rewardsUrl } from "../lib/rewardsMode";
-import { peekPendingScanCode, scanCodeFromUrl } from "../lib/scanCode";
+import { peekPendingScanCode, scanCodeFromUrl, takePendingScanCode } from "../lib/scanCode";
 import { useAppState } from "../state/AppState";
 import { RewardsScreen } from "./RewardsScreen";
 
@@ -14,11 +14,11 @@ export function RewardsLanding() {
   const { data, restoring, isMember } = useAppState();
   const join = useOpenJoin();
   const { open } = useSheet();
-  const opened = useRef(false);
+  const opened = useRef<string | undefined | null>(null);
   useEffect(() => {
-    if (opened.current || restoring || (id && data.status !== "ready")) return;
-    opened.current = true;
-    if (id) open(<ItemFlow itemId={id} />, "Reward");
+    if (opened.current === id || restoring || (id && data.status !== "ready")) return;
+    opened.current = id;
+    if (id) open(<ItemFlow key={id} itemId={id} />, "Reward");
     else if (!isMember) join();
   }, [id, data.status, restoring, isMember, join, open]);
   return <RewardsScreen />;
@@ -27,10 +27,12 @@ export function RewardsLanding() {
 export function RewardsHandoff() {
   const location = useLocation();
   // main.tsx has already stripped printed codes from a cold load. Also handle SPA navigation.
-  const code =
-    scanCodeFromUrl(location) ?? (location.pathname === "/scan" ? peekPendingScanCode() : null);
+  // Keep a cold-load code on this page only, so returning to Scan cannot forward it again.
+  const [printedCode] = useState(peekPendingScanCode);
+  const code = scanCodeFromUrl(location) ?? (location.pathname === "/scan" ? printedCode : null);
   const href = rewardsUrl(code);
   useEffect(() => {
+    takePendingScanCode();
     if (rewardsMode() === "external") redirectToRewards(href);
   }, [href]);
 
@@ -38,7 +40,7 @@ export function RewardsHandoff() {
     <div className="wrap legal">
       <p className="k">Current Guam</p>
       <h1 className="dh">Rewards</h1>
-      <p className="line">Rewards is on the current Current Guam site.</p>
+      <p className="line">Current Guam Rewards is still on the main Current Guam site.</p>
       <p>
         <a className="btn btn-primary" href={href} rel="noreferrer">
           Go to Rewards

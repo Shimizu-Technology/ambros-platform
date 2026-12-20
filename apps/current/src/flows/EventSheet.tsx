@@ -2,6 +2,7 @@ import { IconClock, IconOut, IconPin, IconTicket } from "../components/Icons";
 import { Photo } from "../components/Media";
 import type { CurrentEvent } from "../data/types";
 import { eventWhere } from "../lib/events";
+import { rewardsMode } from "../lib/rewardsMode";
 import { dayLong, guamDay, weekdayShort } from "../lib/time";
 
 /** One marker per row. 21+ always wins, so an alcohol event never hides its age marker. */
@@ -71,7 +72,10 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
         ) : event.isDrop ? (
           <p className="note21">
             <span className="mk mk-drop">Drop</span>
-            <span>Reserved items are handed over with a photo ID. Rewards members are 21+.</span>
+            <span>
+              Reserved items are handed over with a photo ID.
+              {rewardsMode() !== "off" ? " Rewards members are 21+." : null}
+            </span>
           </p>
         ) : (
           <p className="note21">
