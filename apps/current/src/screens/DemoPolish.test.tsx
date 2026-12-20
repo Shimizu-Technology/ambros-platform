@@ -65,16 +65,14 @@ describe("Drop fine print (B-03)", () => {
 });
 
 describe("Scan tab without a pretend camera (B-06)", () => {
-  it("shows the card art and the phone-camera instruction, with typing the code as a button", async () => {
+  it("shows the card art and the in-app camera instruction, with typing the code as a button", async () => {
     render(
       <MemoryRouter initialEntries={["/scan"]}>
         <App clients={createFixtureClients()} rewardsApi={rewardsApi} />
       </MemoryRouter>,
     );
     const how = await screen.findByTestId("scan-how");
-    expect(how.textContent).toContain(
-      "Open your phone’s camera and point it at the QR on the card.",
-    );
+    expect(how.textContent).toContain("Tap “Scan with camera” and point it at the QR on the card.");
     const art = how.querySelector("svg.scan-card");
     expect(art).toBeTruthy();
     // The art is the QR only: no printed sample code or "example" label (no labelled-fake content).

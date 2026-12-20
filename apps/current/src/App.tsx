@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
+import { PUBLIC_PATHS, REWARDS_PATHS } from "./lib/routes";
+import { rewardsMode } from "./lib/rewardsMode";
+import { RewardsHandoff, RewardsLanding } from "./screens/RewardsLanding";
 import { ScrollManager } from "./components/ScrollManager";
 import { SheetProvider } from "./components/Sheet";
 import { Header, TabBar, tabFor } from "./components/Shell";
@@ -70,6 +73,30 @@ function ScreenFade({ children }: { children: ReactNode }) {
   );
 }
 
+const publicScreens: Record<(typeof PUBLIC_PATHS)[number], ReactNode> = {
+  "/": <DropScreen />,
+  "/promos/:slug": <PromoLanding />,
+  "/events": <EventsScreen />,
+  "/events/:slug": <EventsScreen />,
+  "/terms": <TermsPage />,
+  "/privacy": <PrivacyPage />,
+  "/rules": <RulesPage />,
+};
+
+const memberScreens: Record<(typeof REWARDS_PATHS)[number], ReactNode> = {
+  "/join": <RewardsLanding />,
+  "/scan": <ScanScreen />,
+  "/s/:code": <ShortLinkRedirect />,
+  "/rewards": <RewardsScreen />,
+  "/rewards/preferences": <PreferencesScreen />,
+  "/rewards/shop": <ShopScreen />,
+  "/rewards/shop/:category": <ShopScreen />,
+  "/rewards/items/:id": <RewardsLanding />,
+  "/items/:id": <RewardsLanding />,
+  "/member": <RewardsScreen />,
+  "/member/preferences": <PreferencesScreen />,
+};
+
 function Shell() {
   return (
     <>
@@ -80,21 +107,19 @@ function Shell() {
       </a>
       <Header />
       <main id="main">
-        <MemberNotice />
+        {rewardsMode() === "native" ? <MemberNotice /> : null}
         <ScreenFade>
           <Routes>
-            <Route path="/" element={<DropScreen />} />
-            <Route path="/promos/:slug" element={<PromoLanding />} />
-            <Route path="/events" element={<EventsScreen />} />
-            <Route path="/scan" element={<ScanScreen />} />
-            <Route path="/s/:code" element={<ShortLinkRedirect />} />
-            <Route path="/rewards" element={<RewardsScreen />} />
-            <Route path="/rewards/preferences" element={<PreferencesScreen />} />
-            <Route path="/rewards/shop" element={<ShopScreen />} />
-            <Route path="/rewards/shop/:category" element={<ShopScreen />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
-            <Route path="/rules" element={<RulesPage />} />
+            {PUBLIC_PATHS.map((path) => (
+              <Route key={path} path={path} element={publicScreens[path]} />
+            ))}
+            {REWARDS_PATHS.map((path) => (
+              <Route
+                key={path}
+                path={path}
+                element={rewardsMode() === "native" ? memberScreens[path] : <RewardsHandoff />}
+              />
+            ))}
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </ScreenFade>
@@ -124,7 +149,9 @@ export function App({
       clients={clients}
       rewardsApi={rewardsApi}
       initialSession={
-        initialSession ?? (demo.member ? { status: "member", kind: "demo" } : undefined)
+        rewardsMode() !== "native"
+          ? { status: "visitor" }
+          : (initialSession ?? (demo.member ? { status: "member", kind: "demo" } : undefined))
       }
       initialDropOverride={initialDropOverride ?? demo.drop}
     >

@@ -1,7 +1,7 @@
 /**
  * The printed QR's short link (`GET /s/{CODE}` on the API, PR #54) redirects to
  * `/scan#code={CODE}`. `captureScanCodeFromUrl` runs in main.tsx before React or anything else:
- * it reads the code from `#code=` (or from an in-app `/s/:code` path), keeps it in memory only,
+ * it reads the code from `?code=`, `#code=` (or from an in-app `/s/:code` path), keeps it in memory only,
  * and strips it from the address bar with `history.replaceState` so it never reaches history,
  * a referrer, analytics or a screenshot of the URL.
  *
@@ -12,24 +12,27 @@ let pendingCode: string | null = null;
 
 const SHORT_LINK_PATH = /^\/s\/([^/?#]+)\/?$/;
 
+type ScanLocation = Pick<Location, "pathname" | "hash"> & { search?: string };
+
+export function scanCodeFromUrl(loc: ScanLocation): string | null {
+  const scan = loc.pathname === "/scan" || loc.pathname === "/scan/";
+  if (scan && !loc.hash.startsWith("#code=")) return new URLSearchParams(loc.search).get("code");
+  const raw = scan ? loc.hash.slice("#code=".length) : loc.pathname.match(SHORT_LINK_PATH)?.[1];
+  if (raw === undefined) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function captureScanCodeFromUrl(
-  loc: Pick<Location, "pathname" | "hash"> = window.location,
+  loc: ScanLocation = window.location,
   history: Pick<History, "replaceState"> = window.history,
 ): string | null {
-  let code: string | null = null;
-  if ((loc.pathname === "/scan" || loc.pathname === "/scan/") && loc.hash.startsWith("#code=")) {
-    code = loc.hash.slice("#code=".length);
-  } else {
-    const match = loc.pathname.match(SHORT_LINK_PATH);
-    if (match?.[1]) code = match[1];
-  }
+  const code = scanCodeFromUrl(loc);
   if (code === null) return null;
   history.replaceState(null, "", "/scan");
-  try {
-    code = decodeURIComponent(code);
-  } catch {
-    // A malformed escape stays as typed; the claim reports it as not found.
-  }
   pendingCode = code.trim() || null;
   return pendingCode;
 }

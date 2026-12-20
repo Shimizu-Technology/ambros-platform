@@ -51,7 +51,7 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
 
 type CameraState = "off" | "starting" | "on" | CameraFailure;
 
-/** Calm words for a camera that can't run; the phone-camera and typed-code ways stay below. */
+/** Calm words for a camera that can't run; typing the printed code is always available. */
 const CAMERA_FAILURE_COPY: Record<CameraFailure, string> = {
   denied: "Camera access is off for this site, so we can’t scan here.",
   no_camera: "We couldn’t find a camera on this device.",
@@ -538,11 +538,9 @@ export function ScanScreen() {
           <p className="line">
             Every Bud Family or Michelob Ultra 12-pack has a code card inside, with a QR and a
             printed code.
-            {app.isMember || app.restoringMember ? "" : " Your first scan signs you up."}
+            {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>
         </div>
-        {/* The in-app camera runs only after "Scan with camera"; the phone's own camera and the
-            typed code stay as the other ways in. */}
         <figure className="scan-how" data-testid="scan-how">
           {/* Always in the page so the stream has somewhere to land; hidden until it runs. */}
           <div className="scan-cam" hidden={!cameraLive} data-testid="scan-cam">
@@ -560,7 +558,9 @@ export function ScanScreen() {
               ? camera === "on"
                 ? "Point your camera at the QR on the code card."
                 : "Starting the camera…"
-              : "Open your phone’s camera and point it at the QR on the card. Your points land here."}
+              : cameraFailure
+                ? "Tap “Type the code instead” to enter the printed code."
+                : "Tap “Scan with camera” and point it at the QR on the card."}
           </figcaption>
           {cameraLive ? (
             <p className="scan-cam-hint" role="status" data-testid="scan-not-ours">

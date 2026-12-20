@@ -11,6 +11,7 @@ import {
   sharePromotion,
   type ShareOutcome,
 } from "../lib/promoShare";
+import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { applyNoindex } from "../lib/noindex";
 import { dropWhenLong, weekdayMonthDay } from "../lib/time";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
@@ -161,7 +162,8 @@ export function PromoNotRunningSheet({
   const [notifyError, setNotifyError] = useState("");
   const when = weekdayMonthDay(Date.parse(at));
   const numericId = /^promo-(\d+)$/.exec(promoId ?? "")?.[1];
-  const notifyKey = state === "scheduled" && numericId ? `promotion:${numericId}` : null;
+  const notifyKey =
+    rewardsMode() !== "off" && state === "scheduled" && numericId ? `promotion:${numericId}` : null;
   const waiting = notifyKey !== null && app.isMember && app.notified.has(notifyKey);
   const notify = () => {
     // A returning member's session is still coming back (the button is disabled meanwhile).
@@ -207,7 +209,11 @@ export function PromoNotRunningSheet({
         </p>
       </div>
       <div className="pfoot">
-        {notifyKey ? (
+        {notifyKey && rewardsMode() === "external" ? (
+          <a className="btn btn-primary btn-block" href={rewardsUrl()}>
+            Go to Rewards
+          </a>
+        ) : notifyKey ? (
           <>
             <button
               type="button"
