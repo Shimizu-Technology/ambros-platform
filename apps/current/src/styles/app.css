@@ -1545,7 +1545,8 @@ main {
 .tabbar .in {
   height: var(--tabbar);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   max-width: 560px;
   margin: 0 auto;
 }
@@ -2654,6 +2655,19 @@ input.receipt-input[aria-invalid="true"],
     position: sticky;
     top: calc(var(--head) + 40px);
   }
+  .evp .chips {
+    margin-inline: 0;
+    padding-inline: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .evp .chip {
+    box-shadow: none;
+  }
   .evp .foot {
     grid-column: 1/-1;
   }
@@ -3123,46 +3137,6 @@ button.promo:active > .promo-m {
   --burst-2: #fff;
 }
 
-/* "You won": a teal mark springs in with a burst, then the title, then the store list. */
-.win-rv {
-  text-align: center;
-  padding-top: 26px;
-}
-.win-rv .lbl {
-  padding: 14px 0 2px;
-  font: 700 40px/0.95 var(--fl);
-  text-transform: uppercase;
-  animation: cg-rise-lg 420ms var(--ease-out) 180ms backwards;
-}
-.win-rv .p-title {
-  animation: cg-rise 420ms var(--ease-out) 300ms backwards;
-}
-.win-rv .fine {
-  animation: cg-fade 360ms var(--ease-out) 380ms backwards;
-}
-.win-rv-mark {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--teal);
-  color: var(--ink);
-  animation: cg-mark 520ms var(--spring) backwards;
-}
-.win-rv-mark svg {
-  width: 32px;
-  height: 32px;
-}
-.win-rv-mark .burst {
-  --burst-1: var(--teal);
-  --burst-2: var(--ink);
-}
-.win-rv-after > :not(.prize-head) {
-  animation: cg-rise 360ms var(--ease-out) 300ms backwards;
-}
-
 @keyframes cg-fade {
   from {
     opacity: 0;
@@ -3196,12 +3170,6 @@ button.promo:active > .promo-m {
   from {
     opacity: 0;
     transform: scale(1.3);
-  }
-}
-@keyframes cg-mark {
-  from {
-    opacity: 0;
-    transform: scale(0.6);
   }
 }
 @keyframes cg-pop {

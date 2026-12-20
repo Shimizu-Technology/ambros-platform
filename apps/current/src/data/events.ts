@@ -96,6 +96,7 @@ export function eventFromApi(
   const price = priceLabel(row.price_from_cents);
   return {
     id: String(row.id),
+    slug: row.slug,
     title: row.title,
     startsAt: new Date(startsAt).toISOString(),
     ...(endsAt !== null && !Number.isNaN(endsAt) && endsAt > startsAt

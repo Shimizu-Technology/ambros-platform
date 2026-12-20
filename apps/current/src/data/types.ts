@@ -39,6 +39,7 @@ export type EventSource = "hafapass" | "hafagolf" | "curated";
 
 export interface CurrentEvent {
   id: string;
+  slug?: string;
   title: string;
   startsAt: string;
   /** When it ends, if known. A finished event drops off the list. */
