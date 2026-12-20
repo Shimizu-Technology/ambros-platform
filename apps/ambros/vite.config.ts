@@ -11,6 +11,7 @@ import {
 import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 import { fetchApiSitemapPaths, renderSitemapXml } from "./src/lib/sitemap";
+import { ambrosCspSources } from "./csp";
 import { netlifyPreviewPlugin } from "./vite/netlifyPreview";
 import { prerenderPlugin } from "./vite/prerenderPlugin";
 
@@ -146,18 +147,14 @@ export default defineConfig(({ mode }) => {
         env,
       }),
       // Spec v8 §4.0: no age gate on Ambros, so no gated route shells and no gate scripts.
-      // The CSP still blocks inline script: script-src lists only exact build hashes.
-      createCspPlugin({
-        extraSources: {
-          "script-src": ["https://challenges.cloudflare.com"],
-          "frame-src": ["'self'", "https://challenges.cloudflare.com"],
-          "connect-src": [
-            "https://challenges.cloudflare.com",
-            // Error tracking (D-24): only when the build has VITE_SENTRY_DSN.
-            ...[sentryIngestOrigin(env.VITE_SENTRY_DSN)].filter((o): o is string => Boolean(o)),
-          ],
-        },
-      }),
+      // The CSP still blocks inline script: script-src lists only exact build hashes. img-src and
+      // connect-src name exact origins, never a wildcard (D-29; csp.ts).
+      createCspPlugin(
+        ambrosCspSources(env, {
+          platformMode,
+          sentryOrigin: sentryIngestOrigin(env.VITE_SENTRY_DSN),
+        }),
+      ),
     ],
     build: {
       rollupOptions: {

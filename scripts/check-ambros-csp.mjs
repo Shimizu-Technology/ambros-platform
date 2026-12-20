@@ -2,11 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// The site's own source list (Node strips its types), so the check and the build can't drift.
+import { ambrosCspSources } from "../apps/ambros/csp.ts";
+import { parseCsp } from "./check-current-csp.mjs";
 import {
   collectHtmlFiles,
   collectInlineScriptHashes,
   extractCspDirectiveTokens,
   extractCspScriptSrcTokens,
+  sentryIngestOrigin,
   verifySentryConnectSrc,
 } from "./vite-csp-plugin.mjs";
 
@@ -18,6 +22,8 @@ import {
  *    ('unsafe-inline', 'unsafe-eval', '*', 'data:'), and whose hash list is EXACTLY the
  *    set of inline <script> hashes in the built HTML: no missing hash, no stale hash.
  *    connect-src names Sentry's ingest origin exactly when the build has VITE_SENTRY_DSN (D-24).
+ *    No directive allows a wildcard (`*`, `https:`, `http:`), and img-src and connect-src are
+ *    exactly the origins apps/ambros/csp.ts names for the build's env (D-29).
  * 2. No built HTML or JS carries age-gate markup or state (#age-gate, #app[inert],
  *    data-age, the ambros_age cookie, "Reset age gate", "Verify age"), and no gated
  *    route shells (dist/brands/<division>/index.html) are emitted.
@@ -30,6 +36,7 @@ const repoRoot = path.resolve(__dirname, "..");
 const distDir = path.join(repoRoot, "apps/ambros/dist");
 
 const FORBIDDEN_SCRIPT_SRC_TOKENS = ["'unsafe-inline'", "'unsafe-eval'", "*", "data:", "blob:"];
+const WILDCARDS = ["*", "https:", "http:"];
 const FORBIDDEN_HTML_PATTERNS = [
   [/\bid=["']age-gate["']/i, "#age-gate overlay"],
   [/<div\b[^>]*\bid=["']app["'][^>]*\binert\b/i, "#app[inert]"],
@@ -66,6 +73,23 @@ export function verifyAmbrosBuild(dir) {
   if (!tokens.includes("'self'")) errors.push("CSP script-src is missing 'self'");
   for (const forbidden of FORBIDDEN_SCRIPT_SRC_TOKENS) {
     if (tokens.includes(forbidden)) errors.push(`CSP script-src must not allow ${forbidden}`);
+  }
+
+  const csp = parseCsp(headers) ?? {};
+  for (const [directive, values] of Object.entries(csp)) {
+    for (const token of values) {
+      if (WILDCARDS.includes(token)) errors.push(`CSP ${directive} must not allow ${token}`);
+    }
+  }
+  const expected = ambrosCspSources(process.env, {
+    // Only the source lists are compared here; the build already enforced production's rules.
+    platformMode: "preview",
+    sentryOrigin: sentryIngestOrigin(process.env.VITE_SENTRY_DSN),
+  }).baseSources;
+  for (const directive of ["img-src", "connect-src"]) {
+    const want = [...expected[directive]].sort().join(" ");
+    const got = [...(csp[directive] ?? [])].sort().join(" ");
+    if (want !== got) errors.push(`CSP ${directive} is "${got}", expected exactly "${want}"`);
   }
 
   errors.push(
@@ -168,6 +192,28 @@ function main() {
             fs
               .readFileSync(file, "utf8")
               .replace("connect-src 'self'", "connect-src 'self' https://o9.ingest.sentry.invalid"),
+          );
+        },
+      ],
+      [
+        "a wildcard https: in img-src",
+        (dir) => {
+          const file = path.join(dir, "_headers");
+          fs.writeFileSync(
+            file,
+            fs.readFileSync(file, "utf8").replace("img-src 'self'", "img-src 'self' https:"),
+          );
+        },
+      ],
+      [
+        "an origin in connect-src the site doesn't use",
+        (dir) => {
+          const file = path.join(dir, "_headers");
+          fs.writeFileSync(
+            file,
+            fs
+              .readFileSync(file, "utf8")
+              .replace("connect-src 'self'", "connect-src 'self' https://elsewhere.invalid"),
           );
         },
       ],

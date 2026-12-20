@@ -199,7 +199,7 @@ export const PRODUCTION_STAFF_ADMIN_URL = "https://admin.ambrosguam.com";
 
 /**
  * Staff sign-in link for the footer. The admin is its own app (one admin for Ambros and
- * Current Guam, with its own Clerk sign-in and MFA), so this is always an external https URL:
+ * Current Guam, with its own Clerk sign-in), so this is always an external https URL:
  * `VITE_ADMIN_URL` when set, otherwise the preview or production admin host.
  */
 export function resolveStaffAdminUrl(

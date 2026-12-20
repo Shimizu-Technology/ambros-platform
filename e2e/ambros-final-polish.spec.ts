@@ -861,3 +861,191 @@ test.describe("what a visitor does before the app is ready", () => {
     }
   });
 });
+
+// D-29: the Ambros CSP names exact origins (apps/ambros/csp.ts), never a wildcard `https:`.
+// The local preview server sends the CSP the build wrote to dist/_headers
+// (apps/ambros/vite/netlifyPreview.ts), so each page in this block loads under the header Netlify
+// serves. Hermetic: API and media are stubbed, with photos on the build's media origin and fetches
+// to its API origin, and a page fails on any securitypolicyviolation event or CSP console error.
+
+const CSP_MEDIA = "https://media.ambros-e2e.invalid";
+
+function cspPhoto(id: number, key: string, alt: string) {
+  return {
+    id,
+    object_key: key,
+    url: `${CSP_MEDIA}/${key}`,
+    alt_text: alt,
+    license_status: "licensed",
+    usage_scope: "open_corporate",
+  };
+}
+
+const CSP_TILES = Array.from({ length: 8 }, (_, i) => ({
+  ...cspPhoto(200 + i, `mosaic/tile-${i}.svg`, `Synthetic archive photo ${i + 1}.`),
+  focal_point: "50% 50%",
+}));
+
+const CSP_SITE_SETTINGS = {
+  hero_mosaic: {
+    target: cspPhoto(199, "site/hq.svg", "Synthetic headquarters."),
+    tiles: CSP_TILES,
+  },
+  team_media: cspPhoto(198, "site/team.svg", "Synthetic team outside the headquarters."),
+  team_media_caption: "Synthetic team",
+  brands_door_media: cspPhoto(197, "site/door.svg", "Synthetic warehouse aisle."),
+};
+
+const CSP_BRAND = {
+  id: 1,
+  slug: "synthetic-island-tea",
+  name: "Synthetic Island Tea",
+  supplier_name: "Synthetic Refreshment Co.",
+  category_slug: "non-alcoholic",
+  category_name: "Non-Alcoholic Beverages",
+  summary: "Synthetic refreshment.",
+  is_tobacco_corporate_only: false,
+  logo_media: cspPhoto(11, "brands/tea-logo.svg", "Synthetic Island Tea logo"),
+  hero_media: cspPhoto(12, "brands/tea-hero.svg", "Synthetic Island Tea bottles"),
+  is_new_arrival: false,
+  territory_slugs: ["guam-hq"],
+  service_market_ids: [],
+  featured: true,
+  sort_order: 10,
+};
+
+const CSP_JOB = {
+  id: 7,
+  slug: "synthetic-warehouse-associate",
+  title: "Synthetic Warehouse Associate",
+  department: "Warehouse",
+  employment_type: "full_time",
+  location_label: "Harmon Industrial Park, Guam",
+  summary: "Synthetic job fixture.",
+  responsibilities: "Synthetic responsibilities.",
+  qualifications: "Synthetic qualifications.",
+  compensation_note: null,
+  published_at: "2026-12-01T00:00:00Z",
+  closes_at: null,
+  application_pdf_url: `/api/v1/public/jobs/synthetic-warehouse-associate/application.pdf`,
+  has_external_pdf: false,
+  branch: { id: 1, slug: "guam-hq", name: "Synthetic Guam", territory_code: "GU" },
+  effective_fields: [],
+};
+
+const CSP_INITIATIVE = {
+  id: 3,
+  slug: "synthetic-cleanup",
+  title: "Synthetic beach cleanup",
+  summary: "Synthetic community work.",
+  media: cspPhoto(31, "community/cleanup.svg", "Volunteers on a synthetic beach."),
+};
+
+async function installCspRoutes(page: Page) {
+  await page.route(`${CSP_MEDIA}/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="100%" height="100%" fill="#EBE3D6"/></svg>',
+    }),
+  );
+  await page.route("**/api/v1/public/**", (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const json = (payload: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(payload),
+      });
+    if (p.endsWith("/site_settings")) return json({ site_settings: CSP_SITE_SETTINGS });
+    if (p.endsWith("/brand_categories"))
+      return json({
+        brand_categories: [
+          {
+            id: 4,
+            slug: "non-alcoholic",
+            name: "Non-Alcoholic Beverages",
+            regulated_category: false,
+            sort_order: 10,
+            brand_count: 1,
+          },
+        ],
+      });
+    if (p.endsWith(`/brands/${CSP_BRAND.slug}`)) return json({ brand: CSP_BRAND });
+    if (p.endsWith("/brands")) return json({ brands: [CSP_BRAND], guam_date: "2026-12-21" });
+    if (p.endsWith(`/jobs/${CSP_JOB.slug}`))
+      return json({
+        job: CSP_JOB,
+        applicant_privacy_notice: "Synthetic notice.",
+        platform_mode: "preview",
+      });
+    if (p.endsWith("/jobs"))
+      return json({ jobs: [CSP_JOB], departments: ["Warehouse"], platform_mode: "preview" });
+    if (p.endsWith("/community_initiatives"))
+      return json({ community_initiatives: [CSP_INITIATIVE] });
+    if (p.endsWith("/contact_desks")) return json({ contact_desks: [] });
+    if (p.endsWith("/branches")) return json({ branches: [] });
+    if (p.endsWith("/announcements")) return json({ announcements: [] });
+    if (p.endsWith("/history_milestones")) return json({ history_milestones: [] });
+    if (p.endsWith("/leadership_profiles")) return json({ leadership_profiles: [] });
+    return json({ events: [] });
+  });
+}
+
+const CSP_PAGES = [
+  "/",
+  "/brands",
+  `/brands/${CSP_BRAND.slug}`,
+  "/careers",
+  `/careers/${CSP_JOB.slug}/apply`,
+  "/community",
+  "/events",
+  "/contact",
+  "/privacy",
+];
+
+test.describe("Ambros CSP: exact origins, no violations (D-29)", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic CSP checks run against the local build only.");
+
+  test("the served CSP has no wildcard source", async ({ request }) => {
+    const response = await request.get("/");
+    const csp = response.headers()["content-security-policy"] ?? "";
+    expect(csp).toContain("img-src 'self' data: https://media.ambros-e2e.invalid");
+    expect(csp).toContain("connect-src 'self' https://api.ambros-e2e.invalid");
+    for (const directive of csp.split(";")) {
+      const tokens = directive.trim().split(/\s+/).slice(1);
+      expect(tokens, directive).not.toContain("https:");
+      expect(tokens, directive).not.toContain("*");
+    }
+  });
+
+  for (const path of CSP_PAGES) {
+    test(`${path} loads with no CSP violation`, async ({ page }) => {
+      const violations: string[] = [];
+      page.on("console", (message) => {
+        if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
+      });
+      await page.exposeFunction("__cspViolation", (detail: string) => violations.push(detail));
+      await page.addInitScript(() => {
+        document.addEventListener("securitypolicyviolation", (event) => {
+          (window as unknown as { __cspViolation: (d: string) => void }).__cspViolation(
+            `${event.violatedDirective} blocked ${event.blockedURI}`,
+          );
+        });
+      });
+      await installCspRoutes(page);
+      const response = await page.goto(path, { waitUntil: "load" });
+      expect(response?.headers()["content-security-policy"]).toBeTruthy();
+      await expect(page.locator("main, #main, [role=main]").first()).toBeVisible();
+      // Scroll through so lazy photos load under the policy too.
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.body.scrollHeight; y += 600) {
+          window.scrollTo(0, y);
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+      });
+      await page.waitForLoadState("networkidle");
+      expect(violations).toEqual([]);
+    });
+  }
+});
