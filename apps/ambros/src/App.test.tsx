@@ -336,8 +336,8 @@ describe("apps/ambros flagship shell & routes", () => {
       <ThenNowSplit
         thenLabel="Tamuning · 1960s"
         nowLabel="Harmon · Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={{ url: "https://media.example.test/then.jpg", alt_text: "Synthetic then" }}
+        nowMedia={{ url: "https://media.example.test/now.jpg", alt_text: "Synthetic now" }}
         reducedMotionOverride={false}
       />,
     );
@@ -364,8 +364,8 @@ describe("apps/ambros flagship shell & routes", () => {
       <ThenNowSplit
         thenLabel="Tamuning · 1960s"
         nowLabel="Harmon · Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={{ url: "https://media.example.test/then.jpg", alt_text: "Synthetic then" }}
+        nowMedia={{ url: "https://media.example.test/now.jpg", alt_text: "Synthetic now" }}
         reducedMotionOverride={true}
       />,
     );
@@ -751,6 +751,32 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // Events for adults 21 and over stay off the family-heritage homepage; /events lists them.
     expect(screen.queryByTestId("home-event-card-synthetic-gated-tasting")).toBeNull();
+  });
+
+  it.each([
+    { feed: "empty", events: [] },
+    { feed: "adults-only", events: FIXTURE_EVENTS.filter((event) => event.age_gate_21) },
+  ])("hides both signature controls for an $feed feed", ({ events }) => {
+    const { unmount } = renderAtRoute("/community", { initialEvents: events });
+    expect(screen.queryByRole("link", { name: "Explore signature events" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Request sponsorship info" })).toBeTruthy();
+    unmount();
+
+    renderAtRoute("/events?filter=signature", { initialEvents: events });
+    expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
+  });
+
+  it("links Community to the signature filter when an all-ages event is published", async () => {
+    renderAtRoute("/community", { initialEvents: FIXTURE_EVENTS });
+    const link = screen.getByRole("link", { name: "Explore signature events" });
+    expect(link.getAttribute("href")).toBe("/events?filter=signature");
+    fireEvent.click(link);
+    const chip = await screen.findByRole("button", { name: "Signature events" });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("event-card-synthetic-open-derby")).toBeTruthy();
+    expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
   });
 
   it("renders /events with aria-pressed filter buttons, open 21+ event cards (no gate, no badge), independent error retry, and empty state", async () => {
@@ -1494,7 +1520,10 @@ describe("apps/ambros flagship shell & routes", () => {
       apiBaseUrl: "https://api.example.test",
     });
 
-    expect(screen.getByTestId("careers-preview-notice").textContent).toBe(lockedPreviewNotice);
+    expect(screen.getByTestId("careers-preview-notice").textContent).toBe(
+      "Preview applications go to a sandbox inbox. Ambros HR won’t receive them.",
+    );
+    expect(screen.queryByText(lockedPreviewNotice)).toBeNull();
     expect(screen.getByTestId("turnstile-container")).toBeTruthy();
     // Fields are visually grouped by section
     expect(screen.getByTestId("career-section-eligibility")).toBeTruthy();
@@ -1546,6 +1575,8 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("application-confirmation-notice").textContent).toBe(
       lockedPreviewNotice,
     );
+    expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
+    expect(screen.getAllByText(/sandbox inbox/i)).toHaveLength(1);
     // Draft is cleared on successful 201 submission
     expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
     remounted.unmount();
@@ -1863,8 +1894,8 @@ describe("apps/ambros flagship shell & routes", () => {
       <ThenNowSplit
         thenLabel="1960s"
         nowLabel="Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={{ url: "https://media.example.test/then.jpg", alt_text: "Synthetic then" }}
+        nowMedia={{ url: "https://media.example.test/now.jpg", alt_text: "Synthetic now" }}
         reducedMotionOverride={false}
       />,
     );

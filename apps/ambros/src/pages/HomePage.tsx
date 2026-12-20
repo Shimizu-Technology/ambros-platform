@@ -142,37 +142,39 @@ export function HomePage({
         />
       </FounderStorySection>
 
-      {/* 3. Full-width then/now split */}
-      <section className="section band" id="then-now" aria-labelledby="tn-title">
-        <div className="wrap">
-          <Reveal className="sec-head">
-            <p className="kicker">Then and now</p>
-            <h2 className="h2" id="tn-title" data-testid="then-now-heading">
-              {siteSettings.then_now_heading}
-            </h2>
-            <p className="lede">{siteSettings.then_now_lede}</p>
-          </Reveal>
-        </div>
-        <div className="tn-wrap">
-          <ThenNowSplit
-            thenLabel={siteSettings.hero_then_label}
-            nowLabel={siteSettings.hero_now_label}
-            thenMedia={siteSettings.hero_then_media}
-            nowMedia={siteSettings.hero_now_media}
-            reducedMotionOverride={reducedMotionOverride}
-          />
-          <div className="wrap tn-caps" data-testid="then-now-captions">
-            <p>
-              <b>{siteSettings.then_caption_title}</b>
-              {siteSettings.then_caption_text}
-            </p>
-            <p>
-              <b>{siteSettings.now_caption_title}</b>
-              {siteSettings.now_caption_text}
-            </p>
+      {/* The comparison and its drag instructions need both photos. */}
+      {siteSettings.hero_then_media?.url && siteSettings.hero_now_media?.url && (
+        <section className="section band" id="then-now" aria-labelledby="tn-title">
+          <div className="wrap">
+            <Reveal className="sec-head">
+              <p className="kicker">Then and now</p>
+              <h2 className="h2" id="tn-title" data-testid="then-now-heading">
+                {siteSettings.then_now_heading}
+              </h2>
+              <p className="lede">{siteSettings.then_now_lede}</p>
+            </Reveal>
           </div>
-        </div>
-      </section>
+          <div className="tn-wrap">
+            <ThenNowSplit
+              thenLabel={siteSettings.hero_then_label}
+              nowLabel={siteSettings.hero_now_label}
+              thenMedia={siteSettings.hero_then_media}
+              nowMedia={siteSettings.hero_now_media}
+              reducedMotionOverride={reducedMotionOverride}
+            />
+            <div className="wrap tn-caps" data-testid="then-now-captions">
+              <p>
+                <b>{siteSettings.then_caption_title}</b>
+                {siteSettings.then_caption_text}
+              </p>
+              <p>
+                <b>{siteSettings.now_caption_title}</b>
+                {siteSettings.now_caption_text}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 4. Heritage road */}
       <section className="section" id="road" aria-labelledby="heritage-road-heading">

@@ -38,9 +38,6 @@ const DEFAULT_TURNSTILE_SITE_KEY = (
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) ?? ""
 ).trim();
 
-const PREVIEW_MODE_LOCKED_NOTICE =
-  "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
-
 interface JobApplicationDraft {
   fullName: string;
   email: string;
@@ -903,12 +900,12 @@ export function JobApplyPage({
       </section>
 
       <div className="ambros-wrap max-w-4xl py-10 sm:py-12 space-y-8">
-        {platformMode === "preview" && (
+        {platformMode === "preview" && !receipt && (
           <div
             data-testid="careers-preview-notice"
             className="border-l-4 border-red pl-4 text-[14.5px] text-ink"
           >
-            {PREVIEW_MODE_LOCKED_NOTICE}
+            Preview applications go to a sandbox inbox. Ambros HR won’t receive them.
           </div>
         )}
 

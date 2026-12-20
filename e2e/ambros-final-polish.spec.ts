@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { comparisonPhotos, stubComparisonPhotos } from "./fixtures/ambros-comparison";
 
 // p1.16: final Phase 1 polish from the live re-audit (issue #44). Hermetic: the public API is
 // stubbed with synthetic data, so these run against the local preview build only. Desk
@@ -109,10 +110,12 @@ interface RouteOptions {
   /** Holds every /brands list response after the first (the list a visitor returns to). */
   holdBrandsAfterFirst?: Promise<void>;
   announcements?: unknown[];
+  missingThenPhoto?: boolean;
 }
 
 async function installRoutes(page: Page, options: RouteOptions = {}) {
   let brandListCalls = 0;
+  await stubComparisonPhotos(page);
   await page.route("**/api/v1/public/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -166,6 +169,8 @@ async function installRoutes(page: Page, options: RouteOptions = {}) {
     if (path.endsWith("/site_settings"))
       return json({
         site_settings: {
+          ...comparisonPhotos,
+          ...(options.missingThenPhoto ? { hero_then_media: null } : {}),
           hero_mosaic: { target: null, tiles: [] },
           // The HQ phone comes from the Guam island record (slice W2).
           headquarters: {
@@ -616,9 +621,21 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page).toHaveURL(/branch=guam-hq/);
   });
 
-  test("the then/now slider carries on with a drag still held at startup", async ({ page }) => {
+  test("no then photo leaves the entire comparison off the homepage", async ({ page }) => {
+    const { start } = await openEarly(page, "/", { missingThenPhoto: true });
+    await expect(page.locator("#then-now")).toHaveCount(0);
+    await start();
+    // The HQ number arrives in the same settings response as the missing photo.
+    await expect(page.getByTestId("home-phone-link")).toBeVisible();
+    await expect(page.getByRole("slider")).toHaveCount(0);
+    await expect(page.locator("#then-now")).toHaveCount(0);
+  });
+
+  test("the slider accepts drags once both photos arrive", async ({ page }) => {
     const { errors, start } = await openEarly(page, "/");
     const slider = page.getByRole("slider");
+    await expect(slider).toHaveCount(0);
+    await start();
     const photo = page.getByTestId("then-now");
     await photo.scrollIntoViewIfNeeded();
     const box = (await photo.boundingBox())!;
@@ -626,7 +643,6 @@ test.describe("what a visitor does before the app is ready", () => {
     await page.mouse.move(box.x + box.width * 0.3, y);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.8, y, { steps: 4 });
-    await start();
     await expect(slider).toHaveAttribute("aria-valuenow", "80");
     await page.mouse.move(box.x + box.width * 0.2, y, { steps: 4 });
     await page.mouse.up();
@@ -637,14 +653,15 @@ test.describe("what a visitor does before the app is ready", () => {
     expect(errors).toEqual([]);
   });
 
-  test("early arrow keys move the then/now slider one step each", async ({ page }) => {
+  test("arrow keys move the slider after the photos arrive", async ({ page }) => {
     const { start } = await openEarly(page, "/");
     const slider = page.getByRole("slider");
+    await expect(slider).toHaveCount(0);
+    await start();
     await slider.focus();
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Shift+ArrowLeft");
-    await start();
     await expect(slider).toHaveAttribute("aria-valuenow", "75");
   });
 

@@ -4,13 +4,13 @@ import { ArrowRight, Calendar, HeartHandshake, MapPin } from "lucide-react";
 import {
   DEFAULT_COMMUNITY_INITIATIVES,
   fetchPublicCommunityInitiatives,
-  fetchPublicEvents,
   formatEventSchedule,
   type PublicCommunityInitiative,
   type PublicEventItem,
 } from "../lib/communityEvents";
 import { ArchivalMediaFrame } from "../components/ArchivalMediaFrame";
 import { ChipRow } from "../components/ChipRow";
+import { usePublicEvents, isSignatureEvent } from "../lib/usePublicEvents";
 import { usePageTitle } from "../lib/pageTitle";
 
 export type EventsFilter = "all" | "community" | "signature" | "21-plus";
@@ -43,21 +43,28 @@ export function EventsPage({
   initialEvents,
 }: EventsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeFilter = parseFilterParam(searchParams.get("filter"));
+  const requestedFilter = parseFilterParam(searchParams.get("filter"));
   usePageTitle("Events");
+  const { events, eventsLoading, eventsError, retryEvents } = usePublicEvents({
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialEvents,
+  });
+  const hasSignatureEvents = events.some(isSignatureEvent);
+  // Old bookmarks should still show the other listings if the last signature event ended.
+  const activeFilter =
+    requestedFilter === "signature" && !eventsLoading && !eventsError && !hasSignatureEvents
+      ? "all"
+      : requestedFilter;
 
   const [initiatives, setInitiatives] = useState<PublicCommunityInitiative[]>(
     initialInitiatives ?? (skipRemoteFetch ? DEFAULT_COMMUNITY_INITIATIVES : []),
   );
-  const [events, setEvents] = useState<PublicEventItem[]>(initialEvents ?? []);
   const [initiativesLoading, setInitiativesLoading] = useState(
     !skipRemoteFetch && !initialInitiatives,
   );
-  const [eventsLoading, setEventsLoading] = useState(!skipRemoteFetch && !initialEvents);
   const [initiativesError, setInitiativesError] = useState<string | null>(null);
-  const [eventsError, setEventsError] = useState<string | null>(null);
   const [initiativesAttempt, setInitiativesAttempt] = useState(0);
-  const [eventsAttempt, setEventsAttempt] = useState(0);
 
   useEffect(() => {
     if (skipRemoteFetch || initialInitiatives) return;
@@ -86,33 +93,6 @@ export function EventsPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialInitiatives, initiativesAttempt]);
 
-  useEffect(() => {
-    if (skipRemoteFetch || initialEvents) return;
-    const controller = new AbortController();
-    let active = true;
-
-    setEventsLoading(true);
-    setEventsError(null);
-
-    const load = async () => {
-      const evRes = await fetchPublicEvents(apiBaseUrl, controller.signal);
-      if (!active) return;
-
-      if (evRes.error) {
-        setEventsError(evRes.error);
-      } else {
-        setEvents(evRes.items);
-      }
-      setEventsLoading(false);
-    };
-
-    void load();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [apiBaseUrl, skipRemoteFetch, initialEvents, eventsAttempt]);
-
   const handleSelectFilter = (next: EventsFilter) => {
     if (next === "all") {
       setSearchParams({}, { replace: true });
@@ -133,7 +113,7 @@ export function EventsPage({
 
   const visibleEvents = useMemo(() => {
     if (!showEventsSection) return [];
-    if (activeFilter === "signature") return events.filter((ev) => !ev.age_gate_21);
+    if (activeFilter === "signature") return events.filter(isSignatureEvent);
     if (activeFilter === "21-plus") return events.filter((ev) => ev.age_gate_21);
     return events;
   }, [activeFilter, showEventsSection, events]);
@@ -177,6 +157,7 @@ export function EventsPage({
         <div className="ambros-wrap py-4">
           <ChipRow label="Filter community and events" activeKey={activeFilter}>
             {FILTER_CHIPS.map((chip) => {
+              if (chip.id === "signature" && !hasSignatureEvents) return null;
               const selected = activeFilter === chip.id;
               return (
                 <button
@@ -257,7 +238,7 @@ export function EventsPage({
                     <p className="m-0 font-semibold">{eventsError}</p>
                     <button
                       type="button"
-                      onClick={() => setEventsAttempt((prev) => prev + 1)}
+                      onClick={retryEvents}
                       className="ambros-btn ambros-btn--line"
                     >
                       Retry

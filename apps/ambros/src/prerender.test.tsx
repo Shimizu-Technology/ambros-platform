@@ -18,7 +18,9 @@ const PHOTO = {
 const PAYLOAD = {
   site_settings: {
     hero_headline: "Generations <b>$& serving</b> Micronesia.</script>",
-    then_now_heading: "Synthetic heading from the API.",
+    hero_subheadline: "Synthetic support line from the API.",
+    hero_then_media: { ...PHOTO, url: `${MEDIA}/then.jpg` },
+    hero_now_media: { ...PHOTO, url: `${MEDIA}/now.jpg` },
     hero_mosaic: { target: PHOTO, tiles: [] },
     applicant_privacy_notice: "Synthetic applicant notice from the build.",
     founder_media: { ...PHOTO, url: `${MEDIA}/founder.jpg` },
@@ -246,23 +248,6 @@ describe("prerendered pages", () => {
     set!.call(box, text);
     box.dispatchEvent(new win.Event("input", { bubbles: true }));
   };
-  const point = (
-    win: JSDOM["window"],
-    area: Element,
-    type: "pointerdown" | "pointermove" | "pointerup",
-    clientX: number,
-  ) =>
-    area.dispatchEvent(
-      new win.PointerEvent(type, { pointerId: 7, pointerType: "touch", clientX, bubbles: true }),
-    );
-  const dragArea = (root: HTMLElement) => {
-    const area = root.querySelector<HTMLElement>("[data-testid=then-now]")!;
-    area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 50 }) as DOMRect;
-    return area;
-  };
-  const sliderAt = (root: HTMLElement) =>
-    root.querySelector("[role=slider]")!.getAttribute("aria-valuenow");
-
   it("ends on the last filter tapped, even one tapped before", async () => {
     const page = await renderPage("/brands", null, OPTIONS);
     const { window } = await hydrate("/brands", page, {
@@ -311,68 +296,6 @@ describe("prerendered pages", () => {
     expect(new URLSearchParams(window.location.search).get("q")).toBe("water");
   });
 
-  it("keeps slider keys in order when some land while React is taking over", async () => {
-    const page = await renderPage("/", null, OPTIONS);
-    const press = (root: HTMLElement, key: string) =>
-      root
-        .querySelector("[role=slider]")!
-        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    const { container } = await hydrate("/", page, {
-      before: (root) => press(root, "ArrowRight"),
-      whileHydrating: (root) => press(root, "Home"),
-    });
-    expect(sliderAt(container)).toBe("0");
-  });
-
-  it("leaves a released drag where it ended, not following the pointer", async () => {
-    const page = await renderPage("/", null, OPTIONS);
-    const { container, window } = await hydrate("/", page, {
-      before: (root, win) => {
-        const area = dragArea(root);
-        point(win, area, "pointerdown", 30);
-        point(win, area, "pointermove", 80);
-        point(win, area, "pointerup", 80);
-      },
-    });
-    expect(sliderAt(container)).toBe("80");
-    point(window, dragArea(container), "pointermove", 10);
-    await settle();
-    expect(sliderAt(container)).toBe("80");
-  });
-
-  it("ends where the drag was let go, after a key pressed during it", async () => {
-    const page = await renderPage("/", null, OPTIONS);
-    const { container } = await hydrate("/", page, {
-      before: (root, win) => {
-        const area = dragArea(root);
-        point(win, area, "pointerdown", 30);
-        root
-          .querySelector("[role=slider]")!
-          .dispatchEvent(new win.KeyboardEvent("keydown", { key: "End", bubbles: true }));
-        point(win, area, "pointerup", 30);
-      },
-    });
-    expect(sliderAt(container)).toBe("30");
-  });
-
-  it("lets go of a drag released in the middle of the replay", async () => {
-    const page = await renderPage("/", null, OPTIONS);
-    const { container, window } = await hydrate("/", page, {
-      before: (root, win) => {
-        const menu = root.querySelector<HTMLElement>(".menu-btn")!;
-        const area = dragArea(root);
-        menu.click();
-        point(win, area, "pointerdown", 70);
-        afterReplayOf(menu, () => point(win, area, "pointerup", 70));
-      },
-    });
-    await settle();
-    expect(sliderAt(container)).toBe("70");
-    point(window, dragArea(container), "pointermove", 10);
-    await settle();
-    expect(sliderAt(container)).toBe("70");
-  });
-
   it("shows a page's baked wording on that page only", async () => {
     const page = await renderPage("/careers", PAYLOAD, OPTIONS);
     const { container } = await hydrate("/careers", page, {
@@ -388,18 +311,15 @@ describe("prerendered pages", () => {
     expect(container.textContent).toContain("encrypted at rest");
   });
 
-  it("keeps each early key press on the then/now slider", async () => {
-    const page = await renderPage("/", null, OPTIONS);
-    const { container } = await hydrate("/", page, {
-      before: (root, win) => {
-        for (const key of ["End", "ArrowLeft", "ArrowLeft"]) {
-          root
-            .querySelector("[role=slider]")!
-            .dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true }));
-        }
-      },
+  it("waits for the live photo pair before offering the slider", async () => {
+    const page = await renderPage("/", PAYLOAD, OPTIONS);
+    expect(page.html).not.toContain('id="then-now"');
+    const { container, recovered } = await hydrate("/", page, {
+      api: async () => ({ ok: true, json: async () => PAYLOAD }),
     });
-    expect(container.querySelector("[role=slider]")!.getAttribute("aria-valuenow")).toBe("90");
+    expect(recovered).toEqual([]);
+    expect(container.querySelector("[role=slider]")).not.toBeNull();
+    expect(container.querySelector(".tn-then")?.getAttribute("src")).toBe(`${MEDIA}/then.jpg`);
   });
 
   it("keeps the build's wording and photo when the API is down", async () => {
@@ -407,7 +327,7 @@ describe("prerendered pages", () => {
     const { container } = await hydrate("/", page, {
       api: () => Promise.reject(new Error("down")),
     });
-    expect(container.textContent).toContain("Synthetic heading from the API.");
+    expect(container.textContent).toContain("Synthetic support line from the API.");
     expect(container.querySelector(".hero-photo")?.getAttribute("src")).toBe(PHOTO.url);
     expect(container.querySelector<HTMLElement>(".play")!.hidden).toBe(true);
   });
@@ -446,7 +366,7 @@ describe("prerendered pages", () => {
     expect(html).toContain(
       "Generations &lt;b&gt;$&amp; serving&lt;/b&gt; Micronesia.&lt;/script&gt;",
     );
-    expect(html).toContain("Synthetic heading from the API.");
+    expect(html).toContain("Synthetic support line from the API.");
     expect(html).toContain(
       `<img class="hero-photo" src="${PHOTO.url}" alt="Harmon &quot;HQ&quot;"`,
     );
@@ -458,6 +378,8 @@ describe("prerendered pages", () => {
     for (const { pattern } of PRERENDERED_ROUTES) {
       const { html, data } = await renderPage(pattern, PAYLOAD, OPTIONS);
       for (const live of [
+        "then.jpg",
+        "now.jpg",
         "founder.jpg",
         "team.jpg",
         "000-0100",
