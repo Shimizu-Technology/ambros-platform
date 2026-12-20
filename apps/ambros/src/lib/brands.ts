@@ -98,11 +98,34 @@ export interface PublicBrandServiceMarketRef {
   region_group: "fsm" | "marshall_islands";
 }
 
+/** The brand's division, as the detail endpoint sends it (older API builds leave it out). */
+export interface PublicBrandDivision {
+  slug: BrandDivisionSlug;
+  name: string;
+  description: string | null;
+  brand_count: number;
+}
+
+/** A few other brands from the same division, closest first (never tobacco). */
+export interface PublicRelatedBrand {
+  id: number;
+  slug: string;
+  name: string;
+  supplier_name?: string | null;
+  brand_family_id?: string | null;
+  category_slug: BrandDivisionSlug;
+  category_name: string;
+  logo_media?: PublicMediaAsset | null;
+  is_new_arrival: boolean;
+}
+
 export interface PublicBrandDetailResponse {
   brand: PublicBrandItem;
   og: PublicBrandOgMetadata;
   territories: PublicBrandTerritoryRef[];
   service_markets: PublicBrandServiceMarketRef[];
+  division?: PublicBrandDivision | null;
+  related_brands?: PublicRelatedBrand[];
 }
 
 export type FetchBrandCategoriesResult =
@@ -162,10 +185,26 @@ const PLACEHOLDER_BRAND_SUMMARY_PATTERNS = [
   /^[^.]{1,120} distributed by ambros inc\. (?:across guam and oceania|in guam, saipan, palau and american samoa)\.$/i,
 ];
 
-export function isPlaceholderBrandSummary(summary: string | null | undefined): boolean {
+const PLACEHOLDER_SECOND_SENTENCE =
+  " contact our island sales desk for trade availability and case pack options.";
+
+/**
+ * True when the summary is empty or one of the stand-in sentences. Given the brand's supplier,
+ * it also recognises the seed sentence for any supplier name, including ones the patterns above
+ * can't span (a name with ". " inside, such as "Island Tea Co. (Hawaii)").
+ */
+export function isPlaceholderBrandSummary(
+  summary: string | null | undefined,
+  supplierName?: string | null,
+): boolean {
   const text = (summary ?? "").trim();
   if (!text) return true;
-  return PLACEHOLDER_BRAND_SUMMARY_PATTERNS.some((pattern) => pattern.test(text));
+  if (PLACEHOLDER_BRAND_SUMMARY_PATTERNS.some((pattern) => pattern.test(text))) return true;
+  const supplier = (supplierName ?? "").trim();
+  if (!supplier) return false;
+  const normalized = text.replace(/’/g, "'").toLowerCase();
+  const seed = `distributed across ambros inc.'s pacific network by ${supplier.toLowerCase()}.`;
+  return normalized === seed || normalized === `${seed}${PLACEHOLDER_SECOND_SENTENCE}`;
 }
 
 export function isSafeExternalHttpsUrl(url: string | null | undefined): boolean {

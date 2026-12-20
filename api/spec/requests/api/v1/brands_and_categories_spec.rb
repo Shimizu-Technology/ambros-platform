@@ -779,4 +779,64 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
   end
+
+  describe "Public brand detail: division facts and related brands" do
+    def beer_brand(slug, name, **attrs)
+      Brand.create!(brand_category: beer_cat, slug: slug, name: name, age_gate_21: true, **attrs)
+    end
+
+    it "returns the division and up to six related brands from the same division, closest first" do
+      lager = beer_brand("spec-rel-lager", "Spec Rel Lager", supplier_name: "Spec Brewing",
+                         brand_family_id: "spec-rel", logo_media_asset: gated_alcohol_media,
+                         territory_slugs: [ "guam-hq" ])
+      family = beer_brand("spec-rel-lager-lime", "Spec Rel Zesty Lime", supplier_name: "Other Brewing",
+                          brand_family_id: "spec-rel")
+      same_supplier = beer_brand("spec-rel-stout", "Spec Rel Stout", supplier_name: "spec brewing")
+      others = Array.new(6) do |i|
+        beer_brand("spec-rel-other-#{i}", "Spec Rel Another #{i}", supplier_name: "Elsewhere Brewing")
+      end
+      inactive = beer_brand("spec-rel-inactive", "Spec Rel Retired", active: false)
+      other_division = Brand.create!(brand_category: wine_cat, slug: "spec-rel-wine", name: "Spec Rel Wine",
+                                     supplier_name: "Spec Brewing", brand_family_id: "spec-rel", age_gate_21: true)
+
+      get "/api/v1/public/brands/#{lager.slug}"
+      expect(response).to have_http_status(:ok)
+      body = response.parsed_body
+
+      expect(body["division"]).to include(
+        "slug" => "beer",
+        "name" => beer_cat.name,
+        "brand_count" => Brand.publicly_visible.where(brand_category_id: beer_cat.id).count
+      )
+      expect(body["division"]).to have_key("description")
+
+      related = body["related_brands"]
+      slugs = related.map { |b| b["slug"] }
+      expect(related.size).to eq(6)
+      expect(slugs.first(2)).to eq([ family.slug, same_supplier.slug ])
+      expect(slugs).not_to include(lager.slug, inactive.slug, other_division.slug)
+      expect(slugs - [ family.slug, same_supplier.slug ]).to all(start_with("spec-rel-other-"))
+      expect(others.size).to eq(6)
+      expect(related.map { |b| b["category_slug"] }.uniq).to eq([ "beer" ])
+      expect(related.first.keys).to contain_exactly(
+        "id", "slug", "name", "supplier_name", "brand_family_id", "category_slug", "category_name",
+        "logo_media", "is_new_arrival"
+      )
+    end
+
+    it "gives a tobacco listing no related brands and never lists tobacco as related" do
+      tobacco = Brand.create!(brand_category: tobacco_cat, slug: "spec-rel-tobacco", name: "Spec Rel Leaf",
+                              supplier_name: "Spec Rel Tobacco Group", age_gate_21: true,
+                              is_tobacco_corporate_only: true)
+      beer = beer_brand("spec-rel-solo", "Spec Rel Solo")
+
+      get "/api/v1/public/brands/#{tobacco.slug}"
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["related_brands"]).to eq([])
+      expect(response.parsed_body.dig("division", "slug")).to eq("tobacco")
+
+      get "/api/v1/public/brands/#{beer.slug}"
+      expect(response.parsed_body["related_brands"].map { |b| b["category_slug"] }).not_to include("tobacco")
+    end
+  end
 end
