@@ -106,7 +106,7 @@ class ConsumerSignup
   attr_reader :params, :remote_ip, :now, :pinned_now
 
   def verify_turnstile!
-    result = TurnstileVerifier.verify(token: params[:turnstile_token], remote_ip: remote_ip)
+    result = TurnstileVerifier.verify(action: "signup", token: params[:turnstile_token], remote_ip: remote_ip)
     return if result.success
 
     raise ConsumerAuthError.new(:turnstile_failed, message: result.message)
