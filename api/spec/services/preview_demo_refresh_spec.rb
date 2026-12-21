@@ -151,7 +151,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(guam.map(&:hour)).to include(be >= 17).and include(be < 12)
       ours.each do |event|
         hour = event.starts_at.in_time_zone("Pacific/Guam").hour
-        expect(hour).to be_between(6, 19)
+        expect(hour).to be_between(7, 19)
         expect(hour).to be < 12 if event.title.match?(/cleanup|sunrise|golf/i)
         expect(hour).to be >= 17 if event.title.match?(/night/i)
       end
@@ -331,6 +331,31 @@ RSpec.describe PreviewDemoRefresh do
     expect(member.sms_marketing_opt_in || member.email_marketing_opt_in).to be(false)
   end
 
+  describe "holiday weeks in Guam (B-01)" do
+    {
+      "2026-05-22T05:00:00+10:00" => %w[05-23 05-24 05-26 05-27 05-28 05-28], # Memorial Day
+      "2026-09-04T05:00:00+10:00" => %w[09-05 09-06 09-08 09-09 09-10 09-10], # Labor Day
+      "2026-11-23T05:00:00+10:00" => %w[11-24 11-25 11-27 11-28 11-29 11-29], # Thanksgiving
+      "2026-07-01T05:00:00+10:00" => %w[07-02 07-03 07-05 07-06 07-07 07-07], # Independence Day
+      "2026-12-21T05:00:00+10:00" => %w[12-22 12-23 12-26 12-26 12-27 12-27],
+      "2026-12-28T05:00:00+10:00" => %w[12-29 12-30 01-02 01-02 01-03 01-03],
+      "2022-12-21T05:00:00+10:00" => %w[12-22 12-22 12-23 12-23 12-27 12-27], # Christmas observed on Monday
+      "2022-12-28T05:00:00+10:00" => %w[12-29 12-29 12-30 12-30 01-03 01-03], # New Year's Day observed on Monday
+      "2026-12-30T15:00:00Z" => %w[01-02 01-03 01-04 01-05 01-06 01-06] # Dec 31 in Guam
+    }.each do |timestamp, days|
+      it "schedules six distinct starts within the Guam week at #{timestamp}" do
+        at = Time.iso8601(timestamp)
+        described_class.call(now: at, env: { "SKIP_MEMBER" => "1" }, out: out)
+        events = CuratedEvent.where(is_sample: true, active: true, site_scope: "current")
+        starts = events.order(:starts_at).map { |event| event.starts_at.in_time_zone("Pacific/Guam") }
+        expect(starts.map { |start| start.strftime("%m-%d") }).to eq(days)
+        expect(starts.map(&:hour)).to all(be >= 7)
+        expect(starts).to all(be_between(at, at + 7.days))
+        expect(starts.uniq).to eq(starts)
+      end
+    end
+  end
+
   describe "sample promotions (B-08)" do
     it "retires the umbrella outside its run window, including the old slug" do
       future = create_promotion!(brands: [ brand ], slug: described_class::PROMOTION_SLUG, is_sample: true,
@@ -356,10 +381,11 @@ RSpec.describe PreviewDemoRefresh do
       expect(umbrella.reload.active).to be(true)
     end
 
-    it "turns off a running sample on opt-in even when staff own the umbrella" do
+    it "respects a staff-owned umbrella in either mode and still turns off other running samples by default" do
       real = create_promotion!(brands: [ brand ], slug: described_class::PROMOTION_SLUG, is_sample: false)
       sample = create_promotion!(brands: [ brand ], is_sample: true)
       expect do
+        run
         run("SHOW_SAMPLE_PROMOTION" => "1")
       end.not_to change { real.reload.attributes }
       expect(sample.reload.active).to be(false)

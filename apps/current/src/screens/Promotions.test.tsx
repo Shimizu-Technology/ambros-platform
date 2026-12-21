@@ -7,7 +7,7 @@ import { createFixtureClients, type DataClients } from "../data/clients";
 import type { PromotionLookup } from "../data/promotions";
 import type { ClaimResult, Promotion } from "../data/types";
 import { setPendingScanCode } from "../lib/scanCode";
-import { AppStateProvider, useAppState } from "../state/AppState";
+import { AppStateProvider, useAppState, type Session } from "../state/AppState";
 import {
   RewardsApiError,
   tokenStore,
@@ -71,10 +71,10 @@ const rewardsApi = {
   restore: vi.fn(async () => null),
 } as unknown as RewardsApi;
 
-function renderAt(path: string, appClients: DataClients = clients()) {
+function renderAt(path: string, appClients: DataClients = clients(), initialSession?: Session) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <App clients={appClients} rewardsApi={rewardsApi} />
+      <App clients={appClients} rewardsApi={rewardsApi} initialSession={initialSession} />
     </MemoryRouter>,
   );
 }
@@ -83,6 +83,37 @@ const ogImage = () =>
   document.head.querySelector('meta[property="og:image"]')?.getAttribute("content");
 
 describe("Promotions on the Drop tab (p2.03)", () => {
+  describe.each([
+    { state: "empty", layout: "b-text", promotions: [] },
+    { state: "text only", layout: "b-text", promotions: [livePromo()] },
+    {
+      state: "photo",
+      layout: "b-top",
+      promotions: [{ ...livePromo(), photo: { path: "beach.webp", alt: "Beach" } }],
+    },
+  ])("$state hero", ({ layout, promotions }) => {
+    const heroClients = () =>
+      clients(promotions, async () => ({ drops: [], pastDrops: [], promotions }));
+
+    it("uses the matching layout and offers one in-page Join Rewards action", async () => {
+      renderAt("/", heroClients());
+      const hero = await screen.findByTestId("drop-hero");
+      expect(hero.classList.contains(layout)).toBe(true);
+      expect(hero.querySelector("img") !== null).toBe(Boolean(promotions[0]?.photo));
+      const title = promotions[0]?.title ?? "The next drop is on its way.";
+      expect(within(hero).getByRole("region", { name: title })).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "Join Rewards" })).toHaveLength(1);
+    });
+
+    it("offers members Scan without either Join button", async () => {
+      renderAt("/", heroClients(), { status: "member", kind: "demo" });
+      await screen.findByTestId("drop-hero");
+      const strip = await screen.findByTestId("points-strip");
+      expect(within(strip).getByRole("link", { name: "Scan" })).toBeTruthy();
+      expect(screen.queryAllByRole("button", { name: /^Join( Rewards)?$/ })).toHaveLength(0);
+    });
+  });
+
   it("opens a multi-brand promo with its rules, free entry, 21+ note and the share advisory", async () => {
     renderAt("/");
     const row = await screen.findByTestId("promo-row");

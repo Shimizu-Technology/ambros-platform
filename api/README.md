@@ -41,7 +41,7 @@ Active Job uses Solid Queue in development and production (specs use the `:test`
 
 ## Monitoring
 
-Four pieces, each off or harmless until its account and env var exist. The accounts are created by Shimizu Technology (Leon), not by the code.
+Four pieces, each off or harmless until its account and env var exist. Shimizu Technology creates the accounts.
 
 ### Error tracking (Sentry, D-24)
 
@@ -130,7 +130,7 @@ Real:
 
 Sample (tagged):
 
-- six events on This Week over the next 7 days, with slugs that match their titles (no "sample" in any public URL; a card under an older slug is renamed in place), at public places (Ypao Beach Park, Paseo de Susana, Skinner Plaza, Tumon Bay, Chamorro Village) and sensible times, with no local business named as a host. Real events come from HåfaPass curation: the log counts the HåfaPass events this week waiting in admin, and the task publishes none;
+- Six events appear on This Week, starting at 7 AM or later in Guam. The schedule skips Jan 1, July 4, Liberation Day (July 21), Nov 11, Dec 8, Dec 24–25, Dec 31, Memorial Day, Labor Day and Thanksgiving. When Christmas or New Year’s Day falls on Sunday, it skips the following Monday too. Morning and later events can share a date to stay within the week. Event URLs use the titles. The refresh renames older slugs in place and uses public venues without naming a local business as host. It counts HåfaPass events waiting for staff review and leaves publication to staff.
 - The refresh turns off the sample umbrella giveaway and other running sample promotions. It leaves staff-owned promotions alone. Set `SHOW_SAMPLE_PROMOTION=1` to feature the first-come, first-served umbrella giveaway for one run. Other running samples still turn off when staff own the umbrella.
 - The shop gets merchandise only. The refresh hides any older sample drawings and their category.
 - In admin, **Sample QR cards** contains 12 single-use cards worth 10 points each. The first run replaces the tagged 25-point batch. Cards remain valid through the last day of February in Guam. Daily runs keep the batch and its claims intact until expiry. For example, a batch issued in December 2026 expires at the end of February 28, 2027. The next refresh in March issues cards valid through February 29, 2028.
