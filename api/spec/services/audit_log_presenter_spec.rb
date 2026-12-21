@@ -371,6 +371,12 @@ RSpec.describe AuditLogPresenter do
       expect(mismatches).to eq([])
     end
 
+    it "reports codes rekeyed during a legacy Rewards import" do
+      log = record!("legacy_rewards.import", target_type: "LegacyRewardBatch", target_id: 999_033,
+                    metadata: { dry_run: false, new_codes: 1, unchanged: 3, rekeyed: 4, batches: 2 })
+      expect(sentence_for(log)).to eq("Sam Example imported a list of older printed Rewards codes (1 new code, 3 already loaded, 4 rekeyed, 2 batches)")
+    end
+
     it "never shows an id, Type#id or a raw action name in a sentence" do
       examples.each do |action, (type, id, metadata, by, _expected)|
         sentence = sentence_for(record!(action, target_type: type, target_id: id, metadata: metadata, by: by))

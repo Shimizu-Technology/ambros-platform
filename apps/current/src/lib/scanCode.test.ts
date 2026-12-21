@@ -33,6 +33,16 @@ describe("captureScanCodeFromUrl", () => {
     expect(history.replaceState).not.toHaveBeenCalled();
   });
 
+  it("accepts the same card after a suspended tab misses the expiry timer", () => {
+    vi.useFakeTimers();
+    setPendingScanCode(CODE);
+    // Move the wall clock without running the pending callback.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    setPendingScanCode(CODE);
+    vi.advanceTimersByTime(9 * 60_000);
+    expect(takePendingScanCode()).toBe(CODE);
+  });
+
   it("takes the code from /scan#code= and strips it from the address bar", () => {
     const history = { replaceState: vi.fn() };
     expect(captureScanCodeFromUrl({ pathname: "/scan", hash: `#code=${CODE}` }, history)).toBe(

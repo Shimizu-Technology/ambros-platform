@@ -89,11 +89,12 @@ export function takePendingScanCode(): string | null {
 }
 
 export function setPendingScanCode(code: string | null, deadline = Date.now() + TTL) {
-  if (code && code === pendingCode) return;
+  if (code && code === pendingCode && Date.now() < expiresAt) return;
   clearTimeout(expiryTimer);
   pendingCode = code;
   expiresAt = deadline;
-  if (code) expiryTimer = setTimeout(() => setPendingScanCode(null), deadline - Date.now());
+  if (code)
+    expiryTimer = setTimeout(() => setPendingScanCode(null), Math.max(0, deadline - Date.now()));
   try {
     if (canPersist(code)) {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ code, deadline }));

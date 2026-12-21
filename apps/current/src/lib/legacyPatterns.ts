@@ -8,6 +8,16 @@ type Pattern = {
   code: string;
 };
 
+function isHttpsOrigin(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
 // Same fixed-width grammar as LegacyRewardCode.compile. Validate before creating a RegExp.
 export function compileLegacyPattern({ code, caseInsensitive = false, ...shape }: Pattern) {
   if (
@@ -25,7 +35,13 @@ export function compileLegacyPattern({ code, caseInsensitive = false, ...shape }
     width += Number(match[1] ?? 1);
     if (width > 128) throw new Error("Legacy Rewards code too long");
   }
-  if (!/^\/(?:[A-Za-z0-9_-]+\/)*(?:[A-Za-z0-9_-]+|:code)?$/.test(shape.path))
+  if (!Array.isArray(shape.origins) || !shape.origins.length || !shape.origins.every(isHttpsOrigin))
+    throw new Error("Invalid legacy Rewards origins");
+  // A root placeholder would rewrite every single-segment route and disable caching sitewide.
+  if (
+    shape.path === "/:code" ||
+    !/^\/(?:[A-Za-z0-9_-]+\/)*(?:[A-Za-z0-9_-]+|:code)?$/.test(shape.path)
+  )
     throw new Error("Invalid legacy Rewards landing path");
   const pathCode = shape.path.endsWith("/:code");
   if (pathCode === Boolean(shape.query)) throw new Error("Choose a query or a final code segment");
