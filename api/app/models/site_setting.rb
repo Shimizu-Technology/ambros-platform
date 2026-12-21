@@ -153,6 +153,13 @@ class SiteSetting < ApplicationRecord
   validates :rewards_visit_days_ahead, numericality: { only_integer: true, in: StoreVisitRules::DAYS_AHEAD_RANGE }
   validates :rewards_visit_same_day, inclusion: { in: [ true, false ] }
   validate :rewards_visit_same_day_given_as_boolean
+  after_save { remove_instance_variable(:@rewards_visit_same_day_input) if defined?(@rewards_visit_same_day_input) }
+
+  # Slice R4: keeps the same-day input as sent, for rewards_visit_same_day_given_as_boolean.
+  def rewards_visit_same_day=(value)
+    @rewards_visit_same_day_input = value
+    super
+  end
   validates :rewards_visit_lead_minutes, numericality: { only_integer: true, in: StoreVisitRules::LEAD_MINUTES_RANGE }
   validates :rewards_missed_visit_policy, inclusion: { in: StoreVisitRules::MISSED_POLICIES }
 
@@ -356,11 +363,13 @@ class SiteSetting < ApplicationRecord
     validate_media_slot(:hero_now_media_id, slot: "homepage")
   end
 
-  # A boolean column casts any other word ("maybe") to true: refuse it instead of guessing.
+  # A boolean column casts any other word ("maybe", "off", a list) to true or false: the input as
+  # sent is kept on every assignment (the writer above) and refused unless it is plainly on or off,
+  # even when the cast value matches what is saved.
   BOOLEAN_INPUTS = [ true, false, "true", "false", "1", "0", 1, 0 ].freeze
   def rewards_visit_same_day_given_as_boolean
-    return unless will_save_change_to_rewards_visit_same_day?
-    return if BOOLEAN_INPUTS.include?(rewards_visit_same_day_before_type_cast)
+    return unless defined?(@rewards_visit_same_day_input)
+    return if BOOLEAN_INPUTS.include?(@rewards_visit_same_day_input)
 
     errors.add(:rewards_visit_same_day, "must be on or off")
   end

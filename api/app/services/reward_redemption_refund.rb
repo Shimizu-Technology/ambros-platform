@@ -66,11 +66,12 @@ class RewardRedemptionRefund
   end
 
   # nil when there was nothing to do: the pickup moved on already or isn't due yet, or missed visits
-  # keep their points (StoreVisitRules "hold", slice R4: staff rebook them or give the points back).
-  def self.expire!(redemption:, now: nil, rules: StoreVisitRules.current)
-    return nil if rules.hold_missed?
-
+  # keep their points (StoreVisitRules "hold", slice R4: staff rebook them or give the points back;
+  # read under the lock).
+  def self.expire!(redemption:, now: nil)
     run(redemption, now: now) do |locked, at|
+      # Slice R4: read under the lock, so a switch to "hold" saved meanwhile is honored.
+      next nil if StoreVisitRules.current.hold_missed?
       next nil unless locked.pickup? && locked.pending_pickup? && locked.expires_at <= at
 
       result = refund!(locked, at, "expired", expired_at: at)

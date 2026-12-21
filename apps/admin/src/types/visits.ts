@@ -16,7 +16,8 @@ export interface StoreVisitWindow {
   id: string;
   label: string;
   open: boolean;
-  reason: "too_soon" | "ended" | "full" | null;
+  /** "closed": the store is closed that day (Visits by day still lists what was booked). */
+  reason: "too_soon" | "ended" | "full" | "closed" | null;
   booked?: number;
   capacity?: number | null;
 }

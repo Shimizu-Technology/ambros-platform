@@ -27,6 +27,18 @@ RSpec.describe RewardRedemptionExpiryJob do
     expect(item.reload.stock_qty).to eq(5)
   end
 
+  it "honors a switch to the hold rule saved while the expiry waited for the pickup's lock" do
+    redemption = book(now: 12.days.ago)
+    switched = ActiveSupport::Notifications.subscribe(RewardRedemptionRefund::BEFORE_LOCK_EVENT) do
+      visit_rules!(missed_policy: "hold")
+    end
+    expect(RewardRedemptionRefund.expire!(redemption: redemption)).to be_nil
+    expect(redemption.reload.status).to eq("pending_pickup")
+    expect(balance_of(member)).to eq(70)
+  ensure
+    ActiveSupport::Notifications.unsubscribe(switched) if switched
+  end
+
   it "holds a missed visit's points under the hold rule: nothing expires, nothing is refunded" do
     visit_rules!(missed_policy: "hold")
     redemption = book(now: 12.days.ago)

@@ -219,6 +219,44 @@ describe("missed visits at the desk (hold)", () => {
   });
 });
 
+describe("rebooking from a day that can't be booked", () => {
+  it("starts on the first bookable day, and words a closed time as Closed", async () => {
+    const getPickupVisits = vi.fn(async (_store: number, date?: string | null) =>
+      date
+        ? visitDays(date, {
+            days: [
+              { date: "2026-12-11", waiting: 0 },
+              { date: "2026-12-12", waiting: 0 },
+            ],
+            windows: [
+              { id: "1000-1200", label: "10 AM – 12 PM", open: false, reason: "closed", booked: 0 },
+              { id: "1300-1500", label: "1 – 3 PM", open: true, reason: null, booked: 0 },
+            ],
+          })
+        : visitDays("2026-12-10", {
+            closed: true,
+            days: [
+              { date: "2026-12-11", waiting: 0 },
+              { date: "2026-12-12", waiting: 0 },
+            ],
+          }),
+    );
+    const api = makeApi({ getPickupVisits }, pickup({ visit_missed_at: "2026-12-10T06:00:00Z" }));
+    const card = await openCard(api);
+    fireEvent.click(within(card).getByRole("button", { name: "Rebook" }));
+    const dialog = await screen.findByTestId("rebook-dialog");
+    await waitFor(() => expect(getPickupVisits).toHaveBeenLastCalledWith(5, "2026-12-11"));
+    const day = within(dialog).getByLabelText("Day") as HTMLSelectElement;
+    await waitFor(() => expect(day.value).toBe("2026-12-11"));
+    expect(Array.from(day.options).map((o) => o.value)).toEqual(["2026-12-11", "2026-12-12"]);
+    const closed = (await within(dialog).findByRole("radio", {
+      name: /10 AM/,
+    })) as HTMLInputElement;
+    expect(closed.disabled).toBe(true);
+    expect(closed.closest("label")?.textContent).toBe("10 AM – 12 PMClosed");
+  });
+});
+
 describe("visits by day", () => {
   it("lists one day's visits time by time with how full each time is, and opens one", async () => {
     const api = makeApi();

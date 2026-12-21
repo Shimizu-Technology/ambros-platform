@@ -18,6 +18,7 @@ function reasonWords(w: StoreVisitWindow) {
   if (w.reason === "full") return "Full";
   if (w.reason === "ended") return "Over";
   if (w.reason === "too_soon") return "Too soon";
+  if (w.reason === "closed") return "Closed";
   return "";
 }
 
@@ -56,8 +57,15 @@ export function VisitRebookDialog({
       setLoadError(null);
       setData(null);
       try {
-        const res = await api.getPickupVisits(storeId, day);
+        let res = await api.getPickupVisits(storeId, day);
         if (mine !== seq.current) return;
+        // With no day asked, the API answers for today. If today can't be booked (closed, not a
+        // pickup day, or over), start on the first day that can.
+        const first = res.days[0]?.date;
+        if (day === null && first && !res.days.some((d) => d.date === res.date)) {
+          res = await api.getPickupVisits(storeId, first);
+          if (mine !== seq.current) return;
+        }
         setData(res);
         setDate(res.date);
       } catch (err) {

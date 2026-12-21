@@ -37,6 +37,18 @@ module Api
           metadata
         end
 
+        # Strong params drop a list or an object sent for a plain value. For same-day booking that
+        # would answer 200 with nothing saved, so the value goes through as sent and the model
+        # refuses it (422).
+        def permitted_attributes
+          permitted = super
+          if source_params.key?(:rewards_visit_same_day) && !permitted.key?(:rewards_visit_same_day)
+            raw = source_params[:rewards_visit_same_day]
+            permitted[:rewards_visit_same_day] = raw.is_a?(ActionController::Parameters) ? raw.to_unsafe_h : raw
+          end
+          permitted
+        end
+
         VISIT_FIELDS = %w[rewards_visit_window_minutes rewards_visit_days_ahead rewards_visit_same_day rewards_visit_lead_minutes
                           rewards_missed_visit_policy].freeze
 

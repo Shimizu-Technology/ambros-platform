@@ -198,7 +198,8 @@ RSpec.describe "Admin Rewards shop", type: :request do
       end
 
       # Not a list of dates: a clear 422 naming the field, never a 500 or a silent drop.
-      [ "2027-01-01", { "day" => "2027-01-01" }, [ [ "2027-01-01" ] ], [ { "date" => "2027-01-01" } ] ].each do |bad|
+      [ "2027-01-01", { "day" => "2027-01-01" }, [ [ "2027-01-01" ] ], [ { "date" => "2027-01-01" } ],
+        "", {}, false, nil ].each do |bad|
         patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { closed_dates: bad } }.to_json, headers: h(marketer)
         expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect}"
         expect(response.parsed_body["details"]).to include("closed_dates")

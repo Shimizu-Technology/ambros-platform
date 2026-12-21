@@ -728,7 +728,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       className="btn btn-ghost"
       aria-label="Back"
       onClick={() => {
-        if (step === "store") setNotice("");
+        // A notice belongs to the step it was shown on ("hours changed", "that day closed").
+        setNotice("");
         setStep(to);
       }}
     >

@@ -1370,6 +1370,56 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       },
     );
 
+    it.each(["prize", "pickup"] as const)(
+      "sends the %s flow back to the days when the day closes, and Back to stores drops the notice (slice R4)",
+      async (flow) => {
+        const book = vi.fn().mockRejectedValueOnce(new RewardsApiError("invalid_pickup_day", 422));
+        const clients = liveClients({
+          listRedemptions: vi.fn(async () => ({ redemptions: [], balance: 200, wins: [win] })),
+          bookPickup: book,
+          bookPrize: book,
+        });
+        renderApp("/rewards", { clients, rewardsApi: restoring() });
+        await waitFor(() =>
+          expect(screen.getByTestId("rewards-points").textContent).toContain("200"),
+        );
+        if (flow === "prize") {
+          fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
+        } else {
+          fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+          fireEvent.click(
+            within(await screen.findByTestId("item-detail")).getByRole("button", {
+              name: /Redeem/,
+            }),
+          );
+        }
+        const stores = within(await screen.findByTestId(`${flow}-store`));
+        fireEvent.click(stores.getAllByRole("button", { pressed: false })[0]!);
+        fireEvent.click(stores.getByRole("button", { name: "Continue" }));
+        const dayStep = await screen.findByTestId(`${flow}-day`);
+        fireEvent.click(await laterVisitDay(dayStep));
+        fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+        const times = within(await screen.findByTestId(`${flow}-window`));
+        fireEvent.click(within(times.getByRole("group")).getAllByRole("button")[0]!);
+        fireEvent.click(times.getByRole("button", { name: "Continue" }));
+        fireEvent.click(
+          within(await screen.findByTestId(`${flow}-review`)).getByRole("button", {
+            name: "Confirm pickup",
+          }),
+        );
+
+        const back = await screen.findByTestId(`${flow}-day`);
+        expect(within(back).getByTestId(`${flow}-day-notice`).textContent).toBe(
+          ERROR_COPY.invalid_pickup_day,
+        );
+        expect(within(back).queryByRole("button", { pressed: true })).toBeNull();
+        fireEvent.click(within(back).getByRole("button", { name: "Back" }));
+        await screen.findByTestId(`${flow}-store`);
+        expect(screen.queryByTestId(`${flow}-notice`)).toBeNull();
+        expect(book).toHaveBeenCalledTimes(1);
+      },
+    );
+
     async function toPrizeReview(windowIndex = 0) {
       fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
       const stores = await screen.findByRole("group", { name: "Pickup store" });

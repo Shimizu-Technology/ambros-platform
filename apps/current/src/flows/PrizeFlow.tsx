@@ -107,7 +107,11 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
       className="btn btn-ghost"
       aria-label="Back"
       disabled={busy}
-      onClick={() => setStep(to)}
+      onClick={() => {
+        // A notice belongs to the step it was shown on ("hours changed", "that day closed").
+        setNotice("");
+        setStep(to);
+      }}
     >
       <IconBack />
     </button>

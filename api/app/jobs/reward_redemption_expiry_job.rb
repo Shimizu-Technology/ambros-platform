@@ -23,7 +23,7 @@ class RewardRedemptionExpiryJob < ApplicationJob
 
     expired = 0
     RewardRedemption.due_to_expire(at: now).order(:expires_at, :id).limit(BATCH_SIZE).each do |redemption|
-      expired += 1 if RewardRedemptionRefund.expire!(redemption: redemption, now: now, rules: rules)
+      expired += 1 if RewardRedemptionRefund.expire!(redemption: redemption, now: now)
     rescue RewardRedemptionError => e
       Rails.logger.warn("[RewardRedemptionExpiryJob] skipped redemption=#{redemption.id} #{e.code}")
     end

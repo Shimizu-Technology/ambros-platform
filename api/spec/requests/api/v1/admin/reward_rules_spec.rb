@@ -108,6 +108,22 @@ RSpec.describe "Admin Rewards rules", type: :request do
       expect(StoreVisitRules.current.as_json).to eq(StoreVisitRules::DEFAULTS)
     end
 
+    it "refuses same-day input that isn't plainly on or off, whatever is saved now" do
+      # "off" casts to false and "maybe" to true: each matches one saved value, and is still refused.
+      [ false, true ].each do |saved|
+        visit_rules!(same_day: saved)
+        [ "maybe", "off", "", nil, [], {}, [ true ] ].each do |bad|
+          save_rules(owner, rewards_visit_same_day: bad)
+          expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect} while #{saved}"
+          expect(response.parsed_body.dig("details", "rewards_visit_same_day")).to be_present
+          expect(SiteSetting.current.reload.rewards_visit_same_day).to be(saved)
+        end
+      end
+      save_rules(owner, rewards_visit_same_day: false)
+      expect(response).to have_http_status(:ok)
+      expect(StoreVisitRules.current.same_day).to be(false)
+    end
+
     it "doesn't rebuild the Ambros website for a visit rule change" do
       expect(NetlifyRebuildHookService).not_to receive(:trigger_debounced)
       save_rules(owner, rewards_visit_lead_minutes: 30)

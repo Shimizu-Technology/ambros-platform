@@ -104,10 +104,11 @@ module Api
           source = params[:pickup_store].is_a?(ActionController::Parameters) ? params[:pickup_store] : params
           attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active,
                                 :visit_window_capacity, pickup_weekdays: [], closed_dates: []).to_h
-          # Slice R4: an empty list clears the closed dates (strong params drop an empty array).
+          # Slice R4: only an empty list clears the closed dates (strong params drop an empty array).
+          # Anything else that isn't a list of date strings ("", {}, false, null) is a 422, never a wipe.
           if source.key?(:closed_dates)
             raw = source[:closed_dates]
-            if raw.blank?
+            if raw == []
               attrs[:closed_dates] = []
             elsif !raw.is_a?(Array) || !raw.all? { |date| date.is_a?(String) }
               raise MalformedClosedDates
