@@ -222,6 +222,8 @@ check(
 // page, X-Robots-Tag in _headers, robots.txt, the canonical, sitemap, og:image and JSON-LD hosts.
 const HERMETIC_ENV = {
   VITE_API_BASE_URL: "https://api.ambros-check.invalid",
+  // A production build needs the private upload bucket's origin for its CSP (apps/ambros/csp.ts).
+  AMBROS_UPLOAD_ORIGIN: "https://uploads.ambros-check.invalid",
   AMBROS_SITEMAP_SKIP_API: "1",
 };
 const BUILD_ENV_KEYS_TO_CLEAR = [

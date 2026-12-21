@@ -9,6 +9,10 @@ import type { Plugin } from "vite";
  * the homepage, hero photo included, under /about. It applies those rewrites to the preview
  * server: the first matching rule wins, and a real file in dist beats a rule. Redirects (301,
  * 302) and the 410 rules are left out; no hermetic run needs them.
+ *
+ * It also sends the Content-Security-Policy the build wrote to dist/_headers, the one Netlify
+ * serves, so a page that breaks the CSP fails the e2e suite ("Ambros CSP" in
+ * e2e/ambros-final-polish.spec.ts).
  */
 
 export interface RedirectRule {
@@ -46,7 +50,16 @@ export function netlifyPreviewPlugin(tomlPath: string): Plugin {
       const rules = parseRedirects(fs.readFileSync(tomlPath, "utf8")).filter(
         (rule) => rule.status === 200 || rule.status === 404,
       );
+      // Read once: `vite preview` serves a finished build, so its _headers doesn't change.
+      let csp: string | undefined;
+      try {
+        const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
+        csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1]?.trim();
+      } catch {
+        // No build yet: serve without a CSP.
+      }
       server.middlewares.use((req, res, next) => {
+        if (csp) res.setHeader("Content-Security-Policy", csp);
         const [pathname = "/", query] = (req.url ?? "/").split("?");
         const isPage = req.method === "GET" || req.method === "HEAD";
         const file = path.join(outDir, pathname);

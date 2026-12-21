@@ -2,11 +2,19 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Clock, Lock, ShieldCheck } from "lucide-react";
 import { RichText } from "@ambros/rich-text";
 import { LastUpdated } from "../components/LastUpdated";
-import { lastUpdatedLabel, type PublicSiteSettings } from "../lib/siteSettings";
+import { getPlatformMode, lastUpdatedLabel, type PublicSiteSettings } from "../lib/siteSettings";
 import { usePageTitle } from "../lib/pageTitle";
 
-export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings }) {
+export function PrivacyPage({
+  siteSettings,
+  platformMode = getPlatformMode(),
+}: {
+  siteSettings: PublicSiteSettings;
+  /** Defaults to the build's mode; the preview-only note never ships in a production build. */
+  platformMode?: string;
+}) {
   usePageTitle("Privacy policy");
+  const isPreview = platformMode === "preview";
   return (
     <div className="page-top pb-10 sm:pb-16">
       <div className="ambros-wrap">
@@ -62,13 +70,12 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
               <div className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5">
                 <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
                   <Lock className="h-4 w-4 text-red-ink" aria-hidden="true" />
-                  <span>Encryption &amp; HR-Only Access</span>
+                  <span>Encryption &amp; limited access</span>
                 </p>
                 <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  Contact details and application answers are encrypted at rest and accessible only
-                  to authorized Human Resources personnel with multi-factor authentication. Online
-                  applications never ask for Social Security numbers, dates of birth, or government
-                  ID numbers.
+                  Contact details and application answers are encrypted at rest. Only staff whose
+                  role allows it can see applications. Online applications never ask for Social
+                  Security numbers, dates of birth, or government ID numbers.
                 </p>
               </div>
 
@@ -89,23 +96,31 @@ export function PrivacyPage({ siteSettings }: { siteSettings: PublicSiteSettings
               </div>
             </div>
 
-            <div className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5">
-              <h3 className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
-                Preview vs. Production Environments
-              </h3>
-              <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                When viewing a preview environment, test submissions are isolated from production
-                hiring records, send no applicant personal details by email, and are purged
-                automatically. For questions or data requests, contact our team through the{" "}
-                <Link
-                  to="/contact?door=general#inquiry-form"
-                  className="font-semibold text-ink underline"
-                >
-                  General inquiry desk
-                </Link>
-                .
-              </p>
-            </div>
+            {isPreview ? (
+              <div
+                className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
+                data-testid="privacy-preview-note"
+              >
+                <h3 className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
+                  This is a preview site
+                </h3>
+                <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
+                  Test submissions here are kept apart from real hiring records, send no applicant
+                  personal details by email, and are deleted automatically.
+                </p>
+              </div>
+            ) : null}
+
+            <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
+              For questions or data requests, contact our team through the{" "}
+              <Link
+                to="/contact?door=general#inquiry-form"
+                className="font-semibold text-ink underline"
+              >
+                General inquiry desk
+              </Link>
+              .
+            </p>
           </section>
 
           <RichText

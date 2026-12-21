@@ -35,12 +35,23 @@ bundle exec rubocop
 pnpm lint
 pnpm typecheck
 pnpm test
-# Production builds refuse to run without a non-preview media CDN (the prerendered hero only trusts this host):
-SITE_INDEXABLE=false PLATFORM_MODE=production VITE_MEDIA_BASE_URL=https://media.ambrosguam.com pnpm build
+# The CI shape: preview builds of every app, then the gates read those dist folders.
+SITE_INDEXABLE=false pnpm build
 pnpm check:indexability
 PLATFORM_MODE=production pnpm check:age-gate   # Current Guam (apps/current) gate only
-pnpm check:ambros-csp                          # Ambros: exact inline-script CSP hashes, no stale hash, no gate markup
+# Ambros: checks apps/ambros/dist against this shell's env (the env the build above used): exact
+# inline-script hashes, no stale hash, no wildcard, exact img/connect origins, no gate markup. It then
+# makes its own PLATFORM_MODE=production build and proves incomplete production env refuses to build.
+pnpm check:ambros-csp
 pnpm check:hygiene
+# Optional, a real production Ambros build. Export the env once so the build and the check see the
+# same values. Production refuses to build without a non-preview media CDN, an https API and the
+# production private bucket for résumé uploads (apps/ambros/csp.ts):
+(
+  export SITE_INDEXABLE=false PLATFORM_MODE=production VITE_MEDIA_BASE_URL=https://media.ambrosguam.com \
+    VITE_API_BASE_URL=https://api.ambrosguam.com AMBROS_UPLOAD_ORIGIN=https://<production-private-bucket-origin>
+  pnpm --filter @ambros/web... build && pnpm check:ambros-csp
+)
 gitleaks git --verbose --redact --no-banner .
 ```
 
@@ -112,7 +123,7 @@ The Ambros site has no age gate. `packages/age-gate` stays in the repo for Curre
 | `G2`  | A beer brand's logo shows on `/brands`; its detail page opens on a cold load at 390 and 1440                                                    | `e2e/ambros-open-brands.spec.ts` & `Brands.test.tsx`             |
 | `G3`  | Tobacco: text-only corporate names + statutory notice, zero `<img>`, zero `og:image`, excluded from search; tobacco imagery refused server-side | `brand_page_media_spec.rb`, `brands_and_categories_spec.rb`, E2E |
 | `G4`  | Homepage-owned slots refuse alcohol, tobacco, supplier-clearance and minors media; brand logo/detail slots accept alcohol brand media           | `brand_page_media_spec.rb` & `open_page_media_spec.rb`           |
-| `G5`  | CSP blocks inline script on every route: no `'unsafe-inline'`, every inline script hashed, no stale hash                                        | `pnpm check:ambros-csp` (with tamper self-checks)                |
+| `G5`  | CSP blocks inline script on every route: no `'unsafe-inline'`, every inline script hashed, no stale hash, no wildcard `https:` source           | `pnpm check:ambros-csp` (with tamper self-checks)                |
 | `G6`  | Admin has no brand 21+ toggle or override; `age_gate_21` is a data-only column kept true for regulated categories                               | `brands_and_categories_spec.rb` & `apps/admin` `BrandsView.test` |
 
 ---

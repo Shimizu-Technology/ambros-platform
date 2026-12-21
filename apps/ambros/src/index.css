@@ -1922,10 +1922,16 @@ h3.ambros-display {
 .team {
   margin: var(--space) 0 0;
 }
+/* The band never crops a landscape group photo at the sides: it takes the photo's own shape
+   (3:2 until it loads) and only trims top and bottom once that would pass the band's height. The
+   cap (62vw) sits just under a 3:2 photo's own height, so a 3:2 group photo loses about 5% of its
+   height, mostly sky and wall, never a head; it stops growing at 900px on very wide screens. */
 .team img {
   display: block;
   width: 100%;
-  height: clamp(320px, 52vw, 760px);
+  height: auto;
+  aspect-ratio: auto 3 / 2;
+  max-height: clamp(320px, 62vw, 900px);
   object-fit: cover;
   object-position: 50% 62%;
   border-radius: 0;
@@ -3570,6 +3576,50 @@ h3.ambros-display {
 }
 .tabs-chips {
   margin-top: 10px;
+}
+/* Desktop scroll buttons (ChipRow): over the edge that has more to scroll, mouse and trackpad
+   only. Touch keeps the swipe and the edge fade. */
+.chip-row-frame {
+  position: relative;
+}
+.chip-row-scroll {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chip-row-scroll {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-btn);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      0 2px 8px rgba(28, 25, 22, 0.12);
+    cursor: pointer;
+    transform: translateY(-50%);
+    transition: background-color 160ms ease;
+  }
+  .chip-row-scroll:hover {
+    background: var(--paper-2);
+  }
+  .chip-row-scroll:focus-visible {
+    outline: 2px solid var(--red-ink);
+    outline-offset: 2px;
+  }
+  .chip-row-scroll--start {
+    left: 0;
+  }
+  .chip-row-scroll--end {
+    right: 0;
+  }
 }
 
 .desk-notice {
