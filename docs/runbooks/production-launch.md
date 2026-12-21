@@ -89,6 +89,7 @@ Required means needed for this launch, including working integrations. Optional 
 | `EMAIL_CAMPAIGN_CAP_DAYS`                      | Optional  | Family         | `3`                                                                                            | Minimum days between campaigns per member, 1–30                                         |
 | `INQUIRY_RETENTION_MONTHS`                     | Optional  | Family         | `24`                                                                                           | Closed inquiry retention, minimum 24 months                                             |
 | `NETLIFY_AMBROS_BUILD_HOOK_URL`                | Optional  | Netlify        | `<private-production-hook-url>`                                                                | Trigger debounced Ambros CMS rebuilds                                                   |
+| `NETLIFY_AMBROS_DAILY_CAP`                     | Optional  | Netlify        | `2`                                                                                            | Ambros rebuild attempts per Guam day; 0 turns hook rebuilds off                         |
 | `HAFAPASS_API_BASE_URL`                        | Optional  | Event provider | `https://feed.example.invalid`                                                                 | Enable event polling                                                                    |
 | `HAFAPASS_WEB_BASE_URL`                        | Optional  | Event provider | `https://events.example.invalid`                                                               | Required for event distribution links                                                   |
 | `SENTRY_DSN`                                   | Optional  | Sentry         | `<api-dsn>`                                                                                    | API error reporting                                                                     |
@@ -211,6 +212,7 @@ These are optional. The notification migration can initialize work inboxes from 
 | `CMS_SEED_MEDIA_DIR`                      | Shimizu  | `/private/media`            | Source directory for media upload task                  |
 | `CMS_SEED_MEDIA_PREFIX`                   | Shimizu  | `media/`                    | Upload object prefix                                    |
 | `CONFIRM`                                 | Shimizu  | `unset`                     | Sample clearance confirmation, leave in dry run         |
+| `GRANT_IDS`                               | Shimizu  | `unset`                     | Rollback ids for the staff review-access backfill       |
 | `PLATFORM_MODE_ENFORCE`                   | Shimizu  | `unset`                     | Force production checks locally                         |
 | `TURNSTILE_ENFORCE`                       | Shimizu  | `unset`                     | Force local verification. Production always enforces it |
 | `EMAIL_SANDBOX_TO`                        | Shimizu  | `unset`                     | Preview sink                                            |
