@@ -275,7 +275,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
                 }
                 meta={
                   <>
-                    <div className="truncate">{user.email}</div>
+                    <div className="wrap-anywhere">{user.email}</div>
                     <div className="flex flex-wrap gap-1.5">
                       {user.roles.map((r, idx) => (
                         <Badge key={`${user.id}-${r.role_slug}-${idx}`}>{assignmentLabel(r)}</Badge>
@@ -302,7 +302,7 @@ export function StaffManagementView({ api, currentStaffUserId }: StaffManagement
             <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4 sm:px-6">
               <div className="min-w-0 space-y-1 pt-1">
                 <h2 className="text-lg font-bold text-neutral-950">{person.full_name}</h2>
-                <p className="truncate text-[15px] text-neutral-600">{person.email}</p>
+                <p className="wrap-anywhere text-[15px] text-neutral-600">{person.email}</p>
                 <StatusPill status={person.status} />
               </div>
               <PersonCloseButton ref={personCloseRef} onClose={closePerson} />

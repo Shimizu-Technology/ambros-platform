@@ -24,6 +24,14 @@ module Api
           render json: payload
         end
 
+        def client_ip
+          return head :not_found unless PlatformMode.current == "preview"
+
+          no_store
+          throttle = request.get_header("rack.attack.throttle_data")
+          render json: { remote_ip: request.remote_ip, rack_attack_ip: throttle&.dig("admin/ip", :discriminator) }
+        end
+
         # POST /api/v1/admin/me/welcome_seen: the person closed the welcome card. Takes no input; the
         # server stamps its own time, once, and later calls change nothing. Not audited: it records
         # only that this person saw a greeting, like mfa_verified_at.
