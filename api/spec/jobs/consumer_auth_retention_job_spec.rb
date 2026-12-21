@@ -51,7 +51,8 @@ RSpec.describe ConsumerAuthRetentionJob do
 
     result = described_class.perform_now(now: now)
 
-    expect(result).to eq(sessions: 2, otp_challenges: 2, phone_guards: 1, email_guards: 0, pending_accounts: 0)
+    expect(result).to eq(sessions: 2, otp_challenges: 2, phone_guards: 1, email_guards: 0, pending_accounts: 0,
+                         sms_deliveries: 0, sms_inbound_messages: 0)
     expect(ConsumerSession.where(id: [ old_revoked.id, old_expired.id ])).to be_empty
     expect(ConsumerRefreshToken.where(consumer_session_id: [ old_revoked.id, old_expired.id ])).to be_empty
     expect(ConsumerSession.where(id: [ recent_revoked.id, live.id ]).count).to eq(2)

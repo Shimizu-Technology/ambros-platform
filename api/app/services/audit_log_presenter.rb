@@ -264,6 +264,11 @@ class AuditLogPresenter
       "#{points.negative? ? "took #{-points}" : "added #{points}"} #{points.abs == 1 ? "point" : "points"} " \
         "#{points.negative? ? "from" : "to"} a Rewards member (#{reason})"
     },
+    # SMS sign-in: someone texted STOP (or a word like it) to our number. The number isn't shown.
+    "consumer.sms_keyword_opt_out" => lambda { |e|
+      "stopped offers by text to a number that texted #{e.meta["keyword"].to_s.match?(/\A[A-Z]{1,12}\z/) ? e.meta["keyword"] : "STOP"}" \
+        "#{e.meta["had_account"] ? "" : " (no Rewards account uses it)"}"
+    },
     "member.suspended" => ->(e) { "paused a Rewards member’s account#{e.closure_pickup_words}" },
     "member.unsuspended" => ->(_e) { "unpaused a Rewards member’s account" },
     "member.account_closed" => ->(e) { "closed a Rewards member’s account for them#{e.closure_pickup_words}" },

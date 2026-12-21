@@ -73,5 +73,9 @@ Rails.application.config.filter_parameters += [
   "data.open",
   "data.click",
   "data.bounce",
-  "data.failed"
+  "data.failed",
+  # ClickSend's inbound-SMS webhook (SMS sign-in): the member's number, our number, what they texted
+  # and ClickSend's own reference, matched exactly so other keys stay readable. The URL's secret
+  # `token` is already covered above.
+  /\A(from|to|body|original_body|custom_string)\z/
 ]
