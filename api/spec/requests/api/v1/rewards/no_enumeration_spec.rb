@@ -90,7 +90,7 @@ RSpec.describe "Rewards sign-in: no account enumeration", type: :request do
 
         post_json "/api/v1/rewards/otp/verify", active_contact.merge(code: code)
         expect(response).to have_http_status(:forbidden)
-        expect(response.parsed_body).to include("code" => "account_suspended", "message" => "This account is paused. Contact Current Guam.")
+        expect(response.parsed_body).to include("code" => "account_suspended", "message" => "This account is paused. Contact Current Guam at info@ambrosguam.com.")
         expect(ConsumerSession.count).to eq(0)
       end
     end

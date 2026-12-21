@@ -1,5 +1,6 @@
 # A refusal on the consumer Rewards lane, rendered as { error, code, message } with its HTTP status.
-# Messages never echo the submitted phone, birth date, email or code.
+# Messages never echo the submitted phone, birth date, email or code. `%{contact}` in a message
+# becomes "Contact Current Guam at <the member support contact>" (MemberSupportContact).
 class ConsumerAuthError < StandardError
   REFUSALS = {
     invalid_birth_date: [ :unprocessable_content, "validation_failed",
@@ -22,7 +23,7 @@ class ConsumerAuthError < StandardError
     phone_required: [ :unprocessable_content, "phone_required",
                       "Texts need a mobile number. Join with your number to get them." ],
     email_is_sign_in: [ :unprocessable_content, "email_is_sign_in",
-                        "You sign in with this email, so it can’t be changed or removed here. Contact Current Guam to change it." ],
+                        "You sign in with this email, so it can’t be changed or removed here. %{contact} to change it." ],
     # Slice N2: marketing consent needs the wording the member saw, and an address for email.
     consent_text_outdated: [ :unprocessable_content, "consent_text_outdated",
                              "This page is out of date. Refresh it and try again." ],
@@ -54,7 +55,7 @@ class ConsumerAuthError < StandardError
                           "This request must come from the Current Guam app." ],
     # Slice M2: staff paused this account. Same words wherever the member meets it.
     account_suspended: [ :forbidden, "account_suspended",
-                         "This account is paused. Contact Current Guam." ]
+                         "This account is paused. %{contact}." ]
   }.freeze
 
   attr_reader :status, :error, :code
@@ -62,7 +63,7 @@ class ConsumerAuthError < StandardError
   def initialize(code, message: nil)
     @code = code.to_s
     @status, @error, default_message = REFUSALS.fetch(code.to_sym)
-    super(message || default_message)
+    super(message || MemberSupportContact.fill(default_message))
   end
 
   def as_json(*)

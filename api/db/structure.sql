@@ -3040,6 +3040,9 @@ CREATE TABLE public.site_settings (
     rewards_daily_points_cap integer,
     eeo_statement text,
     accommodation_contact character varying,
+    current_support_email character varying,
+    current_support_phone character varying,
+    current_support_label character varying,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
@@ -7692,6 +7695,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221120600'),
+('20261221120500'),
 ('20261212390200'),
 ('20261212390100'),
 ('20261212390000'),

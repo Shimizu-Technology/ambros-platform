@@ -50,4 +50,24 @@ RSpec.describe "Seed bundle: legal pages (L1)" do
     expect(setting.reload.current_terms_markdown).to eq(terms)
     expect(result[:warnings]).to include(a_string_including("Current Guam's Terms, Privacy and Official Rules", "Re-export"))
   end
+
+  it "carries the member support contact, and an older bundle keeps the target's own" do
+    SiteSetting.ensure_defaults!.update!(current_support_email: "help@example.test",
+                                         current_support_phone: "(671) 000-0100",
+                                         current_support_label: "Rewards help")
+    bundle = CmsContentPromoter.export(s3_key: "promotions/support.json", storage_adapter: memory_storage)
+    expect(bundle["data"]["site_settings"]).to include("current_support_email" => "help@example.test",
+                                                       "current_support_phone" => "(671) 000-0100",
+                                                       "current_support_label" => "Rewards help")
+
+    SiteSetting.current.update!(current_support_email: "target@example.test", current_support_phone: nil,
+                                current_support_label: nil)
+    CmsContentPromoter.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
+    expect(SiteSetting.current.reload).to have_attributes(current_support_email: "help@example.test",
+                                                          current_support_phone: "(671) 000-0100")
+
+    SiteSetting.current.update!(current_support_email: "target@example.test")
+    CmsSeedBundleLoader.load!(bundle_data: { "site_settings" => { "footer_greeting" => "Håfa Adai!" } })
+    expect(SiteSetting.current.reload.current_support_email).to eq("target@example.test")
+  end
 end

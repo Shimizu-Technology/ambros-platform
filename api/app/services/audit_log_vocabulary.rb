@@ -107,6 +107,8 @@ module AuditLogVocabulary
     "eeo_statement" => "equal opportunity statement", "accommodation_contact" => "accommodation contact",
     "current_terms_markdown" => "Current Guam Terms", "current_privacy_markdown" => "Current Guam Privacy",
     "current_official_rules_markdown" => "Current Guam Official Rules",
+    "current_support_email" => "member support email", "current_support_phone" => "member support phone",
+    "current_support_label" => "member support label",
     "responsible_drinking_notice" => "responsible drinking notice", "age_gate_copy_version" => "age check"
   }.freeze
 
