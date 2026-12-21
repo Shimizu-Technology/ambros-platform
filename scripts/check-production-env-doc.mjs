@@ -54,7 +54,9 @@ for (const file of files) {
 for (const file of files.filter((f) =>
   /^deploy\/production\/(?:render\.yaml|\w+\/netlify\.toml)$/.test(f),
 )) {
-  for (const [, key] of read(file).matchAll(/^\s*(?:- key: )?([A-Z][A-Z0-9_]+)(?:\s*=|$)/gm))
+  for (const [, key] of read(file).matchAll(
+    /^\s*(?:- key: )?([A-Z][A-Z0-9_]+)(?:\s*=|\s*(?:#|$))/gm,
+  ))
     reads.set(key, file);
 }
 
