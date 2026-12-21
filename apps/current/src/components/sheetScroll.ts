@@ -1,5 +1,14 @@
 import { useLayoutEffect } from "react";
 
+/** The agreement scrolls away when the keypad opens. Only reserve the parts still pinned. */
+export function pinnedHeight(body: HTMLElement) {
+  let height = 0;
+  for (const el of body.querySelectorAll<HTMLElement>(".pmsg, .pagree, .pfoot")) {
+    if (getComputedStyle(el).position === "sticky") height += el.getBoundingClientRect().height;
+  }
+  return height;
+}
+
 /**
  * Scrolls a sheet's body (`.pbody`) so the given elements, taken together, sit below its top edge
  * and above whatever is pinned to its bottom. Anything already in view stays put.
@@ -7,10 +16,7 @@ import { useLayoutEffect } from "react";
 export function revealInSheet(body: HTMLElement, els: readonly HTMLElement[]) {
   if (!els.length) return;
   const { top, bottom: end } = body.getBoundingClientRect();
-  let bottom = end;
-  for (const el of body.querySelectorAll<HTMLElement>(".pmsg, .pagree, .pfoot")) {
-    if (getComputedStyle(el).position === "sticky") bottom -= el.offsetHeight;
-  }
+  const bottom = end - pinnedHeight(body);
   const boxes = els.map((el) => el.getBoundingClientRect());
   const first = Math.min(...boxes.map((b) => b.top));
   const last = Math.max(...boxes.map((b) => b.bottom));

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { IconClose } from "./Icons";
-import { revealInSheet, withItsError } from "./sheetScroll";
+import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
 
 /**
  * One sheet at a time: a bottom sheet on phones (swipe down on the grab bar to dismiss, with a
@@ -45,17 +45,17 @@ const KEYPAD_MIN_PX = 120;
 /** Inputs a tap toggles or presses: scrolling on their focus would move them under the finger. */
 const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "file"]);
 
-/**
- * Scrolls the sheet so the field being typed in (with its error message, if it has one) isn't
- * above its top or behind its sticky footer.
- */
+/** Keep typed fields and keyboard navigation clear of the sticky actions. */
 function showFocusedField(body: HTMLElement | null) {
   const field = document.activeElement;
+  if (!body || !(field instanceof HTMLElement) || !body.contains(field)) return;
+  const dockPart = field.closest(".pfoot, .pagree, .pmsg");
+  if (dockPart && getComputedStyle(dockPart).position === "sticky") return;
   const typed =
     (field instanceof HTMLInputElement && !NOT_TYPED.has(field.type)) ||
     field instanceof HTMLTextAreaElement ||
     field instanceof HTMLSelectElement;
-  if (!body || !typed || !body.contains(field) || field.closest(".pfoot")) return;
+  if (!typed && !field.matches(":focus-visible")) return;
   revealInSheet(body, withItsError(field));
 }
 
@@ -177,6 +177,27 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       clear();
     };
   }, [isOpen]);
+
+  // Follow wrapping, step changes and the keypad switching the dock to display: contents.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!isOpen || !body || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      body.style.setProperty("--dock-height", `${pinnedHeight(body)}px`);
+      showFocusedField(body);
+    });
+    observer.observe(body);
+    const observeDock = () => {
+      body.querySelectorAll(".pdock, .pagree, .pmsg, .pfoot").forEach((el) => observer.observe(el));
+    };
+    observeDock();
+    const changes = new MutationObserver(observeDock);
+    changes.observe(body, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      observer.disconnect();
+    };
+  }, [isOpen, state?.key]);
 
   // Moving between fields with the keypad already up resizes nothing, so check then too. A frame
   // later, after any scrolling the browser does itself; a field already in view stays put.

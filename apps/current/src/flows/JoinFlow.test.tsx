@@ -69,16 +69,19 @@ const submit = (form: HTMLElement) =>
   fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
 
 describe("Join: DOB input", () => {
-  it("is three numeric text fields, never type=date or bday autofill", async () => {
+  it("identifies the three numeric birth date parts", async () => {
     const form = await openJoin(fakeApi());
     const fields = within(form).getByTestId("dob-input").querySelectorAll("input");
     expect(fields).toHaveLength(3);
     for (const input of fields) {
       expect(input.getAttribute("type")).toBe("text");
       expect(input.getAttribute("inputmode")).toBe("numeric");
-      expect(input.getAttribute("autocomplete")).toBe("off");
     }
-    expect(form.querySelector('input[type="date"], [autocomplete*="bday"]')).toBeNull();
+    expect(Array.from(fields, (input) => input.autocomplete)).toEqual([
+      "bday-month",
+      "bday-day",
+      "bday-year",
+    ]);
   });
 
   it("keeps the submit disabled until phone, full DOB and the attestation are in", async () => {

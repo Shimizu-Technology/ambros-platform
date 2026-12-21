@@ -9,16 +9,34 @@ import { flushSync } from "react-dom";
 import { cleanDobField, DOB_MAX_LENGTHS, splitPastedDob } from "../lib/dob";
 
 const FIELDS = [
-  { id: "dobM", placeholder: "MM", label: "Month, 2 digits", className: "" },
-  { id: "dobD", placeholder: "DD", label: "Day, 2 digits", className: "" },
-  { id: "dobY", placeholder: "YYYY", label: "Year, 4 digits", className: "y" },
+  {
+    id: "dobM",
+    autoComplete: "bday-month",
+    placeholder: "MM",
+    label: "Month, 2 digits",
+    className: "",
+  },
+  {
+    id: "dobD",
+    autoComplete: "bday-day",
+    placeholder: "DD",
+    label: "Day, 2 digits",
+    className: "",
+  },
+  {
+    id: "dobY",
+    autoComplete: "bday-year",
+    placeholder: "YYYY",
+    label: "Year, 4 digits",
+    className: "y",
+  },
 ] as const;
 
 export type DobPartId = (typeof FIELDS)[number]["id"];
 
 /**
  * MM / DD / YYYY as three numeric text fields: `inputmode="numeric"`, 20px text (no iOS zoom),
- * `autocomplete="off"` (never `bday`, never `type="date"`). The cursor moves on when a field is
+ * `autocomplete` identifies each part. The cursor moves on when a field is
  * full and back on Backspace in an empty field; a pasted full date fills all three.
  */
 export function DobInput({
@@ -86,7 +104,7 @@ export function DobInput({
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
-            autoComplete="off"
+            autoComplete={f.autoComplete}
             placeholder={f.placeholder}
             aria-label={f.label}
             aria-invalid={invalid.includes(f.id) || undefined}

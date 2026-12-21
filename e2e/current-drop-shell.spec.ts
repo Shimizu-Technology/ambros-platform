@@ -661,3 +661,42 @@ test.describe("Turnstile across Join, Sign in and the code step", () => {
     expect(sentTokens).toEqual(["tok-2", "tok-3"]);
   });
 });
+
+test("Drop restores keyboard focus to Join Rewards after Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const opener = page.getByTestId("points-strip").getByRole("button", { name: "Join Rewards" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await sheetSettled(page);
+  await expect(page.locator("#suPhone")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("sheet")).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test("route titles use only public screen labels", async ({ page }) => {
+  for (const [route, title] of Object.entries({
+    "/": "Drop",
+    "/events": "Events",
+    "/scan": "Scan",
+    "/join": "Join Rewards",
+    "/rewards": "Rewards",
+    "/member": "Rewards",
+    "/rewards/preferences": "Preferences",
+    "/member/preferences": "Preferences",
+    "/rewards/shop": "Shop",
+    "/rewards/shop/hats": "Shop",
+    "/items/synthetic": "Reward item",
+    "/rewards/items/synthetic": "Reward item",
+    "/events/synthetic": "Event",
+    "/promos/synthetic": "Promotion",
+    "/terms": "Terms",
+    "/privacy": "Privacy",
+    "/rules": "Official Rules",
+    "/missing": "Page not found",
+  })) {
+    await page.goto(route + "?ref=synthetic");
+    await expect(page).toHaveTitle(title + " · Current Guam");
+  }
+});
