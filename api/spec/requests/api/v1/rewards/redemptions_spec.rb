@@ -55,6 +55,34 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
   describe "POST /api/v1/rewards/redemptions (pickup)" do
     before { grant_points!(member, 100) }
 
+    it "offers only the store's hours and keeps the booked time after a schedule change" do
+      store = PickupStore.create!(name: "Inarajan Papa Niyoc", village: "Inalåhan", pickup_weekdays: [ 3 ],
+                                  hours_text: "Pickups 2 – 4 PM")
+      get "/api/v1/public/rewards_catalog"
+      row = response.parsed_body["stores"].find { |s| s["id"] == store.slug }
+      expect(row["pickup_windows"]).to eq([ { "id" => "1400-1600", "label" => "2 – 4 PM" } ])
+
+      redeem(pickup_params(hat, store, window: "mid"))
+      expect(response.parsed_body["code"]).to eq("invalid_pickup_window")
+      expect(hat.reload.stock_qty).to eq(3)
+      expect(balance_of(member)).to eq(100)
+
+      date = next_pickup_date(store)
+      params = pickup_params(hat, store, date: date, window: "1400-1600", request_key: "store-hour-retry")
+      redeem(params)
+      expect(response).to have_http_status(:created)
+      booked = RewardRedemption.where(consumer_account: member).sole
+      store.update!(pickup_slots: [ { start: "14:30", end: "16:45" } ])
+      redeem(params)
+      expect(response.parsed_body.dig("redemption", "pickup_window_label")).to eq("2 – 4 PM")
+      expect(booked.reload.pickup_window_ends_at).to eq(date.in_time_zone("Pacific/Guam") + 16.hours)
+      expect(booked.expires_at).to eq(booked.pickup_window_ends_at + 7.days)
+      expect(hat.reload.stock_qty).to eq(2)
+      expect(balance_of(member)).to eq(20)
+      cancel(booked.confirmation_code)
+      expect(booked.reload.status).to eq("cancelled")
+    end
+
     it "spends the points, takes one from stock and returns a confirmation code held until window end + 7 days" do
       date = next_pickup_date(store)
       redeem(pickup_params(hat, store, date: date, window: "pm"))

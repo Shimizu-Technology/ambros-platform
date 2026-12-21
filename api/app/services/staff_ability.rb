@@ -314,9 +314,14 @@ class StaffAbility
         :all
       end
 
+    levels = owner ? {} : role.permission_levels
+    # Legacy island-manager assignments can be unscoped. There is no island to match
+    # in that case, so never turn this grant into access to every applicant.
+    levels.delete("careers.applications") if role.slug == "island-manager" && scope_kind != :branch
+
     Grant.new(
       owner: owner,
-      levels: owner ? {}.freeze : role.permission_levels.freeze,
+      levels: levels.freeze,
       scope_kind: scope_kind,
       branch_id: assignment.branch_id,
       pickup_store_id: assignment.pickup_store_id

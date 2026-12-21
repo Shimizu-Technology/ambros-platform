@@ -1,8 +1,6 @@
 require "uri"
 
 class JobPosting < ApplicationRecord
-  include TriggersNetlifyRebuild
-
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   EMPLOYMENT_TYPES = %w[full_time part_time seasonal temporary].freeze
   STATUSES = %w[draft open closed].freeze

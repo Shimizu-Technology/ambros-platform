@@ -296,13 +296,12 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       expect(response.parsed_body["permitted_sections"]).not_to include("staff", "audit_logs", "brands")
     end
 
-    it "allows non-MFA roles (branch_manager, rewards_ops) on /me without MFA" do
-      [ branch_manager, rewards_ops_user ].each do |user|
-        token = build_staff_jwt(sub: user.clerk_user_id)
-        get "/api/v1/admin/me", headers: auth_headers(token)
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body["mfa_required"]).to be(false)
-      end
+    it "treats island applicant access as sensitive while pickup access stays unchanged" do
+      get "/api/v1/admin/me", headers: auth_headers(build_staff_jwt(sub: branch_manager.clerk_user_id))
+      expect(response.parsed_body["code"]).to eq("staff_mfa_required")
+      get "/api/v1/admin/me", headers: auth_headers(build_staff_jwt(sub: rewards_ops_user.clerk_user_id))
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["mfa_required"]).to be(false)
     end
 
     it "asks marketing for two-step sign-in: they hold Rewards QR batches, sensitive since slice Q6" do

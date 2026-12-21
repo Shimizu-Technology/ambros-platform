@@ -3,7 +3,6 @@ require "tzinfo"
 
 class Branch < ApplicationRecord
   include MediaSlotAttachment
-  include TriggersNetlifyRebuild
 
   ALLOWED_HOURS_KEYS = %w[warehouse office].freeze
   MAX_HOURS_ENTRIES = 14

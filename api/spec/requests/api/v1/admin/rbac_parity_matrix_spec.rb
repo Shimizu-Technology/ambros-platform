@@ -366,7 +366,7 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
     end
 
     it "lists exactly the intended differences: marketing gains ambros.homepage and needs two-step sign-in " \
-       "(QR batches, slice Q6), island managers their own uploads" do
+       "(QR batches, slice Q6), island managers their own uploads and applications" do
       widened = ParityStaff::INTENDED_DIFFERENCES.flat_map do |persona, rows|
         rows.map { |key, entry| [ persona, key, golden.dig(persona, key, "status"), entry["status"] ] }
       end
@@ -375,6 +375,11 @@ RSpec.describe "Admin RBAC request-matrix parity", type: :request do
         [ "marketing", "homepage.update", 403, 200 ],
         [ "marketing", "me.show_without_mfa", 200, 403 ],
         [ "marketing", "me.show", 200, 200 ],
+        [ "branch_manager_saipan", "me.show_without_mfa", 200, 403 ],
+        [ "branch_manager_saipan", "me.show", 200, 200 ],
+        [ "branch_manager_saipan", "job_applications.index", 403, 200 ],
+        [ "branch_manager_saipan", "job_applications.show_saipan", 403, 200 ],
+        [ "branch_manager_saipan", "job_applications.update_saipan", 403, 200 ],
         [ "branch_manager_saipan", "media_assets.index", 403, 200 ]
       )
     end

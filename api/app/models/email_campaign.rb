@@ -3,7 +3,7 @@
 #   draft              being written; anyone with current.campaigns manage can change it
 #   awaiting_approval  sent for approval; a second person with current.campaign_approvals approves
 #                      it or sends it back (the person who wrote, edited or submitted it can't
-#                      approve it unless they're an Owner)
+#                      approve it unless they're the only active approver and an Owner)
 #   approved           ready: send now, or schedule it
 #   scheduled          goes out at scheduled_for (EmailCampaignDueJob starts it)
 #   sending            recipient rows are being sent in batches (EmailCampaignSender)

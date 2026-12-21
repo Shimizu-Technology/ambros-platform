@@ -3,7 +3,6 @@ require "tzinfo"
 
 class CuratedEvent < ApplicationRecord
   include MediaSlotAttachment
-  include TriggersNetlifyRebuild
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   SITE_SCOPES = %w[ambros current both].freeze
