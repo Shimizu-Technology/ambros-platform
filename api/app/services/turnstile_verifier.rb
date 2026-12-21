@@ -46,7 +46,9 @@ class TurnstileVerifier
 
     def verify(token:, action:, remote_ip: nil, env: ENV)
       if custom_verifier.respond_to?(:call)
-        return custom_verifier.call(token: token, remote_ip: remote_ip)
+        args = { token: token, remote_ip: remote_ip }
+        args[:action] = action if accepts_action?(custom_verifier)
+        return custom_verifier.call(**args)
       end
 
       secret_key = env["TURNSTILE_SECRET_KEY"].to_s.strip
@@ -74,7 +76,7 @@ class TurnstileVerifier
       response_body = post_siteverify(secret_key: secret_key, token: cleaned_token, remote_ip: remote_ip)
       parsed = JSON.parse(response_body.to_s)
 
-      if parsed["success"] == true && parsed["action"] == action && expected_host?(parsed["hostname"], action, env)
+      if parsed["success"] == true && action_matches?(parsed["action"], action, env) && expected_host?(parsed["hostname"], action, env)
         Result.new(success: true, code: "verified", message: nil)
       else
         Result.new(
@@ -98,6 +100,27 @@ class TurnstileVerifier
     end
 
     private
+
+    def accepts_action?(callable)
+      params = callable.respond_to?(:parameters) ? callable.parameters : callable.method(:call).parameters
+      params.any? { |type, name| type == :keyrest || (%i[key keyreq].include?(type) && name == :action) }
+    end
+
+    # Exact match, except during an explicit preview rollout window: until the time in
+    # TURNSTILE_ALLOW_MISSING_ACTION_UNTIL (ISO 8601), a token with NO action is still accepted so
+    # forms already published before the action names keep working until the sites are released.
+    # A wrong, non-empty action is always refused, the hostname is always checked, and production
+    # never honours the window.
+    def action_matches?(token_action, action, env)
+      return true if token_action == action
+      return false unless token_action.to_s.empty?
+      return false if PlatformMode.current(env: env) == "production" || Rails.env.production?
+
+      until_at = Time.iso8601(env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"].to_s.strip)
+      Time.current < until_at
+    rescue ArgumentError
+      false
+    end
 
     # Both sites use the same widget key. The endpoint selects the action, never the request body.
     def expected_host?(hostname, action, env)

@@ -108,6 +108,46 @@ RSpec.describe TurnstileVerifier do
       end
     end
 
+    describe "the missing-action rollout window" do
+      around { |example| travel_to(Time.utc(2026, 12, 22, 0, 0, 0)) { example.run } }
+
+      it "accepts a token without an action only before the configured time, outside production" do
+        env["PLATFORM_MODE"] = "preview"
+        env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"] = "2026-12-22T06:00:00Z"
+        expect(verified?("inquiry", hostname: "public.example.test", action: nil)).to be(true)
+        expect(verified?("inquiry", hostname: "public.example.test", action: "")).to be(true)
+        expect(verified?("inquiry", hostname: "public.example.test", action: "signup")).to be(false)
+        expect(verified?("inquiry", hostname: "current.example.test", action: nil)).to be(false)
+
+        env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"] = "2026-12-21T23:59:59Z"
+        expect(verified?("inquiry", hostname: "public.example.test", action: nil)).to be(false)
+      end
+
+      it "is strict when unset, malformed, or in production" do
+        env["PLATFORM_MODE"] = "preview"
+        expect(verified?("signin", hostname: "current.example.test", action: nil)).to be(false)
+        env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"] = "tomorrow"
+        expect(verified?("signin", hostname: "current.example.test", action: nil)).to be(false)
+        env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"] = "2026-12-22T06:00:00Z"
+        env["PLATFORM_MODE"] = "production"
+        expect(verified?("signin", hostname: "current.example.test", action: nil)).to be(false)
+      end
+    end
+
+    it "passes the form's action to a test verifier that asks for it" do
+      seen = []
+      described_class.custom_verifier = lambda do |token:, remote_ip:, action:|
+        seen << action
+        TurnstileVerifier::Result.new(success: true)
+      end
+      described_class.verify(token: "synthetic", action: "signin", env: env)
+      described_class.custom_verifier = ->(token:, remote_ip:) { TurnstileVerifier::Result.new(success: true) }
+      expect(described_class.verify(token: "synthetic", action: "signin", env: env).success?).to be(true)
+      expect(seen).to eq([ "signin" ])
+    ensure
+      described_class.custom_verifier = nil
+    end
+
     it "fails closed without a configured site" do
       env.delete("AMBROS_SITE_URL")
       expect(verified?("inquiry", hostname: "public.example.test", action: "inquiry")).to be(false)

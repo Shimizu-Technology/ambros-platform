@@ -410,7 +410,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(response.parsed_body.fetch("details")).to have_key("consent_attested")
 
       # Turnstile failure -> 422
-      TurnstileVerifier.custom_verifier = lambda { |**|
+      turnstile_actions = []
+      TurnstileVerifier.custom_verifier = lambda { |action:, **|
+        turnstile_actions << action
         TurnstileVerifier::Result.new(success?: false, error_message: "Human verification failed.")
       }
       post "/api/v1/public/jobs/#{guam_open_job.slug}/applications",
@@ -428,6 +430,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
            as: :json
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("turnstile_failed")
+      expect(turnstile_actions).to eq([ "job_application" ])
     end
 
     it "reports a job that closed mid-submit without pointing at the attachment field" do
