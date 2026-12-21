@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -152,6 +152,9 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
   };
 }
 
+const brandField =
+  "min-h-11 w-full rounded-lg border border-field-boundary bg-white px-3 py-2 text-sm text-neutral-950 focus:border-neutral-950 user-invalid:border-red-700 aria-invalid:border-red-700 disabled:border-field-boundary disabled:bg-neutral-100";
+
 interface BrandEditorFormProps {
   api: AdminApiClient;
   /** The brand as saved (edit mode): its photos show while the picker loads. */
@@ -265,7 +268,7 @@ function BrandEditorForm({
           type="button"
           onClick={onCancel}
           aria-label="Close brand form"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
+          className="inline-flex shrink-0 min-h-11 min-w-11 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -279,7 +282,7 @@ function BrandEditorForm({
             required
             value={form.brand_category_id}
             onChange={(e) => handleCategoryChange(e.target.value)}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            className={brandField}
           >
             {categories.map((cat) => (
               <option key={cat.id} value={String(cat.id)}>
@@ -299,7 +302,7 @@ function BrandEditorForm({
             value={form.name}
             onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
             placeholder={isTobacco ? "Corporate manufacturer name" : "Brand display name"}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            className={brandField}
           />
         </label>
 
@@ -311,7 +314,7 @@ function BrandEditorForm({
             value={form.slug}
             onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))}
             placeholder="e.g. island-lager-01"
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-mono text-neutral-950"
+            className={`${brandField} font-mono`}
           />
         </label>
 
@@ -322,7 +325,7 @@ function BrandEditorForm({
             value={form.supplier_name}
             onChange={(e) => setForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
             placeholder="Supplier or manufacturer name"
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+            className={brandField}
           />
         </label>
 
@@ -334,7 +337,7 @@ function BrandEditorForm({
               value={form.brand_family_id}
               onChange={(e) => setForm((prev) => ({ ...prev, brand_family_id: e.target.value }))}
               placeholder="e.g. lager-family (links NA extensions)"
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-mono text-neutral-950"
+              className={`${brandField} font-mono`}
             />
           </label>
         )}
@@ -348,7 +351,7 @@ function BrandEditorForm({
             aria-label="New Arrival Until (Pacific/Guam date)"
             value={form.new_until}
             onChange={(e) => setForm((prev) => ({ ...prev, new_until: e.target.value }))}
-            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm tabular-nums text-neutral-950"
+            className={`${brandField} tabular-nums`}
           />
           {guamDate && (
             <span className="block text-[11px] text-neutral-500">
@@ -365,7 +368,7 @@ function BrandEditorForm({
               value={form.external_url}
               onChange={(e) => setForm((prev) => ({ ...prev, external_url: e.target.value }))}
               placeholder="https://example.com"
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+              className={brandField}
             />
           </label>
         )}
@@ -381,7 +384,7 @@ function BrandEditorForm({
               value={form.summary}
               onChange={(e) => setForm((prev) => ({ ...prev, summary: e.target.value }))}
               placeholder="Brief overview for wholesale buyers."
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+              className={brandField}
             />
           </label>
           <label className="space-y-1.5 text-sm">
@@ -391,7 +394,7 @@ function BrandEditorForm({
               value={form.tasting_notes}
               onChange={(e) => setForm((prev) => ({ ...prev, tasting_notes: e.target.value }))}
               placeholder="Optional flavor or product notes."
-              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-950"
+              className={brandField}
             />
           </label>
         </div>
@@ -526,7 +529,7 @@ function BrandEditorForm({
         <button
           type="button"
           onClick={onCancel}
-          className="inline-flex min-h-10 items-center rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+          className="inline-flex min-h-11 items-center rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
         >
           Cancel
         </button>
@@ -534,7 +537,7 @@ function BrandEditorForm({
         <button
           type="submit"
           disabled={saving || photosChecking}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
         >
           <Save className="h-4 w-4" aria-hidden="true" />
           <span>{saving ? "Saving…" : mode === "create" ? "Create Brand" : "Save Changes"}</span>
@@ -567,6 +570,7 @@ export function BrandsView({ api }: BrandsViewProps) {
   } | null>(null);
 
   const [creatingBrand, setCreatingBrand] = useState(false);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
   const [editingBrandId, setEditingBrandId] = useState<number | null>(null);
   const [brandForm, setBrandForm] = useState<BrandFormState>(() => createEmptyBrandForm(null));
   const [formError, setFormError] = useState<string | null>(null);
@@ -1043,7 +1047,10 @@ export function BrandsView({ api }: BrandsViewProps) {
                     </Button>
 
                     <Button
-                      onClick={() => openEditForm(brand)}
+                      onClick={(event) => {
+                        editTrigger.current = event.currentTarget;
+                        openEditForm(brand);
+                      }}
                       icon={<Pencil className="h-4 w-4" aria-hidden="true" />}
                     >
                       Edit
@@ -1087,7 +1094,10 @@ export function BrandsView({ api }: BrandsViewProps) {
                     saving={saving}
                     formError={formError}
                     onSubmit={handleSubmitBrand}
-                    onCancel={closeForm}
+                    onCancel={() => {
+                      closeForm();
+                      editTrigger.current?.focus();
+                    }}
                   />
                 )}
               </div>

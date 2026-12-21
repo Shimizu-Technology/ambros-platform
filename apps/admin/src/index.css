@@ -10,6 +10,7 @@
   --color-brand-strong: #c41f20;
   --color-ink: var(--ambros-black);
   --color-stone: var(--ambros-stone);
+  --color-field-boundary: var(--color-neutral-600);
   --color-hairline: var(--ambros-hairline);
 }
 

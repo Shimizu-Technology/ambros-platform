@@ -18,9 +18,42 @@ Leave the preview sites, root `render.yaml` and `apps/*/netlify.toml` alone. The
 3. **Fill in the API.** Use [Render's custom Blueprint path](https://render.com/docs/blueprint-spec) `deploy/production/render.yaml`. Confirm the marked plan and region examples with the family and choose a plan that supports pre-deploy commands. Check the source branch and leave automatic deploys off. Enter the `sync: false` values privately. Omit unused optional entries from the initial Blueprint if prompted, including the build hook until the site exists. Add those values directly in the service settings when needed. Before the first deploy, independently verify the production DB host and database name. The pre-deploy command migrates **before** initializing the marker. Never point it at preview.
 4. **Verify the API before building the sites.** Expect the marker `production`, `platform:verify_mode` to pass, `/up` to return 200 and a manual `/up/deep` check to confirm database and queue health. Keep periodic deep checks at most hourly. Load approved evergreen content only, copy the corresponding media objects under their existing keys and check public URLs. Exclude preview users, submissions, transactions and sample data. Verify private bucket CORS allows presigned POSTs from Ambros and admin, and anonymous reads fail.
 5. **Build admin first** using the package directory below. Verify the approved staff owner can sign in, configure family inquiry and HR recipients and check the job alert alias. Build Current and Ambros with indexing off. Test admin uploads, a public application upload and inquiry, approved mail delivery, Current events, QR routing and direct page reloads. Check actual CSP, robots headers, redirects and 404s. Check the Ambros build fetched site settings and the sitemap includes published slugs. Add the production-only Ambros build hook after the initial content load if CMS edits should rebuild the site.
-6. **Cut over** only after approval. Verify DNS, certificates and API host authorization on the final names. Enable Ambros indexing as described below, verify canonical links, robots and sitemap, then recheck forms, alerts, queues and error rates. Keep the former deployment available through acceptance.
+6. **Cut over** only after approval and the [security checks](#security-checks). Verify DNS, certificates and API host authorization on the final names. Enable Ambros indexing as described below, verify canonical links, robots and sitemap, then recheck forms, alerts, queues and error rates. Keep the former deployment available through acceptance.
 
 **Rollback.** Pause publishing and writes if data is at risk. Restore the last working DNS targets or previous site deploys, and the matching API image and environment if compatible with the migrated schema. For incompatible migrations, keep writes paused and have the database owner reconcile new writes before restoring a verified backup or applying a forward fix. Preserve production keys, marker, consent records and private objects. Never repoint production at preview.
+
+## Security checks
+
+### Private bucket (F2)
+
+Run `bin/rails launch:verify_private_bucket` from `api/` in the production service environment. It uses the existing private storage credentials and reads only bucket settings. Expect four passes and exit status zero. If a setting is missing or unreadable, check it directly in S3 before sign-off. Keep the results private.
+
+- [ ] In Permissions, confirm all four bucket **Block Public Access** controls are on.
+- [ ] In Properties, confirm **Default encryption** shows a server-side encryption algorithm.
+- [ ] In Properties, confirm versioning has never been enabled. For **Enabled** or **Suspended**, check Management for an enabled [lifecycle rule](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html) that expires noncurrent versions across the whole bucket after one day, with no versions retained by count.
+- [ ] In Management, confirm an enabled rule expires current objects under exactly `incoming/` after one day, without tag or size restrictions. This clears abandoned [media uploads](../../api/app/models/media_upload.rb).
+
+[Careers retention](../../api/app/jobs/careers_retention_purge_job.rb) and [one-time QR print PDFs](../../api/app/services/reward_qr_print_file.rb) rely on [`delete_object`](../../api/app/services/private_document_storage.rb). A delete can leave recoverable versions behind. One day is the expiry setting. S3 processes deletions asynchronously.
+
+### Production Clerk instance (S5)
+
+- [ ] Restrict sign-up to invitations. In a fresh browser session, confirm an uninvited account cannot register.
+- [ ] Require email verification. Confirm an invited staff account must verify the invited address before the first successful admin request.
+- [ ] Inspect a fresh [session token](https://clerk.com/docs/guides/sessions/session-tokens) locally without saving or sharing it. Map `email` to the invited address and `email_verified` to its verification status (boolean `true` for a verified address). The [admin controller](../../api/app/controllers/api/v1/admin/base_controller.rb) requires both to link an unlinked, active invitation that has no delivery failure. After linking, it looks up staff by `sub` and rejects deactivated accounts.
+- [ ] Check the [verifier](../../api/app/services/clerk_staff_jwt_verifier.rb) accepts the RS256 session through `GET /api/v1/admin/me`. Production requires `exp`, `iat`, a nonblank `sub` and `iss` matching `CLERK_ISSUER`. Set `aud` to match if `CLERK_STAFF_AUDIENCE` is configured. For launch, verify `azp` is the exact admin origin from `ADMIN_APP_URL` and appears in `ALLOWED_ORIGINS`. A supplied `nbf` must allow use and any nonblank `lane`, `actor_lane` or `token_type` must mean `staff` (case-insensitive).
+- [ ] Verify the `mfa_verified` result on `/api/v1/admin/me` before and after a second factor. An `fva` array takes precedence and only a nonnegative integer at index 1 counts. Without that array, map `mfa_verified` to actual second-factor verification (boolean `true`) or supply `mfa` in the `amr` array. Never hardcode success. A separate custom claim is optional when Clerk supplies `fva`.
+- [ ] In [session settings](https://clerk.com/docs/guides/secure/session-options), confirm **Maximum lifetime** and **Inactivity timeout** are enabled and match the approved durations. Check that an active session expires at the lifetime limit and that closing the app past the inactivity limit requires sign-in again.
+
+### Accepted risk at launch (F1)
+
+On December 21, 2026, the owner decided to launch without mandatory staff two-step sign-in. A compromised first factor can grant access even to sensitive staff functions.
+
+- [ ] As an Owner, open **Staff** and confirm **Require two-step sign-in** is off. To require it later, verify Owners can complete a second factor first, then enable the [switch](../../api/app/models/staff_security_setting.rb). No deploy is needed. From the next admin request, Owners and staff with effective view or manage access to any sensitive permission need second-factor proof on every admin request, including reads. Confirm a session without proof gets 403 `staff_mfa_required` and a verified session succeeds.
+
+### Client IP behind Render (S2)
+
+- [ ] Confirm preview and production use the same proxy path and trust settings. With `PLATFORM_MODE=preview`, use an authenticated staff session to call `GET /api/v1/admin/me/client_ip` through the Render edge. Compare `remote_ip` (Rails `request.remote_ip`) and `rack_attack_ip` (the admin throttle's `req.ip`) against the visitor's known public IP. Repeat from a second network. Both values must follow the visitor. A missing value or shared edge address fails the check. Keep addresses private.
+- [ ] If either differs, verify the forwarding chain and set [`config.action_dispatch.trusted_proxies`](https://api.rubyonrails.org/classes/ActionDispatch/RemoteIp.html) to the confirmed proxy ranges, including any required defaults. Rack resolves IPs separately. Check its proxy trust and Render's forwarding configuration too, then repeat both tests. If production routing differs, verify both readings with temporary private instrumentation on the production path before cutover. Remove it afterward. Keep the diagnostic disabled in production.
 
 ## Netlify sites
 
@@ -89,7 +122,7 @@ Required means needed for this launch, including working integrations. Optional 
 | `EMAIL_CAMPAIGN_CAP_DAYS`                      | Optional  | Family         | `3`                                                                                            | Minimum days between campaigns per member, 1–30                                         |
 | `INQUIRY_RETENTION_MONTHS`                     | Optional  | Family         | `24`                                                                                           | Closed inquiry retention, minimum 24 months                                             |
 | `NETLIFY_AMBROS_BUILD_HOOK_URL`                | Optional  | Netlify        | `<private-production-hook-url>`                                                                | Trigger debounced Ambros CMS rebuilds                                                   |
-| `NETLIFY_AMBROS_DAILY_CAP`                     | Optional  | Shimizu        | `2`                                                                                            | Build attempts per Guam day, including timeouts. Zero blocks attempts.                  |
+| `NETLIFY_AMBROS_DAILY_CAP`                     | Optional  | Netlify        | `2`                                                                                            | Ambros rebuild attempts per Guam day; 0 turns hook rebuilds off                         |
 | `HAFAPASS_API_BASE_URL`                        | Optional  | Event provider | `https://feed.example.invalid`                                                                 | Enable event polling                                                                    |
 | `HAFAPASS_WEB_BASE_URL`                        | Optional  | Event provider | `https://events.example.invalid`                                                               | Required for event distribution links                                                   |
 | `SENTRY_DSN`                                   | Optional  | Sentry         | `<api-dsn>`                                                                                    | API error reporting                                                                     |
@@ -205,7 +238,6 @@ These are optional. The notification migration can initialize work inboxes from 
 | `INQUIRY_ALERT_EMAIL_BRAND_PARTNERSHIPS`  | Family   | `brands@example.invalid`    | Partnerships inbox                                      |
 | `INQUIRY_ALERT_EMAIL_ISLAND_DESK`         | Family   | `islands@example.invalid`   | Island desk inbox                                       |
 | `CAREERS_HR_ALERT_EMAIL`                  | Family   | `hr@example.invalid`        | Application inbox                                       |
-| `GRANT_IDS`                               | Shimizu  | `12,13`                     | IDs from the review backfill for its rollback task only |
 | `MODE`                                    | Shimizu  | `import`                    | Required for evergreen promotion task only              |
 | `CMS_PROMOTE_KEY`                         | Shimizu  | `promotions/approved.json`  | Private evergreen object key                            |
 | `CMS_PROMOTE_PATH`                        | Shimizu  | `/private/approved.json`    | Local evergreen file override                           |
@@ -214,6 +246,7 @@ These are optional. The notification migration can initialize work inboxes from 
 | `CMS_SEED_MEDIA_DIR`                      | Shimizu  | `/private/media`            | Source directory for media upload task                  |
 | `CMS_SEED_MEDIA_PREFIX`                   | Shimizu  | `media/`                    | Upload object prefix                                    |
 | `CONFIRM`                                 | Shimizu  | `unset`                     | Sample clearance confirmation, leave in dry run         |
+| `GRANT_IDS`                               | Shimizu  | `unset`                     | Rollback ids for the staff review-access backfill       |
 | `PLATFORM_MODE_ENFORCE`                   | Shimizu  | `unset`                     | Force production checks locally                         |
 | `TURNSTILE_ENFORCE`                       | Shimizu  | `unset`                     | Force local verification. Production always enforces it |
 | `EMAIL_SANDBOX_TO`                        | Shimizu  | `unset`                     | Preview sink                                            |
