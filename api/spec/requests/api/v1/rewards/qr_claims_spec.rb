@@ -157,7 +157,9 @@ RSpec.describe "Rewards QR claims (POST /api/v1/rewards/claims)", type: :request
     around do |example|
       previous_store = Rack::Attack.cache.store
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
-      example.run
+      # Rack::Attack keys counters by fixed wall-clock windows. Keep each burst
+      # together even when the real clock crosses a ten-minute boundary.
+      freeze_time { example.run }
     ensure
       Rack::Attack.cache.store = previous_store
     end
@@ -173,12 +175,13 @@ RSpec.describe "Rewards QR claims (POST /api/v1/rewards/claims)", type: :request
       limit.times { claim("not-a-code") }
       expect(response).to have_http_status(:not_found)
 
-      claim(codes[0], path: "/api/v1/rewards/claims.json")
+      # A different member has a fresh personal budget, so only the IP throttle can refuse these.
+      claim(codes[0], other_token, path: "/api/v1/rewards/claims.json")
       expect(response).to have_http_status(:too_many_requests)
       expect(response.parsed_body["error"]).to eq("rate_limited")
-      claim(codes[0], path: "/api/v1/rewards/claims/")
+      claim(codes[0], other_token, path: "/api/v1/rewards/claims/")
       expect(response).to have_http_status(:too_many_requests)
-      claim(codes[0])
+      claim(codes[0], other_token)
       expect(response).to have_http_status(:too_many_requests)
       expect(RewardLedgerEntry.count).to eq(0)
     end
@@ -192,20 +195,21 @@ RSpec.describe "Rewards QR claims (POST /api/v1/rewards/claims)", type: :request
       expect(RewardLedgerEntry.count).to eq(0)
 
       (limit - suffixes.size).times { claim("not-a-code") }
-      claim(codes[0])
+      claim(codes[0], other_token)
       expect(response).to have_http_status(:too_many_requests)
     end
 
     it "counts double-slash paths (which still reach the controller) against the same limit" do
       variants = [ "/api/v1/rewards//claims", "//api/v1/rewards/claims", "/api//v1//rewards/claims/" ]
       variants.each do |path|
-        status, = raw_rack_post(path, { code: "not-a-code" }, "HTTP_AUTHORIZATION" => "Bearer #{token}")
-        expect(status).to eq(404), "#{path} should reach the claim action (404 for a bad code), got #{status}"
+        status, body = raw_rack_post(path, { code: "not-a-code" }, "HTTP_AUTHORIZATION" => "Bearer #{token}")
+        expect(status).to eq(404)
+        expect(body["code"]).to eq("qr_code_not_found"), "#{path} should reach the claim action"
       end
 
       (limit - variants.size).times { raw_rack_post("/api/v1/rewards/claims", { code: "not-a-code" }, "HTTP_AUTHORIZATION" => "Bearer #{token}") }
       variants.each do |path|
-        status, body = raw_rack_post(path, { code: codes[0] }, "HTTP_AUTHORIZATION" => "Bearer #{token}")
+        status, body = raw_rack_post(path, { code: codes[0] }, "HTTP_AUTHORIZATION" => "Bearer #{other_token}")
         expect(status).to eq(429), "#{path} got #{status}"
         expect(body["error"]).to eq("rate_limited")
       end

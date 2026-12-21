@@ -211,6 +211,7 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
   end
 
   it "limits attempts across IPs per member and across members per IP" do
+    freeze_time
     upload
     limit = Rack::Attack::REWARDS_THROTTLES.fetch("rewards/claims/ip").last
     limit.times { claim("bad") }
