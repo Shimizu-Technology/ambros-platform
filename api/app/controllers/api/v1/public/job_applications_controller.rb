@@ -56,6 +56,7 @@ module Api
           end
 
           turnstile_result = TurnstileVerifier.verify(
+            action: "job_application",
             token: attrs[:turnstile_token],
             remote_ip: request.remote_ip
           )

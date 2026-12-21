@@ -278,6 +278,7 @@ export function ContactPage({
 
     void renderTurnstileWidget(container, {
       sitekey: turnstileSiteKey,
+      action: "inquiry",
       callback: (token: string) => setTurnstileToken(token),
       "expired-callback": () => setTurnstileToken(""),
       "error-callback": () => setTurnstileToken(""),
