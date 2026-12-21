@@ -8,7 +8,8 @@
 #   email_marketing_opt_in    true needs email_consent_text_version and an address on file.
 #   sms_marketing_opt_in      true needs sms_consent_text_version: the app showed the full §6.4 words
 #                             with the masked number and the member tapped "Yes, text me". And a
-#                             number: an email-only member gets phone_required.
+#                             number: an email-only member gets phone_required, and a number that
+#                             texted STOP (and not START since) gets sms_opted_out.
 # Turning either off needs nothing and takes effect at once, and is applied before anything else in
 # the request. Moving to a new address while emails stay on opts the old address out and the new
 # one in (so the request needs the email words too); removing the address turns emails off.
@@ -88,6 +89,8 @@ module ConsumerPreferences
       text = ConsentWording.text!("email", version)
     else
       raise ConsumerAuthError.new(:phone_required) if account.phone_e164.blank?
+      # The number texted STOP: texts come back only after it texts START (SmsOptOut).
+      raise ConsumerAuthError.new(:sms_opted_out) if SmsOptOut.opted_out?(account.phone_e164)
 
       text = ConsentWording.text!("sms_app", version, phone_masked: account.masked_phone)
     end

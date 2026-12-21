@@ -117,6 +117,8 @@ export type RewardsErrorCode =
   | "invalid_birth_date"
   | "invalid_phone"
   | "sandbox_number_not_allowed"
+  | "phone_country_not_supported"
+  | "sms_opted_out"
   | "attestation_required"
   | "invalid_email"
   | "invalid_sign_in_email"
@@ -172,6 +174,20 @@ export type RewardsErrorCode =
   | "unknown";
 
 /**
+ * A 503 on a phone code: texting is off (the sender isn't approved yet) or today's text budget is
+ * spent. Email codes still work, so the member is pointed there.
+ */
+/**
+ * `sms_opted_out` on the signed-in Marketing texts switch: the member is already signed in, so
+ * email isn't the way round it; texting START is.
+ */
+export const SMS_OPTED_OUT_PREFERENCES_COPY =
+  "This number replied STOP to our texts, so we can’t text it. Text START to our number first, then turn marketing texts on here.";
+
+export const SMS_UNAVAILABLE_COPY =
+  "We can’t text codes right now. Use your email instead, or try again in a little while.";
+
+/**
  * Calm, specific copy for each refusal. The lines that send a member to Current Guam name the
  * member support contact (lib/memberSupport), read each time they're shown.
  */
@@ -181,6 +197,12 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   invalid_phone: "Enter a 10-digit mobile number.",
   sandbox_number_not_allowed:
     "This preview only accepts the reserved demo numbers. Use one from your test list.",
+  phone_country_not_supported:
+    "We can only text codes to US and Guam mobile numbers. Use your email instead.",
+  // The number replied STOP to our texts, which blocks every text: codes, and offers turned on in
+  // the app, until it texts START.
+  sms_opted_out:
+    "This number replied STOP to our texts, so we can’t text it. Text START to our number first, or use your email instead.",
   attestation_required: "Check the box to confirm you’re 21+, live in Guam and aren’t excluded.",
   invalid_email: "Enter a valid email address or leave it blank.",
   invalid_sign_in_email: "Enter a valid email address.",

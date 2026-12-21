@@ -11,6 +11,7 @@ import { parseDob } from "../lib/dob";
 import { formatPhone, phoneComplete, phoneForApi } from "../lib/phone";
 import {
   ERROR_COPY,
+  SMS_UNAVAILABLE_COPY,
   RewardsApiError,
   type OtpSent,
   type RewardsErrorCode,
@@ -46,8 +47,11 @@ const looksLikeEmail = (value: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(valu
  */
 const SHOW_SANDBOX_OTP = import.meta.env.DEV && import.meta.env.VITE_SHOW_SANDBOX_OTP === "true";
 
-function errorMessage(error: unknown): string {
-  return error instanceof RewardsApiError ? ERROR_COPY[error.code] : ERROR_COPY.unknown;
+function errorMessage(error: unknown, method: Method): string {
+  if (!(error instanceof RewardsApiError)) return ERROR_COPY.unknown;
+  // Texting is off or over budget; email codes still go out.
+  if (error.code === "otp_delivery_unavailable" && method === "phone") return SMS_UNAVAILABLE_COPY;
+  return ERROR_COPY[error.code];
 }
 
 const ERROR_ID = "join-error";
@@ -77,6 +81,8 @@ interface JoinError {
 const ABOUT_CODE: Partial<Record<RewardsErrorCode, JoinError["about"]>> = {
   invalid_phone: ["suPhone"],
   sandbox_number_not_allowed: ["suPhone"],
+  phone_country_not_supported: ["suPhone"],
+  sms_opted_out: ["suPhone"],
   invalid_email: ["suSignInEmail", "suEmail"],
   invalid_sign_in_email: ["suSignInEmail", "suEmail"],
   sandbox_email_not_allowed: ["suSignInEmail", "suEmail"],
@@ -276,7 +282,7 @@ export function JoinFlow({
   }
 
   function reportRefusal(err: unknown) {
-    report(errorMessage(err), err instanceof RewardsApiError ? ABOUT_CODE[err.code] : []);
+    report(errorMessage(err, method), err instanceof RewardsApiError ? ABOUT_CODE[err.code] : []);
   }
 
   /** The person changed these fields, so an error about any of them is out of date. */

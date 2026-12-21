@@ -1178,7 +1178,7 @@ CREATE TABLE public.consumer_phone_guards (
     last_verified_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 3) AND (cardinality(failed_attempt_times) <= 5)))
+    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 50) AND (cardinality(failed_attempt_times) <= 5)))
 );
 
 
@@ -3197,6 +3197,117 @@ ALTER SEQUENCE public.site_settings_id_seq OWNED BY public.site_settings.id;
 
 
 --
+-- Name: sms_deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_deliveries (
+    id bigint NOT NULL,
+    purpose character varying NOT NULL,
+    idempotency_key character varying NOT NULL,
+    provider character varying NOT NULL,
+    phone_digest character varying NOT NULL,
+    phone_last_four character varying NOT NULL,
+    consumer_otp_challenge_id bigint,
+    status character varying DEFAULT 'sending'::character varying NOT NULL,
+    provider_message_id character varying,
+    error_code character varying,
+    sent_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT sms_deliveries_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['otp'::character varying, 'keyword_reply'::character varying])::text[]))),
+    CONSTRAINT sms_deliveries_valid_status CHECK (((status)::text = ANY ((ARRAY['sending'::character varying, 'sent'::character varying, 'failed'::character varying])::text[])))
+);
+
+
+--
+-- Name: sms_deliveries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_deliveries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_deliveries_id_seq OWNED BY public.sms_deliveries.id;
+
+
+--
+-- Name: sms_inbound_messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_inbound_messages (
+    id bigint NOT NULL,
+    provider character varying NOT NULL,
+    provider_message_id character varying NOT NULL,
+    keyword character varying NOT NULL,
+    phone_digest character varying,
+    received_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT sms_inbound_messages_valid_keyword CHECK (((keyword)::text = ANY ((ARRAY['stop'::character varying, 'help'::character varying, 'start'::character varying, 'other'::character varying])::text[])))
+);
+
+
+--
+-- Name: sms_inbound_messages_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_inbound_messages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_inbound_messages_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_inbound_messages_id_seq OWNED BY public.sms_inbound_messages.id;
+
+
+--
+-- Name: sms_opt_outs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_opt_outs (
+    id bigint NOT NULL,
+    phone_digest character varying NOT NULL,
+    inbound_keyword character varying,
+    opted_out_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: sms_opt_outs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_opt_outs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_opt_outs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_opt_outs_id_seq OWNED BY public.sms_opt_outs.id;
+
+
+--
 -- Name: solid_queue_batch_executions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4212,6 +4323,27 @@ ALTER TABLE ONLY public.site_settings ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
+-- Name: sms_deliveries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries ALTER COLUMN id SET DEFAULT nextval('public.sms_deliveries_id_seq'::regclass);
+
+
+--
+-- Name: sms_inbound_messages id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_inbound_messages ALTER COLUMN id SET DEFAULT nextval('public.sms_inbound_messages_id_seq'::regclass);
+
+
+--
+-- Name: sms_opt_outs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_opt_outs ALTER COLUMN id SET DEFAULT nextval('public.sms_opt_outs_id_seq'::regclass);
+
+
+--
 -- Name: solid_queue_batch_executions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4807,6 +4939,30 @@ ALTER TABLE ONLY public.service_markets
 
 ALTER TABLE ONLY public.site_settings
     ADD CONSTRAINT site_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_deliveries sms_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries
+    ADD CONSTRAINT sms_deliveries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_inbound_messages sms_inbound_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_inbound_messages
+    ADD CONSTRAINT sms_inbound_messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_opt_outs sms_opt_outs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_opt_outs
+    ADD CONSTRAINT sms_opt_outs_pkey PRIMARY KEY (id);
 
 
 --
@@ -6452,6 +6608,48 @@ CREATE INDEX index_site_settings_on_team_media_id ON public.site_settings USING 
 
 
 --
+-- Name: index_sms_deliveries_on_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_sms_deliveries_on_created_at ON public.sms_deliveries USING btree (created_at);
+
+
+--
+-- Name: index_sms_deliveries_on_idempotency_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_deliveries_on_idempotency_key ON public.sms_deliveries USING btree (idempotency_key);
+
+
+--
+-- Name: index_sms_deliveries_on_provider_message_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_sms_deliveries_on_provider_message_id ON public.sms_deliveries USING btree (provider_message_id);
+
+
+--
+-- Name: index_sms_inbound_messages_on_provider_and_provider_message_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_inbound_messages_on_provider_and_provider_message_id ON public.sms_inbound_messages USING btree (provider, provider_message_id);
+
+
+--
+-- Name: index_sms_inbound_messages_on_received_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_sms_inbound_messages_on_received_at ON public.sms_inbound_messages USING btree (received_at);
+
+
+--
+-- Name: index_sms_opt_outs_on_phone_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_opt_outs_on_phone_digest ON public.sms_opt_outs USING btree (phone_digest);
+
+
+--
 -- Name: index_solid_queue_batch_executions_on_batch_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7927,6 +8125,8 @@ SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261221170000'),
+('20261221160100'),
+('20261221160000'),
 ('20261221150001'),
 ('20261221150000'),
 ('20261221133000'),

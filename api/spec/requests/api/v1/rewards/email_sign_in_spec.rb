@@ -302,7 +302,8 @@ RSpec.describe "Rewards email sign-in", type: :request do
     it "caps codes asked for from one connection in a day" do
       throttle = Rack::Attack.throttles.fetch("rewards/code_sends/ip/day")
       expect(throttle.period).to eq(1.day)
-      expect(throttle.limit).to eq(30)
+      expect(Rack::Attack::REWARDS_CODE_SENDS_PER_IP_PER_DAY).to eq(30)
+      expect(throttle.limit.call(nil)).to eq(30)
 
       request = lambda do |path, method = "POST"|
         env = Rack::MockRequest.env_for(path, method: method, "REMOTE_ADDR" => "203.0.113.9")

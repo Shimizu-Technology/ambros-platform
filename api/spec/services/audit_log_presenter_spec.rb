@@ -295,6 +295,12 @@ RSpec.describe AuditLogPresenter do
                                     "Sam Example took 40 points from a Rewards member (correction)" ],
       "member.suspended" => [ "ConsumerAccount", 999_020, { cancelled_pickups: 2 }, :staff,
                               "Sam Example paused a Rewards member’s account and cancelled 2 waiting pickups (points returned)" ],
+      # SMS sign-in: a texted STOP. The number is never shown.
+      "consumer.sms_keyword_opt_out" => [ "ConsumerAccount", 999_021, { keyword: "STOP", had_account: true }, :system,
+                                          "Automatic: stopped all texts to a number that texted STOP" ],
+      "consumer.sms_keyword_resumed" => [ "SmsOptOut", "0123abcd", { keyword: "START" }, :system,
+                                          "Automatic: turned texted sign-in codes back on for a number that texted START " \
+                                          "(offers by text stay off)" ],
       "member.unsuspended" => [ "ConsumerAccount", 999_020, {}, :staff, "Sam Example unpaused a Rewards member’s account" ],
       "member.account_closed" => [ "ConsumerAccount", 999_020, { cancelled_pickups: 0 }, :staff,
                                    "Sam Example closed a Rewards member’s account for them" ],

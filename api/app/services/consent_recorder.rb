@@ -62,6 +62,18 @@ module ConsentRecorder
     written
   end
 
+  # A texted STOP from a number that isn't on any open account: the number itself is suppressed, so
+  # an account that later joins with it gets no marketing texts until it opts in again. Writes
+  # nothing when the number is already suppressed. Returns true when a row was written.
+  def opt_out_contact!(channel:, contact_hmac:, source:, at:, inbound_keyword: nil)
+    require_transaction!
+    return false if contact_hmac.blank? || ConsentEvent.suppressed?(channel, contact_hmac)
+
+    ConsentEvent.create!(channel: channel.to_s, action: "opt_out", source: source, contact_hmac: contact_hmac,
+                         consumer_account_id: nil, inbound_keyword: inbound_keyword, occurred_at: at)
+    true
+  end
+
   # A verified Join is a fresh decision even when it repeats the imported flag.
   # Omitted addresses keep the imported contact. A replacement gets its own history.
   def record_imported_signup!(account:, choices:, at:)

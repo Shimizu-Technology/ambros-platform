@@ -90,6 +90,8 @@ describe("Rewards API client", () => {
     [422, "under_21"],
     [422, "invalid_birth_date"],
     [422, "sandbox_number_not_allowed"],
+    [422, "phone_country_not_supported"],
+    [422, "sms_opted_out"],
     [422, "attestation_required"],
     [422, "turnstile_failed"],
     [429, "otp_rate_limited"],
