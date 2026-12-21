@@ -22,7 +22,7 @@ RSpec.describe ClerkStaffJwtVerifier do
   after { described_class.reset_cache! }
 
   def verify(token, audience: nil)
-    described_class.verify(token, issuer: ClerkJwtHelper::TEST_ISSUER, audience: audience, jwks_url: jwks_url, allowed_origins: nil)
+    described_class.verify(token, issuer: ClerkJwtHelper::TEST_ISSUER, audience: audience, jwks_url: jwks_url, admin_app_url: nil)
   end
 
   def unknown_kid_token

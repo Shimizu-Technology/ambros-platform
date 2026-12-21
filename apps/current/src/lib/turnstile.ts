@@ -5,6 +5,7 @@ export const TURNSTILE_SCRIPT_URL =
 
 export interface TurnstileRenderOptions {
   sitekey: string;
+  action: "signup" | "signin";
   callback: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;

@@ -9,6 +9,7 @@ module Api
         def create
           source = inquiry_source_params
           turnstile_result = TurnstileVerifier.verify(
+            action: "inquiry",
             token: extract_turnstile_token(source),
             remote_ip: request.remote_ip
           )

@@ -5,7 +5,7 @@
 # paused, so the member hears it from staff, or after a correct code (ConsumerOtpVerification).
 class ConsumerOtpRequest
   def self.call(params:, remote_ip:, now: nil)
-    result = TurnstileVerifier.verify(token: params[:turnstile_token], remote_ip: remote_ip)
+    result = TurnstileVerifier.verify(action: "signin", token: params[:turnstile_token], remote_ip: remote_ip)
     raise ConsumerAuthError.new(:turnstile_failed, message: result.message) unless result.success
 
     contact = ConsumerOtpContact.from_params(params)

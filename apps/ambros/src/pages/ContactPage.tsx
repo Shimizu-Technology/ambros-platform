@@ -283,6 +283,7 @@ export function ContactPage({
       container,
       {
         sitekey: turnstileSiteKey,
+        action: "inquiry",
         callback: (token: string) => setTurnstileToken(token),
         "expired-callback": () => setTurnstileToken(""),
         "error-callback": () => setTurnstileToken(""),

@@ -1726,6 +1726,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     await waitFor(() => {
       expect(renderSpy).toHaveBeenCalledTimes(1);
+      expect(renderSpy.mock.calls[0]?.[1].action).toBe("job_application");
     });
     expect(capturedCallback).toBeTruthy();
     capturedCallback!("single-use-turnstile-token");
@@ -1878,6 +1879,7 @@ describe("apps/ambros flagship shell & routes", () => {
         expect(turnstileMock.render).toHaveBeenCalledTimes(1);
       });
       const capturedOptions = capturedOptionsList[0];
+      expect(capturedOptions?.action).toBe("inquiry");
       expect(capturedOptions?.sitekey).toBe("synthetic-site-key-123");
 
       // Trigger token callback from Turnstile widget
