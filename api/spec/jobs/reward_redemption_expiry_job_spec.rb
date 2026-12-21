@@ -26,7 +26,10 @@ RSpec.describe RewardRedemptionExpiryJob do
     expect(redemption.reload.status).to eq("pending_pickup")
     expect(balance_of(member)).to eq(70)
     expect(item.reload.stock_qty).to eq(4)
-    expect(AuditLog.where(action: "reward_redemption.expired")).to be_empty
+    # Scoped to this pickup: audit rows are append-only, and the concurrency specs commit
+    # "expired" rows of their own (under the refund rule) that stay in the test database.
+    expect(AuditLog.where(action: "reward_redemption.expired", target_id: redemption.id.to_s)).to be_empty
+    expect(RewardLedgerEntry.where(reward_redemption_id: redemption.id, entry_kind: "redemption_refund")).to be_empty
   end
 
   it "expires a pickup exactly when expires_at (window end + 7 days) passes, refunding once and restoring stock" do

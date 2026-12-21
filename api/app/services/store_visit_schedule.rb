@@ -129,7 +129,7 @@ class StoreVisitSchedule
     slot = window(window_id)
     key = "store_visit:#{store.id}:#{date.iso8601}"
     RewardRedemption.connection.select_value(
-      RewardRedemption.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ])
+      RewardRedemption.sanitize_sql_array([ "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))", key ])
     )
     ActiveSupport::Notifications.instrument(CAPACITY_LOCKED_EVENT, pickup_store_id: store.id, date: date)
     booked = booked_windows([ date ], except_id: except_id).fetch(date, []).count { |from, to| slot.overlaps?(from, to) }
