@@ -211,7 +211,7 @@ for (const width of WIDTHS) {
       expect(await sideways(page)).toBe(0);
     });
 
-    // Slice M-Q0, Leon's case: a Rewards item photo. The warning comes at the question, before
+    // Slice M-Q0 covers a Rewards item photo. The warning comes at the question, before
     // anything uploads; "No people" goes straight through; the description starts as the item's name.
     async function openRewardsUpload(page: Page) {
       await page.setViewportSize({ width, height: 900 });
