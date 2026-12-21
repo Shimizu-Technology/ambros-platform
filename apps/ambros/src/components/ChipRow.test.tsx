@@ -133,4 +133,44 @@ describe("ChipRow", () => {
     fireEvent.click(start);
     expect(calls[1]?.left).toBe(-240);
   });
+
+  it("hands focus over in the same commit that removes the focused scroll button", async () => {
+    render(
+      <ChipRow label="Filter by island" testId="row">
+        <button type="button">Guam</button>
+        <button type="button">Majuro &amp; Ebeye (Marshall Islands)</button>
+      </ChipRow>,
+    );
+    const row = screen.getByTestId("row");
+    Object.defineProperty(row, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(row, "clientWidth", { configurable: true, value: 300 });
+    act(() => {
+      row.dispatchEvent(new Event("scroll"));
+    });
+    const end = await screen.findByRole("button", { name: "Filter by island: scroll right" });
+    end.focus();
+
+    // Outside act(), React commits the scroll's update on its own schedule and runs passive effects
+    // in a later task. The observer runs right after the commit that takes the button out.
+    const frame = row.parentElement!;
+    const focusWhenRemoved = new Promise<Element | null>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (frame.contains(end)) return;
+        observer.disconnect();
+        resolve(document.activeElement);
+      });
+      observer.observe(frame, { childList: true });
+    });
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      row.scrollLeft = 600;
+      row.dispatchEvent(new Event("scroll"));
+      const focused = await focusWhenRemoved;
+      expect(focused).toBe(screen.getByRole("button", { name: "Filter by island: scroll left" }));
+    } finally {
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+  });
 });

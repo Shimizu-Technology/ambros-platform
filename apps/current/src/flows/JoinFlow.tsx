@@ -166,7 +166,10 @@ function useTurnstile(key: "form" | "signin" | null) {
           asked.current = true;
           setPhase("interactive");
         },
-        "after-interactive-callback": () => live && setPhase("checking"),
+        // Only news while it's waiting for the person: one that turns up after a failure would
+        // hide that failure behind "Checking" until the timeout.
+        "after-interactive-callback": () =>
+          live && setPhase((now) => (now === "interactive" ? "checking" : now)),
         // Not answered in time: the button offers another try, so the widget doesn't start its own.
         "timeout-callback": fail,
         "refresh-timeout": "never",
@@ -414,9 +417,37 @@ export function JoinFlow({
     </button>
   );
 
-  /** True when a code can be asked for. Otherwise tries a failed check again, or does nothing. */
+  /** The first thing left to fill in, said as the field's own error says it; null when none is. */
+  function firstMissing(): { text: string; about: readonly FieldId[] } | null {
+    if (!contactReady) {
+      return byEmail
+        ? { text: ERROR_COPY.invalid_sign_in_email, about: ["suSignInEmail"] }
+        : { text: ERROR_COPY.invalid_phone, about: ["suPhone"] };
+    }
+    if (step === "signin") return null;
+    const blankParts = DOB_PARTS.filter((_, i) => dob[i] === "" || (i === 2 && dob[2].length < 4));
+    if (blankParts.length > 0) {
+      const checked = parseDob(dob[0], dob[1], dob[2]);
+      return { text: checked.ok ? "" : checked.message, about: blankParts };
+    }
+    if (!attested) return { text: ERROR_COPY.attestation_required, about: ["suAttest"] };
+    if (emailOptIn && email.trim() === "") {
+      return { text: "Add your email above to get Current Guam emails.", about: ["suEmail"] };
+    }
+    return null;
+  }
+
+  /**
+   * True when a code can be asked for. Otherwise tries a failed check again, or (Enter on a form
+   * that isn't filled in) points to what's left, or does nothing while the check runs.
+   */
   function readyToSend() {
-    if (busy || (!canSend && !checkFailed)) return false;
+    if (busy) return false;
+    if (!canSend && !checkFailed) {
+      const missing = fieldsReady ? null : firstMissing();
+      if (missing) report(missing.text, missing.about);
+      return false;
+    }
     setError(null);
     if (checkFailed) turnstile.retry();
     return canSend;
@@ -927,7 +958,11 @@ export function JoinFlow({
           <input
             type="checkbox"
             checked={emailOptIn}
-            onChange={(e) => setEmailOptIn(e.target.checked)}
+            onChange={(e) => {
+              // Unticked, the email is optional again: an error asking for one is out of date.
+              if (!e.target.checked) edited("suEmail");
+              setEmailOptIn(e.target.checked);
+            }}
             data-testid="join-email-opt-in"
           />
           <span>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { comparisonPhotos, stubComparisonPhotos } from "./fixtures/ambros-comparison";
 
 // Slices W2/W3 on the public site, at 390px and 1280px (Chromium, and WebKit with E2E_WEBKIT=1).
 // The admin half (e2e/admin-homepage-history.spec.ts) saves a new Then and now heading and marks a
@@ -19,8 +20,7 @@ function siteSettings() {
     hero_subheadline: "Synthetic support line for the W2/W3 check.",
     hero_then_label: "Synthetic Road · 1960s",
     hero_now_label: "Synthetic Park · Today",
-    hero_then_media: null,
-    hero_now_media: null,
+    ...comparisonPhotos,
     hero_mosaic: { target: null, tiles: [] },
     then_now_heading: SAVED_HEADING,
     then_now_lede: "Synthetic line under the heading.",
@@ -73,6 +73,7 @@ const MILESTONES = [
 ];
 
 async function installRoutes(page: Page) {
+  await stubComparisonPhotos(page);
   await page.route("**/api/v1/public/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = path.endsWith("/site_settings")

@@ -61,4 +61,28 @@ describe("loading the Turnstile script again after it didn't load", () => {
     forgetTurnstileScript();
     expect(scripts()).toHaveLength(1);
   });
+
+  it("leaves no onload function behind on window", async () => {
+    const callbacks = window as unknown as Record<string, unknown>;
+    const onloadOf = () => new URL(scripts()[0]!.src).searchParams.get("onload");
+    void loadTurnstileScript();
+    scripts()[0]!.dispatchEvent(new Event("error"));
+
+    // A failed request's function is never called, so it goes when the request fails.
+    const failing = loadTurnstileScript();
+    const failed = onloadOf()!;
+    expect(typeof callbacks[failed]).toBe("function");
+    scripts()[0]!.dispatchEvent(new Event("error"));
+    await failing;
+    expect(failed in callbacks).toBe(false);
+
+    // A loaded one goes once api.js calls it, whenever that is.
+    const loading = loadTurnstileScript();
+    const loaded = onloadOf()!;
+    window.turnstile = api;
+    scripts()[0]!.dispatchEvent(new Event("load"));
+    expect(await loading).toBe(api);
+    (callbacks[loaded] as () => void)();
+    expect(loaded in callbacks).toBe(false);
+  });
 });

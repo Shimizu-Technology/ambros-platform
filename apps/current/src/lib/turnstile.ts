@@ -1,5 +1,5 @@
-// Ported from apps/ambros/src/lib/turnstile.ts. Only this one can ask for the script again after it
-// failed or hung, and tells the form when the check needs the person.
+// The script loading matches apps/ambros/src/lib/turnstile.ts (keep the two in step): a script that
+// failed or hung is asked for again. Only Current's form uses the interactive callbacks.
 export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
@@ -46,14 +46,19 @@ export function getTurnstileApi(): TurnstileApi | null {
 /**
  * The script's address: Cloudflare's exact host and path, as it requires. Chromium joins a second
  * request for the same address to the one that hung, so each later request also names its own
- * `onload` function, a setting api.js documents. The function has nothing to do.
+ * `onload` function, a setting api.js documents. The function only takes itself off `window` when
+ * api.js calls it; `drop` does that for a script that failed, which never will.
  */
-function scriptUrl(): string {
+function scriptRequest(): { url: string; drop: () => void } {
   requests += 1;
-  if (requests === 1) return TURNSTILE_SCRIPT_URL;
+  if (requests === 1) return { url: TURNSTILE_SCRIPT_URL, drop: () => undefined };
   const name = `currentTurnstileLoad${requests}`;
-  (window as unknown as Record<string, unknown>)[name] = () => undefined;
-  return `${TURNSTILE_SCRIPT_URL}&onload=${name}`;
+  const callbacks = window as unknown as Record<string, unknown>;
+  const drop = () => {
+    delete callbacks[name];
+  };
+  callbacks[name] = drop;
+  return { url: `${TURNSTILE_SCRIPT_URL}&onload=${name}`, drop };
 }
 
 export function loadTurnstileScript(): Promise<TurnstileApi | null> {
@@ -75,15 +80,17 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
   const load: Load = { promise, resolve };
   pending = load;
 
+  const request = scriptRequest();
   const finish = () => {
     const api = getTurnstileApi();
+    if (!api) request.drop();
     load.resolve(api);
     // An older request that turns up late serves the newer one waiting too.
     if (api) pending?.resolve(api);
     if (api || pending === load) forgetTurnstileScript();
   };
   const script = document.createElement("script");
-  script.src = scriptUrl();
+  script.src = request.url;
   script.async = true;
   script.defer = true;
   script.addEventListener("load", finish, { once: true });

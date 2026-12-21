@@ -30,16 +30,18 @@ import {
 } from "../lib/careers";
 import { EqualOpportunityNotice } from "../components/EqualOpportunityNotice";
 import type { PublicSiteSettings } from "../lib/siteSettings";
-import { loadTurnstileScript, removeTurnstileWidget, resetTurnstileWidget } from "../lib/turnstile";
+import {
+  forgetTurnstileScript,
+  loadTurnstileScript,
+  removeTurnstileWidget,
+  resetTurnstileWidget,
+} from "../lib/turnstile";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary, type FormErrorField } from "../components/FormErrorSummary";
 
 const DEFAULT_TURNSTILE_SITE_KEY = (
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) ?? ""
 ).trim();
-
-const PREVIEW_MODE_LOCKED_NOTICE =
-  "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
 
 interface JobApplicationDraft {
   fullName: string;
@@ -230,6 +232,8 @@ export function JobApplyPage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  // Goes up to draw the check again when it never appeared (its script was blocked or hung).
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
   const hydratedSlugRef = useRef<string>(normalizedSlug);
 
   // Restore saved draft when navigating directly between two different job apply pages
@@ -351,7 +355,18 @@ export function JobApplyPage({
       removeTurnstileWidget(turnstileWidgetIdRef.current);
       turnstileWidgetIdRef.current = null;
     };
-  }, [effectiveSiteKey, state.status, receipt]);
+  }, [effectiveSiteKey, state.status, receipt, turnstileAttempt]);
+
+  /** A fresh check for the next send: the same widget reset, or drawn again if it never appeared. */
+  function renewTurnstile() {
+    setTurnstileToken("");
+    if (turnstileWidgetIdRef.current) {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+    } else if (effectiveSiteKey) {
+      forgetTurnstileScript();
+      setTurnstileAttempt((n) => n + 1);
+    }
+  }
 
   function clearFieldError(key: string) {
     setFieldErrors((prev) => {
@@ -553,8 +568,7 @@ export function JobApplyPage({
     );
 
     if (result.status === "notice_changed") {
-      resetTurnstileWidget(turnstileWidgetIdRef.current);
-      setTurnstileToken("");
+      renewTurnstile();
       // Show the new notice and ask for consent again; every answer stays as typed.
       setState({
         ...state,
@@ -568,8 +582,7 @@ export function JobApplyPage({
     }
 
     if (result.status === "form_changed") {
-      resetTurnstileWidget(turnstileWidgetIdRef.current);
-      setTurnstileToken("");
+      renewTurnstile();
       // Submit stays off until the new questions are in, so a second tap can't resend the old form.
       try {
         await reloadChangedForm(state.job, state.privacyNoticeVersion, result.message);
@@ -589,8 +602,7 @@ export function JobApplyPage({
     }
 
     // Turnstile tokens are single-use: reset widget & clear token state on any non-201 response
-    resetTurnstileWidget(turnstileWidgetIdRef.current);
-    setTurnstileToken("");
+    renewTurnstile();
 
     if (result.status === "validation_error") {
       if (result.details.upload_token) {
@@ -904,12 +916,12 @@ export function JobApplyPage({
       </section>
 
       <div className="ambros-wrap max-w-4xl py-10 sm:py-12 space-y-8">
-        {platformMode === "preview" && (
+        {platformMode === "preview" && !receipt && (
           <div
             data-testid="careers-preview-notice"
             className="border-l-4 border-red pl-4 text-[14.5px] text-ink"
           >
-            {PREVIEW_MODE_LOCKED_NOTICE}
+            Preview applications go to a sandbox inbox. Ambros HR won’t receive them.
           </div>
         )}
 
