@@ -67,7 +67,7 @@ class AdminMemberHistory
     @account = account
   end
 
-  # The balance is the ledger's sum (as everywhere else); the three totals split it by kind.
+  # The balance is the ledger's sum (as everywhere else); opening credits count as earned, corrections and reversals as adjustments.
   def summary(token)
     sums = RewardLedgerEntry.where(consumer_account_id: @account.id).group(:entry_kind).sum(:delta_points)
     {
@@ -78,10 +78,10 @@ class AdminMemberHistory
       status_label: STATUS_WORDS.fetch(@account.status, @account.status),
       joined_at: (@account.phone_verified_at || @account.created_at).iso8601,
       points_balance: sums.values.sum,
-      points_earned: sums.fetch("qr_claim", 0),
+      points_earned: sums.fetch("qr_claim", 0) + sums.fetch("legacy_opening_balance", 0),
       points_spent: -sums.fetch("redemption", 0),
       points_returned: sums.fetch("redemption_refund", 0),
-      points_adjusted: sums.fetch("staff_adjustment", 0),
+      points_adjusted: sums.values_at("staff_adjustment", "legacy_adjustment", "legacy_reversal").compact.sum,
       waiting_pickups: @account.reward_redemptions.where(kind: "pickup", status: "pending_pickup").count,
       suspension: suspension,
       consent: consent

@@ -15,6 +15,9 @@ services:
     healthCheckPath: /up
     domains:
       - api.current.example.invalid
+    # One-off shell inputs only. Never persist these on the web service.
+    # Rewards tasks require REPORT (a new private CSV path). DRY_RUN defaults to
+    # preview and only 0 writes. APPLY_DELTAS=1 enables reviewed corrections.
     envVars:
       - key: RAILS_ENV
         value: production

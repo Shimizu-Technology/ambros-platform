@@ -14,6 +14,9 @@ class ConsumerOtpChallenge < ApplicationRecord
 
   encrypts :phone_e164, deterministic: true
 
+  # The unverified Join form can contain a new address. Only its own OTP can apply it.
+  encrypts :import_signup
+
   belongs_to :consumer_account
 
   validates :channel, inclusion: { in: CHANNELS }

@@ -26,6 +26,7 @@ class ConsumerAuthRetentionJob < ApplicationJob
     status = 'pending_verification' AND updated_at < :pending_cutoff
     AND NOT EXISTS (SELECT 1 FROM consumer_otp_challenges c WHERE c.consumer_account_id = consumer_accounts.id AND c.expires_at > :now)
     AND NOT EXISTS (SELECT 1 FROM consumer_sessions s WHERE s.consumer_account_id = consumer_accounts.id AND s.revoked_at IS NULL AND s.refresh_expires_at > :now)
+    AND NOT EXISTS (SELECT 1 FROM reward_import_members r WHERE r.consumer_account_id = consumer_accounts.id)
     AND NOT EXISTS (SELECT 1 FROM reward_ledger_entries r WHERE r.consumer_account_id = consumer_accounts.id)
     AND NOT EXISTS (SELECT 1 FROM reward_redemptions r WHERE r.consumer_account_id = consumer_accounts.id)
     AND NOT EXISTS (SELECT 1 FROM reward_drawing_winners r WHERE r.consumer_account_id = consumer_accounts.id)
