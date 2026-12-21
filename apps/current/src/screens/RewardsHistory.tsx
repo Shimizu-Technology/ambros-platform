@@ -110,7 +110,7 @@ export function RewardsHistory() {
         </p>
       ) : null}
       {status === "ready" && !rows.length ? (
-        <p className="fine">No points yet. Scan a code to get started.</p>
+        <p className="fine">No points yet. Open Scan and tap “Scan with camera” to get started.</p>
       ) : null}
       {rows.length ? (
         <ul className="hist">

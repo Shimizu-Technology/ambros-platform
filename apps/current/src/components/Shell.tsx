@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { LOGO_BLACK, LOGO_WHITE, mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
+import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -13,12 +14,21 @@ export const TABS = [
   { to: "/rewards", label: "Rewards", icon: TabIconRewards },
 ] as const;
 
+function visibleTabs() {
+  return TABS.filter(({ to }) => rewardsMode() !== "off" || to === "/" || to === "/events");
+}
+
+function tabUrl(to: string) {
+  return rewardsMode() === "external" && (to === "/scan" || to === "/rewards") ? rewardsUrl() : to;
+}
+
 /** Which tab a path belongs to: Shop all sits under Rewards, /s/:code under Scan. */
 export function tabFor(pathname: string): string | null {
   if (pathname === "/" || pathname.startsWith("/promos/")) return "/";
   if (pathname.startsWith("/events")) return "/events";
+  if (rewardsMode() !== "native") return null;
   if (pathname.startsWith("/scan") || pathname.startsWith("/s/")) return "/scan";
-  if (pathname.startsWith("/rewards")) return "/rewards";
+  if (/^\/(rewards|member|join|items)(\/|$)/.test(pathname)) return "/rewards";
   return null;
 }
 
@@ -38,6 +48,19 @@ function HeaderRight() {
   const { isMember, points, restoringMember } = useAppState();
   const openJoin = useOpenJoin();
   const openSignIn = useOpenSignIn();
+  if (rewardsMode() === "off") return null;
+  if (rewardsMode() === "external") {
+    return (
+      <>
+        <a className="hd-signin" href={rewardsUrl()}>
+          Sign in
+        </a>
+        <a className="btn btn-primary btn-sm" href={rewardsUrl()}>
+          Join
+        </a>
+      </>
+    );
+  }
   if (restoringMember) {
     // Holds the points chip's place while the stored session comes back.
     return (
@@ -96,10 +119,10 @@ export function Header() {
           <img className="logo logo-w" src={mediaUrl(LOGO_WHITE)} alt="" width={350} height={149} />
         </Link>
         <nav className="dnav" aria-label="Main">
-          {TABS.map((t) => (
+          {visibleTabs().map((t) => (
             <NavLink
               key={t.to}
-              to={t.to}
+              to={tabUrl(t.to)}
               aria-current={current === t.to ? "page" : undefined}
               end={t.to === "/"}
             >
@@ -121,10 +144,10 @@ export function TabBar() {
   return (
     <nav className="tabbar" aria-label="Tabs">
       <div className="in">
-        {TABS.map(({ to, label, icon: Icon }) => (
+        {visibleTabs().map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
-            to={to}
+            to={tabUrl(to)}
             className={`tab${to === "/scan" ? " tab-scan" : ""}`}
             aria-current={current === to ? "page" : undefined}
             data-testid={`tab-${label.toLowerCase()}`}
@@ -179,17 +202,19 @@ function SignOutLine() {
 
 export function Footer() {
   const { demoData, scanClient } = useAppState();
+  const native = rewardsMode() === "native";
   return (
     <footer className="foot" data-testid="site-footer">
       <p>
-        <b>21+ · Enjoy responsibly.</b> Rewards are for Guam residents 21 and older.{" "}
+        <b>21+ · Enjoy responsibly.</b>{" "}
+        {rewardsMode() !== "off" ? "Rewards are for Guam residents 21 and older. " : null}
         <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
           responsibility.org
         </a>{" "}
         · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> ·{" "}
         <Link to="/rules">Official Rules</Link>
       </p>
-      <SignOutLine />
+      {native ? <SignOutLine /> : null}
       <p>
         Built by{" "}
         <a
@@ -203,11 +228,13 @@ export function Footer() {
       </p>
       {__DEMO_CONTENT__ && demoData ? (
         <p className="foot-demo" data-testid="demo-data-label">
-          Preview for Ambros Inc. Events, drops
-          {scanClient.source === "live" ? "" : ", scans"} and the shop show demo data.
+          Preview for Ambros Inc.{" "}
+          {native
+            ? `Events, drops${scanClient.source === "live" ? "" : ", scans"} and the shop show demo data.`
+            : "Events and promotions show demo data."}
         </p>
       ) : null}
-      {__DEMO_CONTENT__ ? <DemoSwitch /> : null}
+      {__DEMO_CONTENT__ && native ? <DemoSwitch /> : null}
     </footer>
   );
 }

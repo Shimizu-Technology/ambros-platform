@@ -11,6 +11,7 @@ import {
 import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
 import { fetchApiSitemapPaths, renderSitemapXml } from "./src/lib/sitemap";
+import { ambrosCspSources } from "./csp";
 import { netlifyPreviewPlugin } from "./vite/netlifyPreview";
 import { prerenderPlugin } from "./vite/prerenderPlugin";
 
@@ -108,7 +109,10 @@ export default defineConfig(({ mode }) => {
   });
 
   const define = {
+    // One platform mode for the whole bundle (src/lib/siteSettings.ts getPlatformMode): the
+    // VITE_ copy is pinned to the same resolved value.
     __PLATFORM_MODE__: JSON.stringify(platformMode),
+    "import.meta.env.VITE_PLATFORM_MODE": JSON.stringify(platformMode),
     // Trimmed here so a blank DSN folds away and the Sentry chunk isn't emitted (src/errorTracking.ts).
     "import.meta.env.VITE_SENTRY_DSN": JSON.stringify((env.VITE_SENTRY_DSN ?? "").trim()),
     __SITE_URL__: JSON.stringify(siteUrl),
@@ -146,18 +150,19 @@ export default defineConfig(({ mode }) => {
         env,
       }),
       // Spec v8 §4.0: no age gate on Ambros, so no gated route shells and no gate scripts.
-      // The CSP still blocks inline script: script-src lists only exact build hashes.
-      createCspPlugin({
-        extraSources: {
-          "script-src": ["https://challenges.cloudflare.com"],
-          "frame-src": ["'self'", "https://challenges.cloudflare.com"],
-          "connect-src": [
-            "https://challenges.cloudflare.com",
-            // Error tracking (D-24): only when the build has VITE_SENTRY_DSN.
-            ...[sentryIngestOrigin(env.VITE_SENTRY_DSN)].filter((o): o is string => Boolean(o)),
-          ],
-        },
-      }),
+      // The CSP still blocks inline script: script-src lists only exact build hashes. img-src and
+      // connect-src name exact origins, never a wildcard (D-29; csp.ts).
+      // Not under Vitest (mode "test"), which needs no headers and may run with production env.
+      ...(mode === "test"
+        ? []
+        : [
+            createCspPlugin(
+              ambrosCspSources(env, {
+                platformMode,
+                sentryOrigin: sentryIngestOrigin(env.VITE_SENTRY_DSN),
+              }),
+            ),
+          ]),
     ],
     build: {
       rollupOptions: {

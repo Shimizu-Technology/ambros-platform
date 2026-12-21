@@ -335,7 +335,7 @@ export function JoinFlow({
         ? "Join to redeem. Your item will be waiting when you’re done."
         : pending?.type === "notify"
           ? pending.lead
-          : "Scan codes from your 12-packs and trade points for merch and drops.";
+          : "On the Scan tab, tap “Scan with camera” to earn points from your 12-packs.";
 
   const byEmail = method === "email";
   const contactReady = byEmail ? looksLikeEmail(email) : phoneComplete(phone);
@@ -622,7 +622,7 @@ export function JoinFlow({
   if (step === "done") {
     const msg =
       pending?.type !== "notify"
-        ? "Scan a code from any Bud Family or Michelob Ultra 12-pack to start earning."
+        ? "Open Scan and tap “Scan with camera” to read the card in your Bud Family or Michelob Ultra 12-pack."
         : notifySave === "saved"
           ? pending.done
           : notifySave === "failed"

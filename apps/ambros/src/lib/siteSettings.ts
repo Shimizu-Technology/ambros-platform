@@ -183,13 +183,19 @@ export function lastUpdatedLabel(...dates: Array<string | null | undefined>): st
 export const PREVIEW_CURRENT_GUAM_URL = "https://current.shimizu-technology.com";
 export const PRODUCTION_CURRENT_GUAM_URL = "https://currentguam.com";
 
+/**
+ * The build's platform mode. One source of truth: vite.config.ts resolves PLATFORM_MODE (then
+ * VITE_PLATFORM_MODE) once and defines __PLATFORM_MODE__ from it, so a Netlify site that sets
+ * PLATFORM_MODE=production can't be overruled by a leftover VITE_PLATFORM_MODE="preview".
+ * VITE_PLATFORM_MODE is only a fallback for code run outside that build.
+ */
 export function getPlatformMode(): string {
+  if (typeof __PLATFORM_MODE__ === "string" && __PLATFORM_MODE__.trim().length > 0) {
+    return __PLATFORM_MODE__.trim().toLowerCase();
+  }
   const envMode = import.meta.env.VITE_PLATFORM_MODE;
   if (typeof envMode === "string" && envMode.trim().length > 0) {
     return envMode.trim().toLowerCase();
-  }
-  if (typeof __PLATFORM_MODE__ === "string" && __PLATFORM_MODE__.trim().length > 0) {
-    return __PLATFORM_MODE__.trim().toLowerCase();
   }
   return "preview";
 }
@@ -199,7 +205,7 @@ export const PRODUCTION_STAFF_ADMIN_URL = "https://admin.ambrosguam.com";
 
 /**
  * Staff sign-in link for the footer. The admin is its own app (one admin for Ambros and
- * Current Guam, with its own Clerk sign-in and MFA), so this is always an external https URL:
+ * Current Guam, with its own Clerk sign-in), so this is always an external https URL:
  * `VITE_ADMIN_URL` when set, otherwise the preview or production admin host.
  */
 export function resolveStaffAdminUrl(

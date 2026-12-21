@@ -22,15 +22,16 @@
   # VITE_SENTRY_DSN (Netlify UI) turns on error tracking (D-24) and adds its ingest origin to the
   # CSP's connect-src. Unset: no Sentry code in the build.
 
-# Single-page app: every route (/, /events, /scan, /s/:code, /rewards, /terms, ...) serves the
-# shell, and the app renders the route (or its Not Found page). Real files win over this rule.
-# PRODUCTION: before currentguam.com goes live, replace this catch-all 200 with explicit 200
-# rules per route plus a final `/*` → `/index.html` with status 404 (as apps/ambros does), so
-# unknown paths answer 404 to crawlers and monitors. The preview keeps the simple SPA 200.
+# Rewards defaults to native. For Events alone, set VITE_CURRENT_REWARDS_MODE in the UI
+# to off (hide member links) or external (send them to VITE_CURRENT_REWARDS_EXTERNAL_URL,
+# an HTTPS page on the current site). Rebuild to change modes.
+#
+# The generated _redirects lists the app's routes before this fallback. Existing files win.
+# Serve the same shell for its Not Found view, with an actual HTTP 404.
 [[redirects]]
   from = "/*"
   to = "/index.html"
-  status = 200
+  status = 404
 
 [[headers]]
   # The build also writes these into dist/_headers (scripts/vite-indexability-plugin.mjs), and

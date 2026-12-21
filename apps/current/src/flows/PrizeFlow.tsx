@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Burst } from "../components/Burst";
 import { IconBack, IconCheck } from "../components/Icons";
 import { useSheet } from "../components/Sheet";
 import { useStepStartsAtTop } from "../components/sheetScroll";
 import { randomCode, type MemberWin } from "../data/rewards";
-import { tapHaptic, useReducedMotion } from "../lib/motion";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import { pickupDays, storeDaysLabel } from "../lib/pickup";
 import { monthDay } from "../lib/time";
@@ -69,20 +67,6 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     intentKey.current = null;
   }, [storeId, day, windowId]);
   const keyFor = () => (intentKey.current ??= `cgw${randomCode(21)}`);
-  // The "You won" reveal plays once, when the sheet first opens on the store step. The store list
-  // is there from the start (it fades in under the reveal), so a tap never waits on it.
-  const reduceMotion = useReducedMotion();
-  const [intro, setIntro] = useState(true);
-  useEffect(() => {
-    if (step !== "store") setIntro(false);
-  }, [step]);
-  useEffect(() => {
-    if (!intro || reduceMotion) return;
-    const id = window.setTimeout(tapHaptic, 320);
-    return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const windows = app.pickupClient.windows();
   const days = store ? pickupDays(store, now) : [];
@@ -156,18 +140,8 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     }
   }
 
-  const reveal = intro && step === "store";
   const head = (
-    <div
-      className={`prize-head${reveal ? " win-rv" : ""}`}
-      data-testid={reveal ? "win-reveal" : undefined}
-    >
-      {reveal ? (
-        <span className="win-rv-mark" aria-hidden="true">
-          {reduceMotion ? null : <Burst delay={300} />}
-          <IconCheck />
-        </span>
-      ) : null}
+    <div className="prize-head" data-testid="prize-result">
       <p className="lbl">You won</p>
       <h2 className="p-title">{win.itemTitle}</h2>
       {Number.isNaN(claimBy) ? null : (
@@ -180,7 +154,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   if (step === "store") {
     return (
-      <div key="store" data-testid="prize-store" className={reveal ? "win-rv-after" : undefined}>
+      <div key="store" data-testid="prize-store">
         {head}
         {notice ? (
           <p className="msg pad" role="status" data-testid="prize-notice">
@@ -188,7 +162,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           </p>
         ) : null}
         {/* Not on opening, when "You won" comes first. */}
-        <p className="lbl" tabIndex={-1} data-autofocus={intro ? undefined : true}>
+        <p className="lbl" tabIndex={-1} data-autofocus={storeId ? true : undefined}>
           Where do you want to pick it up?
         </p>
         {app.data.stores.length === 0 ? (
