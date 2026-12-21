@@ -15,6 +15,9 @@ RSpec.describe "Rewards account closure concurrency" do
     @item_ids = []
     @store_ids = []
     @brand = reward_brand(slug: "spec-closure-race-brand-#{SecureRandom.hex(4)}")
+    # Slice R4: a no-show refunds here (the "refund" rule); the committed row gets its value back.
+    @missed_policy = SiteSetting.current.rewards_missed_visit_policy
+    visit_rules!(missed_policy: "refund")
   end
 
   # Same cleanup as reward_redemption_races_spec: committed rows go by id, and the ledger only lets
@@ -42,6 +45,7 @@ RSpec.describe "Rewards account closure concurrency" do
     end
     Brand.where(id: @brand.id).delete_all
     BrandCategory.where.not(id: @preexisting_category_ids).delete_all
+    visit_rules!(missed_policy: @missed_policy)
   end
 
   let(:stock_returned) { RewardRedemptionRefund::STOCK_RETURNED_EVENT }

@@ -19,8 +19,10 @@ module Api
         def index
           stores = PickupStore.ordered.to_a
           usage = self.class.usage_counts(stores.map(&:id))
+          # The visit window length, read once for the whole list.
+          minutes = StoreVisitRules.current.window_minutes
           render json: {
-            pickup_stores: stores.map { |store| serialize(store, usage: usage) },
+            pickup_stores: stores.map { |store| serialize(store, usage: usage, window_minutes: minutes) },
             pickup_windows: RewardShopPayload.pickup_windows,
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
@@ -139,10 +141,10 @@ module Api
           end
         end
 
-        def serialize(store, usage: nil)
+        def serialize(store, usage: nil, window_minutes: nil)
           usage ||= self.class.usage_counts([ store.id ])
           counts = usage.fetch(store.id)
-          RewardShopPayload.store(store).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
+          RewardShopPayload.store(store, window_minutes: window_minutes).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
                                                pickup_slots: store.pickup_slots,
                                                visit_window_capacity: store.visit_window_capacity,
                                                closed_dates: Array(store.closed_dates).map(&:iso8601),

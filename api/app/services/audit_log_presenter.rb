@@ -851,9 +851,10 @@ class AuditLogPresenter
       changes = meta["visit_rules"]
       return nil unless changes.is_a?(Hash) && changes.any?
 
-      changes.filter_map do |key, change|
-        label, format = VISIT_RULE_WORDS[key.to_s]
-        next unless label && change.is_a?(Hash)
+      # In the rules' own order (the stored metadata's key order isn't kept).
+      VISIT_RULE_WORDS.filter_map do |key, (label, format)|
+        change = changes[key]
+        next unless change.is_a?(Hash)
 
         "#{label} #{format.call(change["from"])} → #{format.call(change["to"])}"
       end.join(", ").presence

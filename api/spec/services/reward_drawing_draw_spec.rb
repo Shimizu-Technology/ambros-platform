@@ -269,6 +269,7 @@ RSpec.describe "Prize drawings (slice D1)" do
     end
 
     it "expires like any pickup, with nothing to refund" do
+      visit_rules!(missed_policy: "refund") # the expiry only runs under the "refund" rule (slice R4)
       pickup = book(winner_account, winner).redemption
       RewardRedemptionRefund.expire!(redemption: pickup, now: pickup.expires_at + 1.minute)
       expect(pickup.reload).to have_attributes(status: "expired", refunded_ledger_entry_id: nil)

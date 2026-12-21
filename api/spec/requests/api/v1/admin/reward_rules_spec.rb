@@ -66,6 +66,51 @@ RSpec.describe "Admin Rewards rules", type: :request do
     expect(SiteSetting.rewards_daily_points_cap).to be_nil
   end
 
+  describe "store visit rules (slice R4)" do
+    def save_rules(user, **rules)
+      patch "/api/v1/admin/reward_rules", params: { reward_rules: rules }, as: :json, headers: staff_headers(user, mfa: true)
+    end
+
+    it "starts at today's defaults and saves a change with the old and new values in the log" do
+      get "/api/v1/admin/reward_rules", headers: staff_headers(read_only, mfa: true)
+      expect(response.parsed_body["reward_rules"]).to include(
+        "rewards_visit_window_minutes" => 120, "rewards_visit_days_ahead" => 14,
+        "rewards_visit_lead_minutes" => 60, "rewards_missed_visit_policy" => "hold"
+      )
+
+      save_rules(marketing, rewards_visit_window_minutes: 90, rewards_visit_days_ahead: 21, rewards_missed_visit_policy: "refund")
+      expect(response).to have_http_status(:ok)
+      rules = StoreVisitRules.current
+      expect([ rules.window_minutes, rules.days_ahead, rules.lead_minutes, rules.missed_policy ]).to eq([ 90, 21, 60, "refund" ])
+      log = AuditLog.where(action: "reward_rules.updated").last
+      expect(log.metadata_json["visit_rules"]).to eq(
+        "visit_window_minutes" => { "from" => 120, "to" => 90 }, "visit_days_ahead" => { "from" => 14, "to" => 21 },
+        "missed_visit_policy" => { "from" => "hold", "to" => "refund" }
+      )
+      expect(AuditLogPresenter.present([ log ]).first[:summary]).to end_with(
+        "changed the Rewards store visit rules: visit windows 2 h → 90 min, days ahead 14 → 21, missed visits points held → points back"
+      )
+    end
+
+    it "refuses values outside the ranges, and a change without manage" do
+      save_rules(read_only, rewards_visit_days_ahead: 7)
+      expect(response).to have_http_status(:forbidden)
+      [ { rewards_visit_window_minutes: 20 }, { rewards_visit_window_minutes: 100 }, { rewards_visit_window_minutes: 600 },
+        { rewards_visit_days_ahead: 0 }, { rewards_visit_days_ahead: 61 }, { rewards_visit_lead_minutes: -1 },
+        { rewards_visit_lead_minutes: 2000 }, { rewards_missed_visit_policy: "forget" } ].each do |bad|
+        save_rules(owner, **bad)
+        expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect}"
+      end
+      expect(StoreVisitRules.current.as_json).to eq(window_minutes: 120, days_ahead: 14, lead_minutes: 60, missed_policy: "hold")
+    end
+
+    it "doesn't rebuild the Ambros website for a visit rule change" do
+      expect(NetlifyRebuildHookService).not_to receive(:trigger_debounced)
+      save_rules(owner, rewards_visit_lead_minutes: 30)
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
   it "doesn't rebuild the Ambros website when only the limit changes" do
     expect(NetlifyRebuildHookService).not_to receive(:trigger_debounced)
     save(owner, 300)

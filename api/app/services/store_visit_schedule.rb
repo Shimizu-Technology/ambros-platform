@@ -21,6 +21,8 @@
 class StoreVisitSchedule
   GUAM = RewardRedemption::GUAM_TIMEZONE
   LIVE_STATUSES = %w[pending_pickup fulfilled].freeze
+  # Fired once the (store, day) capacity lock is held (the race specs use it).
+  CAPACITY_LOCKED_EVENT = "capacity_locked.store_visit".freeze
 
   Window = Data.define(:id, :label, :starts, :ends) do
     # Minutes after midnight.
@@ -129,6 +131,7 @@ class StoreVisitSchedule
     RewardRedemption.connection.select_value(
       RewardRedemption.sanitize_sql_array([ "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key ])
     )
+    ActiveSupport::Notifications.instrument(CAPACITY_LOCKED_EVENT, pickup_store_id: store.id, date: date)
     booked = booked_windows([ date ], except_id: except_id).fetch(date, []).count { |from, to| slot.overlaps?(from, to) }
     raise RewardRedemptionError.new(:visit_window_full) if booked >= capacity
   end

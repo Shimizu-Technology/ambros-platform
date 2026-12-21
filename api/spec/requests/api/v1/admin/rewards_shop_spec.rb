@@ -181,6 +181,31 @@ RSpec.describe "Admin Rewards shop", type: :request do
       expect(PickupStore.find(saved["id"])).to have_attributes(pickup_slots: [ late.stringify_keys ], hours_text: nil)
     end
 
+    it "saves a store's closed dates and visits per pickup time (slice R4), and refuses bad ones" do
+      post "/api/v1/admin/pickup_stores",
+           params: store_payload(closed_dates: [ "2027-01-01", "2026-12-25", "2027-01-01" ], visit_window_capacity: 6).to_json,
+           headers: h(marketer)
+      expect(response).to have_http_status(:created)
+      saved = response.parsed_body.fetch("pickup_store")
+      expect(saved).to include("closed_dates" => [ "2026-12-25", "2027-01-01" ], "visit_window_capacity" => 6)
+      log = AuditLog.where(action: "pickup_store.created").last
+      expect(log.target_id).to eq(saved["id"].to_s)
+
+      [ { closed_dates: [ "garbage" ] }, { closed_dates: [ "2027-02-30" ] }, { visit_window_capacity: 0 },
+        { visit_window_capacity: 1001 }, { visit_window_capacity: 2.5 } ].each do |bad|
+        patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: bad }.to_json, headers: h(marketer)
+        expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect}"
+      end
+
+      patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { closed_dates: [], visit_window_capacity: nil } }.to_json,
+                                                          headers: h(marketer)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["pickup_store"]).to include("closed_dates" => [], "visit_window_capacity" => nil)
+      updated = AuditLog.where(action: "pickup_store.updated").last
+      expect(updated.metadata_json["updated_fields"]).to contain_exactly("closed_dates", "visit_window_capacity")
+      expect(AuditLogPresenter.present([ updated ]).first[:summary]).to include("closed dates", "visits per pickup time")
+    end
+
     it "creates, updates and (when unused) deletes a pickup store" do
       post "/api/v1/admin/pickup_stores", params: store_payload.to_json, headers: h(marketer)
       expect(response).to have_http_status(:created), response.body
