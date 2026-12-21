@@ -72,7 +72,7 @@ RSpec.describe RewardImport do
   it "matches normalized phone and email without replacing contacts or granting consent for another address" do
     first = account
     second = account(phone: nil, email: "second@example.test")
-    write_rows(row.merge(phone: "(671) 555-0103", email: "other@example.test"),
+    write_rows(row.merge(phone: "(671) 555-#{demo_phone(3).last(4)}", email: "other@example.test"),
                row.merge(member_id: "demo-2", email: " Second@Example.Test ", phone: nil, sms_consent: nil, sms_at: nil))
     expect(service(dry_run: false).import(path: file.path)).to include(matched: 2, credit: 84, ledger_after: 84)
     expect(first.reload.email).to eq(row[:email])
