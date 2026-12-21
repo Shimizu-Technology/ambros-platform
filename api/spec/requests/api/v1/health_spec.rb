@@ -106,6 +106,24 @@ RSpec.describe "GET /up/deep", type: :request do
       Rack::Attack.cache.store = original_store
     end
 
+    it "returns the database failure JSON and still throttles when counter writes fail" do
+      Rack::Attack.cache.store = ThrottleCounter
+      stub_const("ThrottleCounter::FALLBACK", ActiveSupport::Cache::MemoryStore.new)
+      stub_const("Rack::Attack::DEEP_HEALTH_THROTTLE_LIMIT", 1)
+      allow(ThrottleCounter).to receive(:upsert).and_raise(PG::ConnectionBad)
+      allow(ActiveRecord::Base.connection).to receive(:select_value).and_call_original
+      allow(ActiveRecord::Base.connection).to receive(:select_value).with("SELECT 1")
+                                                                   .and_raise(ActiveRecord::ConnectionNotEstablished)
+
+      freeze_time do
+        get "/up/deep"
+        expect(response).to have_http_status(:service_unavailable)
+        expect(body).to eq("status" => "fail", "checks" => { "database" => "fail", "queue" => "fail", "job_health" => "fail" })
+        get "/up/deep"
+        expect(response).to have_http_status(:too_many_requests)
+      end
+    end
+
     it "allows an hourly monitor and a few checks by hand, and refuses more from one IP" do
       expect(Rack::Attack.throttles.fetch("health/deep/ip").period).to eq(1.hour)
       stub_const("Rack::Attack::DEEP_HEALTH_THROTTLE_LIMIT", 3)

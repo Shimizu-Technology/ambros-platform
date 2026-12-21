@@ -4,7 +4,9 @@ RSpec.describe RequestBodyLimit, type: :request do
   it "refuses oversized invalid JSON before parsing it" do
     post "/api/v1/public/inquiries", params: "x" * (2.megabytes + 1), headers: { "CONTENT_TYPE" => "application/json" }
     expect(response.status).to eq(413)
-    expect(response.parsed_body["error"]).to eq("payload_too_large")
+    expect(response.parsed_body).to eq(
+      "error" => "payload_too_large", "code" => "payload_too_large", "message" => "Request body exceeds 2 MiB."
+    )
   end
 
   it "rejects an oversized declared length without reading the stream" do

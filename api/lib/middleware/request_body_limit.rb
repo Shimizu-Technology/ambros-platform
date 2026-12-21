@@ -32,6 +32,7 @@ class RequestBodyLimit
   private
 
   def too_large
-    [ 413, { "content-type" => "application/json" }, [ '{"error":"payload_too_large"}' ] ]
+    body = { error: "payload_too_large", code: "payload_too_large", message: "Request body exceeds 2 MiB." }
+    [ 413, { "content-type" => "application/json" }, [ body.to_json ] ]
   end
 end
