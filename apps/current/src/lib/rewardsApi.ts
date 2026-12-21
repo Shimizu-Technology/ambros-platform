@@ -23,6 +23,7 @@
  * "signed in on this device" flag (no token), so a visitor's page load doesn't ask the API.
  */
 import { getApiBaseUrl } from "./config";
+import { contactCurrentGuam } from "./memberSupport";
 
 export interface ConsumerSummary {
   public_reference: string;
@@ -167,7 +168,10 @@ export type RewardsErrorCode =
   | "unavailable"
   | "unknown";
 
-/** Calm, specific copy for each refusal. */
+/**
+ * Calm, specific copy for each refusal. The lines that send a member to Current Guam name the
+ * member support contact (lib/memberSupport), read each time they're shown.
+ */
 export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   under_21: "Rewards are for adults 21 and older.",
   invalid_birth_date: "That date doesn’t exist. Check the month and day.",
@@ -180,8 +184,9 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   sandbox_email_not_allowed:
     "This preview only sends codes to approved email addresses. Use one from your test list.",
   phone_required: "Texts need a mobile number. Join with your number to get them.",
-  email_is_sign_in:
-    "You sign in with this email, so it can’t be changed or removed here. Contact Current Guam to change it.",
+  get email_is_sign_in() {
+    return `You sign in with this email, so it can’t be changed or removed here. ${contactCurrentGuam()} to change it.`;
+  },
   turnstile_failed: "We couldn’t confirm you’re human. Try again.",
   otp_rate_limited: "Too many codes requested. Wait a few minutes, then try again.",
   rate_limited: "Too many tries. Wait a few minutes, then try again.",
@@ -190,7 +195,9 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   otp_invalid: "That code doesn’t match or has expired. Check it, or send a new code.",
   signup_conflict: "We couldn’t finish signing you up. Try again.",
   // Staff paused this account (slice M2). The same words the API sends.
-  account_suspended: "This account is paused. Contact Current Guam.",
+  get account_suspended() {
+    return `This account is paused. ${contactCurrentGuam()}.`;
+  },
   otp_delivery_unavailable: "We couldn’t send a code right now. Try again in a little while.",
   invalid_refresh_token: "Your Rewards session ended. Sign in again.",
   refresh_in_progress: "Your Rewards session is being renewed. Try again.",
@@ -221,11 +228,13 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   request_key_reused: "Something went wrong. Close this and try again.",
   consent_text_outdated: "This page is out of date. Refresh it and try again.",
   email_required: "Add your email address to get Current Guam emails.",
-  claim_closed:
-    "The time to claim this prize has ended. Contact Current Guam if you think that’s wrong.",
+  get claim_closed() {
+    return `The time to claim this prize has ended. ${contactCurrentGuam()} if you think that’s wrong.`;
+  },
   prize_already_booked: "Your prize pickup is already booked. Check “Your pickups”.",
-  winner_changed:
-    "This prize isn’t yours to book any more. Contact Current Guam if you think that’s wrong.",
+  get winner_changed() {
+    return `This prize isn’t yours to book any more. ${contactCurrentGuam()} if you think that’s wrong.`;
+  },
   confirmation_rate_limited:
     "We just sent a link. Check your email, or try again in a few minutes.",
   already_started: "This has already started.",
@@ -238,10 +247,16 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
 
 /**
  * Refusals whose API message carries details the fixed copy can't (the daily limit's "You can use
- * up to 500 points a day. You have 100 left today."). Only these show the API's words; every other
+ * up to 500 points a day. You have 100 left today.", or the support contact). Only these show the
+ * API's words; every other
  * code shows ERROR_COPY.
  */
-const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set(["daily_points_limit"]);
+const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set([
+  "daily_points_limit",
+  // The API names the live support contact; the fixed copy only knows it once the footer loads.
+  "account_suspended",
+  "email_is_sign_in",
+]);
 const MAX_API_MESSAGE = 300;
 
 export class RewardsApiError extends Error {

@@ -642,6 +642,9 @@ main {
 .foot-demo {
   margin-top: 6px !important;
 }
+.foot-support a {
+  overflow-wrap: anywhere;
+}
 .cat-rows {
   list-style: none;
   margin: 0;
