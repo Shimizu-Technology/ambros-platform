@@ -297,7 +297,8 @@ export function BrandsDirectoryPage({
 
   const isBrowseAll = !hasAnyFilter && !fixedCategory;
   // Tobacco is a text-only corporate list on its own page, never a logo grid.
-  const tobaccoCategory = categories.find((cat) => cat.slug === "tobacco") ?? null;
+  const tobaccoCategory =
+    categories.find((cat) => cat.slug === "tobacco" && cat.brand_count > 0) ?? null;
   const browseCategories = categories.filter((cat) => cat.slug !== "tobacco");
   // Unfiltered browsing with nothing to show falls through to the empty state below.
   const hasBrowseContent =

@@ -72,6 +72,13 @@ afterEach(() => {
 });
 
 describe("JobApplyPage role details (slice C1-HR)", () => {
+  it("wraps an unbroken position title without shortening it", () => {
+    const title = "MicronesiaInternationalChampionshipCollectorsEdition2027";
+    renderJobApplyPage({ ...SAMPLE_JOB, title });
+    const heading = screen.getByRole("heading", { level: 1, name: title + "." });
+    expect(heading.classList.contains("[overflow-wrap:anywhere]")).toBe(true);
+  });
+
   it("shows the duties and requirements staff typed, one per line, with the pay and the last day to apply", () => {
     renderJobApplyPage({
       ...SAMPLE_JOB,

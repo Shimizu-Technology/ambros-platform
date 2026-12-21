@@ -97,6 +97,22 @@ afterEach(() => {
   document.getElementById("app")?.remove();
 });
 
+it("shows the general empty state when every division has zero listings", async () => {
+  failDesks = false;
+  const category = { ...CATEGORIES[0]!, brand_count: 0 };
+  render(
+    <MemoryRouter initialEntries={["/brands"]}>
+      <BrandsDirectoryPage
+        apiBaseUrl="https://api.example.test"
+        initialCategories={[category, { ...category, id: 5, slug: "tobacco", name: "Tobacco" }]}
+        initialBrands={[]}
+      />
+    </MemoryRouter>,
+  );
+  await screen.findByTestId("brands-empty-state");
+  expect(screen.queryByTestId("tobacco-division-door")).toBeNull();
+});
+
 describe("Division desks on brand pages when the desk request fails", () => {
   it("brand detail shows a retry, then the desk once the directory loads", async () => {
     render(

@@ -715,7 +715,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           >
             <option value="">Select an option</option>
             {(field.options ?? []).map((opt) => (
@@ -734,7 +734,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full rounded-[10px] border border-ink/25 bg-mat px-3 py-2.5 text-[16px] text-ink"
+            className="form-input w-full rounded-[10px] border border-form-boundary bg-mat px-3 py-2.5 text-[16px] text-ink"
           />
         )}
 
@@ -747,7 +747,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -760,7 +760,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -772,7 +772,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -868,7 +868,7 @@ export function JobApplyPage({
     <div>
       {/* Job Header Band */}
       <section className="page-band text-ink">
-        <div className="ambros-wrap max-w-4xl space-y-5">
+        <div className="ambros-wrap min-w-0 max-w-4xl space-y-5">
           <Link to="/careers" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All open positions</span>
@@ -887,7 +887,7 @@ export function JobApplyPage({
             {job.department && <span className="text-[13.5px] text-ink-2">{job.department}</span>}
           </div>
 
-          <h1 className="ambros-display m-0 text-[clamp(2rem,5vw,3.4rem)] font-bold uppercase leading-[0.95] text-ink">
+          <h1 className="ambros-display m-0 text-[clamp(2rem,5vw,3.4rem)] font-bold uppercase leading-[0.95] text-ink [overflow-wrap:anywhere]">
             {job.title}.
           </h1>
 
@@ -904,7 +904,7 @@ export function JobApplyPage({
               download={`ambros-application-${job.slug}.pdf`}
               // Wraps instead of running off a phone screen when the system font is wide (the
               // button style keeps text on one line).
-              className="ambros-btn ambros-btn--line h-auto min-h-[42px] max-w-full whitespace-normal px-4 py-2 text-left text-[13.5px] leading-snug"
+              className="ambros-btn ambros-btn--line h-auto min-h-[44px] max-w-full whitespace-normal px-4 py-2 text-left text-[13.5px] leading-snug"
             >
               <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -1059,7 +1059,7 @@ export function JobApplyPage({
                       aria-describedby={
                         fieldErrors.applicant_full_name ? "applicant-full-name-error" : undefined
                       }
-                      className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                      className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                     {fieldErrors.applicant_full_name && (
                       <p id="applicant-full-name-error" className="field-error">
@@ -1090,7 +1090,7 @@ export function JobApplyPage({
                         aria-describedby={
                           fieldErrors.applicant_email ? "applicant-email-error" : undefined
                         }
-                        className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                        className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_email && (
                         <p id="applicant-email-error" className="field-error">
@@ -1120,7 +1120,7 @@ export function JobApplyPage({
                         aria-describedby={
                           fieldErrors.applicant_phone ? "applicant-phone-error" : undefined
                         }
-                        className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                        className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_phone && (
                         <p id="applicant-phone-error" className="field-error">
@@ -1144,7 +1144,7 @@ export function JobApplyPage({
                       autoComplete="street-address"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                      className="w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                   </div>
                 </div>
