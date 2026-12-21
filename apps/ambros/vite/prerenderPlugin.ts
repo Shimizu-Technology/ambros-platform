@@ -134,11 +134,20 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
         const priority = page ? ' fetchpriority="low"' : "";
         // Its page chunk waits too: fetched up front, the homepage's nine files slow the photo.
         const pageChunks = page ? [] : (SHELL_PAGES[entry.shell] ?? []);
-        const preloads = chunksFor(["start", ...pageChunks.map((name) => `pages/${name}`)], bundle)
-          .map(
-            (file) => `  <link rel="modulepreload" crossorigin href="/${file}"${priority} />\n  `,
-          )
-          .join("");
+        const chunks = chunksFor(["start", ...pageChunks.map((name) => `pages/${name}`)], bundle);
+        // Fetch route styles alongside their chunks on direct visits. Vite loads them on navigation.
+        const styles = new Set(
+          chunks.flatMap((file) => [...(bundle[file]?.viteMetadata?.importedCss ?? [])]),
+        );
+        const preloads =
+          [...styles]
+            .map((file) => `  <link rel="stylesheet" crossorigin href="/${file}" />\n  `)
+            .join("") +
+          chunks
+            .map(
+              (file) => `  <link rel="modulepreload" crossorigin href="/${file}"${priority} />\n  `,
+            )
+            .join("");
         // Replacer functions: page copy may hold "$&", which a replacement string would expand.
         let html = page
           ? template

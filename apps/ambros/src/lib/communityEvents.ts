@@ -1,3 +1,4 @@
+import { eventDetailUrl, takeEarlyResponse } from "./earlyRequests";
 import { friendlyTimeZoneName } from "./oceania";
 import { getPublicApiBaseUrl, type PublicMediaAsset } from "./siteSettings";
 
@@ -227,8 +228,6 @@ export async function fetchPublicEventDetail(
   baseUrl: string = getPublicApiBaseUrl(),
   signal?: AbortSignal,
 ): Promise<{ data: PublicEventDetailResponse | null; notFound: boolean; error: string | null }> {
-  const normalizedSlug = slug.trim().toLowerCase();
-
   if (!baseUrl) {
     return {
       data: null,
@@ -238,13 +237,12 @@ export async function fetchPublicEventDetail(
   }
 
   try {
-    const response = await fetch(
-      `${baseUrl}/api/v1/public/events/${encodeURIComponent(normalizedSlug)}?site_scope=ambros`,
-      {
+    const url = eventDetailUrl(baseUrl, slug);
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, {
         headers: { Accept: "application/json" },
         signal,
-      },
-    );
+      }));
     if (response.status === 404) {
       return { data: null, notFound: true, error: null };
     }

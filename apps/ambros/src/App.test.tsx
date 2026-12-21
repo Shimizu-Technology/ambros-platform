@@ -1012,6 +1012,28 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(document.getElementById("age-gate")).toBeNull();
   });
 
+  it("prioritizes the event photo at the responsive article width", async () => {
+    renderAtRoute("/events/synthetic-open-derby", {
+      initialEventDetail: {
+        ...FIXTURE_OPEN_EVENT_DETAIL,
+        event: {
+          ...FIXTURE_OPEN_EVENT_DETAIL.event,
+          media: {
+            id: 1,
+            object_key: "derby.jpg",
+            url: "https://media.example.test/derby.jpg",
+            alt_text: "Synthetic derby photo",
+            license_status: "licensed",
+            usage_scope: "open_corporate",
+          },
+        },
+      },
+    });
+    const photo = await screen.findByAltText("Synthetic derby photo");
+    expect(photo.getAttribute("fetchpriority")).toBe("high");
+    expect(photo.getAttribute("sizes")).toContain("calc(100vw - 32px)");
+  });
+
   it("says a past event has ended and links to the next one with the same name (slice W4)", async () => {
     renderAtRoute("/events/synthetic-open-derby", {
       initialEventDetail: {
