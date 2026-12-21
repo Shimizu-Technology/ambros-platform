@@ -60,6 +60,17 @@ RSpec.describe RewardImport do
     expect(@output.string).not_to include(row[:phone], row[:email])
   end
 
+  it "warns in the dry run only for phone-only rows outside the sign-in calling codes" do
+    stub_env("OTP_PHONE_COUNTRY_CODES" => "1670")
+    phone_only = row.merge(email: nil, email_at: nil)
+    write_rows(phone_only, row.merge(member_id: "both", phone: demo_phone(4)),
+               phone_only.merge(member_id: "served", phone: demo_phone(5).sub("+1671", "+1670")))
+    expect(service.import(path: file.path)).to include(new_members: 3, credit: 126, unsupported_phone_only: 1)
+    warnings = CSV.parse(@output.string, headers: true)["warning"]
+    expect(warnings).to eq([ "phone country not supported for sign-in", nil, nil ])
+    expect(@output.string).not_to include(row[:phone], row[:email])
+  end
+
   it "requires an active verified Owner and honors the MFA switch even on a preview" do
     [ staff_with_roles!("hr"), staff_with_roles!("owner", deactivated: true) ].each do |staff|
       expect { service(token: build_staff_jwt(sub: staff.clerk_user_id)) }.to raise_error(RewardImport::Forbidden)

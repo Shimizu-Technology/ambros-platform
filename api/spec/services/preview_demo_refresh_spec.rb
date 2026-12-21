@@ -518,6 +518,25 @@ RSpec.describe PreviewDemoRefresh do
       expect(out.string).to include("moved from /sample-bud-light-trivia-night to /current-guam-trivia-night")
     end
 
+    it "books the first open window when the rehearsal changes the window length" do
+      SiteSetting.current.update!(rewards_visit_window_minutes: 60)
+      run
+      visits = RewardRedemption.pending_pickup.where(consumer_account_id: member.id)
+      expect(visits.size).to eq(described_class::MEMBER_VISITS)
+      visits.each do |visit|
+        expect(visit.pickup_window).to eq(visit.pickup_store.pickup_windows.first.fetch(:id))
+      end
+    end
+
+    it "keeps a pickup in place when the only matching store is closed on its date" do
+      spec = described_class::REAL_PICKUP_STORES.find { |store| store[:weekdays].include?(other_pickup.pickup_date.wday) }
+      PickupStore.create!(**spec.slice(:slug, :name, :village), pickup_weekdays: spec[:weekdays],
+                          closed_dates: [ other_pickup.pickup_date ])
+      run
+      expect(other_pickup.reload.pickup_store).to eq(sample_store)
+      expect(out.string).to include("WARNING pickup #{other_pickup.confirmation_code} stays")
+    end
+
     it "leaves a pickup no real store takes that day and window where it is, and says so" do
       account = create_active_member!(demo_phone(6))
       give = { account: account, staff_user: owner, owner: true, points: 100, reason: "other", note: "Spec points.", request_id: "spec" }

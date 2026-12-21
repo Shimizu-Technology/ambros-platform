@@ -27,11 +27,11 @@ class RewardImport
       @today = Time.current.in_time_zone("Pacific/Guam").to_date
       @csv = CSV.new(io)
       @csv << %w[row member_id_hmac batch_id result reason input_points imported_before delta credit imported_after
-                 ledger_after difference active_since expires_on]
+                 ledger_after difference active_since expires_on warning]
       @totals = { run_id: run_id, dry_run: dry_run, new_members: 0, matched: 0, conflicts: 0, rejected: 0,
                   pending_deltas: 0, input_points: 0, credit: 0, imported_after: 0, ledger_after: 0,
                   difference: 0, mismatched_rows: 0, abs_difference: 0, past_expiry: 0, near_expiry: 0,
-                  active_since: 0, reasons: Hash.new(0) }
+                  active_since: 0, unsupported_phone_only: 0, reasons: Hash.new(0) }
     end
 
     def add(row, result:, reason: nil, batch: nil, before: nil, credit: 0, imported: nil, ledger: nil, active: false)
@@ -55,8 +55,12 @@ class RewardImport
         totals[:past_expiry] += 1 if expiry < @today
         totals[:near_expiry] += 1 if expiry.between?(@today, @today + NEAR_EXPIRY_DAYS)
       end
+      if totals[:dry_run] && result != :rejected && row[:phone] && !row[:email] && !ConsumerPhone.country_allowed?(row[:phone])
+        warning = "phone country not supported for sign-in"
+        totals[:unsupported_phone_only] += 1
+      end
       @csv << [ row[:line], id, batch, result, reason, points, before, before && points - before,
-                credit, imported, ledger, difference, active, expiry ]
+                credit, imported, ledger, difference, active, expiry, warning ]
     end
   end
 end
