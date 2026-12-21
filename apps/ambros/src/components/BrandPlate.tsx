@@ -36,7 +36,8 @@ export function BrandPlate({
       <div className={`bp bp--${size} bp--logo`} data-testid={testId} data-plate="logo">
         <img
           src={url}
-          alt={logo?.alt_text?.trim() || `${name} logo`}
+          // In a related-brand card the link text already names the brand, so the logo is decorative.
+          alt={size === "card" ? "" : logo?.alt_text?.trim() || `${name} logo`}
           decoding="async"
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "auto"}

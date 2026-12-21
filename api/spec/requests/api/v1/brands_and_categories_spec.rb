@@ -798,7 +798,8 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       family = beer_brand("spec-rel-lager-lime", "Spec Rel Zesty Lime", supplier_name: "Other Brewing",
                           brand_family_id: "spec-rel")
       same_supplier = beer_brand("spec-rel-stout", "Spec Rel Zulu Stout", supplier_name: " spec brewing ")
-      featured = beer_brand("spec-rel-featured", "Spec Rel Yonder", supplier_name: "Elsewhere Brewing",
+      # Featured, with the name that sorts last of all, so only the featured tier can put it first.
+      featured = beer_brand("spec-rel-featured", "Spec Rel Zzz Featured", supplier_name: "Elsewhere Brewing",
                             featured: true)
       alphabetical = beer_brand("spec-rel-alpha", "Spec Rel Alpha", supplier_name: "Elsewhere Brewing")
       # Same name, so only the id separates them: the earlier row comes first.
@@ -824,6 +825,10 @@ RSpec.describe "Brand Categories & Brands API", type: :request do
       expect(related.map { |b| b["slug"] }).to eq([
         family.slug, same_supplier.slug, featured.slug, alphabetical.slug, twins[0].slug, twins[1].slug
       ])
+      slugs = related.map { |b| b["slug"] }
+      unfeatured = [ alphabetical.slug, twins[0].slug, twins[1].slug ]
+      expect(Brand.where(slug: unfeatured).pluck(:name)).to all(be < featured.name)
+      expect(unfeatured.map { |slug| slugs.index(slug) }).to all(be > slugs.index(featured.slug))
       expect(related.map { |b| b["slug"] }).not_to include(lager.slug, inactive.slug, other_division.slug, twins[2].slug)
       expect(related.map { |b| b["category_slug"] }.uniq).to eq([ "beer" ])
       expect(related.first.keys).to contain_exactly(

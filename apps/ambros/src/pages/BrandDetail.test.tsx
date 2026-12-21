@@ -176,12 +176,20 @@ describe("brand detail page", () => {
     expect(within(rows[0]!).getByRole("link").getAttribute("href")).toBe("/oceania/guam-hq");
     expect(rows[1]!.textContent).toContain("Synthetic Saipan Co.");
     expect(within(rows[2]!).queryByRole("link")).toBeNull();
+    // Badges carry the real territory codes, not the first letters of the island's name.
+    expect(rows.map((row) => row.querySelector(".bd-island-code")?.textContent)).toEqual([
+      "GU",
+      "MP",
+      "PW",
+      "AS",
+    ]);
 
     expect(screen.getByTestId("brand-detail-desk").textContent).toContain("Synthetic Beer Desk");
     expect(screen.getByRole("link", { name: /How to order/ }).getAttribute("href")).toBe(
       "/brands/synthetic-reef-lager#how-to-order",
     );
-    expect(document.getElementById("how-to-order")).toBeTruthy();
+    // A section, so the desk directory's own <aside> isn't nested inside another aside.
+    expect(document.getElementById("how-to-order")?.tagName).toBe("SECTION");
     expect(screen.getByRole("link", { name: /Official brand website/ }).getAttribute("rel")).toBe(
       "noopener noreferrer",
     );
@@ -197,12 +205,13 @@ describe("brand detail page", () => {
     const limeCard = screen.getByTestId("brand-related-synthetic-reef-lime");
     expect(limeCard.querySelector("img")).toBeNull();
     expect(limeCard.querySelector('[data-plate="mark"]')?.textContent).toBe("SR");
-    expect(
-      screen
-        .getByTestId("brand-related-synthetic-harbor-ale")
-        .querySelector("img")
-        ?.getAttribute("loading"),
-    ).toBe("lazy");
+    // The card's link text names the brand, so its logo is decorative (empty alt), and lazy.
+    const harborLogo = screen
+      .getByTestId("brand-related-synthetic-harbor-ale")
+      .querySelector("img");
+    expect(harborLogo?.getAttribute("loading")).toBe("lazy");
+    expect(harborLogo?.getAttribute("alt")).toBe("");
+    expect(within(related).getByRole("link", { name: /^Synthetic Harbor Ale/ })).toBeTruthy();
     expect(
       within(related)
         .getByRole("link", { name: /All 12/ })
@@ -252,6 +261,9 @@ describe("brand detail page", () => {
     ).toBeTruthy();
     expect(screen.getByTestId("brand-detail-content").textContent).toContain(
       "Synthetic domestic, craft and import beers.",
+    );
+    expect(screen.getByRole("link", { name: /See all 12 brands/ }).getAttribute("href")).toBe(
+      "/brands/beer",
     );
   });
 
@@ -335,12 +347,21 @@ describe("brand detail helpers", () => {
 
   it("lists all four island companies in order, carried ones first by hub order", () => {
     const rows = islandCoverage(TERRITORIES);
-    expect(rows.map((r) => [r.island, r.carried, r.company])).toEqual([
-      ["Guam", true, "Synthetic Guam HQ"],
-      ["Saipan", true, "Synthetic Saipan Co."],
-      ["Palau", false, null],
-      ["American Samoa", false, null],
+    expect(rows.map((r) => [r.island, r.code, r.carried, r.company])).toEqual([
+      ["Guam", "GU", true, "Synthetic Guam HQ"],
+      ["Saipan", "MP", true, "Synthetic Saipan Co."],
+      ["Palau", "PW", false, null],
+      ["American Samoa", "AS", false, null],
     ]);
+  });
+
+  it("uses the API's territory code first, and two letters only for an unknown territory", () => {
+    const rows = islandCoverage([
+      { id: 1, slug: "guam-hq", name: "Synthetic Guam HQ — Guam", territory_code: "gu" },
+      { id: 9, slug: "synthetic-atoll", name: "Synthetic Atoll", territory_code: "" },
+    ]);
+    expect(rows.map((r) => r.code)).toEqual(["GU", "MP", "PW", "AS", "SY"]);
+    expect(rows[4]).toMatchObject({ island: "Synthetic Atoll", carried: true });
   });
 
   it("leaves the supplier out of the lede when it is the brand itself", () => {

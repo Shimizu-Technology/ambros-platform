@@ -686,11 +686,12 @@ export function BranchHubPage({
                         <p className="ambros-display m-0 text-[18px] font-bold uppercase text-ink">
                           {brand.name}
                         </p>
-                        {brand.summary && !isPlaceholderBrandSummary(brand.summary) && (
-                          <p className="m-0 line-clamp-2 text-[13.5px] text-ink-2">
-                            {brand.summary}
-                          </p>
-                        )}
+                        {brand.summary &&
+                          !isPlaceholderBrandSummary(brand.summary, brand.supplier_name) && (
+                            <p className="m-0 line-clamp-2 text-[13.5px] text-ink-2">
+                              {brand.summary}
+                            </p>
+                          )}
                       </div>
                       <span className="ambros-display inline-flex items-center gap-1 text-[12.5px] font-semibold uppercase tracking-[0.1em] text-red-ink">
                         <span>View brand</span>

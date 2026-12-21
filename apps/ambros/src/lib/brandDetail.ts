@@ -43,9 +43,19 @@ export function joinList(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/** Each island company's territory code, for the hubs the API didn't send (not carried). */
+const HUB_TERRITORY_CODES: Record<string, string> = {
+  "guam-hq": "GU",
+  "saipan-marpac": "MP",
+  "palau-shimbros": "PW",
+  "american-samoa-sopac": "AS",
+};
+
 export interface IslandCoverage {
   slug: string;
   island: string;
+  /** The territory code (GU, MP, PW, AS) shown in the island's badge. */
+  code: string;
   /** The island company's name, from the API when it carries the brand. */
   company: string | null;
   carried: boolean;
@@ -62,6 +72,7 @@ export function islandCoverage(territories: readonly PublicBrandTerritoryRef[]):
     return {
       slug: hub.slug,
       island: hub.label,
+      code: territoryCode(territory?.territory_code, HUB_TERRITORY_CODES[hub.slug], hub.label),
       company: territory ? companyName(territory.name) : null,
       carried: Boolean(territory),
     };
@@ -69,8 +80,24 @@ export function islandCoverage(territories: readonly PublicBrandTerritoryRef[]):
   const known = new Set<string>(OCEANIA_HUB_LINKS.map((hub) => hub.slug));
   const extra = territories
     .filter((t) => !known.has(t.slug))
-    .map((t) => ({ slug: t.slug, island: t.name, company: null, carried: true }));
+    .map((t) => ({
+      slug: t.slug,
+      island: t.name,
+      code: territoryCode(t.territory_code, undefined, t.name),
+      company: null,
+      carried: true,
+    }));
   return [...hubs, ...extra];
+}
+
+/** The API's code, else the hub's known code, else the name's first two letters. */
+function territoryCode(
+  fromApi: string | null | undefined,
+  known: string | undefined,
+  name: string,
+) {
+  const code = (fromApi ?? "").trim() || known || name.slice(0, 2);
+  return code.toUpperCase();
 }
 
 /** "MarPac — Saipan (CNMI)" → "MarPac": the branch name without its island suffix. */

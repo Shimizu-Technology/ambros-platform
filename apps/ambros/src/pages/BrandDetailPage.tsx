@@ -25,7 +25,6 @@ import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDir
 import { ChipRow } from "../components/ChipRow";
 import { BrandPlate } from "../components/BrandPlate";
 import { brandFactLede, islandCoverage, joinList, marketNames } from "../lib/brandDetail";
-import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 
 export interface BrandDetailPageProps {
   slugOverride?: string;
@@ -361,7 +360,7 @@ export function BrandDetailPage({
           <div className="bd-fact">
             <dt>Island companies</dt>
             <dd>
-              {carriedCount > 0 ? `${carriedCount} of ${OCEANIA_HUB_LINKS.length}` : "Ask the desk"}
+              {carriedCount > 0 ? `${carriedCount} of ${islands.length}` : "Ask the desk"}
               {carriedCount > 0 ? (
                 <span className="bd-fact-sub">
                   {joinList(islands.filter((row) => row.carried).map((row) => row.island))}
@@ -417,7 +416,11 @@ export function BrandDetailPage({
                   {division.description}
                 </p>
                 <Link to={divisionHref} className="text-link text-link--cta">
-                  <span>See every {divisionName} brand</span>
+                  {/* The heading names the division, so the link stays short enough for one
+                      line at 390px, even for "Specialty, Household & Industrial". */}
+                  <span>
+                    See all {division.brand_count} {division.brand_count === 1 ? "brand" : "brands"}
+                  </span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </section>
@@ -439,7 +442,7 @@ export function BrandDetailPage({
                   const body = (
                     <>
                       <span className="bd-island-code" aria-hidden="true">
-                        {row.island.slice(0, 2).toUpperCase()}
+                        {row.code}
                       </span>
                       <span className="bd-island-name">
                         <span>{row.island}</span>
@@ -484,7 +487,7 @@ export function BrandDetailPage({
             </section>
           </div>
 
-          <aside
+          <section
             id="how-to-order"
             className="hair-section space-y-5 lg:border-t-[1.5px] lg:border-ink"
             aria-labelledby="brand-order-title"
@@ -521,7 +524,7 @@ export function BrandDetailPage({
                 <span>Every island desk</span>
               </Link>
             </div>
-          </aside>
+          </section>
         </div>
       </div>
 
