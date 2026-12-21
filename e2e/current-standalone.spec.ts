@@ -129,6 +129,10 @@ for (const mode of ["off", "external"]) {
         if (mode === "off") {
           await expect(nav.getByRole("link")).toHaveCount(2);
           await expect(page.getByText(/join|scan|rewards|sign in|member|points/i)).toHaveCount(0);
+          // The support contact stays, worded without loyalty terms.
+          await expect(page.getByTestId("footer-member-support")).toHaveText(
+            "Contact Current Guam: info@ambrosguam.com",
+          );
         } else {
           const strip = page.locator(".b-low .pr").filter({ hasText: "Join Rewards" });
           await expect(strip).toBeVisible();

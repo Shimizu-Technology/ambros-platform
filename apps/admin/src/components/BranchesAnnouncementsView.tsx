@@ -1052,20 +1052,15 @@ function BranchesAnnouncementsViewBody({
                   )}
                 </div>
 
-                <button
+                <Button
                   type="submit"
-                  disabled={savingAnnouncement}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60"
+                  variant="primary"
+                  loading={savingAnnouncement}
+                  loadingLabel="Saving…"
+                  icon={<Megaphone className="h-4 w-4" aria-hidden="true" />}
                 >
-                  <Megaphone className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {savingAnnouncement
-                      ? "Saving…"
-                      : editingAnnouncementId
-                        ? "Update Announcement"
-                        : "Publish Announcement"}
-                  </span>
-                </button>
+                  {editingAnnouncementId ? "Update Announcement" : "Publish Announcement"}
+                </Button>
               </div>
             </form>
           )}

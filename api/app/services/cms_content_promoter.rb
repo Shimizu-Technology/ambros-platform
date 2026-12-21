@@ -187,6 +187,7 @@ class CmsContentPromoter
         "village" => store.village,
         "address" => store.address,
         "hours_text" => store.hours_text,
+        "pickup_slots" => store.pickup_slots,
         "pickup_weekdays" => store.pickup_weekdays,
         "sort_order" => store.sort_order,
         "is_sample" => store.is_sample?,
@@ -355,6 +356,10 @@ class CmsContentPromoter
           "current_terms_markdown" => site_setting.current_terms_markdown,
           "current_privacy_markdown" => site_setting.current_privacy_markdown,
           "current_official_rules_markdown" => site_setting.current_official_rules_markdown,
+          # Current Guam's member support contact.
+          "current_support_email" => site_setting.current_support_email,
+          "current_support_phone" => site_setting.current_support_phone,
+          "current_support_label" => site_setting.current_support_label,
           "footer_greeting" => site_setting.footer_greeting,
           "hero_mosaic_caption" => site_setting.hero_mosaic_caption,
           "team_media_caption" => site_setting.team_media_caption,

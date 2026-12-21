@@ -262,7 +262,7 @@ class RewardRedemptionCreator
   end
 
   def resolve_day_and_window(store, at)
-    raise RewardRedemptionError.new(:invalid_pickup_window) unless RewardRedemption::PICKUP_WINDOWS.key?(@pickup_window)
+    raise RewardRedemptionError.new(:invalid_pickup_window) unless store.pickup_windows.any? { |slot| slot[:id] == @pickup_window }
 
     date = begin
       Date.iso8601(@pickup_date)

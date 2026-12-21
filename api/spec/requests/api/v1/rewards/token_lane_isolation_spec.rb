@@ -49,6 +49,7 @@ RSpec.describe "Staff and consumer token lane isolation", type: :request do
       token = JWT.encode(claims.merge(claim => value), key, ConsumerTokens::ALGORITHM)
       get "/api/v1/rewards/me", headers: bearer(token)
       expect(response).to have_http_status(:unauthorized), "expected 401 for invalid #{claim}"
+      expect(response.parsed_body["code"]).to eq("invalid_consumer_token")
     end
   end
 

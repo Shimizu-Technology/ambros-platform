@@ -2,7 +2,6 @@
 # Names and photos come only from the private seed bundle or admin (never the public repo),
 # and the photo goes through the open-page rule (see OpenPagePhotoSlot).
 class LeadershipProfile < ApplicationRecord
-  include TriggersNetlifyRebuild
   include OpenPagePhotoSlot
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/

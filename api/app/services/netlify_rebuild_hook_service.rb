@@ -2,120 +2,215 @@ require "net/http"
 require "securerandom"
 require "uri"
 
-# Async trailing-debounce trigger for the Ambros Netlify static rebuild hook.
-#
-# Phase 1 note:
-#   The static build prerenders the homepage (hero and mosaic) while live CMS
-#   records hydrate from the public API. Data-driven prerendering (e.g., per-brand
-#   or per-branch static shells) expands in later phases, and this debounced build
-#   hook keeps the static output fresh without blocking admin mutations.
-#
-# Trailing debounce semantics:
-#   `after_commit` calls `trigger_debounced`, which NEVER makes a synchronous HTTP
-#   request inside the admin web request. Instead it stores a unique trigger token
-#   in the `debounce_tokens` table and schedules `NetlifyRebuildHookJob` 60 seconds
-#   later. When each job runs, `execute_debounced` posts to Netlify ONLY if its
-#   `trigger_token` still matches the latest stored token — coalescing bursts of
-#   edits while guaranteeing the final edit always triggers a rebuild.
-#
-# Durability: the scheduled jobs persist in `solid_queue_jobs` and the token in
-# Postgres, so a job run after a restart or deploy, or by a different process
-# (clustered Puma, a one-off rake process), compares against the same latest token.
+# One pending wake-up and one Guam-day counter, shared by web, worker and rake processes.
 class NetlifyRebuildHookService
   ALLOWED_HOST = "api.netlify.com".freeze
-  DEFAULT_DEBOUNCE_SECONDS = 60
-  TOKEN_KEY = "netlify_rebuild_hook:ambros:latest_trigger_token".freeze
+  DEBOUNCE = 15.minutes
+  DEFAULT_DAILY_CAP = 2
+  STATE_KEY = "netlify_rebuild_hook:ambros:state".freeze
   OPEN_TIMEOUT_SECONDS = 3
   READ_TIMEOUT_SECONDS = 5
 
   class_attribute :http_poster, default: nil
-  class_attribute :clock, default: nil
+
+  # An import can flush only its own committed changes, never an unrelated admin save.
+  class Import < ActiveSupport::CurrentAttributes
+    attribute :id, :result
+  end
 
   class << self
-    def trigger_debounced(reason: nil, env: ENV, debounce_seconds: DEFAULT_DEBOUNCE_SECONDS)
-      raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
-      return { triggered: false, status: :unconfigured } if raw_url.empty?
+    def trigger_debounced(reason:, env: ENV)
+      return skipped(:irrelevant) unless %w[SiteSetting MediaAsset].include?(reason)
 
-      uri = parse_and_validate_url(raw_url)
-      if uri.nil?
-        Rails.logger.warn("[NetlifyRebuildHookService] Ignored invalid build hook URL host/scheme")
-        return { triggered: false, status: :invalid_url }
+      uri = hook_uri(env)
+      return skipped(uri) if uri.is_a?(Symbol)
+
+      result = with_state do |state|
+        now = Time.current
+        due_at = now + DEBOUNCE
+        state[:reason] = reason
+        state[:import_id] = Import.id
+        # During the last 15 minutes of a capped day, keep the same 00:15 catch-up.
+        if capped?(state, due_at, env) || (guam_day(now) != guam_day(due_at) && capped?(state, now, env))
+          next skipped(defer_capped!(state, now, env))
+        end
+
+        state[:due_at] = due_at.to_f
+        schedule!(state) unless scheduled?(state)
+        { triggered: true, status: :enqueued, trigger_token: state[:job_token] }
       end
-
-      wait_seconds = [ debounce_seconds.to_f, 0.0 ].max
-      token = generate_trigger_token
-      DebounceToken.write!(TOKEN_KEY, token)
-
-      NetlifyRebuildHookJob
-        .set(wait: wait_seconds.seconds)
-        .perform_later(trigger_token: token, trigger_reason: reason.to_s.presence)
-
-      { triggered: true, status: :enqueued, trigger_token: token }
+      Import.result = result if Import.id
+      result
     rescue StandardError => e
-      Rails.logger.error("[NetlifyRebuildHookService] Rebuild hook enqueue failed: #{e.class}")
-      { triggered: false, status: :error, error_class: e.class.name }
+      result = failure(e)
+      Import.result = result if Import.id
+      result
     end
 
-    def execute_debounced(trigger_token:, reason: nil, env: ENV)
-      raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
-      return { triggered: false, status: :unconfigured } if raw_url.empty?
-
-      uri = parse_and_validate_url(raw_url)
-      if uri.nil?
-        Rails.logger.warn("[NetlifyRebuildHookService] Ignored invalid build hook URL host/scheme")
-        return { triggered: false, status: :invalid_url }
-      end
-
-      latest_token = read_latest_trigger_token
-      if latest_token.blank? || latest_token != trigger_token.to_s
-        return { triggered: false, status: :superseded }
-      end
-
-      http_status = post_hook!(uri, reason: reason)
-      return http_error_result(http_status) unless success_status?(http_status)
-
-      clear_latest_trigger_token_if_matches!(trigger_token.to_s)
-      { triggered: true, status: :ok }
-    rescue StandardError => e
-      Rails.logger.error("[NetlifyRebuildHookService] Rebuild hook failed: #{e.class}")
-      { triggered: false, status: :error, error_class: e.class.name }
+    def execute_debounced(trigger_token:, env: ENV)
+      execute(job_token: trigger_token, env: env)
     end
 
-    # Synchronous, undebounced rebuild for one-off processes (rake tasks run as Render jobs),
-    # so seed loads and content imports rebuild as soon as they finish instead of waiting for
-    # the web service's worker. On success it clears the pending debounced token, so the
-    # queued jobs (including the ones this process's saves enqueued) no-op instead of firing a
-    # second, redundant build. If the POST fails, the queued job still rebuilds later.
-    def execute_now(reason: nil, env: ENV)
-      raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
-      return { triggered: false, status: :unconfigured } if raw_url.empty?
-
-      uri = parse_and_validate_url(raw_url)
-      if uri.nil?
-        Rails.logger.warn("[NetlifyRebuildHookService] Ignored invalid build hook URL host/scheme")
-        return { triggered: false, status: :invalid_url }
+    def rebuild_after_import(reason:, env: ENV)
+      import_id = SecureRandom.uuid
+      result = Import.set(id: import_id, result: nil) do
+        yield
+        Import.result
       end
+      return result if result && !result[:triggered]
 
-      # Snapshot the pending debounced token first: it is cleared only when the build hook
-      # accepted this rebuild and no newer edit has queued another one in the meantime.
-      pending_token = read_latest_trigger_token
-      http_status = post_hook!(uri, reason: reason)
-      return http_error_result(http_status) unless success_status?(http_status)
-
-      clear_latest_trigger_token_if_matches!(pending_token.to_s) if pending_token.present?
-      { triggered: true, status: :ok }
-    rescue StandardError => e
-      Rails.logger.error("[NetlifyRebuildHookService] Rebuild hook failed: #{e.class}")
-      { triggered: false, status: :error, error_class: e.class.name }
-    end
-
-    def reset_debounce_state!
-      DebounceToken.where(key: TOKEN_KEY).delete_all
-    rescue StandardError
-      nil
+      execute(import_id: import_id, reason: reason, env: env)
     end
 
     private
+
+    # Solid Queue runs in the primary database. Enqueue and token changes commit together.
+    # The fixed key bounds storage and FOR UPDATE serializes even the first two contenders.
+    def with_state
+      DebounceToken.transaction do
+        DebounceToken.insert_all([ { key: STATE_KEY, token: "{}" } ], unique_by: :key)
+        row = DebounceToken.lock.find_by!(key: STATE_KEY)
+        state = JSON.parse(row.token, symbolize_names: true)
+        result = yield state
+        row.update!(token: state.to_json)
+        result
+      end
+    end
+
+    # A discarded or failed wake-up must not prevent the next save from scheduling one.
+    # Only the production adapter supplies a Solid Queue row ID.
+    def scheduled?(state)
+      return false unless state[:job_token]
+      return true unless state[:queue_id]
+
+      SolidQueue::Job.where.missing(:failed_execution).exists?(id: state[:queue_id], finished_at: nil)
+    end
+
+    def schedule!(state)
+      state[:job_token] = SecureRandom.uuid
+      job = NetlifyRebuildHookJob.set(wait_until: Time.at(state.fetch(:due_at)))
+                                .perform_later(trigger_token: state[:job_token])
+      raise ActiveJob::EnqueueError unless job
+
+      state[:queue_id] = job.provider_job_id
+    end
+
+    def execute(env:, job_token: nil, import_id: nil, reason: nil)
+      uri = hook_uri(env)
+      return skipped(uri) if import_id && uri.is_a?(Symbol)
+
+      pending = claim(job_token, import_id, uri, env)
+      return skipped(pending) if pending.is_a?(Symbol)
+
+      result = deliver(uri, reason || pending.fetch(:reason))
+      restore_import(pending) if import_id && !result[:triggered]
+      result
+    rescue StandardError => e
+      failure(e)
+    end
+
+    def claim(job_token, import_id, uri, env)
+      with_state do |state|
+        if import_id
+          next :unchanged unless import_id == state[:import_id]
+        else
+          next :superseded unless job_token.present? && job_token == state[:job_token]
+
+          state.delete(:job_token)
+          state.delete(:queue_id)
+        end
+
+        next :superseded unless state[:due_at]
+
+        now = Time.current
+        if uri.is_a?(Symbol)
+          state.except!(:due_at, :reason, :import_id)
+          next uri
+        end
+        next defer_capped!(state, now, env) if capped?(state, now, env)
+
+        if !import_id && state[:due_at] > now.to_f
+          schedule!(state)
+          next :rescheduled
+        end
+
+        # Reserve before HTTP. Even a timeout may mean Netlify accepted the request.
+        state[:attempts] = attempts_on(state, now) + 1
+        state[:day] = guam_day(now)
+        state.extract!(:due_at, :reason, :import_id)
+      end
+    end
+
+    def deliver(uri, reason)
+      http_status = post_hook!(uri, reason: reason)
+      return http_error_result(http_status) unless success_status?(http_status)
+
+      { triggered: true, status: :ok }
+    # Only connection failures known to precede the POST can use the import fallback.
+    # Let execute handle ambiguous failures (including read/write timeouts) without retrying.
+    rescue Net::OpenTimeout, SocketError, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH => e
+      failure(e)
+    end
+
+    def restore_import(claim)
+      with_state do |state|
+        next if state[:due_at]
+
+        state.merge!(claim)
+        schedule!(state) unless scheduled?(state)
+      end
+    end
+
+    def guam_day(time)
+      time.in_time_zone("Pacific/Guam").to_date.iso8601
+    end
+
+    def attempts_on(state, time)
+      state[:day] == guam_day(time) ? state.fetch(:attempts) : 0
+    end
+
+    def daily_cap(env)
+      limit = Integer(env["NETLIFY_AMBROS_DAILY_CAP"], 10, exception: false)
+      limit && limit >= 0 ? limit : DEFAULT_DAILY_CAP
+    end
+
+    def capped?(state, time, env)
+      attempts_on(state, time) >= daily_cap(env)
+    end
+
+    def defer_capped!(state, now, env)
+      limit = daily_cap(env)
+      Rails.logger.warn("[NetlifyRebuildHookService] Daily cap #{limit} reached for #{guam_day(now)} Pacific/Guam")
+      if limit.zero?
+        state.except!(:due_at, :reason, :import_id)
+        return :capped
+      end
+
+      tomorrow = now.in_time_zone("Pacific/Guam").tomorrow.beginning_of_day
+      state[:due_at] = (tomorrow + DEBOUNCE).to_f
+      schedule!(state) unless scheduled?(state)
+      :deferred
+    end
+
+    def skipped(status)
+      { triggered: false, status: status }
+    end
+
+    def failure(error)
+      Rails.logger.error("[NetlifyRebuildHookService] Rebuild hook failed: #{error.class}")
+      skipped(:error).merge(error_class: error.class.name)
+    end
+
+    def hook_uri(env)
+      raw_url = env["NETLIFY_AMBROS_BUILD_HOOK_URL"].to_s.strip
+      return :unconfigured if raw_url.empty?
+
+      uri = parse_and_validate_url(raw_url)
+      return uri if uri
+
+      Rails.logger.warn("[NetlifyRebuildHookService] Ignored invalid build hook URL host/scheme")
+      :invalid_url
+    end
 
     def parse_and_validate_url(raw_url)
       uri = URI.parse(raw_url)
@@ -126,24 +221,6 @@ class NetlifyRebuildHookService
       uri
     rescue URI::InvalidURIError
       nil
-    end
-
-    def generate_trigger_token
-      timestamp_ms =
-        if clock
-          (clock.call.to_f * 1000).to_i
-        else
-          (Time.current.to_f * 1000).to_i
-        end
-      "#{timestamp_ms}-#{SecureRandom.hex(8)}"
-    end
-
-    def read_latest_trigger_token
-      DebounceToken.read(TOKEN_KEY)
-    end
-
-    def clear_latest_trigger_token_if_matches!(token)
-      DebounceToken.clear_if_matches!(TOKEN_KEY, token)
     end
 
     def success_status?(http_status)

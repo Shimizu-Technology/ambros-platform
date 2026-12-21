@@ -43,6 +43,12 @@ module Api
             current_terms_markdown: setting.current_terms_markdown,
             current_privacy_markdown: setting.current_privacy_markdown,
             current_official_rules_markdown: setting.current_official_rules_markdown,
+            # Current Guam's member support contact, as saved (null = not set), and what members
+            # see (the island's public inbox while the email is empty).
+            current_support_email: setting.current_support_email,
+            current_support_phone: setting.current_support_phone,
+            current_support_label: setting.current_support_label,
+            member_support: setting.member_support,
             responsible_drinking_notice: setting.responsible_drinking_notice,
             **SiteSetting::LEGAL_TEXT_STAMPS.values.to_h { |stamp| [ stamp, setting.public_send(stamp)&.iso8601 ] }
           }.merge(common_fields(setting))

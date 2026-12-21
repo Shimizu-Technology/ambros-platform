@@ -14,7 +14,7 @@ import { useSheet } from "../components/Sheet";
 import { useStepStartsAtTop } from "../components/sheetScroll";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { randomCode, replayedBookingMessage } from "../data/rewards";
-import type { RewardItem } from "../data/types";
+import type { PickupStore, RewardItem } from "../data/types";
 import { isRaffle } from "../lib/ladder";
 import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
 import { pickupDays, pickupWhereLine, storeDaysLabel } from "../lib/pickup";
@@ -171,7 +171,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       : null;
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const pickup = app.pickupClient;
-  const windows = pickup.windows();
+  const windows = store?.windows ?? pickup.windows();
+  const hasTimes = (s: PickupStore) => (s.windows ?? pickup.windows()).length > 0;
   // Only the sizes the item really has (no made-up standard run).
   const sizes = item.sizes ?? [];
   const soldOut = item.soldOut === true;
@@ -179,7 +180,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   // No store taking pickups, or no pickup times set in admin: nothing to book (never invented).
   // A sold-out item keeps its own footer (Notify me when it's back) ahead of the no-times one.
   const noStores = !raffle && app.data.stores.length === 0;
-  const noWindows = !raffle && !noStores && windows.length === 0;
+  const noWindows = !raffle && !noStores && !app.data.stores.some(hasTimes);
 
   /**
    * A calm, specific line for a refused booking; ends the session on a 401. A refusal the server
@@ -192,6 +193,14 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       if (err.status === 401) {
         app.endSession();
         return ERROR_COPY.invalid_consumer_token;
+      }
+      if (err.code === "invalid_pickup_window") {
+        app.refreshCatalog();
+        setDay(null);
+        setWindowId(null);
+        setNotice("Pickup hours changed. Choose a store and time again.");
+        setStep("store");
+        return "";
       }
       if (err.code === "price_changed" || err.code === "item_changed") app.refreshCatalog();
       if (SHOP_ERRORS.has(err.code)) return errorCopy(err);
@@ -668,7 +677,15 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   // Every step's root has its own key, so React never turns one step's button into the next one's
   // under the finger. The sheet then moves focus to the new step's [data-autofocus] heading.
   const back = (to: Step) => (
-    <button type="button" className="btn btn-ghost" aria-label="Back" onClick={() => setStep(to)}>
+    <button
+      type="button"
+      className="btn btn-ghost"
+      aria-label="Back"
+      onClick={() => {
+        if (step === "store") setNotice("");
+        setStep(to);
+      }}
+    >
       <IconBack />
     </button>
   );
@@ -692,6 +709,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               key={s.id}
               type="button"
               className="opt"
+              disabled={!hasTimes(s)}
               aria-pressed={storeId === s.id}
               onClick={() => {
                 setStoreId(s.id);
@@ -702,7 +720,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <span>
                 <b>{s.name}</b>
                 <span>
-                  {s.area ? `${s.area} · ` : ""}Pickup {storeDaysLabel(s)}
+                  {s.area ? `${s.area} · ` : ""}
+                  {hasTimes(s) ? `Pickup ${storeDaysLabel(s)}` : "No times available"}
+                  {s.windows?.length ? ` · ${s.hours}` : ""}
                 </span>
               </span>
               <i className="rad" />
@@ -714,8 +734,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!store}
-            onClick={() => setStep("day")}
+            disabled={!store || !hasTimes(store)}
+            onClick={() => {
+              setNotice("");
+              setStep("day");
+            }}
           >
             Continue
           </button>
@@ -775,7 +798,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         <Steps n={3} />
         <Mini item={item} size={size} />
         <p className="lbl" tabIndex={-1} data-autofocus>
-          Pick a time{d ? ` on ${d.dow} ${d.label}` : ""}
+          Pick a time at {store.name}
+          {d ? ` on ${d.dow} ${d.label}` : ""}
         </p>
         <div className="opts" role="group" aria-label="Pickup time">
           {windows.map((w) => (
@@ -799,7 +823,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!windowId}
+            disabled={!windows.some((w) => w.id === windowId)}
             onClick={() => setStep("review")}
           >
             Continue

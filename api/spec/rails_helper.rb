@@ -19,6 +19,12 @@ RSpec.configure do |config|
   config.include ActiveSupport::Testing::TimeHelpers
   config.filter_rails_from_backtrace!
 
+  # Constraint specs can leave PostgreSQL waiting for rollback. Never issue cleanup SQL
+  # in a shared after hook. Only the hook and import specs need a clean daily budget.
+  config.before(:each, :netlify_rebuild) do
+    DebounceToken.where(key: NetlifyRebuildHookService::STATE_KEY).delete_all
+  end
+
   config.after do
     ClerkStaffJwtVerifier.custom_jwks_loader = nil
     ClerkStaffJwtVerifier.reset_cache!
@@ -32,7 +38,5 @@ RSpec.configure do |config|
     CmsBundleStorage.adapter = nil
     CmsMediaUploader.client_factory = nil
     NetlifyRebuildHookService.http_poster = nil
-    NetlifyRebuildHookService.clock = nil
-    NetlifyRebuildHookService.reset_debounce_state!
   end
 end

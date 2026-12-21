@@ -70,11 +70,20 @@ class AuditLogPresenter
     },
     "staff_role.updated" => ->(e) { e.role_updated },
     "staff_role.reset_to_default" => ->(e) { "reset #{e.quote(e.role_name)} to its original settings" },
+    "staff_role.review_access_granted" => ->(e) { "granted default review access on #{e.quote(e.role_name)}" },
+    "staff_role.review_access_removed" => ->(e) { "removed backfilled review access from #{e.quote(e.role_name)}" },
     "staff_role.deleted" => ->(e) { "deleted the role #{e.quote(e.role_name)}" },
 
     # Ambros site
     "homepage.updated" => ->(e) { "updated the homepage#{e.fields_parenthetical}" },
     "site_settings.updated" => ->(e) { e.legal_updated },
+    # RefreshStaleLegalDefaults: starting wording that was still unedited, replaced, then put back.
+    "site_settings.legal_defaults_refreshed" => lambda { |e|
+      "replaced the outdated starting wording of the #{e.legal_texts_phrase}"
+    },
+    "site_settings.legal_defaults_restored" => lambda { |e|
+      "put back the earlier starting wording of the #{e.legal_texts_phrase}"
+    },
     "branch.updated" => lambda { |e|
       name = e.name_of("name", slug_key: "branch_slug")
       "updated #{name ? "the #{name} page" : "an island page"}#{e.fields_parenthetical}"
@@ -692,6 +701,11 @@ class AuditLogPresenter
       end
 
       "edited #{photo_phrase}#{fields_parenthetical}"
+    end
+
+    def legal_texts_phrase
+      labels = field_labels(Array(meta["updated_fields"]))
+      labels.any? ? list_sentence(labels) : "legal pages"
     end
 
     def legal_updated

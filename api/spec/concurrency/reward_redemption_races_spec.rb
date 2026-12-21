@@ -526,6 +526,38 @@ RSpec.describe "Rewards shop redemption concurrency" do
     expect(RewardLedgerEntry.balance_for(member.id)).to eq(100)
   end
 
+  it "checks the new hours after waiting for a store edit, before spending points or taking stock" do
+    store = store!
+    member = member!(67, points: 100)
+    item = item!(slug: "spec-race-hours", points: 40, stock: 2)
+    editing = Queue.new
+    edit, booking = race(
+      lambda do
+        store.with_lock do
+          store.update!(pickup_slots: [ { start: "14:00", end: "16:00" } ])
+          editing << true
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+          while racers_blocked_by_me(ActiveRecord::Base.connection).empty?
+            raise "booking did not wait for the store edit" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+            sleep 0.01
+          end
+          :saved
+        end
+      end,
+      lambda do
+        editing.pop(timeout: 10) || raise("store edit never started")
+        redeem(member, item, store)
+      end
+    )
+    expect(edit).to eq(:saved)
+    expect(booking).to be_a(RewardRedemptionError)
+    expect(booking.code).to eq("invalid_pickup_window")
+    expect(balance_of(member)).to eq(100)
+    expect(item.reload.stock_qty).to eq(2)
+    expect(store.reward_redemptions).to be_empty
+  end
+
   # A booking holding its pickup store (FOR KEY SHARE) while staff delete that store: the removal
   # must wait, then see the new pickup and answer :in_use. Never a foreign-key error for either.
   it "a store removal racing a booking at that store waits, then reports the store in use" do
