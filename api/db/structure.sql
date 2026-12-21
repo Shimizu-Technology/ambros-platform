@@ -7821,8 +7821,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
-('20261221143711'),
-('20261221143710'),
+('20261221150001'),
+('20261221150000'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261212390200'),
