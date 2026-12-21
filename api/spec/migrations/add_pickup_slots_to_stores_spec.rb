@@ -8,6 +8,10 @@ RSpec.describe AddPickupSlotsToStores do
     PickupStore.reset_column_information
   end
 
+  # Reloads after migrate(:up) prepare statements against the temporary column order.
+  # Reset again before rollback so neither those plans nor the model's columns leak.
+  after { PickupStore.reset_column_information }
+
   it "converts exact notices, preserves the three choices for other stores and validates both checks" do
     legacy = shop_store!(slug: "legacy-notice")
     legacy.update!(hours_text: "Pickups 2 – 4 PM")
