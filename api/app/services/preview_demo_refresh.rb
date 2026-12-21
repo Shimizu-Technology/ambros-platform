@@ -12,7 +12,7 @@ require "securerandom"
 #
 #   announcements  (A1)    ends any live "Preview site" announcement
 #   ambros_events  (A3)    hides the is_sample Ambros events, site scope ambros or both (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)
-#   this_week      (B-01)  6 events this week from 7 AM Guam time, skipping Dec 24–25, Dec 31 and Jan 1
+#   this_week      (B-01)  6 events from 7 AM Guam time, skipping holidays and observed days
 #   leaders        (A6)    hides the leadership card the family hasn't confirmed (HIDE_UNCONFIRMED_LEADERS=0 shows it)
 #   shop                   the sample shop items (SampleRewardCatalog), made again after a clear
 #   drawings       (B-04)  hides the sample prize drawings and their shop category (SHOW_DRAWINGS=1 shows them)
@@ -236,15 +236,26 @@ class PreviewDemoRefresh
     say "announcements: ended #{live.size} saying \"Preview site\"#{ended.empty? ? '' : " (#{ended.join('; ')})"}"
   end
 
-  # Use the six remaining Guam dates in This Week. With one holiday, golf and the
-  # night market share the last day. With two, the 5K and afternoon giveaway also
-  # share a day. This keeps the mornings separate even when the week ends on a holiday.
+  def guam_holiday?(date)
+    return true if %w[01-01 07-04 07-21 11-11 12-08 12-24 12-25 12-31].include?(date.strftime("%m-%d"))
+    return true if date.monday? && date.month == 5 && date.day >= 25 # Memorial Day
+    return true if date.monday? && date.month == 9 && date.day <= 7 # Labor Day
+    return true if date.thursday? && date.month == 11 && date.day.between?(22, 28) # Thanksgiving
+
+    # Christmas and New Year's Day fall on Sunday in some years.
+    date.monday? && %w[12-26 01-02].include?(date.strftime("%m-%d"))
+  end
+
   def this_week_dates
-    dates = (1...THIS_WEEK_DAYS).map { |offset| guam_today + offset }
-    dates.reject! { |date| %w[12-24 12-25 12-31 01-01].include?(date.strftime("%m-%d")) }
-    dates.insert(3, dates.fetch(2)) if dates.size == 4
-    dates << dates.last if dates.size == 5
-    dates
+    tomorrow = guam_today + 1
+    dates = (tomorrow..).lazy.reject { |date| guam_holiday?(date) }.first(THIS_WEEK_EVENTS.size)
+
+    # Give each event its own day where possible. To stay in This Week, pair golf
+    # with the market first, then the giveaway with the 5K, then cleanup with trivia.
+    # If even those pairs won't fit, keep the next eligible dates beyond this week.
+    overflow = dates.count { |date| date >= guam_today + THIS_WEEK_DAYS }
+    [ 0, 2, 4 ].last(overflow).each { |index| dates.insert(index, dates.fetch(index)) }
+    dates.first(THIS_WEEK_EVENTS.size)
   end
 
   # B-01. Made through the CuratedEvent model with is_sample, like an admin event, and rewritten in
@@ -367,7 +378,7 @@ class PreviewDemoRefresh
   def refresh_promotion
     samples = Promotion.where(is_sample: true, active: true)
     running = samples.where("starts_at <= :now AND ends_at > :now", now: @now)
-    unless @env["SHOW_SAMPLE_PROMOTION"] == "1"
+    unless flag?("SHOW_SAMPLE_PROMOTION")
       # Retire the umbrella even outside its run window. Other scheduled samples stay scheduled.
       umbrella = samples.where(slug: [ PROMOTION_SLUG, OLD_PROMOTION_SLUG ])
       hidden = running.or(umbrella).order(:id).to_a

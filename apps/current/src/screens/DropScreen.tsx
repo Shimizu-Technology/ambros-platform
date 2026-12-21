@@ -336,14 +336,16 @@ export function DropScreen() {
   } else {
     top = (
       <div className="b-text" data-testid="drop-hero" data-phase="over">
-        <div className="hero-tx">
-          <p className="k hero-k">Current Guam</p>
-          <h1 className="dh hero-h">
-            The next drop <span>is on its way.</span>
-          </h1>
-          <p className="line hero-l">Scan your 12-packs now and you’ll be ready when it lands.</p>
-          {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
-        </div>
+        <section className="hero" aria-labelledby="h-drop">
+          <div className="hero-tx">
+            <p className="k hero-k">Current Guam</p>
+            <h1 className="dh hero-h" id="h-drop">
+              The next drop <span>is on its way.</span>
+            </h1>
+            <p className="line hero-l">Scan your 12-packs now and you’ll be ready when it lands.</p>
+            {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
+          </div>
+        </section>
       </div>
     );
   }
