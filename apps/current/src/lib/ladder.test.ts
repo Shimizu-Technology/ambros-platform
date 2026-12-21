@@ -42,6 +42,11 @@ describe("N to next", () => {
     expect(goalCopy(120, ladderRungs(catalog, null)).say).toBe("40 to the corduroy hat");
   });
 
+  it("reserves coming soon for an empty catalog", () => {
+    expect(goalCopy(0, [])).toEqual({ goal: null, remaining: 0, say: "Rewards coming soon" });
+    expect(goalCopy(85, [], { catalogEmpty: false }).say).toBe("Top of the ladder");
+  });
+
   it("reads top of the ladder above the last rung", () => {
     expect(goalCopy(160, rungs)).toMatchObject({ goal: null, say: "Top of the ladder" });
   });

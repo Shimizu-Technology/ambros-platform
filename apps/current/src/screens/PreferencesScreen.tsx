@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { formatPoints } from "../lib/points";
 import { ConsentText } from "../components/ConsentText";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { EMAIL_WORDING, SMS_APP_WORDING } from "../lib/consentWording";
@@ -390,7 +391,7 @@ function LivePreferences({
       {confirmClose ? (
         <ConfirmDialog
           title="Close your account?"
-          message={`You’ll lose your ${app.points} points and any waiting pickups. This can’t be undone.`}
+          message={`You’ll lose your ${formatPoints(app.points)} points and any waiting pickups. This can’t be undone.`}
           confirmLabel="Close my account"
           cancelLabel="Keep my account"
           onConfirm={() => void closeAccount()}

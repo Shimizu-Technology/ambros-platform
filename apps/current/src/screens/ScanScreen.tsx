@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
+import { formatPoints } from "../lib/points";
 import { useSheet } from "../components/Sheet";
 import { Burst } from "../components/Burst";
 import { ItemPhoto } from "../components/Media";
@@ -79,7 +80,7 @@ function countUp(
   const step = (t: number) => {
     const p = Math.min(1, (t - t0) / ms);
     const eased = 1 - Math.pow(1 - p, 3);
-    el.textContent = `${prefix}${Math.round(from + (to - from) * eased)}`;
+    el.textContent = `${prefix}${formatPoints(Math.round(from + (to - from) * eased))}`;
     if (p < 1) frames.push(requestAnimationFrame(step));
   };
   frames.push(requestAnimationFrame(step));
@@ -376,7 +377,7 @@ export function ScanScreen() {
     const timers: number[] = [];
     const target = result.crossed ?? result.goal;
     if (plusRef.current) plusRef.current.textContent = "+0";
-    if (balRef.current) balRef.current.textContent = String(result.before);
+    if (balRef.current) balRef.current.textContent = formatPoints(result.before);
     const bar = barRef.current;
     if (bar && target) {
       bar.style.transition = "none";
@@ -450,12 +451,18 @@ export function ScanScreen() {
     } else if (result.crossed) {
       say = `You can get the ${result.crossed.shortName}`;
       sub = pickupWhereLine(app.data.stores.length);
-    } else if (result.goal) {
-      const g = goalCopy(result.balance, rungs, { dropLeadId, dropVoice: true });
+    } else {
+      const g = goalCopy(result.balance, rungs, {
+        dropLeadId,
+        dropVoice: true,
+        catalogEmpty: app.data.catalog.items.length === 0,
+      });
       say = g.say;
-      const packs = packsTo(g.remaining);
-      sub = `${packs} more ${packs === 1 ? "pack" : "packs"} to go.`;
-    } else say = "Top of the ladder";
+      if (g.goal) {
+        const packs = packsTo(g.remaining);
+        sub = `${packs} more ${packs === 1 ? "pack" : "packs"} to go.`;
+      }
+    }
     overlay = (
       <div className={`sr v${1 + (scans % 2)}`} data-testid="scan-result">
         <p className="sr-plus num go">
@@ -471,7 +478,7 @@ export function ScanScreen() {
             <div className="sr-row">
               <p className="sr-bal num">
                 <span ref={balRef} data-testid="scan-balance">
-                  {result.balance}
+                  {formatPoints(result.balance)}
                 </span>
                 <small>pts</small>
               </p>

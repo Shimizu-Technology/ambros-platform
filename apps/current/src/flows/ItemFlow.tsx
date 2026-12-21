@@ -8,6 +8,7 @@ import {
 } from "@ambros/current-cards";
 import { Link } from "react-router-dom";
 import { ChipRow } from "../components/ChipRow";
+import { formatPoints } from "../lib/points";
 import { IconBack, IconBell, IconCheck } from "../components/Icons";
 import { itemCardPhoto, ItemPhoto } from "../components/Media";
 import { useSheet } from "../components/Sheet";
@@ -866,12 +867,12 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <div>
             <dt>Points</dt>
             <dd>
-              {item.points} of {app.points}
+              {item.points} of {formatPoints(app.points)}
             </dd>
           </div>
           <div>
             <dt>Left after</dt>
-            <dd>{app.points - item.points} pts</dd>
+            <dd>{formatPoints(app.points - item.points)} pts</dd>
           </div>
         </dl>
         <label className="lbl" htmlFor="receipt-email">
@@ -946,7 +947,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           </div>
           <div>
             <dt>Balance</dt>
-            <dd>{app.points} pts</dd>
+            <dd>{formatPoints(app.points)} pts</dd>
           </div>
         </dl>
         {liveBooking ? (

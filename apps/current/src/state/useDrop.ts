@@ -22,12 +22,13 @@ export function useDrop(): DropView {
   const hero = resolveHero(data.promotions, now, dropOverride);
   const dropLeadId = hero.kind === "drop" ? hero.drop.leadItemId : null;
   const rungs = useMemo(() => ladderRungs(data.catalog, dropLeadId), [data.catalog, dropLeadId]);
+  const catalogEmpty = data.catalog.items.length === 0;
   return {
     now,
     hero,
     dropLeadId,
     rungs,
-    goal: goalCopy(points, rungs),
-    dropGoal: goalCopy(points, rungs, { dropLeadId, dropVoice: true }),
+    goal: goalCopy(points, rungs, { catalogEmpty }),
+    dropGoal: goalCopy(points, rungs, { catalogEmpty, dropLeadId, dropVoice: true }),
   };
 }

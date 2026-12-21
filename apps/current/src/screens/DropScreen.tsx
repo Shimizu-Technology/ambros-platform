@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
+import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
 import { Photo } from "../components/Media";
@@ -401,7 +402,7 @@ export function DropScreen() {
                 <Link className="pr-l" to="/rewards">
                   <span className="k">Your points</span>
                   <span className="pr-v">
-                    <b className="num">{app.points}</b>
+                    <b className="num">{formatPoints(app.points)}</b>
                     <span>{dropGoal.say}</span>
                   </span>
                 </Link>
