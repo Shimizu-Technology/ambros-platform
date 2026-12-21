@@ -34,6 +34,13 @@ module ParityStaff
       }
     },
     "branch_manager_saipan" => {
+      "me.show_without_mfa" => { "status" => 403 },
+      "me.show" => { "status" => 200, "fingerprint" => {
+        "sections" => %w[announcements applications branches careers contact_desks dashboard inquiries], "mfa_required" => true
+      } },
+      "job_applications.index" => { "status" => 200, "fingerprint" => 1 },
+      "job_applications.show_saipan" => { "status" => 200 },
+      "job_applications.update_saipan" => { "status" => 200 },
       "media_assets.index" => { "status" => 200, "fingerprint" => 0 }
     }
   }.freeze
@@ -85,9 +92,14 @@ module ParityStaff
     RETIRED_ROLE_PREDICATES.each { |name| expected[name] = "retired" }
     if expected["permitted_sections"].is_a?(Array)
       sections = expected["permitted_sections"]
-      # Members (slice M1) and Member emails (slice N4): only the Owner holds their permissions by default.
+      if persona == "branch_manager_saipan"
+        sections += %w[applications]
+        expected["access_applications_admin?"] = true
+        expected["accessible_hr_branch_ids"] = [ "unit-saipan" ]
+        expected["view_applications?(saipan)"] = true
+      end
       sections += %w[roles homepage notifications members messages] if %w[super_admin].include?(persona)
-      sections += %w[homepage] if persona == "marketing"
+      sections += %w[homepage messages] if persona == "marketing"
       sections += %w[this_week] if %w[super_admin marketing].include?(persona)
       sections += %w[rewards_shop] if %w[super_admin marketing].include?(persona)
       sections += %w[rewards_report] if %w[super_admin marketing].include?(persona)

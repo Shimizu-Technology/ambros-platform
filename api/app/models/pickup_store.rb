@@ -7,6 +7,8 @@
 class PickupStore < ApplicationRecord
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   SLUG_MAX = 60
+  CLOCK = /\A(?:[01]\d|2[0-3]):[0-5]\d\z/
+  MAX_SLOTS = 12
   WEEKDAYS = (0..6).to_a.freeze
   WEEKDAY_STRING = /\A[0-6]\z/
 
@@ -14,6 +16,7 @@ class PickupStore < ApplicationRecord
   has_many :reward_redemptions, dependent: :restrict_with_error
 
   before_validation :normalize_fields
+  before_validation :use_legacy_hours, on: :create
 
   # Staff never type the slug: when the name is blank, only the name's own error shows.
   validates :slug, presence: true, uniqueness: { message: "is already used by another store" },
@@ -24,6 +27,7 @@ class PickupStore < ApplicationRecord
   validates :hours_text, length: { maximum: 120 }, allow_nil: true
   validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validate :validate_pickup_weekdays
+  validate :validate_pickup_slots
 
   scope :active, -> { where(active: true) }
   # Stores members can see and book: active, and never a synthetic sample store in production.
@@ -68,7 +72,48 @@ class PickupStore < ApplicationRecord
     pickup_weekdays.include?(date.wday)
   end
 
+  def pickup_windows
+    pickup_slots.map do |slot|
+      id = RewardRedemption.window_id(slot.fetch("start"), slot.fetch("end"))
+      { id: id, label: RewardRedemption.window_label(id) }
+    end
+  end
+
   private
+
+  # Older store definitions supplied only a notice. Recognize just the exact
+  # historical labels on creation. Staff-edited slots always take precedence.
+  def use_legacy_hours
+    return if pickup_slots_came_from_user?
+
+    legacy = (RewardRedemption::PICKUP_WINDOWS.keys + [ "1400-1600" ]).find do |id|
+      hours_text == "Pickups #{RewardRedemption.window_label(id)}"
+    end
+    return unless legacy
+
+    from, to = RewardRedemption.window_times(legacy)
+    self.pickup_slots = [ { "start" => from, "end" => to } ]
+  end
+
+  def validate_pickup_slots
+    unless pickup_slots.is_a?(Array) && pickup_slots.size.between?(1, MAX_SLOTS)
+      errors.add(:pickup_slots, "must include 1 to #{MAX_SLOTS} time windows")
+      return
+    end
+    valid = pickup_slots.all? do |slot|
+      slot.is_a?(Hash) && slot.keys.sort == %w[end start] &&
+        slot.values.all? { |value| value.is_a?(String) && CLOCK.match?(value) } && slot["start"] < slot["end"]
+    end
+    unless valid
+      errors.add(:pickup_slots, "need a start and a later end on the same day (HH:MM)")
+      return
+    end
+
+    self.pickup_slots = pickup_slots.sort_by { |slot| slot["start"] }
+    if pickup_slots.each_cons(2).any? { |a, b| a["end"] > b["start"] }
+      errors.add(:pickup_slots, "cannot overlap")
+    end
+  end
 
   def normalize_fields
     self.name = name.to_s.strip.presence

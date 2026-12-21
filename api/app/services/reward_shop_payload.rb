@@ -54,7 +54,8 @@ module RewardShopPayload
       village: store.village,
       address: store.address,
       hours_text: store.hours_text,
-      pickup_weekdays: store.pickup_weekdays
+      pickup_weekdays: store.pickup_weekdays,
+      pickup_windows: store.pickup_windows
     }
   end
 

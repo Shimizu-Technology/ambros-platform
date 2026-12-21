@@ -2315,6 +2315,8 @@ CREATE TABLE public.pickup_stores (
     pickup_weekdays integer[] DEFAULT '{1,2,3,4,5,6}'::integer[] NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     is_sample boolean DEFAULT false NOT NULL,
+    pickup_slots jsonb DEFAULT '[{"end": "12:00", "start": "10:00"}, {"end": "15:00", "start": "13:00"}, {"end": "18:00", "start": "16:00"}]'::jsonb NOT NULL,
+    CONSTRAINT pickup_stores_valid_slots CHECK (((jsonb_typeof(pickup_slots) = 'array'::text) AND ((jsonb_array_length(pickup_slots) >= 1) AND (jsonb_array_length(pickup_slots) <= 12)))),
     CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
 );
 
@@ -2888,7 +2890,7 @@ END),
     CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY ((ARRAY['consumer'::character varying, 'staff'::character varying])::text[])))),
     CONSTRAINT reward_redemptions_valid_kind CHECK (((kind)::text = ANY ((ARRAY['pickup'::character varying, 'raffle_entry'::character varying])::text[]))),
     CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying, 'cancelled'::character varying, 'expired'::character varying, 'entered'::character varying, 'no_show'::character varying])::text[]))),
-    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[]))))
+    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[])) OR (((pickup_window)::text ~ '^([01][0-9]|2[0-3])[0-5][0-9]-([01][0-9]|2[0-3])[0-5][0-9]$'::text) AND ("left"((pickup_window)::text, 4) < "right"((pickup_window)::text, 4)))))
 );
 
 
@@ -7697,6 +7699,7 @@ SET search_path TO "$user", public;
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261221120600'),
 ('20261221120500'),
+('20261221090000'),
 ('20261212390200'),
 ('20261212390100'),
 ('20261212390000'),

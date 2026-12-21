@@ -425,6 +425,7 @@ class CmsSeedBundleLoader
       )
       record.address = attrs["address"] if attrs.key?("address")
       record.hours_text = attrs["hours_text"] if attrs.key?("hours_text")
+      record.pickup_slots = attrs["pickup_slots"] if attrs.key?("pickup_slots")
       record.pickup_weekdays = Array(attrs["pickup_weekdays"]) if attrs.key?("pickup_weekdays")
       record.sort_order = attrs["sort_order"].to_i if attrs.key?("sort_order")
       # Present in the bundle: the bundle decides (a real store can replace a sample one).

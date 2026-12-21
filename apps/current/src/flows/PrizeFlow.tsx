@@ -3,6 +3,7 @@ import { IconBack, IconCheck } from "../components/Icons";
 import { useSheet } from "../components/Sheet";
 import { useStepStartsAtTop } from "../components/sheetScroll";
 import { randomCode, type MemberWin } from "../data/rewards";
+import type { PickupStore } from "../data/types";
 import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import { pickupDays, storeDaysLabel } from "../lib/pickup";
 import { monthDay } from "../lib/time";
@@ -68,7 +69,8 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
   }, [storeId, day, windowId]);
   const keyFor = () => (intentKey.current ??= `cgw${randomCode(21)}`);
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
-  const windows = app.pickupClient.windows();
+  const windows = store?.windows ?? app.pickupClient.windows();
+  const hasTimes = (s: PickupStore) => (s.windows ?? app.pickupClient.windows()).length > 0;
   const days = store ? pickupDays(store, now) : [];
   const chosenDay = days.find((d) => d.iso === day);
   const windowLabel = windows.find((w) => w.id === windowId)?.label ?? "";
@@ -99,7 +101,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
 
   async function confirm() {
     const book = app.pickupClient.bookPrize;
-    if (!store || !day || !windowId || busy || !book) return;
+    if (!store || !day || !windowId || !windowLabel || busy || !book) return;
     // What is being sent, for the confirmation (never the lists as they are later).
     const sent = { storeName: store.name, dayLong: chosenDay?.long ?? day, windowLabel };
     setBusy(true);
@@ -121,6 +123,12 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         if (err.status === 401) {
           app.endSession();
           setError(ERROR_COPY.invalid_consumer_token);
+        } else if (err.code === "invalid_pickup_window") {
+          app.refreshCatalog();
+          setWindowId(null);
+          setDay(null);
+          setNotice("Pickup hours changed. Choose a store and time again.");
+          setStep("store");
         } else {
           setError(
             PRIZE_ERRORS.has(err.code)
@@ -152,6 +160,12 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
     </div>
   );
 
+  const noTimes = (
+    <p className="hint" data-testid="prize-no-windows">
+      No pickup times are set right now. Check back soon.
+    </p>
+  );
+
   if (step === "store") {
     return (
       <div key="store" data-testid="prize-store">
@@ -167,6 +181,8 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         </p>
         {app.data.stores.length === 0 ? (
           <p className="hint">No stores are taking pickups right now. Check back soon.</p>
+        ) : !app.data.stores.some(hasTimes) ? (
+          noTimes
         ) : null}
         <div className="opts" role="group" aria-label="Pickup store">
           {app.data.stores.map((s) => (
@@ -174,6 +190,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
               key={s.id}
               type="button"
               className="opt"
+              disabled={!hasTimes(s)}
               aria-pressed={storeId === s.id}
               onClick={() => {
                 setStoreId(s.id);
@@ -184,7 +201,9 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
               <span>
                 <b>{s.name}</b>
                 <span>
-                  {s.area ? `${s.area} · ` : ""}Pickup {storeDaysLabel(s)}
+                  {s.area ? `${s.area} · ` : ""}
+                  {hasTimes(s) ? `Pickup ${storeDaysLabel(s)}` : "No times available"}
+                  {s.windows?.length ? ` · ${s.hours}` : ""}
                 </span>
               </span>
               <i className="rad" />
@@ -195,8 +214,11 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           <button
             type="button"
             className="btn btn-primary btn-block"
-            disabled={!store}
-            onClick={() => setStep("day")}
+            disabled={!store || !hasTimes(store)}
+            onClick={() => {
+              setNotice("");
+              setStep("day");
+            }}
           >
             Continue
           </button>
@@ -254,11 +276,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         <p className="lbl" tabIndex={-1} data-autofocus>
           Pick a time{chosenDay ? ` on ${chosenDay.dow} ${chosenDay.label}` : ""}
         </p>
-        {windows.length === 0 ? (
-          <p className="hint" data-testid="prize-no-windows">
-            No pickup times are set right now. Check back soon.
-          </p>
-        ) : null}
+        {windows.length === 0 ? noTimes : null}
         <div className="opts" role="group" aria-label="Pickup time">
           {windows.map((w) => (
             <button
@@ -281,7 +299,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!windowId}
+            disabled={!windowLabel}
             onClick={() => setStep("review")}
           >
             Continue
@@ -333,7 +351,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy}
+            disabled={busy || !windowLabel}
             onClick={() => void confirm()}
           >
             Confirm pickup
