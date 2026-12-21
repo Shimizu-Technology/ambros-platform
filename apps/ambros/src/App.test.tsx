@@ -12,7 +12,11 @@ import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicEventDetail, PublicEventDetailResponse } from "./lib/communityEvents";
 import type { PublicBranch } from "./lib/oceania";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
-import { TURNSTILE_SCRIPT_URL, type TurnstileRenderOptions } from "./lib/turnstile";
+import {
+  forgetTurnstileScript,
+  TURNSTILE_SCRIPT_URL,
+  type TurnstileRenderOptions,
+} from "./lib/turnstile";
 import { ThenNowSplit } from "./components/ThenNowSplit";
 import ogMetaHandler, {
   injectOgMetaIntoHtml,
@@ -215,6 +219,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.sessionStorage.clear();
   delete window.turnstile;
+  // A test's script request, loaded or not, never carries over to the next test.
+  forgetTurnstileScript();
   document.head.querySelector('meta[property="og:description"]')?.remove();
   document.head.querySelector('meta[property="og:title"]')?.remove();
   document.head.querySelector('meta[property="og:image"]')?.remove();
@@ -1923,6 +1929,66 @@ describe("apps/ambros flagship shell & routes", () => {
       document
         .querySelectorAll(`script[src="${TURNSTILE_SCRIPT_URL}"]`)
         .forEach((el) => el.remove());
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("asks for a blocked check script again when a send fails, then draws the check", async () => {
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "synthetic-site-key-123");
+    const scripts = () => [
+      ...document.querySelectorAll<HTMLScriptElement>('script[src*="challenges.cloudflare.com"]'),
+    ];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: "turnstile_failed",
+        code: "turnstile_verification_failed",
+        message: "Verification check failed. Please retry.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/contact?door=general&branch=guam-hq"]}>
+          <AmbrosAppRoutes
+            skipRemoteFetch
+            apiBaseUrl="https://api.example.test"
+            initialBranches={FIXTURE_BRANCHES}
+          />
+        </MemoryRouter>,
+      );
+      expect(scripts()).toHaveLength(1);
+      const blocked = scripts()[0]!;
+      // An ad blocker refuses it.
+      await act(async () => {
+        fireEvent.error(blocked);
+      });
+
+      fireEvent.change(screen.getByLabelText(/Your Name/i), {
+        target: { value: "Synthetic Blocked Caller" },
+      });
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
+        target: { value: "blocked@example.test" },
+      });
+      fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+        target: { value: "Testing a blocked check script." },
+      });
+      fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+      await screen.findByTestId("inquiry-form-error");
+
+      // Trying again asks for the script afresh instead of waiting on the refused one.
+      await waitFor(() => expect(scripts()).toHaveLength(1));
+      const again = scripts()[0]!;
+      expect(again).not.toBe(blocked);
+      expect(again.src).not.toBe(blocked.src);
+      const render2 = vi.fn(() => "widget-after-retry");
+      window.turnstile = { render: render2, reset: vi.fn(), remove: vi.fn() };
+      await act(async () => {
+        fireEvent.load(again);
+      });
+      expect(render2).toHaveBeenCalledTimes(1);
+    } finally {
       vi.unstubAllEnvs();
     }
   });

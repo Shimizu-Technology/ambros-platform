@@ -1,3 +1,5 @@
+// The script loading matches apps/current/src/lib/turnstile.ts (keep the two in step): a script that
+// failed or hung is asked for again. Current's form also listens for the interactive callbacks.
 export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
@@ -6,6 +8,13 @@ export interface TurnstileRenderOptions {
   callback: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;
+  /** The check now needs the person to act (tick its box). */
+  "before-interactive-callback"?: () => void;
+  /** They've acted; the check carries on by itself. */
+  "after-interactive-callback"?: () => void;
+  /** They didn't act in time. */
+  "timeout-callback"?: () => void;
+  "refresh-timeout"?: "auto" | "manual" | "never";
 }
 
 export interface TurnstileApi {
@@ -20,12 +29,30 @@ declare global {
   }
 }
 
-let pendingLoad: Promise<TurnstileApi | null> | null = null;
+interface Load {
+  promise: Promise<TurnstileApi | null>;
+  resolve: (api: TurnstileApi | null) => void;
+}
+let pending: Load | null = null;
+let requests = 0;
 
 export function getTurnstileApi(): TurnstileApi | null {
   if (typeof window === "undefined") return null;
   const api = window.turnstile;
   return api && typeof api.render === "function" ? api : null;
+}
+
+/**
+ * The script's address: Cloudflare's exact host and path, as it requires. Chromium joins a second
+ * request for the same address to the one that hung, so each later request also names its own
+ * `onload` function, a setting api.js documents. The function has nothing to do.
+ */
+function scriptUrl(): string {
+  requests += 1;
+  if (requests === 1) return TURNSTILE_SCRIPT_URL;
+  const name = `ambrosTurnstileLoad${requests}`;
+  (window as unknown as Record<string, unknown>)[name] = () => undefined;
+  return `${TURNSTILE_SCRIPT_URL}&onload=${name}`;
 }
 
 export function loadTurnstileScript(): Promise<TurnstileApi | null> {
@@ -38,47 +65,53 @@ export function loadTurnstileScript(): Promise<TurnstileApi | null> {
     return Promise.resolve(existingApi);
   }
 
-  if (pendingLoad) {
-    return pendingLoad;
+  if (pending) {
+    return pending.promise;
   }
 
-  pendingLoad = new Promise<TurnstileApi | null>((resolve) => {
-    const finish = () => {
-      pendingLoad = null;
-      resolve(getTurnstileApi());
-    };
+  let resolve: Load["resolve"] = () => undefined;
+  const promise = new Promise<TurnstileApi | null>((done) => (resolve = done));
+  const load: Load = { promise, resolve };
+  pending = load;
 
-    const existingScript = document.querySelector<HTMLScriptElement>(
-      `script[src="${TURNSTILE_SCRIPT_URL}"], script[src*="challenges.cloudflare.com/turnstile"]`,
-    );
+  const finish = () => {
+    const api = getTurnstileApi();
+    load.resolve(api);
+    // An older request that turns up late serves the newer one waiting too.
+    if (api) pending?.resolve(api);
+    if (api || pending === load) forgetTurnstileScript();
+  };
+  const script = document.createElement("script");
+  script.src = scriptUrl();
+  script.async = true;
+  script.defer = true;
+  script.addEventListener("load", finish, { once: true });
+  script.addEventListener("error", finish, { once: true });
+  document.head.appendChild(script);
 
-    if (existingScript) {
-      if (getTurnstileApi()) {
-        finish();
-        return;
-      }
-      existingScript.addEventListener("load", finish, { once: true });
-      existingScript.addEventListener("error", finish, { once: true });
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.src = TURNSTILE_SCRIPT_URL;
-    script.async = true;
-    script.defer = true;
-    script.addEventListener("load", finish, { once: true });
-    script.addEventListener("error", finish, { once: true });
-    document.head.appendChild(script);
-  });
-
-  return pendingLoad;
+  return promise;
 }
 
+/**
+ * Lets the next load ask for the script again. A script that failed or hung is taken off the page;
+ * one that loaded stays.
+ */
+export function forgetTurnstileScript(): void {
+  pending = null;
+  if (typeof document === "undefined" || getTurnstileApi()) return;
+  document
+    .querySelectorAll('script[src*="challenges.cloudflare.com/turnstile"]')
+    .forEach((script) => script.remove());
+}
+
+/** Draws the widget, unless `isCurrent` says the wait for the script outlived its use (null). */
 export async function renderTurnstileWidget(
   container: HTMLElement,
   options: TurnstileRenderOptions,
-): Promise<string> {
+  isCurrent: () => boolean,
+): Promise<string | null> {
   const api = await loadTurnstileScript();
+  if (!isCurrent()) return null;
   if (!api) {
     throw new Error("Failed to load Cloudflare Turnstile verification script.");
   }

@@ -1,5 +1,5 @@
-// Ported from apps/ambros/src/lib/turnstile.ts. Only this one can ask for the script again after it
-// failed or hung, and tells the form when the check needs the person.
+// The script loading matches apps/ambros/src/lib/turnstile.ts (keep the two in step): a script that
+// failed or hung is asked for again. Only Current's form uses the interactive callbacks.
 export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 

@@ -31,6 +31,7 @@ import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicBranch } from "../li
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { ContactDeskDirectory } from "../components/ContactDeskDirectory";
 import {
+  forgetTurnstileScript,
   removeTurnstileWidget,
   renderTurnstileWidget,
   resetTurnstileWidget,
@@ -233,6 +234,8 @@ export function ContactPage({
   const [turnstileToken, setTurnstileToken] = useState<string>("");
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  // Goes up to draw the check again when it never appeared (its script was blocked or hung).
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
 
   const formIdPrefix = useId();
   const turnstileSiteKey =
@@ -276,12 +279,16 @@ export function ContactPage({
     let cancelled = false;
     const container = turnstileRef.current;
 
-    void renderTurnstileWidget(container, {
-      sitekey: turnstileSiteKey,
-      callback: (token: string) => setTurnstileToken(token),
-      "expired-callback": () => setTurnstileToken(""),
-      "error-callback": () => setTurnstileToken(""),
-    })
+    void renderTurnstileWidget(
+      container,
+      {
+        sitekey: turnstileSiteKey,
+        callback: (token: string) => setTurnstileToken(token),
+        "expired-callback": () => setTurnstileToken(""),
+        "error-callback": () => setTurnstileToken(""),
+      },
+      () => !cancelled,
+    )
       .then((widgetId) => {
         if (cancelled) {
           removeTurnstileWidget(widgetId);
@@ -303,7 +310,18 @@ export function ContactPage({
         removeTurnstileWidget(widgetId);
       }
     };
-  }, [turnstileSiteKey]);
+  }, [turnstileSiteKey, turnstileAttempt]);
+
+  /** A fresh check for the next send: the same widget reset, or drawn again if it never appeared. */
+  function renewTurnstile() {
+    setTurnstileToken("");
+    if (turnstileWidgetIdRef.current) {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+    } else if (turnstileSiteKey) {
+      forgetTurnstileScript();
+      setTurnstileAttempt((n) => n + 1);
+    }
+  }
 
   function updateSearchParam(nextDoor: InquiryKind, nextBranch: string) {
     const next = new URLSearchParams(searchParams);
@@ -483,8 +501,7 @@ export function ContactPage({
     setSubmitting(false);
 
     if (result.status === "error") {
-      setTurnstileToken("");
-      resetTurnstileWidget(turnstileWidgetIdRef.current);
+      renewTurnstile();
 
       const mappedErrors: FieldErrors = {};
       if (result.details) {
@@ -532,8 +549,7 @@ export function ContactPage({
     setDraft(INITIAL_DRAFT);
     setFieldErrors({});
     setFormBannerError(null);
-    setTurnstileToken("");
-    resetTurnstileWidget(turnstileWidgetIdRef.current);
+    renewTurnstile();
   }
 
   return (
