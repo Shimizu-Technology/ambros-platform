@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 const title = "MicronesiaInternationalChampionshipCollectorsEdition2027";
 const job = {
@@ -50,13 +50,16 @@ const responses: Record<string, unknown> = {
   },
 };
 
-test("long names fit on mobile and application controls remain accessible", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL?.trim()), "Uses synthetic API responses.");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/v1/public/**", (route) => {
     const path = new URL(route.request().url()).pathname.slice("/api/v1/public/".length);
     return route.fulfill({ json: responses[path] ?? { announcements: [] } });
   });
+});
 
+test("long names fit on mobile and the application download is easy to tap", async ({ page }) => {
   for (const path of [
     "/brands/synthetic-tea",
     "/careers",
@@ -79,11 +82,31 @@ test("long names fit on mobile and application controls remain accessible", asyn
     .soft(await download.evaluate((el) => el.getBoundingClientRect().height))
     .toBeGreaterThanOrEqual(44);
 
-  const ratios = await page.locator("#applicant-address").evaluate((input) => {
+  await expectBorderContrast(page.locator("#applicant-address"));
+});
+
+test("Contact fields contrast with both papers and invalid fields keep red ink", async ({
+  page,
+}) => {
+  await page.goto("/contact");
+  await expectBorderContrast(page.getByRole("combobox", { name: /Island company/i }));
+  await expectBorderContrast(page.getByRole("textbox", { name: /Your name/i }));
+  await expectBorderContrast(page.getByRole("textbox", { name: /How can we help/i }));
+
+  await page.getByTestId("inquiry-submit-btn").click();
+  const invalid = page.locator('textarea.form-input[aria-invalid="true"]');
+  // --red-ink (#b71d20) must override the resting border.
+  await expect(invalid).toHaveCSS("border-top-color", "rgb(183, 29, 32)");
+});
+
+async function expectBorderContrast(field: Locator) {
+  await expect(field).toBeVisible();
+  await expect(field).not.toBeFocused();
+  const ratios = await field.evaluate((input) => {
     const style = getComputedStyle(input);
     // Paint over each paper so translucent borders also get measured as rendered.
     const ctx = document.createElement("canvas").getContext("2d")!;
-    if (parseFloat(style.borderTopWidth) === 0) throw new Error("Missing address border");
+    if (parseFloat(style.borderTopWidth) === 0) throw new Error("Missing form border");
     function luminance(color: string) {
       ctx.fillStyle = color;
       ctx.fillRect(0, 0, 1, 1);
@@ -99,5 +122,5 @@ test("long names fit on mobile and application controls remain accessible", asyn
       return (paper + 0.05) / (border + 0.05);
     });
   });
-  expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
-});
+  expect(Math.min(...ratios), field.toString()).toBeGreaterThanOrEqual(3);
+}
