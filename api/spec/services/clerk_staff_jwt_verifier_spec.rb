@@ -48,7 +48,7 @@ RSpec.describe ClerkStaffJwtVerifier do
   it "rejects a signed string nbf even when it represents a past time (GHSA-gp6v-qjfx-hrxc)" do
     # JWT.encode rejects non-numeric dates before the verifier can see them.
     header = { alg: "RS256", kid: ClerkJwtHelper::TEST_KID }
-    claims = { sub: "user_synthetic", iss: ClerkJwtHelper::TEST_ISSUER, exp: 1.hour.from_now.to_i, nbf: "0" }
+    claims = { sub: "user_synthetic", iss: ClerkJwtHelper::TEST_ISSUER, iat: Time.current.to_i, exp: 1.hour.from_now.to_i, nbf: "0" }
     input = [ header, claims ].map { |part| Base64.urlsafe_encode64(part.to_json, padding: false) }.join(".")
     signature = ClerkJwtHelper.rsa_key.sign("SHA256", input)
     token = "#{input}.#{Base64.urlsafe_encode64(signature, padding: false)}"
