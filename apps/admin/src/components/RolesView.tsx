@@ -97,6 +97,25 @@ function sameLevels(
   return true;
 }
 
+// The document scrolls behind the sticky actions. The unsaved note can add a second row.
+function reserveActions(footer: HTMLDivElement | null) {
+  if (!footer || typeof ResizeObserver === "undefined") return;
+  const root = document.documentElement;
+  const previous = root.style.scrollPaddingBottom;
+  const observer = new ResizeObserver(() => {
+    root.style.scrollPaddingBottom = `${footer.offsetHeight}px`;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest("[data-role-permissions]")) {
+      focused.scrollIntoView({ block: "nearest" });
+    }
+  });
+  observer.observe(footer, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    root.style.scrollPaddingBottom = previous;
+  };
+}
+
 /**
  * Owner-only Roles screen (spec §3a): each role as a checklist grouped by area, offering only
  * the levels the catalog allows, with who holds it; copy, reset to default, delete; and a
@@ -432,7 +451,12 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
               </div>
 
               {!locked && (
-                <div className="space-y-6" data-testid="role-checklist">
+                <div
+                  className="space-y-6 [&_button]:scroll-mb-2 [&_select]:scroll-mb-2 [&_button]:scroll-mt-18 [&_select]:scroll-mt-18"
+                  onFocus={(event) => event.target.scrollIntoView?.({ block: "nearest" })}
+                  data-role-permissions=""
+                  data-testid="role-checklist"
+                >
                   {hasSensitive && (
                     <p className="text-sm text-neutral-600" data-testid="sensitive-explainer">
                       &ldquo;Sensitive&rdquo; means it lets them see private details, such as
@@ -497,7 +521,10 @@ export function RolesView({ api, activeOwnerCount }: RolesViewProps) {
 
               {/* Save stays in view while scrolling a long checklist. */}
               {!locked && (
-                <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline bg-white px-5 py-4 sm:-mx-6 sm:px-6">
+                <div
+                  ref={reserveActions}
+                  className="sticky bottom-0 -mx-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline bg-white px-5 py-4 sm:-mx-6 sm:px-6"
+                >
                   <Button
                     variant="primary"
                     icon={<Save className="h-4 w-4" aria-hidden="true" />}
