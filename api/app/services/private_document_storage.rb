@@ -152,6 +152,10 @@ class PrivateDocumentStorage
       raise StorageUnavailableError, "Private document storage error: #{e.class}"
     end
 
+    def launch_checks
+      PrivateBucketChecks.new(client, resolve_bucket!).call
+    end
+
     private
 
     def precondition_failed_error?(error)

@@ -78,6 +78,7 @@ Rails.application.routes.draw do
 
       namespace :admin do
         get :me, to: "me#show"
+        get "me/client_ip", to: "me#client_ip"
         # Slice SI1: the person closed the Overview's welcome card.
         post "me/welcome_seen", to: "me#welcome_seen"
         # The Overview's task counts (slice F0), only the ones this person may see.
