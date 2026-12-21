@@ -81,6 +81,30 @@ RSpec.describe RewardImport do
     expect(RewardLedgerEntry.balance_for(second.id)).to eq(42)
   end
 
+  def expect_pending_conflict(phone:, email:)
+    pending = ConsumerAccount.create!(phone_e164: phone, email: email, status: "pending_verification",
+                                      age_verified_at: at, exclusion_attested_at: at, residency_attested_at: at)
+    original = pending.attributes
+    write_rows(row)
+    [ true, false ].each do |dry_run|
+      summary = service(dry_run: dry_run).import(path: file.path)
+      expect(summary).to include(conflicts: 1, matched: 0, new_members: 0, credit: 0, reasons: { "pending signup" => 1 })
+      expect(CSV.parse(@output.string, headers: true).first["reason"]).to eq("pending signup")
+    end
+    expect(ConsumerAccount.sole.attributes).to eq(original)
+    expect(RewardImportMember.count).to eq(0)
+    expect(RewardLedgerEntry.count).to eq(0)
+    expect(ConsentEvent.count).to eq(0)
+  end
+
+  it "holds an unlinked pending signup with the exported phone and a different unverified email" do
+    expect_pending_conflict(phone: row[:phone], email: "unverified@example.test")
+  end
+
+  it "holds an unlinked pending signup with only the exported email when the row also has a phone" do
+    expect_pending_conflict(phone: nil, email: row[:email])
+  end
+
   it "holds split phone/email matches, shared addresses and duplicate rows" do
     account
     account(phone: demo_phone(4), email: "other@example.test")
@@ -337,6 +361,15 @@ RSpec.describe RewardImport do
     apply(row.merge(email_consent: "yes", email_text: "Demo email"))
     expect(member.reload).to have_attributes(sms_marketing_opt_in: false, email_marketing_opt_in: false)
     expect(ConsentEvent.count).to eq(0)
+  end
+
+  it "respects a newer email confirmation without opt-in after an earlier phone Join" do
+    member = account
+    member.update!(email_verified_at: Time.iso8601(at) + 1.day)
+    expect(apply(row.merge(email_consent: "yes", email_text: "Demo email"))).to include(matched: 1, credit: 42)
+    expect(member.reload).to have_attributes(email_marketing_opt_in: false, email_consent_at: nil,
+                                             email_consent_version: nil, sms_marketing_opt_in: true)
+    expect(ConsentEvent.where(channel: "email")).to be_empty
   end
 
   it "balances staff totals and shows all import entries in member history without source identifiers" do

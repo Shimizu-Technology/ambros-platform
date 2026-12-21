@@ -34,6 +34,9 @@ class RewardImport
       return [ nil, nil, "batch rolled back" ] if member&.rolled_back_at
       return [ nil, nil, "identity changed" ] if member && member.consumer_account_id != account&.id
       return [ nil, nil, "account already linked" ] if account && @by_account[account.id] != member
+      # An unfinished Join has no proof of contact ownership. Only the original
+      # import link can identify a pending account on a rerun.
+      return [ nil, nil, "pending signup" ] if account&.pending_verification? && member.nil?
       return [ nil, nil, "account suspended" ] if account&.suspended?
       return [ nil, nil, "unverified email match" ] if !phone && account && !account.email_only? && !account.email_verified_at
 

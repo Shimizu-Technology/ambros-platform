@@ -127,13 +127,11 @@ class RewardImport
   end
 
   def enroll(row, account)
-    at = row[:attested_at]
-    account ||= ConsumerAccount.create!(phone_e164: row[:phone], email: row[:email], status: "pending_verification",
+    unless account
+      at = row[:attested_at]
+      account = ConsumerAccount.create!(phone_e164: row[:phone], email: row[:email], status: "pending_verification",
                                         age_verified_at: at, exclusion_attested_at: at, residency_attested_at: at)
-    if account.pending_verification?
-      # A code issued before linking carries no verified import Join choices.
-      account.consumer_otp_challenges.where(consumed_at: nil).update_all(consumed_at: Time.current)
-      join_digest = account.email_digest if account.email == row[:email]
+      join_digest = account.email_digest
     end
     member = RewardImportMember.create!(source: @source, legacy_member_id: row[:member_id],
                                         consumer_account: account, batch_id: @run_id,
@@ -153,10 +151,11 @@ class RewardImport
     args = { account: account, channel: channel, source: "legacy_import", at: at }
     if row[:"#{channel}_consent"] == "yes"
       return if latest&.action == "opt_out"
-      # A Join with unchecked boxes might have no event. Its verification is still
-      # a newer decision than the export, including for an existing phone member.
-      joined = [ account.phone_verified_at, account.email_verified_at ].compact.min
-      return if account.active? && joined && joined >= at
+      # Unchecked boxes may leave no event. Respect Join on both channels and a
+      # later email confirmation on email only, without changing the SMS cutoff.
+      verifications = [ account.phone_verified_at, account.email_verified_at ].compact
+      decision_at = channel == "email" ? verifications.max : verifications.min
+      return if account.active? && decision_at && decision_at >= at
 
       text = row.fetch(:"#{channel}_text")
       ConsentRecorder.opt_in!(**args, version: "legacy-#{Digest::SHA256.hexdigest(text)}", text: text)
