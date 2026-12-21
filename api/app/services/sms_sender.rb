@@ -1,8 +1,8 @@
 # Sends one text through SmsSignIn's provider, at most once per idempotency key.
 #
-# 1. Refuses (sends nothing, writes nothing) when texting is off, the number isn't a +1 (US, Guam
-#    and the rest of the North American plan; other countries cost more and aren't offered), or the
-#    SMS_DAILY_SEND_CAP is reached.
+# 1. Refuses (sends nothing, writes nothing) when texting is off, the number is outside the served
+#    countries (ConsumerPhone.country_allowed?, default +1: US, Guam and the rest of the North
+#    American plan; the request is refused earlier too), or the SMS_DAILY_SEND_CAP is reached.
 # 2. Claims an sms_deliveries row for the key (unique index). If the row already exists, an earlier
 #    run sent (or tried to send) this text: nothing is sent again, whatever its status. That is the
 #    once-only guard for a ConsumerOtpDeliveryJob run twice after a worker restart.
@@ -15,7 +15,7 @@ module SmsSender
   def self.deliver(purpose:, idempotency_key:, phone_e164:, body:, challenge_id: nil, env: ENV, now: Time.current)
     provider = SmsSignIn.provider(env: env)
     raise ConsumerOtpDelivery::DeliveryUnavailable, "SMS sending is off or unconfigured" if provider.nil?
-    return refused("unsupported_destination", phone_e164) unless phone_e164.to_s.start_with?("+1")
+    return refused("unsupported_destination", phone_e164) unless ConsumerPhone.country_allowed?(phone_e164, env: env)
     return refused("daily_cap_reached", phone_e164) if SmsSignIn.cap_reached?(env: env, now: now)
 
     row = claim(purpose: purpose, key: idempotency_key, provider: provider.name, phone_e164: phone_e164,

@@ -26,6 +26,21 @@ module ConsumerPhone
     candidate if candidate&.match?(E164_FORMAT)
   end
 
+  # Phone sign-in only serves the countries Current Guam's members text from: +1 (the North American
+  # plan, Guam is +1 671) unless OTP_PHONE_COUNTRY_CODES lists others. Each entry is a calling-code
+  # prefix without the plus ("1", or narrower like "1671 1670"); entries that aren't 1 to 6 digits are
+  # ignored, and a list with none left means the default.
+  DEFAULT_COUNTRY_CODES = %w[1].freeze
+
+  def allowed_country_codes(env: ENV)
+    codes = env["OTP_PHONE_COUNTRY_CODES"].to_s.split(/[\s,]+/).map { |c| c.delete_prefix("+") }.grep(/\A\d{1,6}\z/).uniq
+    codes.empty? ? DEFAULT_COUNTRY_CODES : codes
+  end
+
+  def country_allowed?(phone_e164, env: ENV)
+    allowed_country_codes(env: env).any? { |code| phone_e164.to_s.start_with?("+#{code}") }
+  end
+
   def reserved_demo_number?(phone_e164)
     RESERVED_DEMO_FORMAT.match?(phone_e164.to_s)
   end

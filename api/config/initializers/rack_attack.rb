@@ -265,7 +265,8 @@ class Rack::Attack
   # Codes asked for (signup or sign-in, by phone or email) from one connection in a day. Each one
   # can cost a text or an email, and the per-contact guards only see one number or address.
   REWARDS_CODE_SEND_PATH = %r{\A/api/v1/rewards/(?:signup|otp)#{REWARDS_PATH_END}}
-  throttle("rewards/code_sends/ip/day", limit: positive_int_env("REWARDS_CODE_SENDS_PER_IP_PER_DAY", 30), period: 1.day) do |req|
+  REWARDS_CODE_SENDS_PER_IP_PER_DAY = positive_int_env("REWARDS_CODE_SENDS_PER_IP_PER_DAY", 30)
+  throttle("rewards/code_sends/ip/day", limit: proc { REWARDS_CODE_SENDS_PER_IP_PER_DAY }, period: 1.day) do |req|
     req.ip if req.post? && path_of(req).match?(REWARDS_CODE_SEND_PATH)
   end
 

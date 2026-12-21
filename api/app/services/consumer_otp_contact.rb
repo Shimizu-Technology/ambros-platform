@@ -39,12 +39,15 @@ class ConsumerOtpContact
   def email? = channel == "email"
   def phone? = channel == "phone"
 
-  # Sandbox refuses contacts outside its allowlist before anything is written.
+  # Sandbox refuses contacts outside its allowlist, and every mode refuses a phone outside the
+  # served countries, before anything is written.
   def ensure_permitted!
     if email?
       raise ConsumerAuthError.new(:sandbox_email_not_allowed) unless ConsumerOtpDelivery.email_permitted?(value)
     else
       raise ConsumerAuthError.new(:sandbox_number_not_allowed) unless ConsumerOtpDelivery.phone_permitted?(value)
+      # Codes are texted only to the countries we serve (ConsumerPhone.country_allowed?).
+      raise ConsumerAuthError.new(:phone_country_not_supported) unless ConsumerPhone.country_allowed?(value)
     end
   end
 

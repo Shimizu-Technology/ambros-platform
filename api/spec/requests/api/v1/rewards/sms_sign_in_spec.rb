@@ -7,7 +7,8 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
   let(:adult_dob) { "1990-06-15" }
   let(:sms_env) do
     { "OTP_DELIVERY_MODE" => "sms", "SMS_SIGN_IN_ENABLED" => "1", "SMS_PROVIDER" => "test", "PLATFORM_MODE" => nil,
-      "SANDBOX_OTP_ALLOWLIST" => nil, "SMS_DAILY_SEND_CAP" => nil,
+      "SANDBOX_OTP_ALLOWLIST" => nil, "SMS_DAILY_SEND_CAP" => nil, "OTP_PHONE_COUNTRY_CODES" => nil,
+      "OTP_PHONE_DAILY_SEND_LIMIT" => nil,
       "MEMBER_EMAIL_SIGNIN_ALLOWLIST" => "member@example.test", "EMAIL_DELIVERY_MODE" => nil }
   end
 
@@ -98,6 +99,38 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
     end
   end
 
+  describe "served countries (OTP_PHONE_COUNTRY_CODES, default +1)" do
+    it "refuses a number outside +1 before writing anything, on signup and sign-in" do
+      post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: "+447700900123")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("phone_country_not_supported")
+
+      post_json "/api/v1/rewards/otp", { phone: "+447700900123" }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("phone_country_not_supported")
+
+      expect(consumer_row_counts).to eq(accounts: 0, challenges: 0, sessions: 0, refresh_tokens: 0, phone_guards: 0)
+      expect(SmsTestProvider.outbox).to be_empty
+    end
+
+    it "accepts any +1 number by default and can be narrowed to Guam" do
+      post_json "/api/v1/rewards/otp", { phone: "+12125550123" }
+      expect(response).to have_http_status(:accepted)
+
+      stub_env("OTP_PHONE_COUNTRY_CODES" => "1671")
+      post_json "/api/v1/rewards/otp", { phone: "+12125550124" }
+      expect(response.parsed_body["code"]).to eq("phone_country_not_supported")
+      post_json "/api/v1/rewards/otp", { phone: demo_phone(12) }
+      expect(response).to have_http_status(:accepted)
+    end
+
+    it "falls back to +1 when the setting holds nothing usable" do
+      expect(ConsumerPhone.allowed_country_codes(env: { "OTP_PHONE_COUNTRY_CODES" => "uk, +x" })).to eq(%w[1])
+      expect(ConsumerPhone.allowed_country_codes(env: { "OTP_PHONE_COUNTRY_CODES" => "+1671, 1670" })).to eq(%w[1671 1670])
+      expect(ConsumerPhone.country_allowed?("+447700900123", env: {})).to be(false)
+    end
+  end
+
   describe "send limits" do
     it "limits one number to 3 codes in 15 minutes and 10 in a day" do
       active_member! # its signup code is the day's first
@@ -128,6 +161,20 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
       end
     end
 
+    it "takes the per-number daily cap from OTP_PHONE_DAILY_SEND_LIMIT" do
+      stub_env("OTP_PHONE_DAILY_SEND_LIMIT" => "4")
+      active_member! # 1
+      start = 16.minutes.from_now
+
+      travel_to(start) { 3.times { post_json "/api/v1/rewards/otp", { phone: phone } } } # 4
+      expect(response).to have_http_status(:accepted)
+      travel_to(start + 16.minutes) { post_json "/api/v1/rewards/otp", { phone: phone } }
+      expect(response).to have_http_status(:too_many_requests)
+
+      expect(ConsumerPhoneGuard.daily_send_limit(env: sms_env.merge("OTP_PHONE_DAILY_SEND_LIMIT" => "lots"))).to eq(10)
+      expect(ConsumerPhoneGuard.daily_send_limit(env: sms_env.merge("OTP_PHONE_DAILY_SEND_LIMIT" => "500"))).to eq(50)
+    end
+
     it "does not add the daily cap in sandbox mode" do
       expect(ConsumerOtpDelivery).to receive(:mode).and_return("sandbox")
       expect(ConsumerPhoneGuard.daily_send_limit).to be_nil
@@ -140,6 +187,20 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
         example.run
       ensure
         Rack::Attack.cache.store = original_store
+      end
+
+      it "caps codes asked for from one IP in a day (REWARDS_CODE_SENDS_PER_IP_PER_DAY)" do
+        stub_const("Rack::Attack::REWARDS_CODE_SENDS_PER_IP_PER_DAY", 3)
+        ip = { "REMOTE_ADDR" => "203.0.113.42" }
+
+        3.times do |i|
+          post_json "/api/v1/rewards/otp", { phone: demo_phone(50 + i) }, ip
+          expect(response).to have_http_status(:accepted)
+        end
+        post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: demo_phone(60)), ip
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"]).to eq(1.day.to_i.to_s)
       end
 
       it "limits code requests from one IP across different numbers" do

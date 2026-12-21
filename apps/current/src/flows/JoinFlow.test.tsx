@@ -136,6 +136,9 @@ describe("Join: error states", () => {
 
   it.each<[RewardsErrorCode, string]>([
     ["sandbox_number_not_allowed", "This preview only accepts the reserved demo numbers."],
+    ["phone_country_not_supported", "We can only text codes to US and Guam mobile numbers."],
+    // Joining by phone: texting is off or over budget, so email is suggested.
+    ["otp_delivery_unavailable", "We can’t text codes right now. Use your email instead"],
     ["otp_rate_limited", "Too many codes requested."],
     ["network", "We couldn’t reach Rewards."],
     ["unavailable", "Rewards sign-up isn’t available in this preview right now."],
@@ -154,6 +157,7 @@ describe("Join: error states", () => {
   it.each<[RewardsErrorCode, string]>([
     ["invalid_phone", "suPhone"],
     ["sandbox_number_not_allowed", "suPhone"],
+    ["phone_country_not_supported", "suPhone"],
     ["invalid_birth_date", "dobM"],
     ["attestation_required", "suAttest"],
     // Joining by phone, so this is about the optional email.
