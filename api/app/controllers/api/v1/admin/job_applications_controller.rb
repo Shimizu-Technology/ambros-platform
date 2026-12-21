@@ -30,7 +30,8 @@ module Api
           applications = applications.where(source: source_filter) if JobApplication::SOURCES.include?(source_filter)
 
           if params[:job_posting_id].present? && /\A\d+\z/.match?(params[:job_posting_id].to_s)
-            applications = applications.where(job_posting_id: params[:job_posting_id].to_i)
+            job_id = params[:job_posting_id].to_i
+            applications = applications.where(job_posting_id: job_id)
           end
 
           ref_filter = params[:ref].to_s.strip
@@ -58,6 +59,16 @@ module Api
           paginated = applications.includes(:job_posting, :branch, :reviewed_by_staff_user, :entered_by_staff_user, :job_application_documents)
                                   .recent_first.offset((page - 1) * per_page).limit(per_page)
 
+          AuditLog.record!(
+            actor: current_staff_user, action: "careers.applications_listed", target_type: "JobApplication",
+            target_id: "list", request_id: request.request_id,
+            metadata: {
+              count: paginated.length, page: page, job_posting_id: job_id,
+              status: status_filter.presence_in(JobApplication::STATUSES),
+              source: source_filter.presence_in(JobApplication::SOURCES),
+              searched: query.present?, reference_filtered: ref_filter.present?
+            }
+          )
           render json: {
             job_applications: paginated.map { |app| serialize_application(app) },
             # The jobs to filter by: every job on the islands this person reviews.
@@ -78,6 +89,10 @@ module Api
           return render_application_not_found if application.nil?
           return render_application_forbidden unless current_ability.view_applications?(branch_id: application.branch_id)
 
+          AuditLog.record!(
+            actor: current_staff_user, action: "careers.application_viewed", target_type: "JobApplication",
+            target_id: application.id, request_id: request.request_id
+          )
           render json: { job_application: serialize_application(application) }
         end
 

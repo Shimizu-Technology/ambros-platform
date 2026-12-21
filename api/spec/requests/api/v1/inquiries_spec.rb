@@ -440,28 +440,22 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       end
     end
 
-    it "also throttles POST /api/v1/public/inquiries.json with 429 JSON via Rack::Attack" do
+    it "counts rejected inquiry suffixes against the same submission limit" do
       original_store = Rack::Attack.cache.store
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
 
       begin
-        payload = {
-          kind: "general",
-          branch_id: guam.id,
-          contact_name: "Synthetic JSON Throttle User",
-          contact_email: "throttle-json@example.test",
-          message: "Checking .json inquiry throttle enforcement."
-        }
+        freeze_time do
+          Rack::Attack::INQUIRY_THROTTLE_LIMIT.times do
+            post "/api/v1/public/inquiries.xml/", as: :json
+            expect(response).to have_http_status(:not_found)
+          end
 
-        Rack::Attack::INQUIRY_THROTTLE_LIMIT.times do
-          post "/api/v1/public/inquiries.json", params: payload, as: :json, headers: { "REMOTE_ADDR" => "198.51.100.43" }
-          expect(response).to have_http_status(:created)
+          post "/api/v1/public/inquiries", as: :json
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.parsed_body["code"]).to eq("rate_limited")
+          expect(response.headers["Retry-After"]).to be_present
         end
-
-        post "/api/v1/public/inquiries.json", params: payload, as: :json, headers: { "REMOTE_ADDR" => "198.51.100.43" }
-        expect(response).to have_http_status(:too_many_requests)
-        expect(response.parsed_body["code"]).to eq("rate_limited")
-        expect(response.headers["Retry-After"]).to be_present
       ensure
         Rack::Attack.cache.store = original_store
       end

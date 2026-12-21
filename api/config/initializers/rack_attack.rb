@@ -1,4 +1,17 @@
 class Rack::Attack
+  # ActionDispatch::RemoteIp runs before Rack::Attack. Reuse its decision for every rule.
+  class Request
+    def ip
+      @client_ip ||= ActionDispatch::Request.new(env).remote_ip
+    end
+  end
+
+  def self.configure_cache!(environment: Rails.env)
+    cache.store = ThrottleCounter if environment.production?
+  end
+
+  Rails.application.config.after_initialize { Rack::Attack.configure_cache! }
+
   # A throttle setting from the environment: blank means the default; anything else must be a
   # positive base-10 integer ("0300" is 300, not octal), or boot fails instead of silently
   # throttling every request (0) or none.
@@ -169,16 +182,21 @@ class Rack::Attack
 
   # Public 5-door inquiry submission throttle
   throttle("public_inquiries/ip", limit: INQUIRY_THROTTLE_LIMIT, period: INQUIRY_THROTTLE_PERIOD) do |req|
-    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/inquiries(?:\.json)?/?\z})
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/inquiries(?:\.[^/]+)?/?\z})
+  end
+
+  # Keep the existing per-request careers limits configurable while validating
+  # them at boot, before any submissions arrive.
+  def self.careers_limit(&limit)
+    limit.call
+    limit
   end
 
   # Careers online application submission throttle
-  throttle(
-    "careers/apply/ip",
-    limit: proc { ENV.fetch("CAREERS_APPLY_RATE_LIMIT", 5).to_i },
-    period: proc { ENV.fetch("CAREERS_APPLY_RATE_PERIOD_SECONDS", 600).to_i.seconds }
-  ) do |req|
-    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.json)?/?\z})
+  APPLY_LIMIT = careers_limit { positive_int_env("CAREERS_APPLY_RATE_LIMIT", 5) }
+  APPLY_PERIOD = positive_int_env("CAREERS_APPLY_RATE_PERIOD_SECONDS", 600).seconds
+  throttle("careers/apply/ip", limit: APPLY_LIMIT, period: APPLY_PERIOD) do |req|
+    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/applications(?:\.[^/]+)?/?\z})
   end
 
   # "Send a test" on the Owner's "Who gets emails" screen (slice N1a): each press is a real email,
@@ -214,12 +232,16 @@ class Rack::Attack
   end
 
   # Careers private applicant document upload-token throttle
-  throttle(
-    "careers/upload_tokens/ip",
-    limit: proc { ENV.fetch("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", 15).to_i },
-    period: proc { ENV.fetch("CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS", 600).to_i.seconds }
-  ) do |req|
-    req.ip if req.post? && path_of(req).match?(%r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.json)?/?\z})
+  UPLOAD_TOKEN_LIMIT = careers_limit { positive_int_env("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", 15) }
+  UPLOAD_TOKEN_PERIOD = positive_int_env("CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS", 600).seconds
+  UPLOAD_TOKEN_DAILY_LIMIT = positive_int_env("CAREERS_UPLOAD_TOKENS_PER_IP_PER_DAY", 60)
+  UPLOAD_TOKEN_PATH = %r{\A/api/v1/public/jobs/[^/]+/upload_tokens(?:\.[^/]+)?/?\z}
+  throttle("careers/upload_tokens/ip", limit: UPLOAD_TOKEN_LIMIT, period: UPLOAD_TOKEN_PERIOD) do |req|
+    req.ip if req.post? && path_of(req).match?(UPLOAD_TOKEN_PATH)
+  end
+
+  throttle("careers/upload_tokens/ip/day", limit: proc { UPLOAD_TOKEN_DAILY_LIMIT }, period: 1.day) do |req|
+    req.ip if req.post? && path_of(req).match?(UPLOAD_TOKEN_PATH)
   end
 
   # Current Guam Rewards (Lane 2). Per-number and per-address send and lockout limits live in

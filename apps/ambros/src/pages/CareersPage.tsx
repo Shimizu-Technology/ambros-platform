@@ -442,7 +442,7 @@ export function CareersPage({
           <p className="m-0 text-[14px]">
             <Link
               to="/privacy"
-              className="font-semibold text-ink underline underline-offset-4 hover:text-red-ink"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center font-semibold text-ink underline underline-offset-4 hover:text-red-ink"
             >
               Read our full Privacy Policy, including how long we keep applications
             </Link>

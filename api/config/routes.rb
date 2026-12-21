@@ -36,13 +36,13 @@ Rails.application.routes.draw do
         resources :announcements, only: %i[index]
         resources :brand_categories, only: %i[index]
         resources :brands, only: %i[index show], param: :slug
-        resources :inquiries, only: %i[create]
+        resources :inquiries, only: %i[create], format: false
         resources :jobs, only: %i[index show], param: :slug do
           member do
             get :application_pdf, path: "application.pdf"
           end
-          resources :applications, only: %i[create], controller: "job_applications"
-          resources :upload_tokens, only: %i[create], controller: "job_upload_tokens"
+          resources :applications, only: %i[create], controller: "job_applications", format: false
+          resources :upload_tokens, only: %i[create], controller: "job_upload_tokens", format: false
         end
       end
 

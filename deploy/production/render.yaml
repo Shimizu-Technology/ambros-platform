@@ -46,6 +46,8 @@ services:
         value: https://media.example.invalid
       - key: OPS_ALERT_EMAIL
         value: admin@shimizu-technology.com
+      - key: CAREERS_UPLOAD_TOKENS_PER_IP_PER_DAY
+        value: "60"
       - key: EMAIL_CAMPAIGN_CAP_DAYS
         value: "3"
       # Supply these privately at initial setup. See docs/runbooks/production-launch.md

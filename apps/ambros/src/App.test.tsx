@@ -487,6 +487,16 @@ describe("apps/ambros flagship shell & routes", () => {
     });
   });
 
+  it("makes the main content and footer inert only while the mobile menu is open", () => {
+    renderAtRoute("/careers");
+    const background = [screen.getByRole("main"), screen.getByRole("contentinfo")];
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    for (const element of background) expect(element.hasAttribute("inert")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+    for (const element of background) expect(element.hasAttribute("inert")).toBe(false);
+  });
+
   it("provides a single mobile menu toggle (UI-04) with drawer open/Escape close and resolves all route stubs cleanly", () => {
     renderAtRoute("/");
 

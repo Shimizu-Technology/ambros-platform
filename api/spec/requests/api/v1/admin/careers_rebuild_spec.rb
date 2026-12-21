@@ -40,6 +40,29 @@ RSpec.describe "Admin careers rebuilt (slice C1-HR)", type: :request do
     get_json(user, "/api/v1/admin/job_postings")["job_postings"].find { |p| p["id"] == job.id }
   end
 
+  it "audits each authorized list and detail read once without storing search text or personal details" do
+    record = application!(job!(guam))
+    application!(job!(guam))
+    path = "/api/v1/admin/job_applications"
+    headers = staff_headers(guam_hr)
+    expect { get "#{path}?q=Synthetic&status=new&source=private", headers: headers }.to change(AuditLog, :count).by(1)
+    expect(response).to have_http_status(:ok)
+    entry = AuditLog.find_by!(request_id: request.request_id)
+    expect(entry).to have_attributes(action: "careers.applications_listed", actor_staff_user_id: guam_hr.id,
+                                    target_type: "JobApplication", target_id: "list")
+    expect(entry.metadata_json).to eq("count" => 2, "page" => 1, "searched" => true, "status" => "new", "reference_filtered" => false)
+
+    expect { get "#{path}/#{record.id}", headers: headers }.to change(AuditLog, :count).by(1)
+    expect(response).to have_http_status(:ok)
+    expect(AuditLog.find_by!(request_id: request.request_id)).to have_attributes(
+      action: "careers.application_viewed", actor_staff_user_id: guam_hr.id,
+      target_type: "JobApplication", target_id: record.id.to_s, metadata_json: {}
+    )
+
+    expect { get "#{path}/#{record.id}", headers: staff_headers(saipan_hr) }.not_to change(AuditLog, :count)
+    expect(response).to have_http_status(:forbidden)
+  end
+
   describe "the job editor's new fields" do
     it "saves duties, requirements, pay and closing date, and the public job page shows them" do
       job = job!(guam, status: "open")
