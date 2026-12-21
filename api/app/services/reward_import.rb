@@ -84,9 +84,17 @@ class RewardImport
     ensure
       unless @dry_run
         AuditLog.record!(actor: @owner, action: completed ? action : "#{action}.failed",
-                         target_type: "RewardImport", target_id: target, metadata: @report.totals)
+                         target_type: "RewardImport", target_id: target, metadata: audit_metadata)
       end
     end
+  end
+
+  def audit_metadata
+    # AuditLog filters keys containing "phone" or "email". Keep the fixed reason
+    # labels as values and leave the operator's reasons hash intact.
+    totals = @report.totals
+    reason_counts = totals.fetch(:reasons).map { |reason, count| { reason: reason, count: count } }
+    totals.except(:reasons).merge(reason_counts: reason_counts)
   end
 
   def apply(row)

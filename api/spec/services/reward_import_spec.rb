@@ -339,6 +339,22 @@ RSpec.describe RewardImport do
     end
   end
 
+  it "persists phone and email reason counts without changing the operator summary" do
+    account.update!(email_verified_at: nil)
+    write_rows(row.merge(phone: "invalid"), another(1).merge(phone: "invalid"),
+               another(2).merge(email: row[:email]))
+    summary = service(dry_run: false).import(path: file.path)
+    expect(summary).to include(rejected: 2, conflicts: 1, reasons: { "invalid phone" => 2, "unverified email match" => 1 })
+
+    metadata = AuditLog.where(action: "reward_import.import", target_id: summary[:run_id]).sole.metadata_json
+    expect(metadata).not_to have_key("reasons")
+    expect(metadata.fetch("reason_counts")).to contain_exactly(
+      { "reason" => "invalid phone", "count" => 2 },
+      { "reason" => "unverified email match", "count" => 1 }
+    )
+    expect(metadata.to_json).not_to include(row[:phone], row[:email])
+  end
+
   it "audits partial commits on interruption and resumes without crediting the first row twice" do
     write_rows(row, another(1))
     runner = service(dry_run: false)

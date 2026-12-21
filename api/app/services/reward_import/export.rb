@@ -55,18 +55,22 @@ class RewardImport
       enum_for(:rows).each_slice(250) do |chunk|
         valid = chunk.reject { |row| row[:error] }
         phones = {}
-        emails = {}
+        ids_by_email = Hash.new { |hash, digest| hash[digest] = [] }
         # A phone-only row and a separate email-only row can still reach the same account.
         Matches.contact_scope(valid).pluck(:id, :phone_e164, :email_digest).each do |id, phone, email|
           phones[phone] = id if phone
-          emails[email] = id if email
+          ids_by_email[email] << id if email
         end
         valid.each do |row|
           keys = [ row[:member_id], row[:phone], row[:email] ].each_with_index.filter_map do |value, index|
             Digest::SHA256.digest("#{index}:#{value}") if value.present?
           end
           keys << phones[row[:phone]]
-          keys << emails[ConsumerEmail.digest(row[:email])] if row[:email]
+          if row[:email]
+            # A shared address is ambiguous. It cannot identify a phone row as a duplicate.
+            ids = ids_by_email[ConsumerEmail.digest(row[:email])]
+            keys << ids.first if ids.size == 1
+          end
           keys.compact.uniq.each do |key|
             duplicates.merge([ seen[key], row[:line] ]) if seen.key?(key)
             seen[key] = row[:line]
