@@ -32,6 +32,17 @@ describe("N to next", () => {
     );
   });
 
+  it("groups the remaining points in both voices without changing the amount", () => {
+    const goal = { ...rungs.find((item) => item.id === DROP_LEAD)!, points: 1_500 };
+    expect(goalCopy(300, [goal])).toMatchObject({
+      remaining: 1_200,
+      say: "1,200 to the Fōkai umbrella",
+    });
+    expect(goalCopy(300, [goal], { dropLeadId: DROP_LEAD, dropVoice: true }).say).toBe(
+      "1,200 away from the drop",
+    );
+  });
+
   it("never counts the raffle entry as a goal", () => {
     expect(nextRung(0, rungs)?.id).toBe("fokai-towel");
     expect(goalCopy(0, rungs).say).toBe("40 to the Fōkai towel");
@@ -40,6 +51,11 @@ describe("N to next", () => {
   it("moves past a rung once it is reached", () => {
     expect(goalCopy(100, rungs).say).toBe("20 to the holiday stein");
     expect(goalCopy(120, ladderRungs(catalog, null)).say).toBe("40 to the corduroy hat");
+  });
+
+  it("reserves coming soon for an empty catalog", () => {
+    expect(goalCopy(0, [])).toEqual({ goal: null, remaining: 0, say: "Rewards coming soon" });
+    expect(goalCopy(85, [], { catalogEmpty: false }).say).toBe("Top of the ladder");
   });
 
   it("reads top of the ladder above the last rung", () => {

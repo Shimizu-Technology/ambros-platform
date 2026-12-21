@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
+import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
 import { Photo } from "../components/Media";
@@ -218,7 +219,7 @@ export function DropScreen() {
                   className="btn btn-primary btn-block"
                   onClick={() => sheet.open(<ItemFlow itemId={drop.leadItemId} />, "Reward")}
                 >
-                  Redeem · {lead?.points ?? 0} pts
+                  Redeem · {formatPoints(lead?.points ?? 0)} pts
                 </button>
               )
             ) : app.restoringMember ? (
@@ -252,7 +253,7 @@ export function DropScreen() {
           </div>
           <p className="cd-fine">
             {lead
-              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${lead.points} pts · `
+              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${formatPoints(lead.points)} pts · `
               : ""}
             {drop.perMemberLimit} per member · {drop.stockTotal} on island.
             {/* A draw item missing from the catalog says nothing rather than "The draw item…". */}
@@ -401,7 +402,7 @@ export function DropScreen() {
                 <Link className="pr-l" to="/rewards">
                   <span className="k">Your points</span>
                   <span className="pr-v">
-                    <b className="num">{app.points}</b>
+                    <b className="num">{formatPoints(app.points)}</b>
                     <span>{dropGoal.say}</span>
                   </span>
                 </Link>

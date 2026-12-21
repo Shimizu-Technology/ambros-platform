@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { LOGO_BLACK, LOGO_WHITE, mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
+import { formatPoints } from "../lib/points";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { loadLegalPages } from "../data/legal";
 import { telHref, useMemberSupport } from "../lib/memberSupport";
@@ -75,8 +76,12 @@ function HeaderRight() {
     return (
       // The name starts with the visible "200 pts" (WCAG 2.5.3 label in name), so voice control
       // users can say what they see.
-      <Link className="ptschip" to="/rewards" aria-label={`${points} pts, open Rewards`}>
-        <b className="num">{points}</b> pts
+      <Link
+        className="ptschip"
+        to="/rewards"
+        aria-label={`${formatPoints(points)} pts, open Rewards`}
+      >
+        <b className="num">{formatPoints(points)}</b> pts
       </Link>
     );
   }

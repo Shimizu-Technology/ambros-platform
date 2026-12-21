@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ApiHistoryRow } from "../lib/rewardsApi";
 import { RewardsApiError } from "../lib/rewardsApi";
+import { formatPoints } from "../lib/points";
 import { monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 
@@ -131,7 +132,8 @@ export function RewardsHistory() {
                 ) : null}
               </span>
               <span className={`hist-p num${row.points > 0 ? " up" : ""}`}>
-                {row.points > 0 ? `+${row.points}` : `−${Math.abs(row.points)}`}
+                {row.points > 0 ? "+" : "−"}
+                {formatPoints(Math.abs(row.points))}
               </span>
             </li>
           ))}

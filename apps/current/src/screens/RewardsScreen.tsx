@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { formatPoints } from "../lib/points";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
 import { ScreenState } from "../components/ScreenState";
@@ -41,18 +42,20 @@ function PointsHeader() {
         aria-busy="true"
         data-testid="rewards-restoring"
       >
-        <span className="slim-n num">{app.isMember ? app.points : 100}</span>
-        <div className="slim-t">
-          pts · <b>Top of the ladder</b>
-          <div className="bar">
-            <i />
+        <div className="slim-details">
+          <span className="slim-n num">{formatPoints(app.isMember ? app.points : 100)}</span>
+          <div className="slim-t">
+            pts · <b>Top of the ladder</b>
+            <div className="bar">
+              <i />
+            </div>
+            <p className="member-code">
+              Member code <b className="num">{memberCode ?? "CGR-0000000000"}</b>
+            </p>
+            <p className="member-code">
+              <span className="linkbtn">Texts, email and account</span>
+            </p>
           </div>
-          <p className="member-code">
-            Member code <b className="num">{memberCode ?? "CGR-0000000000"}</b>
-          </p>
-          <p className="member-code">
-            <span className="linkbtn">Texts, email and account</span>
-          </p>
         </div>
         <span className="btn btn-primary btn-sm">
           <IconScan /> Scan
@@ -81,55 +84,57 @@ function PointsHeader() {
   }
   return (
     <div className="slim" key="points" data-testid="rewards-points">
-      <span className="slim-n num">{app.points}</span>
-      <div className="slim-t">
-        {app.data.status === "ready" ? (
-          <>
-            pts · <b data-testid="rewards-to-next">{goal.say}</b>
-          </>
-        ) : (
-          "pts"
-        )}
-        {goal.goal ? (
-          <div
-            className="bar"
-            role="progressbar"
-            aria-label={`Progress to the ${goal.goal.shortName}`}
-            aria-valuemin={0}
-            aria-valuemax={goal.goal.points}
-            aria-valuenow={app.points}
-          >
-            <i style={{ transform: `scaleX(${progressTo(app.points, goal.goal)})` }} />
-          </div>
-        ) : (
-          // Nothing left to climb to: keep the bar's space, as the row above held it.
-          <div className="bar bar-none" />
-        )}
-        {app.balanceStale ? (
-          <p className="zero-note" data-testid="balance-stale">
-            Your points may be out of date.{" "}
-            <button type="button" className="linkbtn" onClick={app.refreshBalance}>
-              Refresh
-            </button>
-          </p>
-        ) : null}
-        {app.points === 0 ? (
-          <p className="zero-note" data-testid="rewards-zero">
-            No points yet. Open Scan and tap “Scan with camera” to get your first 10.
-          </p>
-        ) : null}
-        {memberCode ? (
-          <p className="member-code" data-testid="member-code">
-            Member code <b className="num">{memberCode}</b>
-          </p>
-        ) : null}
-        {memberCode ? (
-          <p className="member-code">
-            <Link className="linkbtn" to="/rewards/preferences" data-testid="rewards-preferences">
-              Texts, email and account
-            </Link>
-          </p>
-        ) : null}
+      <div className="slim-details">
+        <span className="slim-n num">{formatPoints(app.points)}</span>
+        <div className="slim-t">
+          {app.data.status === "ready" ? (
+            <>
+              pts · <b data-testid="rewards-to-next">{goal.say}</b>
+            </>
+          ) : (
+            "pts"
+          )}
+          {goal.goal ? (
+            <div
+              className="bar"
+              role="progressbar"
+              aria-label={`Progress to the ${goal.goal.shortName}`}
+              aria-valuemin={0}
+              aria-valuemax={goal.goal.points}
+              aria-valuenow={app.points}
+            >
+              <i style={{ transform: `scaleX(${progressTo(app.points, goal.goal)})` }} />
+            </div>
+          ) : (
+            // Nothing left to climb to: keep the bar's space, as the row above held it.
+            <div className="bar bar-none" />
+          )}
+          {app.balanceStale ? (
+            <p className="zero-note" data-testid="balance-stale">
+              Your points may be out of date.{" "}
+              <button type="button" className="linkbtn" onClick={app.refreshBalance}>
+                Refresh
+              </button>
+            </p>
+          ) : null}
+          {app.points === 0 ? (
+            <p className="zero-note" data-testid="rewards-zero">
+              No points yet. Open Scan and tap “Scan with camera” to get your first 10.
+            </p>
+          ) : null}
+          {memberCode ? (
+            <p className="member-code" data-testid="member-code">
+              Member code <b className="num">{memberCode}</b>
+            </p>
+          ) : null}
+          {memberCode ? (
+            <p className="member-code">
+              <Link className="linkbtn" to="/rewards/preferences" data-testid="rewards-preferences">
+                Texts, email and account
+              </Link>
+            </p>
+          ) : null}
+        </div>
       </div>
       <Link className="btn btn-primary btn-sm" to="/scan">
         <IconScan /> Scan
@@ -340,7 +345,8 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
   if (dropBadge) marker = dropBadge;
   else if (soldOut) marker = "Out of stock";
   else if (canGet) marker = "You can get it";
-  else if (app.isMember && goal.goal?.id === item.id) marker = `${goal.remaining} to go`;
+  else if (app.isMember && goal.goal?.id === item.id)
+    marker = `${formatPoints(goal.remaining)} to go`;
   return (
     <li>
       <button
@@ -362,7 +368,7 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
         </ItemPhoto>
         <span className="rc-tx">
           <span className="rc-n">
-            <b className="num">{item.points}</b> pts
+            <b className="num">{formatPoints(item.points)}</b> pts
           </span>
           <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
         </span>
@@ -427,7 +433,9 @@ function RewardsLists() {
           {rungs.map((item) => {
             const isDropRung = drop && drop.drop.leadItemId === item.id;
             const toGo =
-              app.isMember && goal.goal?.id === item.id ? ` · ${goal.remaining} to go` : "";
+              app.isMember && goal.goal?.id === item.id
+                ? ` · ${formatPoints(goal.remaining)} to go`
+                : "";
             const badge = isDropRung
               ? drop.phase === "live"
                 ? `Drop · ${drop.drop.stockLeft} left`

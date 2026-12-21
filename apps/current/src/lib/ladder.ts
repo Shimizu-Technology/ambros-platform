@@ -1,4 +1,5 @@
 import type { Catalog, RewardItem } from "../data/types";
+import { formatPoints } from "./points";
 
 export const isRaffle = (item: RewardItem) =>
   item.category === "raffle" || item.category === "drop";
@@ -33,7 +34,7 @@ export function crossedRung(before: number, after: number, rungs: RewardItem[]):
 export interface GoalCopy {
   goal: RewardItem | null;
   remaining: number;
-  /** "15 to the Fōkai umbrella", "15 away from the drop" or "Top of the ladder". */
+  /** "15 to the Fōkai umbrella", "15 away from the drop" or a status when there is no next goal. */
   say: string;
 }
 
@@ -41,15 +42,18 @@ export interface GoalCopy {
 export function goalCopy(
   points: number,
   rungs: RewardItem[],
-  options: { dropLeadId?: string | null; dropVoice?: boolean } = {},
+  options: { dropLeadId?: string | null; dropVoice?: boolean; catalogEmpty?: boolean } = {},
 ): GoalCopy {
+  if (options.catalogEmpty ?? !rungs.length) {
+    return { goal: null, remaining: 0, say: "Rewards coming soon" };
+  }
   const goal = nextRung(points, rungs);
   if (!goal) return { goal: null, remaining: 0, say: "Top of the ladder" };
   const remaining = goal.points - points;
   if (options.dropVoice && options.dropLeadId && goal.id === options.dropLeadId) {
-    return { goal, remaining, say: `${remaining} away from the drop` };
+    return { goal, remaining, say: `${formatPoints(remaining)} away from the drop` };
   }
-  return { goal, remaining, say: `${remaining} to the ${goal.shortName}` };
+  return { goal, remaining, say: `${formatPoints(remaining)} to the ${goal.shortName}` };
 }
 
 /** Progress toward the goal, 0–1. */
