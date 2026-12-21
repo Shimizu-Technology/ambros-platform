@@ -86,7 +86,8 @@ class RewardImport
 
     def rows
       CSV.open(@path, "r:bom|utf-8", max_field_size: 4096) do |csv|
-        indexes = indexes_for(csv.shift)
+        header = csv.shift
+        indexes = indexes_for(header)
         csv.each.with_index(2) do |cells, line|
           row = indexes.transform_values { |i| cells[i].to_s.strip.presence }.symbolize_keys
           row[:line] = line

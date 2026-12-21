@@ -38,9 +38,10 @@ RSpec.describe RewardImport do
   end
 
   def account(phone: row[:phone], email: row[:email])
+    verified = Time.iso8601(at) - 1.day
     ConsumerAccount.create!(phone_e164: phone, email: email, status: "active", age_verified_at: at,
-                            exclusion_attested_at: at, residency_attested_at: at, phone_verified_at: phone && at,
-                            email_verified_at: email && at)
+                            exclusion_attested_at: at, residency_attested_at: at, phone_verified_at: phone && verified,
+                            email_verified_at: email && verified)
   end
 
   def native_points(member, amount)
@@ -166,6 +167,7 @@ RSpec.describe RewardImport do
     Tempfile.create("columns") do |yaml|
       File.write(yaml.path, mapping.to_yaml)
       expect { service(dry_run: false).import(path: file.path, mapping: yaml.path) }.to raise_error(ArgumentError, /headers/)
+      expect(AuditLog.where(action: "reward_import.import.started")).to be_empty
       write_rows(row)
       expect(service.import(path: file.path, mapping: yaml.path)).to include(credit: 42)
     end
@@ -202,6 +204,153 @@ RSpec.describe RewardImport do
         expect(RewardLedgerEntry.sum(:delta_points)).to eq(0)
       end
     end
+  end
+
+  def another(index)
+    row.merge(member_id: "second-#{index}", email: "member#{index}@example.test", phone: nil,
+              sms_consent: nil, sms_at: nil, sms_text: nil)
+  end
+
+  def mapped_preview
+    Tempfile.create("mapping") do |yaml|
+      File.write(yaml.path, mapping.to_yaml)
+      service.import(path: file.path, mapping: yaml.path)
+    end
+  end
+
+  it "holds a repeated canonical address even when the phones differ" do
+    write_rows(row, row.merge(member_id: "other", phone: demo_phone(4), email: "  DEMO@Example.Test "))
+    expect(service(dry_run: false).import(path: file.path)).to include(conflicts: 2, credit: 0)
+    expect(ConsumerAccount.count).to eq(0)
+  end
+
+  it "holds both occurrences of a member ID across the chunk boundary" do
+    write_rows(row, *Array.new(249) { |i| another(i) }, another(250).merge(member_id: row[:member_id]))
+    expect(service.import(path: file.path)).to include(conflicts: 2, new_members: 249)
+    records = CSV.parse(@output.string, headers: true)
+    expect(records.values_at(0, 250).map { |record| record["result"] }).to eq(%w[conflicts conflicts])
+  end
+
+  it "rejects malformed rows without letting their contacts block a valid row" do
+    write_rows(row, row.merge(activity: 1.day.from_now.iso8601), row.merge(sms_at: "2024-01-01T12:00:00"),
+               row.merge(joined: "2024-02-31"), row.merge(status: "closed"), row.merge(balance: "2147483648"),
+               row.merge(lifetime: "invalid"), row.merge(expires_on: "2026-13-14"))
+    File.open(file.path, "a") { |io| io.puts("too,few,cells") }
+    result = service(dry_run: false).import(path: file.path)
+    expect(result).to include(conflicts: 0, new_members: 1, rejected: 8, credit: 42, input_points: 294)
+    expect(result[:reasons]).to include("column count" => 1, "invalid balance" => 1, "inactive status" => 1,
+                                        "future activity" => 1, "invalid sms_at" => 1, "invalid lifetime" => 1)
+    expect(RewardLedgerEntry.sole.delta_points).to eq(42)
+  end
+
+  it "allows omitted and null optional mappings and absent or blank reference values" do
+    account
+    minimal = row.merge(sms_consent: "no", joined: nil, lifetime: nil)
+    write_rows(minimal)
+    expect(mapped_preview).to include(matched: 1, rejected: 0)
+    mapping["columns"].except!(*RewardImport::Export::OPTIONAL)
+    write_rows(minimal)
+    mapping["columns"]["attested_at"] = nil
+    expect(mapped_preview).to include(matched: 1, rejected: 0)
+    expect(service.import(path: file.path)).to include(matched: 1)
+    mapping["columns"]["member_id"] = nil
+    expect { mapped_preview }.to raise_error(ArgumentError, /mapping/)
+  end
+
+  it "rejects missing affirmative evidence even with optional columns unmapped" do
+    mapping["columns"].delete("sms_text")
+    write_rows(row)
+    expect(mapped_preview).to include(rejected: 1, credit: 0)
+  end
+
+  it "requires a fractional policy and uses exact decimal arithmetic for floor and half-up rounding" do
+    write_rows(row.merge(balance: "4.5"), another(1).merge(balance: "2.49999999999999999"))
+    mapping.delete("fractional_points")
+    expect(mapped_preview).to include(rejected: 2, credit: 0)
+    mapping["fractional_points"] = "floor"
+    expect(mapped_preview).to include(credit: 6)
+    mapping["fractional_points"] = "round"
+    expect(mapped_preview).to include(credit: 7)
+    write_rows(row.merge(balance: "2147483647.5"))
+    expect(mapped_preview).to include(rejected: 1, input_points: 0)
+    mapping["fractional_points"] = "unknown"
+    expect { mapped_preview }.to raise_error(ArgumentError, /fractional_points/)
+  end
+
+  it "reports and retains expiry references without expiring any credit" do
+    today = Time.current.in_time_zone("Pacific/Guam").to_date
+    dates = [ today - 1, today, today + 30, today + 31 ]
+    write_rows(*dates.each_with_index.map { |date, i| another(i).merge(expires_on: date.iso8601) })
+    result = service(dry_run: false).import(path: file.path)
+    expect(result).to include(past_expiry: 1, near_expiry: 2, credit: 168, ledger_after: 168)
+    expect(RewardImportMember.order(:id).pluck(:expires_on)).to eq(dates)
+    expect(@output.string).to include(dates.first.iso8601)
+  end
+
+  it "counts offsetting mismatches and uses a stable keyed member hash in every report" do
+    write_rows(row, another(1))
+    service(dry_run: false).import(path: file.path)
+    expected = OpenSSL::HMAC.hexdigest("SHA256", MarketingConsentKey.subkey(:import_report), row[:member_id])
+    expect(@output.string).to include(expected)
+    expect(@output.string).not_to include(row[:member_id])
+    write_rows(row.merge(balance: 40), another(1).merge(balance: 44))
+    expect(service.import(path: file.path)).to include(difference: 0, mismatched_rows: 2, abs_difference: 4)
+    expect(@output.string).to include(expected)
+  end
+
+  it "refuses a QA demo role before creating a report and blocks app, public and symlink destinations" do
+    qa = staff_with_roles!(custom_role!("QA demo", "ambros.announcements" => "manage", "admin.audit_logs" => "view"))
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "denied.csv")
+      expect do
+        described_class.with_report(token: build_staff_jwt(sub: qa.clerk_user_id), path: path) { raise "unexpected" }
+      end.to raise_error(RewardImport::Forbidden)
+      expect(File.exist?(path)).to be(false)
+      File.symlink(Rails.root.join("tmp"), File.join(dir, "link"))
+      [ Rails.root.join("tmp"), Rails.root.join("public"), File.join(dir, "public"), File.join(dir, "link") ].each do |parent|
+        expect do
+          described_class.with_report(token: token, path: File.join(parent, "unsafe.csv")) { raise "unexpected" }
+        end.to raise_error(ArgumentError, /outside/)
+      end
+    end
+  end
+
+  it "audits partial commits on interruption and resumes without crediting the first row twice" do
+    write_rows(row, another(1))
+    runner = service(dry_run: false)
+    allow(runner).to receive(:post).and_wrap_original do |original, member, *args|
+      raise IOError, "interrupted" if member.legacy_member_id == "second-1"
+
+      original.call(member, *args)
+    end
+    expect { runner.import(path: file.path) }.to raise_error(IOError, "interrupted")
+    failed = AuditLog.where(action: "reward_import.import.failed").sole
+    expect(failed.metadata_json).to include("new_members" => 1, "credit" => 42, "ledger_after" => 42)
+    expect(RewardImportMember.count).to eq(1)
+    expect(service(dry_run: false).import(path: file.path)).to include(matched: 1, new_members: 1, credit: 42)
+    expect(RewardLedgerEntry.sum(:delta_points)).to eq(84)
+  end
+
+  it "respects a newer verified Join even without a previous consent event" do
+    member = account
+    member.update!(phone_verified_at: 1.day.ago, email_verified_at: 1.day.ago)
+    apply(row.merge(email_consent: "yes", email_text: "Demo email"))
+    expect(member.reload).to have_attributes(sms_marketing_opt_in: false, email_marketing_opt_in: false)
+    expect(ConsentEvent.count).to eq(0)
+  end
+
+  it "balances staff totals and shows all import entries in member history without source identifiers" do
+    member = account
+    native_points(member, 7)
+    batch = apply.fetch(:run_id)
+    apply(row.merge(balance: 47), apply_deltas: true)
+    expect(AdminMemberHistory.new(member).summary("demo")).to include(points_balance: 54, points_earned: 42, points_adjusted: 12)
+    service(dry_run: false).rollback(batch_id: batch)
+    expect(AdminMemberHistory.new(member).summary("demo")).to include(points_balance: 7, points_earned: 42, points_adjusted: -35)
+    history = MemberRewardsHistory.new(member).page.first
+    expect(history.first(3).pluck(:kind)).to eq(%w[legacy_reversal legacy_adjustment legacy_opening_balance])
+    expect(history.first(3).pluck(:title)).to eq([ "Opening balance reversed", "Opening balance correction", "Opening Rewards balance" ])
+    expect(history.to_json).not_to include(batch, row[:member_id])
   end
 
   it "streams 20,000 synthetic rows in bounded query batches" do
