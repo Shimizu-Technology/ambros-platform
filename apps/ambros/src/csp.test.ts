@@ -44,7 +44,7 @@ describe("Ambros CSP sources (csp.ts, run by vite.config.ts; D-29)", () => {
     ]);
   });
 
-  it("fails a production build without an https API or a production upload bucket", () => {
+  it("fails a production build without an https API or production media and upload origins", () => {
     const build = (env: Record<string, string | undefined>) => () =>
       ambrosCspSources(env, { platformMode: "production", sentryOrigin: null });
     expect(build(PRODUCTION_ENV)).not.toThrow();
@@ -54,7 +54,21 @@ describe("Ambros CSP sources (csp.ts, run by vite.config.ts; D-29)", () => {
       /upload/i,
     );
     expect(build({ ...PRODUCTION_ENV, MEDIA_CDN_BASE_URL: "http://cdn.example.test" })).toThrow(
-      /media/,
+      /MEDIA_CDN_BASE_URL/,
     );
+    expect(build({ ...PRODUCTION_ENV, MEDIA_CDN_BASE_URL: undefined })).not.toThrow();
+    // No fallback to the preview photo bucket in production.
+    expect(build({ ...PRODUCTION_ENV, VITE_MEDIA_BASE_URL: undefined })).toThrow(
+      /VITE_MEDIA_BASE_URL/,
+    );
+    expect(build({ ...PRODUCTION_ENV, VITE_MEDIA_BASE_URL: PREVIEW_MEDIA_ORIGIN })).toThrow(
+      /VITE_MEDIA_BASE_URL/,
+    );
+    expect(
+      build({
+        ...PRODUCTION_ENV,
+        MEDIA_CDN_BASE_URL: "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com",
+      }),
+    ).toThrow(/MEDIA_CDN_BASE_URL/);
   });
 });

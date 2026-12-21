@@ -50,14 +50,16 @@ export function netlifyPreviewPlugin(tomlPath: string): Plugin {
       const rules = parseRedirects(fs.readFileSync(tomlPath, "utf8")).filter(
         (rule) => rule.status === 200 || rule.status === 404,
       );
+      // Read once: `vite preview` serves a finished build, so its _headers doesn't change.
+      let csp: string | undefined;
+      try {
+        const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
+        csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1]?.trim();
+      } catch {
+        // No build yet: serve without a CSP.
+      }
       server.middlewares.use((req, res, next) => {
-        try {
-          const headers = fs.readFileSync(path.join(outDir, "_headers"), "utf8");
-          const csp = headers.match(/^\s*Content-Security-Policy\s*:\s*(.+)$/im)?.[1];
-          if (csp) res.setHeader("Content-Security-Policy", csp.trim());
-        } catch {
-          // No build yet: serve without a CSP.
-        }
+        if (csp) res.setHeader("Content-Security-Policy", csp);
         const [pathname = "/", query] = (req.url ?? "/").split("?");
         const isPage = req.method === "GET" || req.method === "HEAD";
         const file = path.join(outDir, pathname);

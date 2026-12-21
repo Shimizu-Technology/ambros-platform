@@ -35,13 +35,23 @@ bundle exec rubocop
 pnpm lint
 pnpm typecheck
 pnpm test
-# Production builds refuse to run without a non-preview media CDN (the prerendered hero only trusts this host),
-# an https API and the production private bucket for résumé uploads (the CSP names each, apps/ambros/csp.ts):
-SITE_INDEXABLE=false PLATFORM_MODE=production VITE_MEDIA_BASE_URL=https://media.ambrosguam.com VITE_API_BASE_URL=https://api.ambrosguam.com AMBROS_UPLOAD_ORIGIN=https://<production-private-bucket-origin> pnpm --filter @ambros/web... build
+# The CI shape: preview builds of every app, then the gates read those dist folders.
+SITE_INDEXABLE=false pnpm build
 pnpm check:indexability
 PLATFORM_MODE=production pnpm check:age-gate   # Current Guam (apps/current) gate only
-pnpm check:ambros-csp                          # Ambros: exact inline-script CSP hashes, no stale hash, no wildcard, exact img/connect origins, no gate markup
+# Ambros: checks apps/ambros/dist against this shell's env (the env the build above used): exact
+# inline-script hashes, no stale hash, no wildcard, exact img/connect origins, no gate markup. It then
+# makes its own PLATFORM_MODE=production build and proves incomplete production env refuses to build.
+pnpm check:ambros-csp
 pnpm check:hygiene
+# Optional, a real production Ambros build. Export the env once so the build and the check see the
+# same values. Production refuses to build without a non-preview media CDN, an https API and the
+# production private bucket for résumé uploads (apps/ambros/csp.ts):
+(
+  export SITE_INDEXABLE=false PLATFORM_MODE=production VITE_MEDIA_BASE_URL=https://media.ambrosguam.com \
+    VITE_API_BASE_URL=https://api.ambrosguam.com AMBROS_UPLOAD_ORIGIN=https://<production-private-bucket-origin>
+  pnpm --filter @ambros/web... build && pnpm check:ambros-csp
+)
 gitleaks git --verbose --redact --no-banner .
 ```
 

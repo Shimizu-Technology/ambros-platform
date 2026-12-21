@@ -416,6 +416,68 @@ test.describe("p1.16 final Phase 1 polish", () => {
 // The prerendered pages show their controls before React runs. These hold the app back, use the
 // controls, then let it start. (They live here because a new spec file would have to be named in
 // package.json, which rebuilds all three sites on Netlify.)
+// Pre-review fix: the /brands filter rows stay one scrolling row at every width (chip groups never
+// wrap). With a mouse, a 44px scroll button sits over each edge that has more to scroll; a
+// keyboard user reaches it and pages to the end; touch screens hide it and keep the swipe.
+test.describe("brands filter rows: desktop scroll buttons", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
+
+  test("a mouse user pages the island row to its end with the keyboard", async ({ browser }) => {
+    // A narrow desktop window: a mouse, no touch, and more islands than fit (synthetic data).
+    const context = await browser.newContext({ viewport: { width: 480, height: 900 } });
+    const page = await context.newPage();
+    await installRoutes(page);
+    await page.goto("/brands");
+    const row = page.getByTestId("brands-island-filters");
+    await expect(row).toHaveAttribute("data-fade-end", "true");
+    expect(await row.evaluate((el) => getComputedStyle(el).flexWrap)).toBe("nowrap");
+
+    const end = page.getByRole("button", {
+      name: "Filter by island territory and new arrivals: scroll right",
+    });
+    await expect(end).toBeVisible();
+    const box = (await end.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+
+    await end.focus();
+    for (let i = 0; i < 8 && (await end.count()); i += 1) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(450);
+    }
+    await expect(row).toHaveAttribute("data-fade-end", "false");
+    await expect(end).toHaveCount(0);
+    // Focus moved to the other button, and the last chip is whole inside the row.
+    await expect(
+      page.getByRole("button", {
+        name: "Filter by island territory and new arrivals: scroll left",
+      }),
+    ).toBeFocused();
+    const last = await row.evaluate((el) => {
+      const items = el.querySelectorAll(".tab");
+      const item = items[items.length - 1]!.getBoundingClientRect();
+      return item.right <= el.getBoundingClientRect().right + 1;
+    });
+    expect(last).toBe(true);
+    await context.close();
+  });
+
+  test("touch screens get no scroll buttons", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    await installRoutes(page);
+    await page.goto("/brands");
+    const row = page.getByTestId("brands-island-filters");
+    await expect(row).toHaveAttribute("data-fade-end", "true");
+    await expect(page.getByTestId("brands-island-filters-scroll-end")).toBeHidden();
+    await context.close();
+  });
+});
+
 test.describe("what a visitor does before the app is ready", () => {
   test.skip(IS_LIVE_ENV, "Hermetic: needs the stubbed API and the local preview build.");
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });

@@ -28,31 +28,36 @@ function originOf(value: string | undefined): string | null {
  * Build env: VITE_API_BASE_URL, VITE_MEDIA_BASE_URL, MEDIA_CDN_BASE_URL (the API's photo base,
  * when it differs from VITE_MEDIA_BASE_URL), AMBROS_UPLOAD_ORIGIN (the private bucket's https
  * origin) and the Sentry ingest origin from VITE_SENTRY_DSN (sentryOrigin). A production build fails
- * closed: it needs an https API, https media origins and a real upload origin, never the preview
- * bucket.
+ * closed: it needs an https API, a production media origin (MEDIA_CDN_BASE_URL too when set) and a
+ * production upload origin, never a preview bucket and never the preview fallbacks.
  */
 export function ambrosCspSources(
   env: Env,
   { platformMode, sentryOrigin }: { platformMode: string; sentryOrigin: string | null },
 ) {
   const api = originOf(env.VITE_API_BASE_URL);
-  const mediaOrigins = [
-    originOf(env.VITE_MEDIA_BASE_URL) ?? PREVIEW_MEDIA_ORIGIN,
-    originOf(env.MEDIA_CDN_BASE_URL),
-  ];
+  const media = originOf(env.VITE_MEDIA_BASE_URL);
+  const cdn = originOf(env.MEDIA_CDN_BASE_URL);
   const upload = originOf(env.AMBROS_UPLOAD_ORIGIN);
   if (platformMode === "production") {
     const fail = (message: string) => {
       throw new Error(`PLATFORM_MODE=production needs ${message}.`);
     };
+    const productionHttps = (origin: string | null) =>
+      Boolean(origin?.startsWith("https://")) && !PREVIEW_BUCKET_PATTERN.test(origin ?? "");
     if (!api?.startsWith("https://")) fail("VITE_API_BASE_URL set to the https API");
-    if (mediaOrigins.some((origin) => origin && !origin.startsWith("https://"))) {
-      fail("https media origins (VITE_MEDIA_BASE_URL, MEDIA_CDN_BASE_URL)");
+    // No preview fallback here: a production build names its own photo hosts or doesn't build.
+    if (!productionHttps(media)) {
+      fail("VITE_MEDIA_BASE_URL set to the production media CDN (https, not a preview bucket)");
     }
-    if (!upload || !upload.startsWith("https://") || PREVIEW_BUCKET_PATTERN.test(upload)) {
+    if ((env.MEDIA_CDN_BASE_URL ?? "").trim() && !productionHttps(cdn)) {
+      fail("MEDIA_CDN_BASE_URL, when set, to be an https production origin (not a preview bucket)");
+    }
+    if (!productionHttps(upload)) {
       fail("AMBROS_UPLOAD_ORIGIN set to the production private bucket's https origin");
     }
   }
+  const mediaOrigins = [media ?? PREVIEW_MEDIA_ORIGIN, cdn];
   const only = (values: Array<string | null>) => [
     ...new Set(values.filter((v): v is string => Boolean(v))),
   ];
