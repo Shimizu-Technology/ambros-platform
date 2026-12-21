@@ -1,0 +1,94 @@
+require "rails_helper"
+
+RSpec.describe SmsSender do
+  let(:phone) { demo_phone(42) }
+  let(:env) { { "SMS_SIGN_IN_ENABLED" => "1", "SMS_PROVIDER" => "test" } }
+
+  def deliver(key: "otp:1", to: phone, env: self.env, body: "Your code is 123456.")
+    described_class.deliver(purpose: "otp", idempotency_key: key, phone_e164: to, body: body, challenge_id: 1, env: env)
+  end
+
+  describe SmsSignIn do
+    it "is off unless SMS_SIGN_IN_ENABLED is on and the provider is configured" do
+      expect(SmsSignIn.provider(env: {})).to be_nil
+      expect(SmsSignIn.provider(env: { "SMS_SIGN_IN_ENABLED" => "0", "CLICKSEND_USERNAME" => "u", "CLICKSEND_API_KEY" => "k" })).to be_nil
+      expect(SmsSignIn.provider(env: { "SMS_SIGN_IN_ENABLED" => "1" })).to be_nil
+      expect(SmsSignIn.provider(env: { "SMS_SIGN_IN_ENABLED" => "1", "SMS_PROVIDER" => "carrier-pigeon" })).to be_nil
+      expect(SmsSignIn.provider(env: { "SMS_SIGN_IN_ENABLED" => "true", "CLICKSEND_USERNAME" => "u", "CLICKSEND_API_KEY" => "k" }))
+        .to be_a(ClicksendClient)
+    end
+
+    it "refuses the test provider outside development and test" do
+      expect(SmsSignIn.provider(env: env)).to be_a(SmsTestProvider)
+      expect(SmsSignIn.provider(env: env.merge("PLATFORM_MODE" => "preview"))).to be_nil
+      expect(SmsSignIn.provider(env: env.merge("PLATFORM_MODE" => "production"))).to be_nil
+    end
+
+    it "reads the daily cap, failing closed on a bad value" do
+      expect(SmsSignIn.daily_cap(env: {})).to eq(SmsSignIn::DEFAULT_DAILY_CAP)
+      expect(SmsSignIn.daily_cap(env: { "SMS_DAILY_SEND_CAP" => "25" })).to eq(25)
+      expect { SmsSignIn.daily_cap(env: { "SMS_DAILY_SEND_CAP" => "0" }) }.to raise_error(ConsumerOtpDelivery::ConfigurationError)
+      expect { SmsSignIn.daily_cap(env: { "SMS_DAILY_SEND_CAP" => "lots" }) }.to raise_error(ConsumerOtpDelivery::ConfigurationError)
+    end
+  end
+
+  it "sends once, recording the provider's message id and only a digest and last four of the number" do
+    result = deliver
+
+    expect(result).to include(delivered: true, status: "sent")
+    expect(SmsTestProvider.outbox.sole).to have_attributes(to: phone, reference: "otp:1")
+    row = SmsDelivery.sole
+    expect(row).to have_attributes(purpose: "otp", status: "sent", provider: "test", phone_last_four: phone[-4..],
+                                   phone_digest: ConsumerPhone.digest(phone), provider_message_id: result[:message_id],
+                                   consumer_otp_challenge_id: 1)
+    expect(row.attributes.values.map(&:to_s)).not_to include(phone)
+  end
+
+  it "never sends the same key twice" do
+    deliver
+    second = deliver
+
+    expect(second).to include(delivered: true, status: "duplicate")
+    expect(SmsTestProvider.outbox.size).to eq(1)
+    expect(SmsDelivery.count).to eq(1)
+  end
+
+  it "records a provider refusal as failed" do
+    SmsTestProvider.fail_next = "http_500"
+
+    expect(deliver).to include(delivered: false, status: "http_500")
+    expect(SmsDelivery.sole).to have_attributes(status: "failed", error_code: "http_500")
+  end
+
+  it "raises when texting is off, so the caller fails closed" do
+    expect { deliver(env: {}) }.to raise_error(ConsumerOtpDelivery::DeliveryUnavailable)
+    expect(SmsDelivery.count).to eq(0)
+  end
+
+  it "only texts +1 numbers" do
+    expect(deliver(to: "+447700900123")).to include(delivered: false, status: "unsupported_destination")
+    expect(SmsTestProvider.outbox).to be_empty
+    expect(SmsDelivery.count).to eq(0)
+  end
+
+  it "stops at the daily cap (texts in the last 24 hours)" do
+    capped = env.merge("SMS_DAILY_SEND_CAP" => "2")
+    deliver(key: "otp:1", env: capped)
+    deliver(key: "otp:2", env: capped)
+
+    expect(deliver(key: "otp:3", env: capped)).to include(delivered: false, status: "daily_cap_reached")
+    expect(SmsTestProvider.outbox.size).to eq(2)
+
+    SmsDelivery.update_all(created_at: 25.hours.ago)
+    expect(deliver(key: "otp:3", env: capped)).to include(delivered: true)
+  end
+
+  it "logs only the last four digits and a status, never the number or the text" do
+    log = capture_rails_log { deliver(body: "Your code is 987654.") }
+
+    expect(log).to include("[SmsSender] otp to •••-•••-#{phone[-4..]}: sent")
+    expect(log).not_to include(phone)
+    expect(log).not_to include(phone[1..])
+    expect(log).not_to include("987654")
+  end
+end

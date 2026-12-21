@@ -26,6 +26,7 @@ RSpec.configure do |config|
     ConsumerOtpDelivery.sandbox_sender = nil
     ConsumerOtpDelivery.email_sender = nil
     ConsumerOtpDelivery.sms_adapter = nil
+    SmsTestProvider.reset!
     StaffAlertEmail.custom_sender = nil
     CareersRetentionPurgeJob.attachment_cleanup_hook = nil
     PrivateDocumentStorage.adapter = nil
