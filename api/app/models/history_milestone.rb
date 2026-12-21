@@ -1,6 +1,5 @@
 class HistoryMilestone < ApplicationRecord
   include MediaSlotAttachment
-  include TriggersNetlifyRebuild
   include OpenPagePhotoSlot
 
   MAX_FACTS = 3

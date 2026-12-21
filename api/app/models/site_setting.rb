@@ -164,13 +164,6 @@ class SiteSetting < ApplicationRecord
     includes(*MEDIA_INCLUDES).first || ensure_defaults!
   end
 
-  # The Rewards daily limit and the member support contact aren't on the Ambros website, so changing
-  # only them doesn't rebuild the site.
-  NOT_ON_AMBROS_SITE = %w[
-    rewards_daily_points_cap current_support_email current_support_phone current_support_label
-    updated_at updated_by_staff_user_id
-  ].freeze
-
   # The daily limit alone, without loading the row and its photos. Nil means no limit.
   def self.rewards_daily_points_cap
     pick(:rewards_daily_points_cap)
@@ -272,12 +265,6 @@ class SiteSetting < ApplicationRecord
   end
 
   private
-
-  def trigger_ambros_netlify_rebuild
-    return if previous_changes.any? && (previous_changes.keys - NOT_ON_AMBROS_SITE).empty?
-
-    super
-  end
 
   # Stamps "Last updated" on each legal text whose words changed, and gives a changed applicant
   # notice a new version on the server, so no client can record the wrong one.

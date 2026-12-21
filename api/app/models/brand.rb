@@ -2,7 +2,6 @@ require "uri"
 
 class Brand < ApplicationRecord
   include MediaSlotAttachment
-  include TriggersNetlifyRebuild
 
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   GUAM_TIMEZONE = "Pacific/Guam"
