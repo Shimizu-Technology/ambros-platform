@@ -155,6 +155,10 @@ class AuditLogPresenter
     "promotion.deleted" => ->(e) { "deleted #{e.the("promotion", "title", deleted: true)}" },
 
     # Rewards
+    "reward_import.import.started" => ->(_e) { "started a Rewards import" },
+    "reward_import.import" => ->(_e) { "finished a Rewards import" },
+    "reward_import.rollback.started" => ->(_e) { "started reversing a Rewards import" },
+    "reward_import.rollback" => ->(_e) { "finished a Rewards import reversal" },
     "reward_qr_batch.created" => lambda { |e|
       count = e.meta["codes_count"].to_i
       points = e.meta["points_value"].to_i

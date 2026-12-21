@@ -60,7 +60,7 @@ class RewardImport
   private
 
   def audit(operation, target = @run_id)
-    action = "rewards.#{operation}"
+    action = "reward_import.#{operation}"
     if @dry_run
       Rails.logger.info("#{action} preview owner=#{@owner.id} target=#{target}")
     else
