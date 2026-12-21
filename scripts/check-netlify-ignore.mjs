@@ -40,14 +40,14 @@ function expect(label, ok, detail = "") {
   else failures.push(detail ? `${label}: ${detail}` : label);
 }
 
-function readIgnoreCommand(app) {
-  const toml = fs.readFileSync(path.join(repoRoot, "apps", app, "netlify.toml"), "utf8");
+function readIgnoreCommand(file) {
+  const toml = fs.readFileSync(path.join(repoRoot, file), "utf8");
   const build = toml.split(/^\[/m).find((section) => section.startsWith("build]"));
   const match = build?.match(/^\s*ignore\s*=\s*"([^"]+)"\s*$/m);
-  if (!match) throw new Error(`apps/${app}/netlify.toml has no [build] ignore line`);
+  if (!match) throw new Error(`${file} has no [build] ignore line`);
   const words = match[1].split(/\s+/);
   if (words[0] !== "bash" || words[1] !== "scripts/netlify-ignore.sh") {
-    throw new Error(`apps/${app}/netlify.toml ignore must run "bash scripts/netlify-ignore.sh"`);
+    throw new Error(`${file} ignore must run "bash scripts/netlify-ignore.sh"`);
   }
   return { command: match[1], paths: words.slice(2) };
 }
@@ -129,8 +129,17 @@ function expectedInputs(app, packages) {
 }
 
 const packages = workspacePackages();
-const lines = Object.fromEntries(APPS.map((app) => [app, readIgnoreCommand(app)]));
+const lines = Object.fromEntries(
+  APPS.map((app) => [app, readIgnoreCommand(`apps/${app}/netlify.toml`)]),
+);
 for (const app of APPS) {
+  const template = `deploy/production/${app}/netlify.toml`;
+  const production = readIgnoreCommand(template);
+  expect(
+    `${template}: expected app inputs plus the template itself`,
+    production.command === `${lines[app].command} ${template}`,
+    production.command,
+  );
   const expected = expectedInputs(app, packages);
   const listed = new Set(lines[app].paths);
   const missing = [...expected].filter((input) => !listed.has(input));
@@ -183,6 +192,7 @@ const OUTSIDE_EVERY_APP = [
   "playwright.config.ts",
   "eslint.config.mjs",
   "packages/age-gate",
+  "scripts/check-netlify-ignore.mjs",
   "scripts/check-ambros-csp.mjs",
   "scripts/check-current-production.mjs",
   "scripts/vite-age-gate-plugin.mjs",

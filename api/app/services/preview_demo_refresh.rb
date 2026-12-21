@@ -554,7 +554,8 @@ class PreviewDemoRefresh
 
   def move_target(pickup, real, village)
     open = real.select do |candidate|
-      pickup.pickup_date && candidate.pickup_on?(pickup.pickup_date) && store_window(candidate) == pickup.pickup_window
+      pickup.pickup_date && candidate.pickup_on?(pickup.pickup_date) && !candidate.closed_on?(pickup.pickup_date) &&
+        store_window(candidate) == pickup.pickup_window
     end
     open.find { |candidate| store_key(candidate.village) == store_key(village) } || open.first
   end
@@ -813,12 +814,12 @@ class PreviewDemoRefresh
     nil
   end
 
-  # [date, window] for each open visit window at the store, one per day, in the window matching the
-  # store's listed hours (any window at a sample store).
+  # One visit per day. Prefer the listed window when the current rules still offer it.
   def open_visit_slots(store)
     wanted = store_window(store)
     StoreVisitSchedule.new(store, at: @now).days.filter_map do |day|
-      slot = day[:windows].find { |window| window[:open] && (wanted.nil? || window[:id] == wanted) }
+      open = day[:windows].select { |window| window[:open] }
+      slot = open.find { |window| window[:id] == wanted } || open.first
       [ Date.iso8601(day[:date]), slot[:id] ] if slot
     end
   end

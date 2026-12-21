@@ -478,7 +478,15 @@ export interface PrizeBookingInput {
 /** One row of the member's points history (`MemberRewardsHistory`), already in plain words. */
 export interface ApiHistoryRow {
   id: number;
-  kind: "qr_claim" | "legacy_code_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
+  kind:
+    | "qr_claim"
+    | "legacy_code_claim"
+    | "redemption"
+    | "redemption_refund"
+    | "staff_adjustment"
+    | "legacy_opening_balance"
+    | "legacy_adjustment"
+    | "legacy_reversal";
   points: number;
   title: string;
   /** The pickup's status in words ("Picked up Dec 9 at …"), or null. */

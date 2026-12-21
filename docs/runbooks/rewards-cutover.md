@@ -56,6 +56,8 @@ env DRY_RUN=1 APPLY_DELTAS=0 REPORT="$work/plan.csv" bundle exec rake "rewards:i
 
 Compare stdout JSON and the private CSV. Require `new_members + matched` to equal the eligible count and `input_points` to equal the approved total. Require zero conflicts, rejects (`rejected`), pending deltas and unapproved expiry exceptions. For every row require `imported_before + credit = input_points`. Preview leaves balances unchanged, so its reported differences can be nonzero. Resolve every discrepancy and repeat before writing.
 
+Review the dry run’s `unsupported_phone_only` count and the CSV `warning` column. These members have no email and their phone prefix falls outside `OTP_PHONE_COUNTRY_CODES`. They cannot receive a sign-in code at the exported contact. The warning leaves points unchanged. Confirm a supported sign-in route for each member before writing.
+
 With Owner approval, use the identical file and map.
 
 ```sh
