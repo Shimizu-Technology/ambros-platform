@@ -120,7 +120,7 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
       expect(statuses.first(4)).to eq([ 202, 202, 202, 429 ])
       expect(statuses.count(202)).to eq(ConsumerPhoneGuard::SMS_DAILY_SEND_LIMIT - 1)
       expect(statuses.last).to eq(429)
-      expect(response.parsed_body["code"]).to eq("rate_limited")
+      expect(response.parsed_body["code"]).to eq("otp_rate_limited")
 
       travel_to(start + 1.day + 5.minutes) do
         post_json "/api/v1/rewards/otp", { phone: phone }

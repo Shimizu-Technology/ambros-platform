@@ -1177,7 +1177,7 @@ CREATE TABLE public.consumer_phone_guards (
     last_verified_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 3) AND (cardinality(failed_attempt_times) <= 5)))
+    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 10) AND (cardinality(failed_attempt_times) <= 5)))
 );
 
 
@@ -7838,6 +7838,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221130100'),
 ('20261221130000'),
 ('20261221120600'),
 ('20261221120500'),
