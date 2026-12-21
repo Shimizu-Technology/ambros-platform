@@ -20,6 +20,8 @@ Unified full-stack platform powering the **Ambros Inc.** Oceania corporate web e
 | Staff Admin      | `admin-ambros.shimizu-technology.com` | `apps/admin/netlify.toml` (`base = "."`, `publish = "apps/admin/dist"`)                               | `apps/admin`              |
 | Current Guam PWA | `current.shimizu-technology.com`      | `apps/current/netlify.toml` (`base = "."`, `publish = "apps/current/dist"`)                           | `apps/current`            |
 
+Netlify publishes these sites from the `release` branch, not `main`. A merge to `main` publishes nothing; release with `git push origin origin/main:refs/heads/release` (see `AGENTS.md` item 6). Render deploys the API from `main`.
+
 All preview sites enforce `SITE_INDEXABLE=false`, `X-Robots-Tag: noindex, nofollow, noarchive`, `<meta name="robots" content="noindex,nofollow">`, `Disallow: /` in `robots.txt`, and `Permissions-Policy: camera=()`.
 
 ### Staff admin website links
