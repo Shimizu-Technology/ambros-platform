@@ -41,6 +41,7 @@ async function open(page: Page, section: string, query = "") {
   await page.goto(`${HARNESS}?section=${section}${query}`);
   const name = SCREENS.find(([id]) => id === section)?.[1] ?? "Overview";
   await expect(title(page)).toHaveText(name);
+  await expect(page).toHaveTitle(`${name} · Ambros Admin`);
   // Let the screen's data arrive and lay out.
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
@@ -379,6 +380,7 @@ test.describe("phone width (390px)", () => {
     const drawer = page.getByRole("dialog", { name: "Menu" });
     await drawer.getByRole("button", { name: "Brands", exact: true }).click();
     await expect(title(page)).toHaveText("Brands");
+    await expect(page).toHaveTitle("Brands · Ambros Admin");
     await expect(page.locator("body")).not.toHaveCSS("position", "fixed");
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page.getByRole("button", { name: "Menu" })).not.toBeFocused();
@@ -495,24 +497,29 @@ test.describe("desktop (1280px)", () => {
     const nav = page.getByRole("navigation", { name: "Admin sections" });
     await nav.getByRole("button", { name: "Activity log", exact: true }).click();
     await expect(title(page)).toHaveText("Activity log");
+    await expect(page).toHaveTitle("Activity log · Ambros Admin");
     const who = page.getByLabel("Who");
     await who.selectOption({ label: "Synthetic Owner" });
     await expect(page).toHaveURL(/who=1/);
 
     await nav.getByRole("button", { name: "Brands", exact: true }).click();
     await expect(title(page)).toHaveText("Brands");
+    await expect(page).toHaveTitle("Brands · Ambros Admin");
     await expect(page).not.toHaveURL(/who=1/);
 
     await page.goBack();
     await expect(title(page)).toHaveText("Activity log");
+    await expect(page).toHaveTitle("Activity log · Ambros Admin");
     await expect(page.getByLabel("Who")).toHaveValue("1");
 
     await page.goForward();
     await expect(title(page)).toHaveText("Brands");
+    await expect(page).toHaveTitle("Brands · Ambros Admin");
 
     await page.goBack();
     await page.goBack();
     await expect(title(page)).toHaveText("Activity log");
+    await expect(page).toHaveTitle("Activity log · Ambros Admin");
     await page.goBack();
     await expect(title(page)).toHaveText("Overview");
   });
