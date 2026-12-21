@@ -1,12 +1,15 @@
 /**
  * Current Guam's Terms, Privacy and prize drawing Official Rules (slice L1). Staff write them on
  * the admin's Legal pages screen; the live client reads `GET /api/v1/public/current_legal_pages`,
- * once per visit (a failed load is tried again on the next page or tap).
+ * once per visit (a failed load is tried again on the next page or tap). The same response carries
+ * the member support contact (`member_support`), kept in lib/memberSupport for the footer and the
+ * "Contact Current Guam" lines.
  *
  * There is no demo copy: a build without an API base shows the "couldn't load" state rather than
  * words staff never approved.
  */
 import { getApiBaseUrl } from "../lib/config";
+import { setMemberSupport } from "../lib/memberSupport";
 
 export type LegalPageKey = "terms" | "privacy" | "official_rules";
 
@@ -49,7 +52,11 @@ export async function fetchLegalPages(
       signal: controller.signal,
     });
     if (!response.ok) return null;
-    const body = (await response.json()) as { legal_pages?: Record<string, unknown> };
+    const body = (await response.json()) as {
+      legal_pages?: Record<string, unknown>;
+      member_support?: unknown;
+    };
+    setMemberSupport(body?.member_support);
     const pages = body?.legal_pages;
     if (!pages || typeof pages !== "object") return null;
     const entries = KEYS.map((key) => [key, pageFrom(pages[key])] as const);

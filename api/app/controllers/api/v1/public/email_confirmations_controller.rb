@@ -26,7 +26,7 @@ module Api
                         "Your account has a different email now. Open Preferences in Current Guam Rewards to get a new link.")
           when :inactive
             render_page(:forbidden, "This account can’t confirm an email right now",
-                        "Your Current Guam Rewards account is paused or closed. Contact Current Guam if you think that’s wrong.")
+                        "Your Current Guam Rewards account is paused or closed. #{MemberSupportContact.phrase} if you think that’s wrong.")
           else
             render_refused(status)
           end

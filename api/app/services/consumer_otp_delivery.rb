@@ -128,7 +128,7 @@ class ConsumerOtpDelivery
           "Someone asked to sign in to Current Guam Rewards with this email.",
           "",
           "This email is on more than one Rewards account, so we can’t tell which one to open.",
-          "Sign in with your mobile number instead, or contact Current Guam to sort it out.",
+          "Sign in with your mobile number instead, or contact Current Guam at #{MemberSupportContact.current[:email]} to sort it out.",
           "",
           "If you didn’t ask, you can ignore this email."
         ].join("\n")

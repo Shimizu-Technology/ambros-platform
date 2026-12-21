@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { LOGO_BLACK, LOGO_WHITE, mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
+import { loadLegalPages } from "../data/legal";
+import { useMemberSupport } from "../lib/memberSupport";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -200,6 +202,47 @@ function SignOutLine() {
   );
 }
 
+/**
+ * How to reach Current Guam (the member support contact). It starts as the island's public inbox
+ * and becomes the saved contact once the legal pages load: on a legal page, or here when the footer
+ * first scrolls into view, so it never competes with the first screen.
+ */
+function SupportLine() {
+  const support = useMemberSupport();
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      void loadLegalPages();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <p ref={ref} className="foot-support" data-testid="footer-member-support">
+      {support.label ?? "Member support"}:{" "}
+      <a href={`mailto:${support.email}`} data-testid="footer-support-email">
+        {support.email}
+      </a>
+      {support.phone ? (
+        <>
+          {" "}
+          ·{" "}
+          <a
+            href={`tel:${support.phone.replace(/[^0-9+]/g, "")}`}
+            data-testid="footer-support-phone"
+          >
+            {support.phone}
+          </a>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 export function Footer() {
   const { demoData, scanClient } = useAppState();
   const native = rewardsMode() === "native";
@@ -214,6 +257,7 @@ export function Footer() {
         · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> ·{" "}
         <Link to="/rules">Official Rules</Link>
       </p>
+      <SupportLine />
       {native ? <SignOutLine /> : null}
       <p>
         Built by{" "}

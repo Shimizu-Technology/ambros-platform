@@ -1,0 +1,90 @@
+require "rails_helper"
+
+# Current Guam's member support contact: saved on the Legal pages screen, served on both public
+# payloads as `member_support`, and named in every "Contact Current Guam" message. The Official
+# Rules name the headquarters mailing address instead of a bracketed placeholder.
+RSpec.describe "Current Guam member support contact and legal facts", type: :request do
+  let!(:owner) do
+    user = StaffUser.create!(
+      clerk_user_id: "user_member_support_owner",
+      email: "member-support-owner@example.test",
+      full_name: "Synthetic Support Owner"
+    )
+    LegacyStaffRoles.assign!(user, "super_admin")
+    user
+  end
+  let(:headers) { auth_headers(build_staff_jwt(sub: owner.clerk_user_id, fva: [ 1, 1 ])) }
+
+  before do
+    configure_test_clerk_jwks!
+    SiteSetting.ensure_defaults!
+  end
+
+  it "defaults to the island's public inbox on both public payloads" do
+    get "/api/v1/public/site_settings"
+    expect(response.parsed_body.dig("site_settings", "member_support"))
+      .to eq("email" => "info@ambrosguam.com", "phone" => nil, "label" => nil)
+
+    get "/api/v1/public/current_legal_pages"
+    expect(response.parsed_body["member_support"]).to eq("email" => "info@ambrosguam.com", "phone" => nil, "label" => nil)
+  end
+
+  it "saves the contact on the Legal pages screen and uses it in member messages" do
+    patch "/api/v1/admin/site_settings",
+          params: { current_support_email: " Help@Example.TEST ", current_support_phone: "+1 (671) 000-0100",
+                    current_support_label: "Rewards help" },
+          as: :json, headers: headers
+    expect(response).to have_http_status(:ok)
+    body = response.parsed_body.fetch("site_settings")
+    expect(body).to include("current_support_email" => "help@example.test", "current_support_label" => "Rewards help")
+    expect(AuditLog.order(:id).last.metadata_json["updated_fields"])
+      .to eq(%w[current_support_email current_support_label current_support_phone])
+
+    get "/api/v1/public/current_legal_pages"
+    expect(response.parsed_body["member_support"])
+      .to eq("email" => "help@example.test", "phone" => "+1 (671) 000-0100", "label" => "Rewards help")
+    expect(ConsumerAuthError.new(:account_suspended).message)
+      .to eq("This account is paused. Contact Current Guam at help@example.test or +1 (671) 000-0100.")
+    expect(ConsumerAuthError.new(:email_is_sign_in).message).to include("Contact Current Guam at help@example.test")
+  end
+
+  it "refuses a malformed support email or phone" do
+    patch "/api/v1/admin/site_settings", params: { current_support_email: "not-an-email" }, as: :json, headers: headers
+    expect(response).to have_http_status(:unprocessable_content)
+    patch "/api/v1/admin/site_settings", params: { current_support_phone: "call <script>" }, as: :json, headers: headers
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(SiteSetting.current.current_support_email).to be_nil
+  end
+
+  describe "starting legal wording" do
+    before { SiteSetting.delete_all }
+
+    it "names the headquarters mailing address and the support contact, never a bracket" do
+      Branch.find_or_initialize_by(slug: "guam-hq").tap do |branch|
+        branch.assign_attributes(name: "Synthetic Guam HQ", territory_code: "GU", timezone: "Pacific/Guam",
+                                 sort_order: 0, address: "1 Synthetic Way\nTamuning, GU 96913")
+        branch.save!
+      end
+      setting = SiteSetting.ensure_defaults!
+      expect(setting.current_official_rules_markdown)
+        .to include("Mail it in a sealed envelope to Ambros Inc., 1 Synthetic Way, Tamuning, GU 96913, postmarked")
+      expect(setting.current_terms_markdown)
+        .to include("# Contact us", "[info@ambrosguam.com](mailto:info@ambrosguam.com)")
+      [ setting.current_official_rules_markdown, setting.current_terms_markdown, setting.current_privacy_markdown,
+        setting.privacy_markdown ].each do |text|
+        expect(text).not_to include("[Mailing address", "cg_age", "ambros_age")
+        expect(text).not_to match(/multi-factor|\bMFA\b|two-step/i)
+      end
+      expect(PromotionComplianceTemplate.as_json[:mailing_address_placeholder])
+        .to eq("Ambros Inc., 1 Synthetic Way, Tamuning, GU 96913")
+    end
+
+    it "points to the website when the headquarters has no usable address" do
+      Branch.where(slug: "guam-hq").update_all(address: "Sample address")
+      setting = SiteSetting.ensure_defaults!
+      expect(setting.current_official_rules_markdown).to include(HeadquartersMailingAddress::FALLBACK)
+      expect(setting.current_official_rules_markdown).not_to include("[")
+      expect(PromotionComplianceTemplate.as_json[:mailing_address_placeholder]).to eq(HeadquartersMailingAddress::FALLBACK)
+    end
+  end
+end

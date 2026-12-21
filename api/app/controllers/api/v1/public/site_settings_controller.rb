@@ -56,6 +56,10 @@ module Api
             privacy_updated_at: setting.privacy_updated_at&.iso8601,
             applicant_privacy_notice_updated_at: setting.applicant_privacy_notice_updated_at&.iso8601,
             footer_greeting: setting.footer_greeting,
+            # Current Guam's member support contact: { email, phone, label }. The email is always
+            # set (the island's public inbox when staff haven't saved one); phone and label may be
+            # null. Also on /public/current_legal_pages, which Current Guam reads.
+            member_support: setting.member_support,
             updated_at: setting.updated_at.iso8601
           }
         end
