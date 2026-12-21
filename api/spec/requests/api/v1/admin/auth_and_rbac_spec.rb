@@ -147,17 +147,22 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       expect(response.parsed_body["code"]).to eq("invalid_staff_token")
     end
 
-    it "returns 401 when required claims are missing or azp is outside ALLOWED_ORIGINS" do
+    it "returns 401 when required claims are missing or azp does not identify the configured admin app" do
       missing_iat_token = build_staff_jwt(sub: super_admin.clerk_user_id, mfa: true, iat: nil)
       get "/api/v1/admin/me", headers: auth_headers(missing_iat_token)
       expect(response).to have_http_status(:unauthorized)
       expect(response.parsed_body["code"]).to eq("invalid_staff_token")
 
-      allow(ENV).to receive(:[]).with("ALLOWED_ORIGINS").and_return("https://admin-ambros.shimizu-technology.com")
+      allow(ENV).to receive(:[]).with("ADMIN_APP_URL").and_return("https://admin-ambros.shimizu-technology.com/")
+      allow(ENV).to receive(:[]).with("ALLOWED_ORIGINS").and_return("https://public.example.test")
+      get "/api/v1/admin/me", headers: auth_headers(build_staff_jwt(sub: super_admin.clerk_user_id, mfa: true))
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["code"]).to eq("invalid_staff_token")
+
       bad_azp_token = build_staff_jwt(
         sub: super_admin.clerk_user_id,
         mfa: true,
-        extra: { "azp" => "https://evil.example.test" }
+        extra: { "azp" => "https://public.example.test" }
       )
       get "/api/v1/admin/me", headers: auth_headers(bad_azp_token)
       expect(response).to have_http_status(:unauthorized)
@@ -388,7 +393,6 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
 
     it "dispatches Clerk invitations via ClerkInvitationClient when CLERK_SECRET_KEY is configured and returns 502 on upstream failure" do
       allow(ENV).to receive(:[]).with("CLERK_SECRET_KEY").and_return("synthetic-clerk-secret-placeholder")
-      allow(ENV).to receive(:[]).with("ADMIN_APP_URL").and_return("https://admin-ambros.shimizu-technology.com")
 
       ok_response = instance_double(
         Net::HTTPOK,
@@ -438,7 +442,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
 
       expect(response).to have_http_status(:bad_gateway)
       expect(response.parsed_body["code"]).to eq("clerk_invitation_failed")
-      # Staff read a plain sentence; the Clerk detail stays in the log.
+      # Staff read a plain sentence without upstream details.
       expect(response.parsed_body["message"]).to eq("We couldn't send the invite just now. Wait a minute and try again.")
       expect(response.parsed_body["message"]).not_to match(/Clerk|HTTP|\d{3}/)
     end
@@ -468,6 +472,7 @@ RSpec.describe "Admin Clerk Auth, MFA, and 5-Role RBAC", type: :request do
       allow(http_double).to receive(:open_timeout=)
       allow(http_double).to receive(:read_timeout=)
       allow(http_double).to receive(:request).and_return(invalid_response)
+      expect(Rails.logger).to receive(:warn).with("[StaffUsers] Staff invite failed status=422 code=form_param_format_invalid")
       allow(Net::HTTP).to receive(:new).with("api.clerk.com", 443).and_return(http_double)
 
       expect do

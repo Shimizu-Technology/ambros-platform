@@ -44,7 +44,7 @@ class TurnstileVerifier
   class << self
     attr_accessor :custom_verifier
 
-    def verify(token:, remote_ip: nil, env: ENV)
+    def verify(token:, action:, remote_ip: nil, env: ENV)
       if custom_verifier.respond_to?(:call)
         return custom_verifier.call(token: token, remote_ip: remote_ip)
       end
@@ -74,7 +74,7 @@ class TurnstileVerifier
       response_body = post_siteverify(secret_key: secret_key, token: cleaned_token, remote_ip: remote_ip)
       parsed = JSON.parse(response_body.to_s)
 
-      if parsed["success"] == true
+      if parsed["success"] == true && parsed["action"] == action && expected_host?(parsed["hostname"], action, env)
         Result.new(success: true, code: "verified", message: nil)
       else
         Result.new(
@@ -98,6 +98,18 @@ class TurnstileVerifier
     end
 
     private
+
+    # Both sites use the same widget key. The endpoint selects the action, never the request body.
+    def expected_host?(hostname, action, env)
+      site = case action
+      when "inquiry", "job_application" then env["AMBROS_SITE_URL"]
+      when "signup", "signin" then env["CURRENT_GUAM_APP_URL"]
+      end
+      uri = URI.parse(site.to_s.strip)
+      uri.is_a?(URI::HTTP) && uri.host.present? && hostname.is_a?(String) && uri.host.casecmp?(hostname)
+    rescue URI::InvalidURIError
+      false
+    end
 
     def fail_closed_when_unconfigured?(env:)
       PlatformMode.current(env: env) == "production" ||

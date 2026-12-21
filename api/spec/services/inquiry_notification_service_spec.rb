@@ -81,8 +81,42 @@ RSpec.describe InquiryNotificationService do
 end
 
 RSpec.describe TurnstileVerifier do
+  describe "the shared widget" do
+    let(:env) do
+      { "TURNSTILE_SECRET_KEY" => "synthetic",
+        "AMBROS_SITE_URL" => "https://public.example.test/",
+        "CURRENT_GUAM_APP_URL" => "https://current.example.test" }
+    end
+
+    def verified?(form, hostname:, action:)
+      allow(described_class).to receive(:post_siteverify).and_return(
+        JSON.generate(success: true, hostname: hostname, action: action)
+      )
+      described_class.verify(token: "synthetic", action: form, env: env).success?
+    end
+
+    { "public.example.test" => %w[inquiry job_application], "current.example.test" => %w[signup signin] }.each do |host, forms|
+      forms.permutation.each do |form, other_form|
+        it "requires #{host} and the #{form} action" do
+          other_host = host == "public.example.test" ? "current.example.test" : "public.example.test"
+          expect(verified?(form, hostname: host, action: form)).to be(true)
+          expect(verified?(form, hostname: other_host, action: form)).to be(false)
+          expect(verified?(form, hostname: host, action: other_form)).to be(false)
+          expect(verified?(form, hostname: nil, action: form)).to be(false)
+          expect(verified?(form, hostname: host, action: nil)).to be(false)
+        end
+      end
+    end
+
+    it "fails closed without a configured site" do
+      env.delete("AMBROS_SITE_URL")
+      expect(verified?("inquiry", hostname: "public.example.test", action: "inquiry")).to be(false)
+    end
+  end
+
   it "fails closed in production when TURNSTILE_SECRET_KEY is missing" do
     result = described_class.verify(
+      action: "inquiry",
       token: "any-token",
       remote_ip: "203.0.113.10",
       env: { "PLATFORM_MODE" => "production" }
@@ -96,6 +130,7 @@ RSpec.describe TurnstileVerifier do
     allow(Rails.env).to receive(:production?).and_return(true)
 
     result = described_class.verify(
+      action: "inquiry",
       token: "any-token",
       remote_ip: "203.0.113.10",
       env: { "PLATFORM_MODE" => "preview" }
@@ -115,6 +150,7 @@ RSpec.describe TurnstileVerifier do
       allow(http_double).to receive(:request).and_raise(error_class, "unreachable")
 
       result = described_class.verify(
+        action: "inquiry",
         token: "synthetic-token",
         remote_ip: "203.0.113.10",
         env: { "PLATFORM_MODE" => "preview", "TURNSTILE_SECRET_KEY" => "synthetic-secret" }
@@ -127,6 +163,7 @@ RSpec.describe TurnstileVerifier do
 
   it "rejects missing tokens when TURNSTILE_SECRET_KEY is configured" do
     result = described_class.verify(
+      action: "inquiry",
       token: "",
       remote_ip: "203.0.113.10",
       env: { "PLATFORM_MODE" => "preview", "TURNSTILE_SECRET_KEY" => "synthetic-turnstile-secret" }

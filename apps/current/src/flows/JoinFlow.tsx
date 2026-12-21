@@ -148,6 +148,7 @@ function useTurnstile(key: "form" | "signin" | null) {
       container,
       {
         sitekey: siteKey,
+        action: key === "form" ? "signup" : "signin",
         // Ignore late callbacks from a widget that has already been replaced.
         callback: (t) => {
           if (!live) return;

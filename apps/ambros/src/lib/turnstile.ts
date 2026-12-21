@@ -3,6 +3,7 @@ export const TURNSTILE_SCRIPT_URL =
 
 export interface TurnstileRenderOptions {
   sitekey: string;
+  action: "inquiry" | "job_application";
   callback: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;

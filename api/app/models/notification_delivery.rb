@@ -113,7 +113,7 @@ class NotificationDelivery < ApplicationRecord
   end
 
   def self.log_queue_error(alert_kind, record, error)
-    Rails.logger.error("[NotificationDelivery] Could not queue #{alert_kind} for #{record.try(:public_reference)}: #{error.class}")
+    Rails.logger.error("[NotificationDelivery] Could not queue #{alert_kind} for #{record.class.name}##{record.id}: #{error.class}")
   end
 
   def subject_record

@@ -51,7 +51,7 @@ class ClerkStaffJwtVerifier
     end
 
     def verify(token, issuer: ENV["CLERK_ISSUER"], audience: ENV["CLERK_STAFF_AUDIENCE"],
-               jwks_url: ENV["CLERK_JWKS_URL"], allowed_origins: ENV["ALLOWED_ORIGINS"])
+               jwks_url: ENV["CLERK_JWKS_URL"], admin_app_url: ENV["ADMIN_APP_URL"])
       raise VerificationError, "Missing bearer token" if token.blank?
 
       jwks = fetch_jwks(jwks_url: jwks_url)
@@ -79,7 +79,7 @@ class ClerkStaffJwtVerifier
       payload, _header = JWT.decode(token, nil, true, options)
       validate_lane!(payload)
       validate_subject!(payload)
-      validate_azp!(payload, allowed_origins: allowed_origins)
+      validate_azp!(payload, admin_app_url: admin_app_url)
 
       VerifiedToken.new(
         subject: payload["sub"].to_s,
@@ -174,13 +174,12 @@ class ClerkStaffJwtVerifier
       raise VerificationError, "Token subject (sub) is missing" if payload["sub"].blank?
     end
 
-    def validate_azp!(payload, allowed_origins:)
-      azp = payload["azp"].to_s.strip
-      return if azp.blank? || allowed_origins.blank?
+    def validate_azp!(payload, admin_app_url:)
+      return if admin_app_url.blank?
 
-      permitted = allowed_origins.split(",").map { |origin| origin.strip.chomp("/") }.reject(&:empty?)
-      return if permitted.empty?
-      return if permitted.include?(azp.chomp("/"))
+      expected = RewardsAppOrigin.origin_of(admin_app_url.strip)
+      azp = payload["azp"]
+      return if expected.present? && azp.is_a?(String) && azp.chomp("/") == expected
 
       raise VerificationError, "Staff session token authorized party (azp) is not permitted"
     end
