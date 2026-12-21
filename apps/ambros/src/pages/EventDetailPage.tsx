@@ -224,6 +224,8 @@ export function EventDetailPage({
               <div className="overflow-hidden rounded-[2px]">
                 <img
                   src={event.media.url}
+                  fetchPriority="high"
+                  sizes="(min-width: 1280px) 738px, (min-width: 1200px) calc((100vw - 120px) * 7 / 11), (min-width: 64rem) calc((100vw - 104px) * 7 / 11), (min-width: 700px) calc(100vw - 64px), calc(100vw - 32px)"
                   alt={event.media.alt_text}
                   className="max-h-[460px] w-full object-cover"
                 />

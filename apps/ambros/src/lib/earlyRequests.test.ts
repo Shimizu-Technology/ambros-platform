@@ -11,6 +11,7 @@ import {
   startEarlyRequests,
   takeEarlyResponse,
 } from "./earlyRequests";
+import { fetchPublicEventDetail } from "./communityEvents";
 import { fetchPublicBrandDetail } from "./brands";
 import { fetchPublicContactDesks } from "./contactDesks";
 import { fetchPublicAnnouncements } from "./oceania";
@@ -187,5 +188,43 @@ describe("early requests for a brand page", () => {
     startEarlyRequests("/brands/synthetic-reef-lager", API);
     const detail = await fetchPublicBrandDetail("synthetic-reef-lager", API);
     expect(detail.status).toBe("error");
+  });
+});
+
+describe("early requests for an event page", () => {
+  it("shares the opening request with the page, then fetches again on retry", async () => {
+    const fetchMock = stubFetch({ event: { slug: "cleanup", media: null } });
+    startEarlyRequests("/events", API);
+    startEarlyRequests("/events/%E0%A4%A", API);
+    startEarlyRequests("/events/cleanup/more", API);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    startEarlyRequests("/events/Clean%75p/", API);
+    const url = `${API}/api/v1/public/events/cleanup?site_scope=ambros`;
+    expect(fetchMock.mock.calls.map(([input]) => input)).toEqual([
+      url,
+      siteSettingsUrl(API),
+      announcementsUrl(API),
+    ]);
+    const result = await fetchPublicEventDetail("cleanup", API);
+    expect(result.data?.event.slug).toBe("cleanup");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(document.head.querySelector('link[as="image"]')).toBeNull();
+
+    await fetchPublicEventDetail("cleanup", API);
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(url);
+  });
+
+  it("preloads the event photo before the page reads the response", async () => {
+    const url = "https://media.example.test/cleanup.jpg";
+    stubFetch({ event: { media: { url } } });
+    window.history.replaceState(null, "", "/events/cleanup");
+    startEarlyRequests("/events/cleanup", API);
+    await vi.waitFor(() => {
+      const photo = document.head.querySelector('link[rel="preload"][as="image"]');
+      expect(photo?.getAttribute("href")).toBe(url);
+      expect(photo?.getAttribute("fetchpriority")).toBe("high");
+    });
+    expect((await fetchPublicEventDetail("cleanup", API)).data?.event.media?.url).toBe(url);
   });
 });
