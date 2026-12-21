@@ -48,12 +48,6 @@ function useLegalPage(key: LegalPageKey) {
 function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
   const { title } = PAGES[pageKey];
   const { state, retry } = useLegalPage(pageKey);
-  useEffect(() => {
-    document.title = `${title} · Current Guam`;
-    return () => {
-      document.title = "Current Guam";
-    };
-  }, [title]);
   const others = (Object.keys(PAGES) as LegalPageKey[]).filter((key) => key !== pageKey);
   return (
     <div className="wrap legal">

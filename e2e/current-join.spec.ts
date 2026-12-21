@@ -228,6 +228,8 @@ test.describe("Join to signed in", () => {
 
       await expect(page.getByTestId("rewards-points")).toBeVisible();
       await expect(page.getByTestId("rewards-pitch")).toHaveCount(0);
+      await expect(page.getByTestId("sheet")).toHaveAttribute("inert", "");
+      await expect(page.locator("#main")).toBeFocused();
       await expect(page.getByTestId("site-footer")).toContainText(
         `Signed in as ${method === "phone" ? "•••-•••-0000" : EMAIL}`,
       );
@@ -1028,6 +1030,27 @@ test.describe("every Join error is in view without scrolling", () => {
     }
   }
 
+  test("clearing a pinned error releases its space while the keypad stays open", async ({
+    page,
+  }) => {
+    await stubJoinApi(page);
+    await stubVisualViewport(page);
+    await refuse(page, "signup", "otp_rate_limited", 429);
+    await join("phone")(page);
+    await moveKeypad(page, "covers", { width: 390, height: 844 }, true);
+    await tapSend("phone")(page);
+    await expect(page.locator(".pmsg")).toBeVisible();
+    const reserved = () =>
+      page
+        .locator(".pbody")
+        .evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--dock-height")));
+    const footer = (await page.locator(".pfoot").boundingBox())!;
+    await expect.poll(reserved).toBeGreaterThan(footer.height);
+    await page.getByTestId("join-method-email").click();
+    await expect(page.locator(".pmsg")).toHaveCount(0);
+    await expect.poll(reserved).toBeCloseTo(footer.height);
+  });
+
   test("an error on the field already in use is announced, as focus doesn't move", async ({
     page,
   }) => {
@@ -1141,5 +1164,171 @@ test.describe("every Join error is in view without scrolling", () => {
       expect(await page.locator(".pbody").evaluate((el) => el.scrollTop)).toBe(0);
       await expectInView(page, page.getByTestId("join-done").locator(".ok"), 568 - KEYPAD);
     });
+  }
+});
+
+async function settledBox(target: Locator) {
+  await expect(target).toBeFocused();
+  return target.evaluate(async (el) => {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await frame();
+    let previous = el.getBoundingClientRect().top;
+    for (let i = 0; i < 60; i++) {
+      await frame();
+      const { top, bottom, width, height } = el.getBoundingClientRect();
+      if (top === previous) return { top, bottom, width, height };
+      previous = top;
+    }
+    throw new Error("Focus scroll did not settle");
+  });
+}
+
+for (const [width, height, covered] of [
+  [390, 844, false],
+  [390, 844, true],
+  [1280, 800, false],
+] as const) {
+  test(`Join keyboard focus clears the dock at ${width}px (overlay keypad: ${covered})`, async ({
+    page,
+  }) => {
+    await stubJoinApi(page);
+    await page.setViewportSize({ width, height });
+    if (covered) await stubVisualViewport(page);
+    await openJoin(page);
+    await expect(page.locator("#suPhone")).toBeFocused();
+    if (covered) await moveKeypad(page, "covers", { width, height }, true);
+    const body = page.locator(".pbody");
+    const dock = page.locator(covered ? ".pfoot" : ".pdock");
+    const fields = page.locator(".su .dob input, .su .check input, .su a, #suEmail, .su > button");
+    expect(await fields.count()).toBeGreaterThanOrEqual(12);
+    for (const field of await fields.all()) {
+      await page.keyboard.press("Tab");
+      const box = await settledBox(field);
+      expect(box.top).toBeGreaterThanOrEqual((await body.boundingBox())!.y);
+      const pinned = (await dock.boundingBox())!;
+      expect(box.bottom).toBeLessThanOrEqual(pinned.y);
+      expect(pinned.y + pinned.height).toBeLessThanOrEqual(height - (covered ? KEYPAD : 0));
+    }
+    await page.keyboard.press("Tab");
+    const terms = await settledBox(page.locator(".pagree a[href='/terms']"));
+    expect(Math.min(terms.width, terms.height)).toBeGreaterThanOrEqual(44);
+    expect(terms.bottom).toBeLessThanOrEqual((await page.locator(".pfoot").boundingBox())!.y);
+  });
+}
+
+test("Rewards footer focus clears the fixed tabs", async ({ page }) => {
+  await stubJoinApi(page);
+  await page.goto("/rewards");
+  const links = page.locator(".foot > p:first-child a");
+  await expect(links).toHaveCount(4);
+  await links.first().focus();
+  for (const [i, link] of (await links.all()).entries()) {
+    if (i) await page.keyboard.press("Tab");
+    const box = await settledBox(link);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("Shift+Tab keeps Rewards links below the sticky header", async ({ page }) => {
+  await stubJoinApi(page);
+  await page.goto("/rewards");
+  const categories = page.getByTestId("shop-categories").getByRole("link");
+  await categories.nth(1).focus();
+  await categories.first().evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 8));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.keyboard.press("Shift+Tab");
+  const box = await settledBox(categories.first());
+  const headerBottom = await page
+    .locator(".top")
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(box.top).toBeGreaterThanOrEqual(headerBottom);
+});
+
+async function contrast(target: Locator, property: "color" | "borderTopColor") {
+  return target.evaluate((el, property) => {
+    const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+    const blend = (fg: number[], bg: number[], opacity = 1) => {
+      const alpha = (fg[3] ?? 1) * opacity;
+      return bg.map((channel, i) => channel * (1 - alpha) + fg[i] * alpha);
+    };
+    const background = (node: Element | null): number[] =>
+      node
+        ? blend(rgb(getComputedStyle(node).backgroundColor), background(node.parentElement))
+        : [255, 255, 255];
+    const luminance = (channels: number[]) =>
+      channels.reduce((sum, channel, i) => {
+        const c = channel / 255;
+        return (
+          sum +
+          [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+        );
+      }, 0);
+    const style = getComputedStyle(el);
+    const bg = background(el);
+    const a = luminance(blend(rgb(style[property]), bg, Number(style.opacity)));
+    const b = luminance(bg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }, property);
+}
+
+test("Join identifies birth date parts and maintains input boundary contrast", async ({ page }) => {
+  await stubJoinApi(page);
+  await openJoin(page);
+  expect(
+    await page
+      .locator(".dob input")
+      .evaluateAll((inputs) => inputs.map((input) => input.getAttribute("autocomplete"))),
+  ).toEqual(["bday-month", "bday-day", "bday-year"]);
+  for (const field of await page.locator("#suPhone, .dob input, #suEmail").all()) {
+    const boundary =
+      (await field.getAttribute("id")) === "suPhone" ? page.locator(".phone") : field;
+    await field.blur();
+    const normal = await boundary.evaluate((el) => getComputedStyle(el).borderTopColor);
+    expect(await contrast(boundary, "borderTopColor")).toBeGreaterThanOrEqual(3);
+    await field.focus();
+    expect(await contrast(boundary, "borderTopColor")).toBeGreaterThanOrEqual(3);
+    await field.blur();
+    await field.evaluate((el) => el.setAttribute("disabled", ""));
+    expect(await contrast(boundary, "borderTopColor")).toBeGreaterThanOrEqual(3);
+    await field.evaluate((el) => {
+      el.removeAttribute("disabled");
+      el.setAttribute("aria-invalid", "true");
+    });
+    await expect(boundary).not.toHaveCSS("border-top-color", normal);
+    expect(await contrast(boundary, "borderTopColor")).toBeGreaterThanOrEqual(3);
+    await field.evaluate((el) => el.removeAttribute("aria-invalid"));
+  }
+  const email = page.locator("#suEmail");
+  const normal = await email.evaluate((el) => getComputedStyle(el).borderTopColor);
+  await page.route("**/api/v1/rewards/signup", (route) =>
+    json(route, 422, { error: "invalid_email", code: "invalid_email" }),
+  );
+  await fillJoin(page, "phone");
+  await email.pressSequentially("incomplete");
+  await email.press("Tab");
+  await expect(email).toHaveCSS("border-top-color", normal);
+  await expect(email).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByTestId("join-error")).toHaveCount(0);
+  await sendButton(page, "phone").click();
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveAttribute("aria-describedby", "join-error");
+  await expect(page.getByTestId("join-error")).toHaveText(
+    "Enter a valid email address or leave it blank.",
+  );
+  await email.blur();
+  await expect(email).not.toHaveCSS("border-top-color", normal);
+  expect(await contrast(email, "borderTopColor")).toBeGreaterThanOrEqual(3);
+});
+
+test("Shop counts retain contrast on selected and unselected chips", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await stubJoinApi(page);
+  await page.goto("/rewards/shop/hats");
+  for (const selector of ['[aria-current="page"]', ":not([aria-current])"]) {
+    const count = page.locator(`.chip${selector} .num`).first();
+    await expect(count).toBeVisible();
+    expect(await contrast(count, "color")).toBeGreaterThanOrEqual(4.5);
   }
 });
