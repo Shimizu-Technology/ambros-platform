@@ -72,7 +72,8 @@ With the default support email this fits one 160-character text. A long support 
 ### What each keyword does
 
 - **STOP** (also STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPT OUT, REVOKE, in any case, as the first word): a full opt-out from every text we send, as toll-free and carrier STOP handling treats it.
-  - No text goes to that number again, **sign-in codes included**, until it texts START. Asking for a code with that number answers "This number replied STOP to our texts… Sign in with your email, or text START to our number and try again."
+  - No text goes to that number again, **sign-in codes included**, until it texts START. Asking for a code with that number answers "This number replied STOP to our texts, so we can't text it. Text START to our number first, or use your email instead." The member can't turn offers by text back on in the app either until the number texts START.
+  - The STOP, HELP and START replies always go out, even past the daily cap or with `OTP_PHONE_COUNTRY_CODES` narrowed: carriers require them.
   - Also records an SMS marketing opt-out in the consent record (`consent_events`, source "Texted a reply word") and turns off the member's "offers by text" setting. A number with no Rewards account is opted out too.
   - Adds an entry to the admin Activity log and sends the STOP reply above, once.
 - **HELP** (or INFO): replies with the help text above. Changes nothing. HELP gets an answer even after STOP.

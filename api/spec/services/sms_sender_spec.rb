@@ -90,6 +90,50 @@ RSpec.describe SmsSender do
     expect(SmsTestProvider.outbox.map(&:body)).to eq([ "Unsubscribed." ])
   end
 
+  describe "keyword replies (STOP, HELP, START), which carriers require" do
+    def reply(to: phone, env: self.env, key: "reply:1")
+      described_class.deliver(purpose: "keyword_reply", idempotency_key: key, phone_e164: to, body: "Help text.", env: env)
+    end
+
+    it "are sent past the daily cap" do
+      capped = env.merge("SMS_DAILY_SEND_CAP" => "1")
+      deliver(env: capped)
+      expect(deliver(key: "otp:2", env: capped)).to include(delivered: false, status: "daily_cap_reached")
+
+      expect(reply(env: capped)).to include(delivered: true, status: "sent")
+    end
+
+    it "are sent to a number outside a narrowed OTP_PHONE_COUNTRY_CODES" do
+      mainland = "+1212555#{"0142"}"
+      guam_only = env.merge("OTP_PHONE_COUNTRY_CODES" => "1671")
+      expect(deliver(to: mainland, env: guam_only)).to include(delivered: false, status: "unsupported_destination")
+
+      expect(reply(to: mainland, env: guam_only)).to include(delivered: true, status: "sent")
+      expect(SmsTestProvider.outbox.map(&:to)).to eq([ mainland ])
+    end
+
+    it "don't take the number's lock; sign-in codes check the opt-out and claim under it" do
+      allow(ConsumerAuthLock).to receive(:for_phone).and_call_original
+
+      reply
+      expect(ConsumerAuthLock).not_to have_received(:for_phone)
+
+      deliver
+      expect(ConsumerAuthLock).to have_received(:for_phone).with(phone, now: anything).once
+    end
+  end
+
+  it "re-checks the opt-out under the lock, so a STOP recorded just before the claim wins" do
+    allow(ConsumerAuthLock).to receive(:for_phone).and_wrap_original do |original, *args, **kwargs, &block|
+      SmsOptOut.record!(phone, keyword: "STOP", at: Time.current) # lands while the job waits for the lock
+      original.call(*args, **kwargs, &block)
+    end
+
+    expect(deliver).to include(delivered: false, status: "opted_out")
+    expect(SmsDelivery.count).to eq(0)
+    expect(SmsTestProvider.outbox).to be_empty
+  end
+
   it "records a provider refusal as failed" do
     SmsTestProvider.fail_next = "http_500"
 

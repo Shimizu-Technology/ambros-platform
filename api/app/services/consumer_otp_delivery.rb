@@ -10,7 +10,8 @@
 #   texting stays off until SMS_SIGN_IN_ENABLED is on and the provider is configured; until then,
 #   and while the SMS_DAILY_SEND_CAP is reached, ensure_configured! fails closed (503) and the member
 #   is pointed to email sign-in. The code is never returned in an API response in this mode.
-#   OTP texts still go to a number that texted STOP: see SmsInboundKeyword.
+#   A number that texted STOP gets no texts, codes included, until it texts START (SmsOptOut,
+#   SmsInboundKeyword): its code requests answer sms_opted_out.
 #
 # Email codes go to the member's address through Resend, from MEMBER_EMAIL_FROM, and are never
 # returned in an API response. They follow EMAIL_DELIVERY_MODE: while email is sandboxed (preview,

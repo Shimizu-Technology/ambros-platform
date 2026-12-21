@@ -131,6 +131,56 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
     end
   end
 
+  describe "a number that texted STOP" do
+    before { SmsOptOut.record!(phone, keyword: "STOP", at: Time.current) }
+
+    it "gets sms_opted_out on signup and sign-in, before anything is written" do
+      post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: phone)
+      expect(response.parsed_body["code"]).to eq("sms_opted_out")
+      post_json "/api/v1/rewards/otp", { phone: phone }
+      expect(response.parsed_body["code"]).to eq("sms_opted_out")
+
+      expect(consumer_row_counts).to eq(accounts: 0, challenges: 0, sessions: 0, refresh_tokens: 0, phone_guards: 0)
+    end
+
+    it "is re-checked under the lock: a STOP that lands after the first check still wins" do
+      SmsOptOut.delete_all
+      # First answer (the early check) says not stopped; the second, under the lock, says stopped.
+      allow(SmsOptOut).to receive(:opted_out?).and_return(false, true)
+
+      post_json "/api/v1/rewards/otp", { phone: phone }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("sms_opted_out")
+
+      allow(SmsOptOut).to receive(:opted_out?).and_return(false, true)
+      post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: phone)
+      expect(response.parsed_body["code"]).to eq("sms_opted_out")
+
+      expect(consumer_row_counts).to eq(accounts: 0, challenges: 0, sessions: 0, refresh_tokens: 0, phone_guards: 0)
+      expect(SmsTestProvider.outbox).to be_empty
+    end
+  end
+
+  describe "while texting is off, every phone code answers 503 as before" do
+    before { stub_env("SMS_SIGN_IN_ENABLED" => nil) }
+
+    it "for a number that texted STOP" do
+      SmsOptOut.record!(phone, keyword: "STOP", at: Time.current)
+
+      post_json "/api/v1/rewards/otp", { phone: phone }
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.parsed_body["code"]).to eq("otp_delivery_unavailable")
+      post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob, phone: phone)
+      expect(response.parsed_body["code"]).to eq("otp_delivery_unavailable")
+    end
+
+    it "for a number outside the served countries" do
+      post_json "/api/v1/rewards/otp", { phone: "+44770090#{"0123"}" }
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.parsed_body["code"]).to eq("otp_delivery_unavailable")
+    end
+  end
+
   describe "send limits" do
     it "limits one number to 3 codes in 15 minutes and 10 in a day" do
       active_member! # its signup code is the day's first

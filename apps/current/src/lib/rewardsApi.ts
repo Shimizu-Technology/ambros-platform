@@ -189,9 +189,10 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
     "This preview only accepts the reserved demo numbers. Use one from your test list.",
   phone_country_not_supported:
     "We can only text codes to US and Guam mobile numbers. Use your email instead.",
-  // The number replied STOP to our texts, which blocks every text, codes included.
+  // The number replied STOP to our texts, which blocks every text: codes, and offers turned on in
+  // the app, until it texts START.
   sms_opted_out:
-    "This number replied STOP to our texts, so we can’t text it a code. Sign in with your email, or text START to our number and try again.",
+    "This number replied STOP to our texts, so we can’t text it. Text START to our number first, or use your email instead.",
   attestation_required: "Check the box to confirm you’re 21+, live in Guam and aren’t excluded.",
   invalid_email: "Enter a valid email address or leave it blank.",
   invalid_sign_in_email: "Enter a valid email address.",

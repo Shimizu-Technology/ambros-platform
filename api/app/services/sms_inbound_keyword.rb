@@ -76,7 +76,7 @@ module SmsInboundKeyword
       inbound_id = inserted.rows.first&.first
       if inbound_id && phone
         opt_out!(phone, word, now) if keyword == "stop"
-        resume!(phone, word) if keyword == "start"
+        resume!(phone, word, now) if keyword == "start"
       end
     end
     return :replayed if inbound_id.nil?
@@ -85,8 +85,12 @@ module SmsInboundKeyword
     :applied
   end
 
+  # Under the number's lock (the one SmsSender and the code request take). Audited whenever this STOP
+  # changed something: a new marketing opt-out was written, or the number was not already opted out
+  # of texts (a STOP after START, or after an in-app marketing opt-out, still writes an entry).
   def opt_out!(phone, word, now)
     ConsumerAuthLock.for_phone(phone, now: now) do |account, at|
+      newly_stopped = !SmsOptOut.opted_out?(phone)
       SmsOptOut.record!(phone, keyword: word, at: at)
       hmac = ConsentEvent.contact_hmac("sms", phone)
       written =
@@ -97,21 +101,29 @@ module SmsInboundKeyword
           ConsentRecorder.opt_out_contact!(channel: "sms", contact_hmac: hmac, source: "keyword", at: at,
                                            inbound_keyword: word)
         end
-      next unless written
+      next unless written || newly_stopped
 
       AuditLog.record!(actor: nil, actor_role: "system", action: "consumer.sms_keyword_opt_out",
-                       target_type: account ? "ConsumerAccount" : "ConsentEvent",
-                       target_id: account ? account.id : ConsentEvent.latest_for_contact("sms", hmac).id,
+                       target_type: account ? "ConsumerAccount" : "SmsOptOut",
+                       target_id: account ? account.id : digest_ref(phone),
                        metadata: { keyword: word, had_account: account.present? })
     end
   end
 
-  # Sign-in codes only; marketing consent is untouched.
-  def resume!(phone, word)
-    return unless SmsOptOut.clear!(phone)
+  # Sign-in codes only; marketing consent is untouched. Under the same lock as a STOP, so the two
+  # can't interleave.
+  def resume!(phone, word, now)
+    ConsumerAuthLock.for_phone(phone, now: now) do
+      next unless SmsOptOut.clear!(phone)
 
-    AuditLog.record!(actor: nil, actor_role: "system", action: "consumer.sms_keyword_resumed",
-                     target_type: "SmsOptOut", target_id: ConsumerPhone.digest(phone).first(16), metadata: { keyword: word })
+      AuditLog.record!(actor: nil, actor_role: "system", action: "consumer.sms_keyword_resumed",
+                       target_type: "SmsOptOut", target_id: digest_ref(phone), metadata: { keyword: word })
+    end
+  end
+
+  # A short, non-reversible reference to the number for the audit log (never the number).
+  def digest_ref(phone)
+    ConsumerPhone.digest(phone).first(16)
   end
 
   # After the opt-out has committed: a failed reply never undoes it. Sent only while texting is on.

@@ -1,7 +1,9 @@
 require "rails_helper"
 
-# Members' replies to our SMS number (ClickSend's inbound webhook): STOP records an opt-out, HELP
-# answers with the support contact, START changes nothing until the member opts in again in the app.
+# Members' replies to our SMS number (ClickSend's inbound webhook): STOP stops every text to the
+# number (sign-in codes included) and records a marketing opt-out, HELP answers with the support
+# contact, and START turns sign-in codes back on but never offers by text (those need an opt-in in
+# the app).
 # Replies go through SmsTestProvider: no real SMS is ever sent from a spec.
 RSpec.describe "ClickSend inbound SMS webhook", type: :request do
   let(:token) { "spec-inbound-token-#{'x' * 32}" }
@@ -111,7 +113,7 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       expect(event).to have_attributes(action: "opt_out", source: "keyword", inbound_keyword: "STOP",
                                        consumer_account_id: account.id,
                                        contact_hmac: ConsentEvent.contact_hmac("sms", phone))
-      expect(MarketingEligibility.check(account, "sms").reason).to eq(:not_opted_in)
+      expect(MarketingEligibility.check(account, "sms").reason).to eq(:suppressed)
       expect(SmsOptOut.opted_out?(phone)).to be(true)
       expect(SmsOptOut.sole.phone_digest).to eq(ConsumerPhone.digest(phone))
       audit = AuditLog.find_by!(action: "consumer.sms_keyword_opt_out")
@@ -146,7 +148,7 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       hmac = ConsentEvent.contact_hmac("sms", demo_phone(90))
       expect(ConsentEvent.suppressed?("sms", hmac)).to be(true)
       expect(ConsentEvent.latest_for_contact("sms", hmac).consumer_account_id).to be_nil
-      expect(AuditLog.find_by!(action: "consumer.sms_keyword_opt_out").target_type).to eq("ConsentEvent")
+      expect(AuditLog.find_by!(action: "consumer.sms_keyword_opt_out").target_type).to eq("SmsOptOut")
 
       account = create_active_member!(demo_phone(90))
       account.update!(sms_marketing_opt_in: true, sms_consent_at: Time.current)
@@ -162,7 +164,7 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       post "/api/v1/rewards/otp", params: { phone: phone }.to_json, headers: json_headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("sms_opted_out")
-      expect(response.parsed_body["message"]).to include("Sign in with your email", "text START")
+      expect(response.parsed_body["message"]).to include("Text START to our number", "use your email")
       expect(ConsumerOtpChallenge.count).to eq(0)
       expect(SmsTestProvider.outbox).to be_empty
 
@@ -192,6 +194,74 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
 
       expect(SmsTestProvider.outbox).to be_empty
       expect(ConsumerOtpChallenge.sole.delivery_failed_at).to be_present
+    end
+
+    it "audits every STOP that stops texts again: STOP, START, STOP" do
+      sms_member!
+      inbound!("STOP")
+      inbound!("START")
+      inbound!("STOP")
+
+      expect(AuditLog.where(action: "consumer.sms_keyword_opt_out").count).to eq(2)
+      expect(AuditLog.where(action: "consumer.sms_keyword_resumed").count).to eq(1)
+      expect(SmsOptOut.opted_out?(phone)).to be(true)
+    end
+
+    it "audits a STOP after the member already turned offers off in the app" do
+      account = sms_member!
+      ActiveRecord::Base.transaction do
+        ConsentRecorder.opt_out!(account: account, channel: "sms", source: "preferences", at: Time.current)
+      end
+
+      inbound!("STOP")
+
+      expect(AuditLog.where(action: "consumer.sms_keyword_opt_out").count).to eq(1)
+    end
+
+    it "takes the number's lock for START, the same lock as STOP" do
+      inbound!("STOP")
+      allow(ConsumerAuthLock).to receive(:for_phone).and_call_original
+
+      inbound!("START")
+
+      expect(ConsumerAuthLock).to have_received(:for_phone).with(phone, now: anything)
+    end
+
+    it "keeps marketing texts suppressed while the number is stopped, even after an in-app opt-in" do
+      account = sms_member!
+      other = sms_member!(demo_phone(62))
+      inbound!("STOP")
+
+      # Even if consent were turned back on directly, a stopped number stays suppressed.
+      ActiveRecord::Base.transaction do
+        version = ConsentWording.version("sms_signup")
+        ConsentRecorder.opt_in!(account: account.reload, channel: "sms", source: "staff", version: version,
+                                text: ConsentWording.text!("sms_signup", version), at: Time.current)
+      end
+      expect(MarketingEligibility.check(account.reload, "sms").reason).to eq(:suppressed)
+      bulk = MarketingEligibility.check_many([ account, other ], "sms")
+      expect(bulk[account.id].reason).to eq(:suppressed)
+      expect(bulk[other.id].allowed?).to be(true)
+
+      inbound!("START")
+      expect(MarketingEligibility.allowed?(account.reload, "sms")).to be(true)
+    end
+
+    it "refuses turning offers by text on in the app until the number texts START" do
+      account = sms_member!
+      inbound!("STOP")
+      token = member_access_token(account.reload)
+      payload = { sms_marketing_opt_in: true, sms_consent_text_version: ConsentWording.version("sms_app") }
+
+      patch "/api/v1/rewards/me", params: payload.to_json, headers: json_headers(bearer(token))
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("sms_opted_out")
+      expect(account.reload.sms_marketing_opt_in).to be(false)
+
+      inbound!("START")
+      patch "/api/v1/rewards/me", params: payload.to_json, headers: json_headers(bearer(token))
+      expect(response).to have_http_status(:ok)
+      expect(account.reload.sms_marketing_opt_in).to be(true)
     end
 
     it "records the opt-out but sends no reply while texting is off" do
