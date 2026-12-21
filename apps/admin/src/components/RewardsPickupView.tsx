@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { CheckCircle2, ImageOff, RefreshCw, Search, Truck, UserX } from "lucide-react";
+import {
+  CalendarClock,
+  CalendarDays,
+  CheckCircle2,
+  ImageOff,
+  RefreshCw,
+  Search,
+  Truck,
+  Undo2,
+  UserX,
+} from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import type {
   PickupDeskLookup,
@@ -26,6 +36,8 @@ import { ScreenHeader } from "./ScreenHeader";
 import { classifySearch, closedSentence, dayWords, shortDay } from "../lib/pickupDesk";
 import { WAREHOUSE, photoSrc, sentBadgeText } from "../lib/rewardPickups";
 import { RewardPickListPanel } from "./RewardPickListPanel";
+import { VisitRebookDialog } from "./VisitRebookDialog";
+import { VisitSchedulePanel } from "./VisitSchedulePanel";
 
 /**
  * Slice R5: whether the warehouse has sent this pickup to the store. Shown on waiting pickups only;
@@ -79,6 +91,9 @@ function DeskPhoto({ pickup, platformMode }: { pickup: PickupDeskPickup; platfor
  * Rewards pickup (p2.07): the store counter, on a phone or tablet. Staff find a pickup by its code,
  * the member's phone number (typed, never shown) or member reference, tick the 21+ ID check, and
  * mark it collected. A pickup nobody came for is marked no-show, which gives the points back.
+ * Slice R4: under the "hold" rule (the default) a missed visit keeps its points instead: the card
+ * says Missed, and staff rebook it (another day and time) or return the points. Visits by day
+ * lists one store's visits on one day, time by time.
  *
  * Every action sends a key that stays the same until the server answers, so a retry on weak store
  * Wi-Fi (or a double tap) never acts twice.
@@ -138,6 +153,8 @@ function newKey() {
   return `desk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+type DeskAction = "fulfill" | "no_show" | "return_points";
+
 const STATUS_BADGE: Record<
   PickupDeskPickup["status"],
   { label: string; tone: "neutral" | "success" | "warning" | "danger" }
@@ -152,12 +169,16 @@ const STATUS_BADGE: Record<
 interface PickupCardProps {
   pickup: PickupDeskPickup;
   storeId: number | null;
-  busy: "fulfill" | "no_show" | null;
+  busy: DeskAction | null;
   error: string | null;
   /** This screen just handed it over ("Collected at …", not "Already collected at …"). */
   own: boolean;
   onFulfill: (pickup: PickupDeskPickup) => void;
   onNoShow: (pickup: PickupDeskPickup) => void;
+  /** Slice R4: "hold" keeps a missed visit's points; staff rebook it or return them. */
+  holdMissed: boolean;
+  onRebook: (pickup: PickupDeskPickup) => void;
+  onReturnPoints: (pickup: PickupDeskPickup) => void;
   platformMode?: string;
 }
 
@@ -169,8 +190,12 @@ function PickupCard({
   own,
   onFulfill,
   onNoShow,
+  holdMissed,
+  onRebook,
+  onReturnPoints,
   platformMode,
 }: PickupCardProps) {
+  const missed = pickup.status === "pending_pickup" && Boolean(pickup.visit_missed_at);
   const [idChecked, setIdChecked] = useState(false);
   const closed = closedSentence(pickup, { own });
   const badge = STATUS_BADGE[pickup.status];
@@ -195,6 +220,11 @@ function PickupCard({
           <div className="mt-1 flex min-h-6 flex-wrap items-center gap-1.5">
             <Badge tone={badge.tone}>{badge.label}</Badge>
             {pickup.prize ? <Badge tone="success">Drawing prize</Badge> : null}
+            {missed ? (
+              <span data-testid="pickup-missed-badge">
+                <Badge tone="danger">Missed</Badge>
+              </span>
+            ) : null}
             <SentBadge pickup={pickup} />
           </div>
         </div>
@@ -223,6 +253,13 @@ function PickupCard({
       {closed ? (
         <InlineStatus tone={pickup.status === "fulfilled" ? "success" : "info"}>
           {closed}
+        </InlineStatus>
+      ) : null}
+      {missed ? (
+        <InlineStatus tone="warning">
+          {pickup.prize
+            ? "They missed this visit. Rebook a new time, or hand it over if they're here now."
+            : "They missed this visit. Their points are held: rebook a new time, return the points, or hand it over if they're here now."}
         </InlineStatus>
       ) : null}
       {error ? <InlineStatus tone="error">{error}</InlineStatus> : null}
@@ -260,18 +297,44 @@ function PickupCard({
             >
               Mark collected
             </Button>
+            {missed ? null : (
+              <Button
+                variant="secondary"
+                size="lg"
+                className={cx(BIG, "w-full sm:w-auto")}
+                icon={<UserX className="h-5 w-5" aria-hidden="true" />}
+                disabled={busy !== null}
+                loading={busy === "no_show"}
+                loadingLabel="Saving…"
+                onClick={() => onNoShow(pickup)}
+              >
+                {holdMissed ? "Missed visit" : "No-show"}
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row">
             <Button
               variant="secondary"
-              size="lg"
-              className={cx(BIG, "w-full sm:w-auto")}
-              icon={<UserX className="h-5 w-5" aria-hidden="true" />}
-              disabled={busy !== null}
-              loading={busy === "no_show"}
-              loadingLabel="Saving…"
-              onClick={() => onNoShow(pickup)}
+              className="w-full sm:w-auto"
+              icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
+              disabled={busy !== null || !pickup.pickup_store}
+              onClick={() => onRebook(pickup)}
             >
-              No-show
+              Rebook
             </Button>
+            {missed && !pickup.prize ? (
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                icon={<Undo2 className="h-4 w-4" aria-hidden="true" />}
+                disabled={busy !== null}
+                loading={busy === "return_points"}
+                loadingLabel="Saving…"
+                onClick={() => onReturnPoints(pickup)}
+              >
+                Return points
+              </Button>
+            ) : null}
           </div>
           {/* Always takes its line, so ticking the box never moves the buttons or the list. */}
           <p
@@ -321,6 +384,7 @@ function PickupRow({
       meta={
         <span className="tabular-nums">
           {pickup.member_reference} · {dayWords(pickup.pickup_date)} · {pickup.pickup_window_label}
+          {pickup.status === "pending_pickup" && pickup.visit_missed_at ? " · Missed" : ""}
         </span>
       }
     />
@@ -355,7 +419,12 @@ function TodayGroup({
 
 export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupViewProps) {
   // Slice R5: the desk, or what the warehouse is sending (read-only for one-store staff).
-  const [view, setView] = useState<"desk" | "pick_list">("desk");
+  const [view, setView] = useState<"desk" | "visits" | "pick_list">("desk");
+  // Slice R4: the visit being rebooked, a missed visit whose points may go back, and a counter
+  // that makes Visits by day read again after a desk action.
+  const [rebooking, setRebooking] = useState<PickupDeskPickup | null>(null);
+  const [returning, setReturning] = useState<PickupDeskPickup | null>(null);
+  const [visitsReload, setVisitsReload] = useState(0);
   const [desk, setDesk] = useState<PickupDeskResponse | null>(null);
   const [deskError, setDeskError] = useState<string | null>(null);
   const [storeId, setStoreId] = useState<number | null>(null);
@@ -363,7 +432,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<PickupDeskPickup[] | null>(null);
-  const [busy, setBusy] = useState<{ id: number; action: "fulfill" | "no_show" } | null>(null);
+  const [busy, setBusy] = useState<{ id: number; action: DeskAction } | null>(null);
   const [cardErrors, setCardErrors] = useState<Record<number, string>>({});
   const [confirm, setConfirm] = useState<PickupDeskPickup | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -568,7 +637,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
     }
   }
 
-  async function act(pickup: PickupDeskPickup, action: "fulfill" | "no_show") {
+  async function act(pickup: PickupDeskPickup, action: DeskAction) {
     const slot = `${pickup.id}:${action}`;
     const key = keys.current.get(slot) ?? newKey();
     keys.current.set(slot, key);
@@ -585,11 +654,14 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
           : await api.markPickupNoShow(pickup.id, {
               idempotencyKey: key,
               overrideWindow: !pickup.window_over,
+              ...(action === "return_points" ? { returnPoints: true } : {}),
             });
       keys.current.delete(slot);
       replace(res.pickup);
       if (action === "fulfill") setOwnCollected((prev) => new Set(prev).add(pickup.id));
       setConfirm(null);
+      setReturning(null);
+      setVisitsReload((n) => n + 1);
       void loadDesk(storeId);
     } catch (err) {
       // Drop the key only on a definite refusal (a 4xx). With no answer or a server error the
@@ -598,6 +670,7 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
         keys.current.delete(slot);
       }
       setConfirm(null);
+      setReturning(null);
       setCardErrors((prev) => ({
         ...prev,
         [pickup.id]: errorText(err, "That didn't save. Try again."),
@@ -617,6 +690,13 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
   const overdue = pending.filter((p) => p.window_over);
   const dueToday = pending.filter((p) => !p.window_over && p.pickup_date === today);
   const later = pending.filter((p) => !p.window_over && p.pickup_date !== today);
+  const holdMissed = (desk?.missed_visit_policy ?? "refund") === "hold";
+  const noShowOutcome =
+    holdMissed && !confirm?.prize
+      ? "Their points stay held. Afterwards you can rebook a new time or return the points."
+      : holdMissed
+        ? "The prize stays theirs. Afterwards you can rebook a new time."
+        : "The member gets their points back and the item goes back on the shelf. This can't be undone.";
 
   return (
     <section className="mx-auto max-w-3xl space-y-6" data-testid="rewards-pickup-view">
@@ -635,6 +715,14 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
           Pickup desk
         </Button>
         <Button
+          variant={view === "visits" ? "primary" : "secondary"}
+          aria-pressed={view === "visits"}
+          icon={<CalendarDays className="h-4 w-4" />}
+          onClick={() => setView("visits")}
+        >
+          Visits by day
+        </Button>
+        <Button
           variant={view === "pick_list" ? "primary" : "secondary"}
           aria-pressed={view === "pick_list"}
           icon={<Truck className="h-4 w-4" />}
@@ -645,6 +733,18 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
       </div>
       {/* Mounted only while shown, so printing the desk never prints a hidden pick list. */}
       {view === "pick_list" ? <RewardPickListPanel api={api} /> : null}
+      {view === "visits" ? (
+        <VisitSchedulePanel
+          api={api}
+          storeId={storeId}
+          storeName={store?.name ?? null}
+          reloadKey={visitsReload}
+          onOpen={(p) => {
+            setView("desk");
+            showPickup(p);
+          }}
+        />
+      ) : null}
       <div hidden={view !== "desk"} className="space-y-6" data-testid="pickup-desk-view">
         {deskError && !desk ? (
           <InlineStatus
@@ -737,6 +837,9 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
                     own={ownCollected.has(pickup.id)}
                     onFulfill={(p) => void act(p, "fulfill")}
                     onNoShow={(p) => setConfirm(p)}
+                    holdMissed={holdMissed}
+                    onRebook={(p) => setRebooking(p)}
+                    onReturnPoints={(p) => setReturning(p)}
                     platformMode={desk?.platform_mode}
                   />
                 ))}
@@ -803,7 +906,9 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
         title={
           confirm && !confirm.window_over
             ? "Their pickup time hasn't ended yet"
-            : `Mark ${confirm?.confirmation_code ?? "this pickup"} as a no-show?`
+            : holdMissed
+              ? `Mark ${confirm?.confirmation_code ?? "this visit"} as missed?`
+              : `Mark ${confirm?.confirmation_code ?? "this pickup"} as a no-show?`
         }
         message={
           confirm && !confirm.window_over ? (
@@ -812,21 +917,53 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
                 {confirm.confirmation_code} is booked for {dayWords(confirm.pickup_date)},{" "}
                 {confirm.pickup_window_label}. Only mark it now if you're sure they aren't coming.
               </p>
-              <p className="mt-2">
-                The member gets their points back and the item goes back on the shelf. This can't be
-                undone.
-              </p>
+              <p className="mt-2">{noShowOutcome}</p>
             </>
           ) : (
-            "The member gets their points back and the item goes back on the shelf. This can't be undone."
+            noShowOutcome
           )
         }
-        confirmLabel={confirm && !confirm.window_over ? "Mark no-show anyway" : "Mark no-show"}
+        confirmLabel={
+          confirm && !confirm.window_over
+            ? holdMissed
+              ? "Mark missed anyway"
+              : "Mark no-show anyway"
+            : holdMissed
+              ? "Mark missed"
+              : "Mark no-show"
+        }
         cancelLabel="Keep waiting"
         busy={busy?.action === "no_show"}
         busyLabel="Saving…"
         onConfirm={() => confirm && void act(confirm, "no_show")}
         onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={returning !== null}
+        title={`Return the points for ${returning?.confirmation_code ?? "this pickup"}?`}
+        message="The member gets their points back, the item goes back on the shelf and the pickup closes as a no-show. This can't be undone."
+        confirmLabel="Return points"
+        cancelLabel="Keep it held"
+        busy={busy?.action === "return_points"}
+        busyLabel="Saving…"
+        onConfirm={() => returning && void act(returning, "return_points")}
+        onCancel={() => setReturning(null)}
+      />
+      <VisitRebookDialog
+        api={api}
+        pickup={rebooking}
+        onClose={() => setRebooking(null)}
+        onRebooked={(p) => {
+          replace(p);
+          setRebooking(null);
+          setCardErrors((prev) => {
+            const next = { ...prev };
+            delete next[p.id];
+            return next;
+          });
+          setVisitsReload((n) => n + 1);
+          void loadDesk(storeId);
+        }}
       />
     </section>
   );

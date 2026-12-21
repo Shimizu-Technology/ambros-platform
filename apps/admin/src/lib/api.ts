@@ -130,6 +130,7 @@ import type {
   StaffUser,
   StaffUsersListResponse,
 } from "../types/admin";
+import type { StoreVisitDays, StoreVisitRebookResponse, VisitRulesInput } from "../types/visits";
 
 /** The API's code for "this request needs two-step sign-in" (any admin request, spec §3a). */
 export const STAFF_MFA_REQUIRED_CODE = "staff_mfa_required";
@@ -690,8 +691,17 @@ export interface AdminApiClient {
   ) => Promise<PickupDeskActionResponse>;
   markPickupNoShow: (
     id: number,
-    input: { idempotencyKey: string; overrideWindow: boolean },
+    input: { idempotencyKey: string; overrideWindow: boolean; returnPoints?: boolean },
   ) => Promise<PickupDeskActionResponse>;
+  /** Slice R4: one store's visits on one Guam day (today when `date` is left out). */
+  getPickupVisits: (storeId: number, date?: string | null) => Promise<StoreVisitDays>;
+  /** Slice R4: books a waiting or missed visit into another day and time at the same store. */
+  rebookPickup: (
+    id: number,
+    input: { pickupDate: string; pickupWindow: string },
+  ) => Promise<StoreVisitRebookResponse>;
+  /** Slice R4: changes the store visit rules (only the fields sent). */
+  updateVisitRules: (input: VisitRulesInput) => Promise<{ reward_rules: AdminRewardRules }>;
 }
 
 const DEFAULT_API_BASE_URL = "http://localhost:3000";
@@ -1654,7 +1664,23 @@ export function createAdminApiClient(
         body: JSON.stringify({
           idempotency_key: input.idempotencyKey,
           override_window: input.overrideWindow,
+          ...(input.returnPoints ? { return_points: true } : {}),
         }),
+      }),
+    getPickupVisits: (storeId, date) => {
+      const query = new URLSearchParams({ store_id: String(storeId) });
+      if (date) query.set("date", date);
+      return request<StoreVisitDays>(`/api/v1/admin/pickup_desk/visits?${query.toString()}`);
+    },
+    rebookPickup: (id, input) =>
+      request<StoreVisitRebookResponse>(`/api/v1/admin/pickup_desk/pickups/${id}/rebook`, {
+        method: "POST",
+        body: JSON.stringify({ pickup_date: input.pickupDate, pickup_window: input.pickupWindow }),
+      }),
+    updateVisitRules: (input) =>
+      request<{ reward_rules: AdminRewardRules }>("/api/v1/admin/reward_rules", {
+        method: "PATCH",
+        body: JSON.stringify({ reward_rules: input }),
       }),
   };
 }

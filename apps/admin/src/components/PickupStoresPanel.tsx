@@ -24,8 +24,14 @@ import {
  */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-type StoreForm = Omit<AdminPickupStoreInput, "pickup_slots"> & {
+type StoreForm = Omit<
+  AdminPickupStoreInput,
+  "pickup_slots" | "visit_window_capacity" | "closed_dates"
+> & {
   pickup_slots: { start: string; end: string; rowId: number }[];
+  /** Slice R4: typed text; blank means no limit. */
+  visit_window_capacity: string;
+  closed_dates: string[];
 };
 
 const EMPTY_STORE: StoreForm = {
@@ -35,7 +41,41 @@ const EMPTY_STORE: StoreForm = {
   pickup_slots: [{ start: "", end: "", rowId: 0 }],
   pickup_weekdays: [1, 2, 3, 4, 5, 6],
   active: true,
+  visit_window_capacity: "",
+  closed_dates: [],
 };
+
+/** Slice R4: the most visits one pickup time takes, from 1 to 1,000; blank for no limit. */
+const MAX_CAPACITY = 1000;
+function parseCapacity(text: string): number | null | undefined {
+  const tidy = text.trim();
+  if (tidy === "") return null;
+  if (!/^\d+$/.test(tidy)) return undefined;
+  const value = Number(tidy);
+  return value >= 1 && value <= MAX_CAPACITY ? value : undefined;
+}
+
+/** " · Closed Thu, Dec 24, 2026 and 2 more": the next closed dates from today (Guam). */
+function closedSummary(dates: string[]) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Pacific/Guam" });
+  const ahead = dates.filter((d) => d >= today).sort();
+  if (!ahead.length) return "";
+  const shown = ahead.slice(0, 3).map(closedDateLabel).join("; ");
+  return ` · Closed ${shown}${ahead.length > 3 ? ` and ${ahead.length - 3} more` : ""}`;
+}
+
+/** "Thu, Dec 24" for a YYYY-MM-DD date, read as a calendar date (no time zone shift). */
+function closedDateLabel(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
 
 function message(err: unknown, fallback: string) {
   return err instanceof AdminApiError ? err.message : fallback;
@@ -51,6 +91,8 @@ function formFor(store: AdminPickupStore | null): StoreForm {
       store.pickup_slots?.map((slot, rowId) => ({ ...slot, rowId })) ?? EMPTY_STORE.pickup_slots,
     pickup_weekdays: [...store.pickup_weekdays].sort(),
     active: store.active,
+    visit_window_capacity: store.visit_window_capacity?.toString() ?? "",
+    closed_dates: [...(store.closed_dates ?? [])].sort(),
   };
 }
 
@@ -62,6 +104,8 @@ function payloadOf(form: StoreForm): AdminPickupStoreInput {
     name: form.name.trim(),
     village: form.village.trim(),
     address: form.address?.trim() || null,
+    visit_window_capacity: parseCapacity(form.visit_window_capacity) ?? null,
+    closed_dates: [...form.closed_dates].sort(),
   };
 }
 
@@ -106,6 +150,7 @@ export function PickupStoresPanel({
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
   const nextRowId = useRef(0);
   const [form, setForm] = useState<StoreForm>(EMPTY_STORE);
+  const [closedDraft, setClosedDraft] = useState("");
   // What the editor opened with: an edit sends only the fields changed from it, so an untouched
   // field never overwrites another manager's change.
   const [opened, setOpened] = useState<StoreForm>(EMPTY_STORE);
@@ -130,6 +175,7 @@ export function PickupStoresPanel({
     nextRowId.current = initial.pickup_slots.length;
     setForm(initial);
     setOpened(initial);
+    setClosedDraft("");
     setFormError(null);
     setNotice(null);
   }
@@ -159,6 +205,12 @@ export function PickupStoresPanel({
     }
     if (times.some((slot, i) => i > 0 && times[i - 1]!.end > slot.start)) {
       setFormError("Pickup times can’t overlap.");
+      return;
+    }
+    if (parseCapacity(form.visit_window_capacity) === undefined) {
+      setFormError(
+        `Most visits per time is a whole number from 1 to ${MAX_CAPACITY.toLocaleString("en-US")}, or blank for no limit.`,
+      );
       return;
     }
     setSaving(true);
@@ -346,6 +398,78 @@ export function PickupStoresPanel({
               ))}
             </div>
           </fieldset>
+          <Field
+            label="Most visits per pickup time (optional)"
+            help="Leave it blank for no limit. When a time is full, members pick another one."
+          >
+            <TextInput
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="No limit"
+              className="max-w-xs"
+              value={form.visit_window_capacity}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, visit_window_capacity: e.target.value }))
+              }
+            />
+          </Field>
+          <fieldset className="space-y-2" data-testid="store-closed-dates">
+            <legend className="text-sm font-semibold text-neutral-800">Closed dates</legend>
+            <p className="text-sm text-neutral-600">
+              Holidays and other days with no pickups. Visits already booked on a closed date stay
+              booked: rebook them from Pickups.
+            </p>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-0 flex-1 basis-40 sm:max-w-xs">
+                <Field label="Add a closed date">
+                  <TextInput
+                    type="date"
+                    value={closedDraft}
+                    onChange={(e) => setClosedDraft(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Button
+                icon={<Plus className="h-4 w-4" />}
+                disabled={!/^\d{4}-\d{2}-\d{2}$/.test(closedDraft)}
+                onClick={() => {
+                  const date = closedDraft;
+                  setForm((prev) =>
+                    prev.closed_dates.includes(date)
+                      ? prev
+                      : { ...prev, closed_dates: [...prev.closed_dates, date].sort() },
+                  );
+                  setClosedDraft("");
+                }}
+              >
+                Add date
+              </Button>
+            </div>
+            {form.closed_dates.length ? (
+              <ul className="flex flex-wrap gap-2">
+                {form.closed_dates.map((date) => (
+                  <li
+                    key={date}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-neutral-300 bg-white pl-3 text-[15px]"
+                  >
+                    {closedDateLabel(date)}
+                    <IconButton
+                      icon={<Trash2 className="h-4 w-4" aria-hidden />}
+                      label={`Open again on ${closedDateLabel(date)}`}
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          closed_dates: prev.closed_dates.filter((d) => d !== date),
+                        }))
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-neutral-600">No closed dates.</p>
+            )}
+          </fieldset>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span id="store-shown-label" className="text-sm font-semibold text-neutral-800">
               Members can pick this store
@@ -448,6 +572,10 @@ export function PickupStoresPanel({
                           : store.hours_text
                             ? ` · ${store.hours_text}`
                             : ""}
+                        {store.visit_window_capacity
+                          ? ` · Up to ${plural(store.visit_window_capacity, "visit", "visits")} per time`
+                          : ""}
+                        {closedSummary(store.closed_dates ?? [])}
                         {" · "}
                         <span data-testid="pickup-store-staff">
                           {staff === 0
