@@ -245,6 +245,37 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").once
     end
 
+    context "with production hero media" do
+      before do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:[]).with("PLATFORM_MODE").and_return("production")
+        allow(ENV).to receive(:[]).with("MEDIA_CDN_BASE_URL").and_return("https://media.example.test")
+        racks.update!(public_url: nil)
+        SiteSetting.current.update!(hero_mosaic_target_media: racks)
+      end
+
+      it "rebuilds for an object-key replacement when the CDN supplies the URL" do
+        racks.update!(object_key: "poc-v1/open-page-spec/replacement.jpg")
+        expect(racks.open_page_payload[:url]).to eq("https://media.example.test/poc-v1/open-page-spec/replacement.jpg")
+        expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").once
+      end
+
+      it "rebuilds when a placeholder becomes licensed but not for another cleared license" do
+        racks.update_column(:license_status, "placeholder")
+        expect(racks.open_page_payload).to be_nil
+        racks.update!(license_status: "licensed")
+        expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").once
+        racks.update!(license_status: "ambros_official")
+        expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").once
+      end
+
+      it "does not rebuild when a withheld target is destroyed" do
+        racks.update_column(:license_status, "placeholder")
+        racks.destroy!
+        expect(NetlifyRebuildHookService).not_to have_received(:trigger_debounced).with(reason: "MediaAsset")
+      end
+    end
+
     it "never enqueues a mosaic rebuild for a save that rolls back" do
       unsafe = create_media("rollback-kids", shows_minors: true)
       patch "/api/v1/admin/homepage",

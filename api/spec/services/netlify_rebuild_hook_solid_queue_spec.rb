@@ -59,6 +59,68 @@ RSpec.describe NetlifyRebuildHookService, "on Solid Queue" do
     expect(calls).to eq([ "SiteSetting" ])
   end
 
+  it "recovers a failed execution on the next save" do
+    settings = SiteSetting.current
+    settings.update!(footer_greeting: "First version")
+    failed = rebuild_jobs.sole
+    SolidQueue::ScheduledExecution.where(job_id: failed.id).delete_all
+    failed.failed_with(RuntimeError.new("Synthetic worker failure"))
+    expect(SolidQueue::FailedExecution.where(job_id: failed.id)).to exist
+
+    settings.update!(footer_greeting: "Second version")
+    expect(rebuild_jobs.where.missing(:failed_execution).count).to eq(1)
+    travel 16.minutes
+    expect(work_off_solid_queue!).to be_empty
+    expect(calls).to eq([ "SiteSetting" ])
+  end
+
+  it "restores an import fallback even when the scheduled job dies during the POST" do
+    described_class.http_poster = lambda do |**|
+      rebuild_jobs.delete_all
+      502
+    end
+    result = described_class.rebuild_after_import(reason: "cms:load_seed_bundle") do
+      SiteSetting.current.update!(hero_headline: "Import fallback")
+    end
+    expect(result[:status]).to eq(:http_error)
+    expect(rebuild_jobs.count).to eq(1)
+    described_class.http_poster = ->(uri:, reason:) { calls << reason }
+    travel 16.minutes
+    expect(work_off_solid_queue!).to be_empty
+    expect(calls).to eq([ "SiteSetting" ])
+  end
+
+  it "coalesces capped edits and a 23:50 import into one 00:15 Guam build against the new day" do
+    allow(ENV).to receive(:[]).with("NETLIFY_AMBROS_DAILY_CAP").and_return("1")
+    travel_to Time.utc(2026, 12, 15, 2)
+    settings = SiteSetting.current
+    settings.update!(hero_headline: "First version")
+    travel 15.minutes
+    expect(work_off_solid_queue!).to be_empty
+    expect(calls).to eq([ "SiteSetting" ])
+
+    10.times { |index| settings.update!(footer_greeting: "Over the limit #{index}") }
+    catch_up = rebuild_jobs.where(finished_at: nil).sole
+    expect(catch_up.scheduled_at).to eq(Time.utc(2026, 12, 15, 14, 15))
+
+    travel_to Time.utc(2026, 12, 15, 13, 50)
+    result = described_class.rebuild_after_import(reason: "cms:load_seed_bundle") do
+      settings.update!(hero_headline: "Late import")
+    end
+    expect(result[:status]).to eq(:deferred)
+    expect(rebuild_jobs.where(finished_at: nil).sole).to eq(catch_up)
+    travel 24.minutes
+    expect(work_off_solid_queue!).to be_empty
+    expect(calls.size).to eq(1)
+    travel 1.minute
+    expect(work_off_solid_queue!).to be_empty
+    expect(calls).to eq([ "SiteSetting", "SiteSetting" ])
+    expect(rebuild_jobs.where(finished_at: nil)).to be_empty
+
+    settings.update!(hero_headline: "New day, already capped")
+    expect(rebuild_jobs.where(finished_at: nil).sole.scheduled_at).to eq(Time.utc(2026, 12, 16, 14, 15))
+  end
+
   it "fires nothing more after an import already rebuilt and keeps one wake-up across imports" do
     2.times do |index|
       result = described_class.rebuild_after_import(reason: "cms:load_seed_bundle") do

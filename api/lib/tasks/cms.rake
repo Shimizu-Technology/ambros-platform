@@ -3,14 +3,14 @@ namespace :cms do
   rebuild_prerendered_site = lambda do |reason, &load_content|
     rebuild = NetlifyRebuildHookService.rebuild_after_import(reason: reason, &load_content)
     case rebuild[:status]
-    when :ok, :unconfigured, :unchanged, :capped
+    when :ok, :unconfigured, :unchanged, :capped, :deferred
       puts "Netlify prerender rebuild: #{rebuild[:status]}"
     else
       details = { status: rebuild[:status], error_class: rebuild[:error_class],
                   http_status: rebuild[:http_status] }.compact
       warn "WARNING: Netlify prerender rebuild did not run " \
            "(#{details.map { |k, v| "#{k}=#{v}" }.join(' ')}). " \
-           "Trigger the Ambros build hook by hand so the prerendered pages pick up this change."
+           "Check the Netlify build history and the pending job before triggering a manual rebuild."
     end
   end
 

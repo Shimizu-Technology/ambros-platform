@@ -28,13 +28,14 @@ class NetlifyRebuildHookService
       result = with_state do |state|
         now = Time.current
         due_at = now + DEBOUNCE
-        if guam_day(now) == guam_day(due_at) && capped?(state, now, env)
-          next skipped(:capped)
+        state[:reason] = reason
+        state[:import_id] = Import.id
+        # During the last 15 minutes of a capped day, keep the same 00:15 catch-up.
+        if capped?(state, due_at, env) || (guam_day(now) != guam_day(due_at) && capped?(state, now, env))
+          next skipped(defer_capped!(state, now, env))
         end
 
         state[:due_at] = due_at.to_f
-        state[:reason] = reason
-        state[:import_id] = Import.id
         schedule!(state) unless scheduled?(state)
         { triggered: true, status: :enqueued, trigger_token: state[:job_token] }
       end
@@ -126,19 +127,21 @@ class NetlifyRebuildHookService
         next :superseded unless state[:due_at]
 
         now = Time.current
-        if !import_id && uri.is_a?(URI::HTTPS) && state[:due_at] > now.to_f
+        if uri.is_a?(Symbol)
+          state.except!(:due_at, :reason, :import_id)
+          next uri
+        end
+        next defer_capped!(state, now, env) if capped?(state, now, env)
+
+        if !import_id && state[:due_at] > now.to_f
           schedule!(state)
           next :rescheduled
         end
 
-        pending = state.extract!(:due_at, :reason, :import_id)
-        next uri if uri.is_a?(Symbol)
-        next :capped if capped?(state, now, env)
-
         # Reserve before HTTP. Even a timeout may mean Netlify accepted the request.
+        state[:attempts] = attempts_on(state, now) + 1
         state[:day] = guam_day(now)
-        state[:attempts] += 1
-        pending
+        state.extract!(:due_at, :reason, :import_id)
       end
     end
 
@@ -147,14 +150,18 @@ class NetlifyRebuildHookService
       return http_error_result(http_status) unless success_status?(http_status)
 
       { triggered: true, status: :ok }
-    rescue StandardError => e
+    # Only connection failures known to precede the POST can use the import fallback.
+    # Let execute handle ambiguous failures (including read/write timeouts) without retrying.
+    rescue Net::OpenTimeout, SocketError, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH => e
       failure(e)
     end
 
-    # A failed synchronous import can still use its one scheduled job, within the same cap.
     def restore_import(claim)
       with_state do |state|
-        state.merge!(claim) if state[:job_token] && !state[:due_at]
+        next if state[:due_at]
+
+        state.merge!(claim)
+        schedule!(state) unless scheduled?(state)
       end
     end
 
@@ -162,15 +169,31 @@ class NetlifyRebuildHookService
       time.in_time_zone("Pacific/Guam").to_date.iso8601
     end
 
-    def capped?(state, now, env)
-      day = guam_day(now)
-      state[:attempts] = 0 if state[:day] != day
-      limit = Integer(env["NETLIFY_AMBROS_DAILY_CAP"], 10, exception: false)
-      limit = DEFAULT_DAILY_CAP unless limit && limit >= 0
-      return false if state[:attempts] < limit
+    def attempts_on(state, time)
+      state[:day] == guam_day(time) ? state.fetch(:attempts) : 0
+    end
 
-      Rails.logger.warn("[NetlifyRebuildHookService] Daily cap #{limit} reached for #{day} Pacific/Guam, skipping")
-      true
+    def daily_cap(env)
+      limit = Integer(env["NETLIFY_AMBROS_DAILY_CAP"], 10, exception: false)
+      limit && limit >= 0 ? limit : DEFAULT_DAILY_CAP
+    end
+
+    def capped?(state, time, env)
+      attempts_on(state, time) >= daily_cap(env)
+    end
+
+    def defer_capped!(state, now, env)
+      limit = daily_cap(env)
+      Rails.logger.warn("[NetlifyRebuildHookService] Daily cap #{limit} reached for #{guam_day(now)} Pacific/Guam")
+      if limit.zero?
+        state.except!(:due_at, :reason, :import_id)
+        return :capped
+      end
+
+      tomorrow = now.in_time_zone("Pacific/Guam").tomorrow.beginning_of_day
+      state[:due_at] = (tomorrow + DEBOUNCE).to_f
+      schedule!(state) unless scheduled?(state)
+      :deferred
     end
 
     def skipped(status)

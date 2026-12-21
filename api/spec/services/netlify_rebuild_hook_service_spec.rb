@@ -25,7 +25,7 @@ RSpec.describe NetlifyRebuildHookService do
     described_class.rebuild_after_import(reason: "cms:load_seed_bundle", env: env) { schedule }
   end
 
-  it "does no work with a blank URL, including during a preview refresh" do
+  it "does no work for a save or import with a blank URL" do
     env["NETLIFY_AMBROS_BUILD_HOOK_URL"] = " "
     expect(schedule[:status]).to eq(:unconfigured)
     expect(import[:status]).to eq(:unconfigured)
@@ -99,6 +99,14 @@ RSpec.describe NetlifyRebuildHookService do
       expect(enqueued_jobs).to be_empty
     end
 
+    it "ignores support contact changes and the Rewards limit" do
+      expect(described_class).not_to receive(:trigger_debounced)
+      settings.update!(current_support_email: "help@example.test", current_support_phone: "(671) 000-0100",
+                       current_support_label: "Synthetic support")
+      settings.update!(rewards_daily_points_cap: 100)
+      expect(enqueued_jobs).to be_empty
+    end
+
     it "never schedules on creating, editing or deleting an Ambros event" do
       event = CuratedEvent.create!(slug: "synthetic-event", site_scope: "ambros", title: "Synthetic",
                                    starts_at: 1.day.from_now, summary: "A test event", active: true)
@@ -108,27 +116,41 @@ RSpec.describe NetlifyRebuildHookService do
     end
   end
 
-  it "allows two attempts by default and logs and skips further work, even with malformed configuration" do
+  it "defaults to two attempts and logs the deferral with malformed configuration" do
     expect(import[:status]).to eq(:ok)
     env["NETLIFY_AMBROS_DAILY_CAP"] = "bad"
     expect(import[:status]).to eq(:ok)
     expect(Rails.logger).to receive(:warn).with(/Daily cap 2 reached for 2026-12-15 Pacific\/Guam/)
-    expect(schedule[:status]).to eq(:capped)
+    expect(schedule[:status]).to eq(:deferred)
     expect(enqueued_jobs.size).to eq(1)
     expect(calls.size).to eq(2)
   end
 
-  it "shares the cap across imports and jobs, resetting at Guam midnight even within one UTC day" do
-    env["NETLIFY_AMBROS_DAILY_CAP"] = "1"
-    travel_to Time.utc(2026, 12, 15, 13, 30)
+  it "does not schedule with a zero cap, even if the debounce crosses Guam midnight" do
+    env["NETLIFY_AMBROS_DAILY_CAP"] = "0"
+    expect(schedule[:status]).to eq(:capped)
+    travel_to Time.utc(2026, 12, 15, 13, 50)
+    expect(schedule[:status]).to eq(:capped)
+    expect(import[:status]).to eq(:capped)
+    expect(enqueued_jobs).to be_empty
+    expect(calls).to be_empty
+  end
+
+  it "retains tomorrow's pending edit when the cap is hit at the 23:50 import claim" do
+    travel_to Time.utc(2026, 12, 15, 13, 50)
     expect(import[:status]).to eq(:ok)
-    expect(schedule[:status]).to eq(:capped)
-    travel 15.minutes
-    pending = schedule
-    travel 15.minutes
-    expect(run_job(pending.fetch(:trigger_token))[:status]).to eq(:ok)
-    expect(schedule[:status]).to eq(:capped)
-    expect(calls).to eq([ [ valid_hook_url, "cms:load_seed_bundle" ], [ valid_hook_url, "SiteSetting" ] ])
+    token = nil
+    result = described_class.rebuild_after_import(reason: "cms:load_seed_bundle", env: env) do
+      token = schedule.fetch(:trigger_token)
+      # Checking tomorrow's allowance must not reset today's count.
+      env["NETLIFY_AMBROS_DAILY_CAP"] = "1"
+    end
+    expect(result[:status]).to eq(:deferred)
+    expect(calls.size).to eq(1)
+    travel_to Time.utc(2026, 12, 15, 14, 15)
+    expect(run_job(token)[:status]).to eq(:ok)
+    expect(calls.last).to eq([ valid_hook_url, "SiteSetting" ])
+    expect(schedule[:status]).to eq(:deferred)
   end
 
   it "rechecks the cap at execution and consumes the job without retrying when capped" do
@@ -148,7 +170,7 @@ RSpec.describe NetlifyRebuildHookService do
     token = schedule.fetch(:trigger_token)
     travel 15.minutes
     expect(run_job(token)).to eq({ triggered: false, status: :error, error_class: "Net::OpenTimeout" })
-    expect(schedule[:status]).to eq(:capped)
+    expect(schedule[:status]).to eq(:deferred)
   end
 
   it "retains the scheduled fallback on import failure and counts both attempts" do
@@ -158,7 +180,61 @@ RSpec.describe NetlifyRebuildHookService do
     described_class.http_poster = ->(**) { 200 }
     travel 15.minutes
     expect(run_job(token)[:status]).to eq(:ok)
-    expect(schedule[:status]).to eq(:capped)
+    expect(schedule[:status]).to eq(:deferred)
+  end
+
+  [ Net::OpenTimeout, Errno::ECONNREFUSED, SocketError ].each do |error|
+    it "keeps the import fallback after #{error} before sending" do
+      token = schedule.fetch(:trigger_token)
+      described_class.http_poster = ->(**) { raise error }
+      expect(import[:error_class]).to eq(error.name)
+      described_class.http_poster = ->(**) { 200 }
+      travel 15.minutes
+      expect(run_job(token)[:status]).to eq(:ok)
+    end
+  end
+
+  [ Net::ReadTimeout, Net::WriteTimeout, Timeout::Error, Errno::ETIMEDOUT, EOFError ].each do |error|
+    it "does not retry an import when delivery is uncertain after #{error}" do
+      token = schedule.fetch(:trigger_token)
+      described_class.http_poster = ->(**) { raise error }
+      expect(import[:error_class]).to eq(error.name)
+      travel 15.minutes
+      expect(run_job(token)[:status]).to eq(:superseded)
+      expect(enqueued_jobs.size).to eq(1)
+    end
+  end
+
+  it "replaces a wake-up consumed during a failed import" do
+    token = schedule.fetch(:trigger_token)
+    described_class.http_poster = lambda do |**|
+      expect(run_job(token)[:status]).to eq(:superseded)
+      503
+    end
+    expect(import[:status]).to eq(:http_error)
+    expect(enqueued_jobs.size).to eq(2)
+    described_class.http_poster = ->(**) { 200 }
+    travel 15.minutes
+    replacement = enqueued_jobs.last.fetch(:args).first.fetch("trigger_token")
+    expect(replacement).not_to eq(token)
+    expect(run_job(replacement)[:status]).to eq(:ok)
+  end
+
+  it "preserves a newer edit and its deadline when an import fails" do
+    token = schedule.fetch(:trigger_token)
+    described_class.http_poster = lambda do |**|
+      travel 5.minutes
+      described_class.trigger_debounced(reason: "MediaAsset", env: env)
+      503
+    end
+    expect(import[:status]).to eq(:http_error)
+    described_class.http_poster = ->(uri:, reason:) { calls << reason }
+    travel 10.minutes
+    expect(run_job(token)[:status]).to eq(:rescheduled)
+    replacement = enqueued_jobs.last.fetch(:args).first.fetch("trigger_token")
+    travel 5.minutes
+    expect(run_job(replacement)[:status]).to eq(:ok)
+    expect(calls).to eq([ "MediaAsset" ])
   end
 
   it "preserves edits made while a synchronous POST is in flight" do

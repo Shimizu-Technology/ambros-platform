@@ -61,7 +61,7 @@ class MediaAsset < ApplicationRecord
   validate :refuse_invalidating_attached_slots, on: :update, unless: :defer_attached_slot_guard
 
   # The foreign key clears the target before after_commit can see it.
-  before_destroy { @was_hero_target = hero_target? }
+  before_destroy { @was_visible_hero = hero_target? && open_page_payload.present? }
 
   # Issue #52: CmsSeedBundleLoader saves every photo before the records that use it, so a bundle that
   # flags a photo and takes it off a record would trip the guard halfway. The loader sets this, then
@@ -456,7 +456,7 @@ class MediaAsset < ApplicationRecord
   end
 
   def prerendered_hero_changed?
-    return @was_hero_target if destroyed?
+    return @was_visible_hero if destroyed?
     return false if previously_new_record? # Selecting a new photo changes SiteSetting itself.
 
     changes = saved_changes.slice(*SLOT_RULE_ATTRIBUTES, "alt_text", "public_url", "object_key")
