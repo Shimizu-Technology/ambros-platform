@@ -381,13 +381,15 @@ RSpec.describe PreviewDemoRefresh do
       expect(umbrella.reload.active).to be(true)
     end
 
-    it "respects a staff-owned umbrella in either mode and still turns off other running samples by default" do
+    it "respects a staff-owned umbrella in either mode and still turns off other running samples in each" do
       real = create_promotion!(brands: [ brand ], slug: described_class::PROMOTION_SLUG, is_sample: false)
       sample = create_promotion!(brands: [ brand ], is_sample: true)
-      expect do
-        run
-        run("SHOW_SAMPLE_PROMOTION" => "1")
-      end.not_to change { real.reload.attributes }
+      expect { run }.not_to change { real.reload.attributes }
+      expect(sample.reload.active).to be(false)
+
+      # Opt-in mode on its own: a running sample is still turned off while staff own the umbrella.
+      sample.update_columns(active: true)
+      expect { run("SHOW_SAMPLE_PROMOTION" => "1") }.not_to change { real.reload.attributes }
       expect(sample.reload.active).to be(false)
     end
   end
