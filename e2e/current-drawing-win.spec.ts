@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, stubCatalog } from "./fixtures/current-catalog";
 
 // Slice D1: a prize drawing winner in the Current app. The one-time "You won" notice, the "You
 // won" card on Rewards, and booking the free prize pickup (store, day, time). Hermetic: the API
@@ -159,6 +159,50 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId("win-5")).toContainText("Your pickup is booked (code CG-WIN234)");
   });
 }
+
+test("a winner can book only the chosen store’s own times", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const booking = await winner(page);
+  await page.route(/media\.current-e2e\.invalid/, (route) =>
+    route.fulfill({ path: "apps/current/public/favicon.svg", contentType: "image/svg+xml" }),
+  );
+  const catalog = catalogBody();
+  const store = {
+    ...catalog.stores[0],
+    id: "inarajan-papa-niyoc",
+    name: "Inarajan Papa Niyoc",
+    village: "Inalåhan",
+    pickup_weekdays: [3],
+    pickup_windows: [{ id: "1400-1600", label: "2 – 4 PM" }],
+  };
+  await stubCatalog(page, () => ({
+    ...catalog,
+    stores: [store, { ...store, id: "empty", name: "No hours", pickup_windows: [] }],
+  }));
+  await page.goto("/rewards");
+  await page.getByTestId("win-5").getByRole("button", { name: "Choose a pickup" }).click();
+  const stores = page.getByTestId("prize-store");
+  await expect(stores.getByRole("button", { name: /No hours/ })).toBeDisabled();
+  await stores.getByRole("button", { name: /Inarajan Papa Niyoc.*2 – 4 PM/ }).click();
+  await stores.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("group", { name: "Pickup day" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const times = page.getByRole("group", { name: "Pickup time" });
+  await expect(times.getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await times.getByRole("button", { name: /2 – 4 PM/ }).click();
+  if (process.env.E2E_SCREENSHOT_DIR) {
+    await page.screenshot({
+      path: `${process.env.E2E_SCREENSHOT_DIR}/prize-inarajan-390.png`,
+      animations: "disabled",
+    });
+  }
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByTestId("prize-review")).toContainText("2 – 4 PM");
+  await page.getByRole("button", { name: "Confirm pickup" }).click();
+  await expect(page.getByTestId("prize-done")).toContainText("CG-WIN234");
+  expect(booking[0]).toMatchObject({ pickup_store_id: store.id, pickup_window: "1400-1600" });
+});
 
 test("each step of the prize sheet starts at its top", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 308 });

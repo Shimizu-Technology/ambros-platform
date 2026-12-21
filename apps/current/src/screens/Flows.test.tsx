@@ -1238,6 +1238,84 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       pickupCode: null,
     };
 
+    it.each(["prize", "pickup"] as const)(
+      "refreshes stale %s times and leaves disabled stores unavailable",
+      async (flow) => {
+        const slot = { id: "1400-1600", label: "2 – 4 PM" };
+        const replacement = { id: "1415-1630", label: "2:15 – 4:30 PM" };
+        const book = vi
+          .fn()
+          .mockRejectedValueOnce(new RewardsApiError("invalid_pickup_window", 422));
+        const listStores = vi.fn(async () => {
+          const time = book.mock.calls.length ? replacement : slot;
+          return [
+            {
+              id: "available",
+              name: "Inarajan Papa Niyoc",
+              weekdays: [3],
+              windows: [time],
+              hours: time.label,
+            },
+            { id: "closed", name: "Closed store", weekdays: [3], windows: [] },
+          ];
+        });
+        const clients = liveClients({
+          listStores,
+          listRedemptions: vi.fn(async () => ({ redemptions: [], balance: 200, wins: [win] })),
+          bookPickup: book,
+          bookPrize: book,
+        });
+        renderApp("/rewards", { clients, rewardsApi: restoring() });
+        await waitFor(() =>
+          expect(screen.getByTestId("rewards-points").textContent).toContain("200"),
+        );
+        if (flow === "prize") {
+          fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
+        } else {
+          fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+          fireEvent.click(
+            within(await screen.findByTestId("item-detail")).getByRole("button", {
+              name: /Redeem/,
+            }),
+          );
+        }
+
+        async function choose(label: string) {
+          const stores = within(await screen.findByTestId(`${flow}-store`));
+          expect(
+            (stores.getByRole("button", { name: /Closed store/ }) as HTMLButtonElement).disabled,
+          ).toBe(true);
+          const option = stores.getByRole("button", { name: /Inarajan/ });
+          expect(option.textContent).toContain(label);
+          fireEvent.click(option);
+          fireEvent.click(stores.getByRole("button", { name: "Continue" }));
+          const days = within(await screen.findByTestId(`${flow}-day`));
+          fireEvent.click(within(days.getByRole("group")).getAllByRole("button")[0]!);
+          fireEvent.click(days.getByRole("button", { name: "Continue" }));
+          const times = within(await screen.findByTestId(`${flow}-window`));
+          expect(
+            (times.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
+          ).toBe(true);
+          expect(within(times.getByRole("group")).getAllByRole("button")).toHaveLength(1);
+          fireEvent.click(times.getByText(label));
+          fireEvent.click(times.getByRole("button", { name: "Continue" }));
+          return within(await screen.findByTestId(`${flow}-review`));
+        }
+
+        const review = await choose(slot.label);
+        fireEvent.click(review.getByRole("button", { name: "Confirm pickup" }));
+        expect((await screen.findByTestId(`${flow}-notice`)).textContent).toContain(
+          "Pickup hours changed",
+        );
+        await waitFor(() =>
+          expect(screen.getByTestId(`${flow}-store`).textContent).toContain(replacement.label),
+        );
+        const refreshed = await choose(replacement.label);
+        expect(refreshed.getByRole("alert").textContent).toBe("");
+        expect(book).toHaveBeenCalledTimes(1);
+      },
+    );
+
     async function toPrizeReview(windowIndex = 0) {
       fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
       const stores = await screen.findByRole("group", { name: "Pickup store" });

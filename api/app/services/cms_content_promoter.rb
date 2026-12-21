@@ -187,6 +187,7 @@ class CmsContentPromoter
         "village" => store.village,
         "address" => store.address,
         "hours_text" => store.hours_text,
+        "pickup_slots" => store.pickup_slots,
         "pickup_weekdays" => store.pickup_weekdays,
         "sort_order" => store.sort_order,
         "is_sample" => store.is_sample?,

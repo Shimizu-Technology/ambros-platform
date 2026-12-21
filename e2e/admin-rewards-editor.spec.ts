@@ -67,6 +67,35 @@ async function editTee(page: Page, name: string) {
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
+test("edits two pickup times at 390px and keeps the later row after removal", async ({ page }) => {
+  await open(page, 390);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Pickup stores" }).click();
+  const edit = page.getByRole("button", { name: "Edit Inarajan Papa Niyoc" });
+  await edit.click();
+  const form = page.getByTestId("pickup-store-editor");
+  await form.getByRole("button", { name: "Add another time" }).click();
+  const second = form.getByRole("group", { name: "Pickup time 2" });
+  await second.getByLabel("Start").fill("16:30");
+  await second.getByLabel("End").fill("18:00");
+  await form.getByRole("button", { name: "Save store" }).click();
+  await expect(page.getByText("Saved Inarajan Papa Niyoc.")).toBeVisible();
+  await edit.click();
+  await expect(second.getByLabel("Start")).toHaveValue("16:30");
+  await second.scrollIntoViewIfNeeded();
+  expect(await sideways(page)).toBe(0);
+  expect(await undersized(page, "[data-testid='pickup-store-editor']")).toEqual([]);
+  if (process.env.E2E_SCREENSHOT_DIR) {
+    await page.screenshot({
+      path: `${process.env.E2E_SCREENSHOT_DIR}/admin-two-times-390.png`,
+      animations: "disabled",
+    });
+  }
+  await form.getByRole("button", { name: "Remove time 1" }).click();
+  await expect(form.getByLabel("Start")).toHaveValue("16:30");
+  await expect(form.getByLabel("End")).toHaveValue("18:00");
+});
+
 for (const width of [390, 1280]) {
   test.describe(`Rewards items at ${width}px`, () => {
     test("edits Inarajan pickup times without changing the pickup day", async ({ page }) => {

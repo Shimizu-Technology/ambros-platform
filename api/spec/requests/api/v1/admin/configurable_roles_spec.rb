@@ -595,6 +595,9 @@ RSpec.describe "Admin configurable staff roles", type: :request do
       expect(counts.call).to eq(before)
       expect(role.reload.updated_at).to eq(updated_at)
 
+      get "/api/v1/admin/staff_roles/#{role.id}/preview", headers: owner_headers
+      expect(response.parsed_body.dig("preview", "dropped_by_scope")).to eq([ "careers.applications" ])
+
       get "/api/v1/admin/staff_roles/#{StaffRoleDefaults.role!('current-guam-marketing').id}/preview",
           params: { branch_id: guam.id }, headers: owner_headers
       expect(response.parsed_body.dig("preview", "dropped_by_scope")).to include("current.events", "media.assets")

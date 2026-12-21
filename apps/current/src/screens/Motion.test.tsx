@@ -212,19 +212,13 @@ describe("prize drawing result", () => {
     renderWinner({ noWindows: true });
     const store = await openWin();
     const stores = within(store).getByRole("group", { name: "Pickup store" });
-    fireEvent.click(within(stores).getAllByRole("button")[0]!);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    const day = await screen.findByTestId("prize-day");
-    const days = within(day).getByRole("group", { name: "Pickup day" });
-    fireEvent.click(within(days).getAllByRole("button")[0]!);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    const win = await screen.findByTestId("prize-window");
-    expect(within(win).getByTestId("prize-no-windows").textContent).toContain(
+    expect(within(store).getByTestId("prize-no-windows").textContent).toContain(
       "No pickup times are set right now.",
     );
-    expect(within(win).queryAllByRole("button", { pressed: false })).toHaveLength(0);
+    const options = within(stores).getAllByRole("button");
+    expect(options.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
     expect(
-      (within(win).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
+      (within(store).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 

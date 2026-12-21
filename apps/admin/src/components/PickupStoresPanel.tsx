@@ -8,6 +8,7 @@ import {
   ConfirmDialog,
   EmptyState,
   Field,
+  IconButton,
   InlineStatus,
   ListRow,
   TextInput,
@@ -23,13 +24,15 @@ import {
  */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-type StoreForm = AdminPickupStoreInput & Required<Pick<AdminPickupStore, "pickup_slots">>;
+type StoreForm = Omit<AdminPickupStoreInput, "pickup_slots"> & {
+  pickup_slots: { start: string; end: string; rowId: number }[];
+};
 
 const EMPTY_STORE: StoreForm = {
   name: "",
   village: "",
   address: "",
-  pickup_slots: [{ start: "", end: "" }],
+  pickup_slots: [{ start: "", end: "", rowId: 0 }],
   pickup_weekdays: [1, 2, 3, 4, 5, 6],
   active: true,
 };
@@ -44,16 +47,18 @@ function formFor(store: AdminPickupStore | null): StoreForm {
     name: store.name,
     village: store.village,
     address: store.address ?? "",
-    pickup_slots: store.pickup_slots ?? EMPTY_STORE.pickup_slots,
+    pickup_slots:
+      store.pickup_slots?.map((slot, rowId) => ({ ...slot, rowId })) ?? EMPTY_STORE.pickup_slots,
     pickup_weekdays: [...store.pickup_weekdays].sort(),
     active: store.active,
   };
 }
 
 /** What gets sent: blank optional text as null. */
-function payloadOf(form: AdminPickupStoreInput): AdminPickupStoreInput {
+function payloadOf(form: StoreForm): AdminPickupStoreInput {
   return {
     ...form,
+    pickup_slots: form.pickup_slots.map(({ start, end }) => ({ start, end })),
     name: form.name.trim(),
     village: form.village.trim(),
     address: form.address?.trim() || null,
@@ -99,6 +104,7 @@ export function PickupStoresPanel({
 
   const manage = canManage && serverManage;
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
+  const nextRowId = useRef(0);
   const [form, setForm] = useState<StoreForm>(EMPTY_STORE);
   // What the editor opened with: an edit sends only the fields changed from it, so an untouched
   // field never overwrites another manager's change.
@@ -121,6 +127,7 @@ export function PickupStoresPanel({
   function open(store: AdminPickupStore | "new") {
     const initial = formFor(store === "new" ? null : store);
     setEditingId(store === "new" ? "new" : store.id);
+    nextRowId.current = initial.pickup_slots.length;
     setForm(initial);
     setOpened(initial);
     setFormError(null);
@@ -266,51 +273,55 @@ export function PickupStoresPanel({
               time.
             </p>
             {form.pickup_slots.map((slot, index) => (
-              <div key={index} className="flex items-end gap-2">
-                {(["start", "end"] as const).map((key) => (
-                  <div key={key} className="min-w-0 flex-1">
-                    <Field label={key === "start" ? "Start" : "End"}>
-                      <TextInput
-                        type="time"
-                        required
-                        value={slot[key]}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setForm((prev) => ({
-                            ...prev,
-                            pickup_slots: prev.pickup_slots.map((time, i) =>
-                              i === index ? { ...time, [key]: value } : time,
-                            ),
-                          }));
-                        }}
-                      />
-                    </Field>
-                  </div>
-                ))}
-                {form.pickup_slots.length > 1 && (
-                  <Button
-                    aria-label={`Remove time ${index + 1}`}
-                    onClick={() =>
-                      setForm((prev) => ({
-                        ...prev,
-                        pickup_slots: prev.pickup_slots.filter((_, i) => i !== index),
-                      }))
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden />
-                  </Button>
-                )}
-              </div>
+              <fieldset key={slot.rowId} className="min-w-0">
+                <legend className="sr-only">Pickup time {index + 1}</legend>
+                <div className="flex flex-wrap items-end gap-1 sm:gap-2">
+                  {(["start", "end"] as const).map((key) => (
+                    <div key={key} className="min-w-0 flex-1 basis-[7.25rem]">
+                      <Field label={key === "start" ? "Start" : "End"}>
+                        <TextInput
+                          type="time"
+                          className="max-sm:px-1"
+                          required
+                          value={slot[key]}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setForm((prev) => ({
+                              ...prev,
+                              pickup_slots: prev.pickup_slots.map((time, i) =>
+                                i === index ? { ...time, [key]: value } : time,
+                              ),
+                            }));
+                          }}
+                        />
+                      </Field>
+                    </div>
+                  ))}
+                  {form.pickup_slots.length > 1 && (
+                    <IconButton
+                      icon={<Trash2 className="h-4 w-4" aria-hidden />}
+                      label={`Remove time ${index + 1}`}
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          pickup_slots: prev.pickup_slots.filter((_, i) => i !== index),
+                        }))
+                      }
+                    />
+                  )}
+                </div>
+              </fieldset>
             ))}
             {form.pickup_slots.length < 12 && (
               <Button
                 icon={<Plus className="h-4 w-4" />}
-                onClick={() =>
+                onClick={() => {
+                  const rowId = nextRowId.current++;
                   setForm((prev) => ({
                     ...prev,
-                    pickup_slots: [...prev.pickup_slots, { start: "", end: "" }],
-                  }))
-                }
+                    pickup_slots: [...prev.pickup_slots, { start: "", end: "", rowId }],
+                  }));
+                }}
               >
                 Add another time
               </Button>

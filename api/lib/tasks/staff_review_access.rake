@@ -7,7 +7,10 @@ namespace :staff_roles do
 
   desc "Remove only unchanged review grants from the specified backfill"
   task undo_review_access: :environment do
-    ids = ENV.fetch("GRANT_IDS").split(",").map { |id| Integer(id, 10) }
-    StaffRoleDefaults.undo_review_access!(ids)
+    raw = ENV["GRANT_IDS"].to_s.strip
+    abort "GRANT_IDS must contain the backfilled permission ids" if raw.empty?
+
+    result = StaffRoleDefaults.undo_review_access!(raw.split(",", -1).map { |id| Integer(id, 10) }.uniq)
+    result.each { |status, ids| puts "#{status.capitalize} ids: #{ids.join(',').presence || 'none'}" }
   end
 end

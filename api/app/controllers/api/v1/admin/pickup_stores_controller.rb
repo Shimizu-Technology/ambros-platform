@@ -96,6 +96,7 @@ module Api
           if source.key?(:pickup_slots)
             # Never let strong params silently drop malformed entries or turn a
             # single object into an array of one window.
+            attrs[:hours_text] = nil
             raw_slots = source[:pickup_slots]
             attrs[:pickup_slots] = if raw_slots.is_a?(Array)
               raw_slots.map do |slot|

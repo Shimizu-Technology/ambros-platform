@@ -199,6 +199,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         setWindowId(null);
         setNotice("Pickup hours changed. Choose a store and time again.");
         setStep("store");
+        return "";
       }
       if (err.code === "price_changed" || err.code === "item_changed") app.refreshCatalog();
       if (SHOP_ERRORS.has(err.code)) return errorCopy(err);
@@ -675,7 +676,15 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   // Every step's root has its own key, so React never turns one step's button into the next one's
   // under the finger. The sheet then moves focus to the new step's [data-autofocus] heading.
   const back = (to: Step) => (
-    <button type="button" className="btn btn-ghost" aria-label="Back" onClick={() => setStep(to)}>
+    <button
+      type="button"
+      className="btn btn-ghost"
+      aria-label="Back"
+      onClick={() => {
+        if (step === "store") setNotice("");
+        setStep(to);
+      }}
+    >
       <IconBack />
     </button>
   );
@@ -725,7 +734,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             type="button"
             className="btn btn-primary"
             disabled={!store || !hasTimes(store)}
-            onClick={() => setStep("day")}
+            onClick={() => {
+              setNotice("");
+              setStep("day");
+            }}
           >
             Continue
           </button>

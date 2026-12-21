@@ -445,9 +445,9 @@ export function createShopClients(
   };
   // A price or kind conflict means the cached catalog is out of date: drop it (and revalidate the
   // HTTP cache) before the caller refreshes, so the member sees the new price.
-  const redeemOrInvalidate = async (input: Parameters<RewardsApi["redeem"]>[0]) => {
+  const withCatalogCheck = async <T>(submit: () => Promise<T>) => {
     try {
-      return await api.redeem(input);
+      return await submit();
     } catch (error) {
       if (
         error instanceof RewardsApiError &&
@@ -460,6 +460,8 @@ export function createShopClients(
       throw error;
     }
   };
+  const redeemOrInvalidate = (input: Parameters<RewardsApi["redeem"]>[0]) =>
+    withCatalogCheck(() => api.redeem(input));
   const shared = () => {
     if (!load) {
       const mine = fetchLiveCatalog(
@@ -546,7 +548,7 @@ export function createShopClients(
         };
       },
       async bookPrize(winId, booking) {
-        const res = await api.bookPrize(winId, booking);
+        const res = await withCatalogCheck(() => api.bookPrize(winId, booking));
         return {
           confirmationCode: res.redemption.confirmation_code,
           balance: res.points_balance,

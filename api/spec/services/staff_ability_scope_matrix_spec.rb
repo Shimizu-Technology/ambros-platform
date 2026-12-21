@@ -170,7 +170,15 @@ RSpec.describe StaffAbility, "configurable roles" do
 
         role.merge(permissions: role[:permissions].merge(added).except(*removed))
       end
+      # The permission additions also changed the two public-facing role descriptions.
+      with_later_additions.each do |role|
+        next unless StaffRoleDefaults::REVIEW_ACCESS.key?(role[:slug])
+
+        role[:description] = roles.fetch(role[:slug])[:description]
+      end
       expect(StaffRoleDefaults::ROLES).to eq(with_later_additions)
+      expect(roles["island-manager"][:description]).to include("applicants")
+      expect(roles["current-guam-marketing"][:description]).to include("Approves member emails")
       # The media.rights data migration only touches a marketing role that still has its seeded set.
       seeded_marketing = CreateConfigurableStaffRoles::BUILT_IN_ROLES.find { |role| role[:slug] == "current-guam-marketing" }
       expect(GrantMediaRightsToMarketing::MARKETING_SEEDED_PERMISSIONS).to eq(seeded_marketing[:permissions])
@@ -211,9 +219,25 @@ RSpec.describe StaffAbility, "configurable roles" do
       expect(manager.reload.permission_levels).to include("careers.applications" => "manage")
       expect(marketing.reload.permission_levels).not_to have_key("current.campaign_approvals")
       expect(StaffRoleDefaults.backfill_review_access!).to be_empty
-      StaffRoleDefaults.undo_review_access!(ids)
+      expect(StaffRoleDefaults.undo_review_access!(ids)).to eq(removed: ids, skipped: [])
+      %w[granted removed].each do |action|
+        log = AuditLog.find_by!(action: "staff_role.review_access_#{action}", target_id: manager.id.to_s)
+        expect(log).to have_attributes(actor_staff_user_id: nil, actor_role: "system")
+        expect(log.metadata_json).to include("role_slug" => manager.slug, "grant_ids" => ids)
+      end
       expect(manager.reload.permission_levels).not_to have_key("careers.applications")
       expect(marketing.reload.permission_levels).to include("current.campaigns" => "view")
+    end
+
+    it "reports an Owner's replacement grants as skipped and refuses an empty undo" do
+      role = StaffRoleDefaults.role!("island-manager")
+      role.staff_role_permissions.find_by!(permission_key: "careers.applications").destroy!
+      ids = StaffRoleDefaults.backfill_review_access!
+      role.staff_role_permissions.where(id: ids).delete_all
+      role.staff_role_permissions.create!(permission_key: "careers.applications", level: "manage")
+      expect(StaffRoleDefaults.undo_review_access!(ids)).to eq(removed: [], skipped: ids)
+      expect(role.reload.permission_levels).to include("careers.applications" => "manage")
+      expect { StaffRoleDefaults.undo_review_access!([]) }.to raise_error(ArgumentError, /GRANT_IDS/)
     end
 
     it "every default level is allowed by the catalog" do

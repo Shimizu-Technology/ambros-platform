@@ -72,6 +72,8 @@ class RewardRedemption < ApplicationRecord
   end
 
   def self.window_times(window)
+    return unless window.is_a?(String)
+
     if (legacy = PICKUP_WINDOWS[window])
       return legacy.first(2).map { |hour| format("%02d:00", hour) }
     end
@@ -83,7 +85,10 @@ class RewardRedemption < ApplicationRecord
   end
 
   def self.window_ends_at(date, window)
-    hour, minute = window_times(window).last.split(":").map(&:to_i)
+    times = window_times(window)
+    return unless date.is_a?(Date) && times
+
+    hour, minute = times.last.split(":").map(&:to_i)
     ActiveSupport::TimeZone[GUAM_TIMEZONE].local(date.year, date.month, date.day, hour, minute)
   end
 

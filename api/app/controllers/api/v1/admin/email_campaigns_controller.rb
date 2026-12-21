@@ -137,7 +137,7 @@ module Api
             unless params[:lock_version].to_s == c.lock_version.to_s
               raise ApprovalRefused.new("changed_since", "This email changed since you opened it. Read it again before you approve it.")
             end
-            if c.authored_by?(current_staff_user) && !can_self_approve?
+            if c.authored_by?(current_staff_user) && !solo_owner_under_lock?
               raise ApprovalRefused.new("own_campaign", "You wrote or sent this email for approval, so someone else has to approve it.")
             end
 
@@ -216,8 +216,16 @@ module Api
 
         # The solo Owner fallback excludes pending invites, inactive staff and scoped
         # roles that cannot exercise this global permission. Recheck on approval.
-        def can_self_approve?
-          return false unless current_ability.owner?
+        def solo_owner_under_lock?
+          StaffAccessAdmin.lock!
+          StaffUser.uncached do
+            actor = StaffUser.with_access.active.find_by(id: current_staff_user.id)
+            actor&.clerk_user_id.present? && can_self_approve?(actor.ability)
+          end
+        end
+
+        def can_self_approve?(ability = current_ability)
+          return false unless ability.owner?
 
           others = StaffUser.active.where.not(clerk_user_id: nil).where.not(id: current_staff_user.id)
                             .select(:id, :deactivated_at).includes(staff_role_assignments: { staff_role: :staff_role_permissions })

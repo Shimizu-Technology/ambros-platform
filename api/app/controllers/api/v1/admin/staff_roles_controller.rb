@@ -148,7 +148,7 @@ module Api
               permissions: serialize_permissions(ability),
               mfa_required: ability.mfa_required?,
               access_summary: StaffAccessSummary.for_ability(ability),
-              dropped_by_scope: dropped_permissions(@role, branch_id, pickup_store_id)
+              dropped_by_scope: @role.permission_levels.keys.reject { |key| ability.can_any?(key, :view) }.sort
             }
           }
         end
@@ -285,13 +285,6 @@ module Api
               }
             end
           }
-        end
-
-        def dropped_permissions(role, branch_id, pickup_store_id)
-          return [] if role.owner? || (branch_id.nil? && pickup_store_id.nil?)
-
-          kind = branch_id ? "branch" : "store"
-          role.permission_levels.keys.reject { |key| StaffPermissionCatalog.fetch(key).scope == kind }.sort
         end
 
         def preview_scope_kind(branch_id, pickup_store_id)

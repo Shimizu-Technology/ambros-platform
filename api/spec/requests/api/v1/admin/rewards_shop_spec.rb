@@ -175,9 +175,10 @@ RSpec.describe "Admin Rewards shop", type: :request do
         expect(response).to have_http_status(:unprocessable_content)
       end
       expect(PickupStore.find(saved["id"]).pickup_slots).to eq(saved["pickup_slots"])
+      PickupStore.find(saved["id"]).update!(hours_text: "Pickups 4 – 6 PM")
       patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { pickup_slots: [ late ] } }.to_json, headers: h(marketer)
       expect(response).to have_http_status(:ok)
-      expect(PickupStore.find(saved["id"]).pickup_slots).to eq([ late.stringify_keys ])
+      expect(PickupStore.find(saved["id"])).to have_attributes(pickup_slots: [ late.stringify_keys ], hours_text: nil)
     end
 
     it "creates, updates and (when unused) deletes a pickup store" do
