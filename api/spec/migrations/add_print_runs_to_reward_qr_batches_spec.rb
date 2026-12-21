@@ -12,6 +12,10 @@ RSpec.describe AddPrintRunsToRewardQrBatches do
     RewardQrBatch.reset_column_information
   end
 
+  # Reloads after migrate(:up) prepare statements against the temporary column order.
+  # Reset again before rollback so neither those plans nor the model's columns leak.
+  after { RewardQrBatch.reset_column_information }
+
   it "marks existing batches downloaded, queues new ones, and allows up to 5,000 cards" do
     brand = reward_brand
     migrate(:down)
