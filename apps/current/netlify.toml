@@ -1,7 +1,7 @@
 [build]
   base = "."
   command = "pnpm --filter @ambros/current... build"
-  ignore = "bash scripts/netlify-ignore.sh apps/current packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh scripts/netlify-lockfile-scope.mjs"
+  ignore = "bash scripts/netlify-ignore.sh apps/current api/config/legacy_reward_patterns.json packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh scripts/netlify-lockfile-scope.mjs"
   publish = "apps/current/dist"
 
 [build.environment]
@@ -48,6 +48,13 @@
   for = "/manifest.webmanifest"
   [headers.values]
     Content-Type = "application/manifest+json"
+
+# Legacy query codes reach the root document. Protect even speculative asset requests.
+[[headers]]
+  for = "/"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"
 
 # Printed-QR landings (PR #54): the code arrives in `#code=` (or an in-app /s/:code) and the app
 # strips it on load. Send no referrer from these pages, and keep /s/* out of every index.

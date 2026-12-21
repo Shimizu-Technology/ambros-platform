@@ -29,7 +29,7 @@ import { ItemFlow } from "./ItemFlow";
 
 export type JoinPending =
   /** `sessionEnded`: the member's session ended mid-claim, so start on Sign in. */
-  | { type: "scan"; code: string; sessionEnded?: boolean }
+  | { type: "scan"; sessionEnded?: boolean }
   | { type: "item"; itemId: string }
   /** Notify me (slice N3): `key` as AppState.requestNotify takes it; the words before and after. */
   | { type: "notify"; key: string; lead: string; done: string }
@@ -542,9 +542,8 @@ export function JoinFlow({
     try {
       const account = await rewardsApi.verify(contact(), otp);
       setLiveMember(account);
-      // A scanned code waiting in memory is claimed straight away on the Scan tab: no extra tap.
-      if (pending?.type === "scan" || (pending === null && peekPendingScanCode())) {
-        if (pending?.type === "scan") setPendingScanCode(pending.code);
+      // The tab owns the pending code. Never resurrect an expired or cancelled scan.
+      if ((pending?.type === "scan" || pending === null) && peekPendingScanCode()) {
         sheet.close();
         navigate("/scan", { replace: pathname === "/scan" });
         return;

@@ -113,6 +113,49 @@ RSpec.describe "Rewards QR claim and void concurrency" do
     results.select { |result| result.is_a?(Exception) && !result.is_a?(RewardClaimError) }
   end
 
+  it "credits simultaneous retries once per member, without blocking a different member's credit" do
+    raw = "SYN-aBc123456789"
+    batch = LegacyRewardBatch.create!(reference: "race", points: 25, use_policy: "per_member_once",
+                                      valid_from: 1.day.ago, valid_until: 1.day.from_now)
+    code = batch.legacy_reward_codes.create!(code_hmac_hash: LegacyRewardCode.digest(raw))
+    member = create_active_member!(demo_phone(1))
+    other = create_active_member!(demo_phone(2))
+    racers = [ member, member, other ].map do |account|
+      -> { RewardQrClaim.call(account: account, raw_code: raw, legacy: true) }
+    end
+
+    results = nil
+    observed = with_overlap_probes(3) { results = race(*racers) }
+    expect(observed).to include(arrived_together: true, blocked_waiter_seen: true)
+    expect(results.grep(Hash).size).to eq(2)
+    expect(results.grep(RewardClaimError).map(&:status)).to eq([ :conflict ])
+    expect(RewardLedgerEntry.pluck(:consumer_account_id)).to contain_exactly(member.id, other.id)
+  ensure
+    code&.delete
+    batch&.delete
+  end
+
+  it "serializes simultaneous legacy claims and credits only one member" do
+    raw = "SYN-aBc123456789"
+    batch = LegacyRewardBatch.create!(reference: "race", points: 25, use_policy: "single_use",
+                                      valid_from: 1.day.ago, valid_until: 1.day.from_now)
+    code = batch.legacy_reward_codes.create!(code_hmac_hash: LegacyRewardCode.digest(raw))
+    racers = [ 1, 2 ].map do |n|
+      member = create_active_member!(demo_phone(n))
+      -> { RewardQrClaim.call(account: member, raw_code: raw, legacy: true) }
+    end
+
+    results = nil
+    observed = with_overlap_probes(2) { results = race(*racers) }
+    expect(observed).to include(arrived_together: true, blocked_waiter_seen: true)
+    expect(results.grep(Hash)).to contain_exactly(include(points_earned: 25))
+    expect(results.grep(RewardClaimError).map(&:status)).to eq([ :conflict ])
+    expect(RewardLedgerEntry.sole.entry_kind).to eq("legacy_code_claim")
+  ensure
+    code&.delete
+    batch&.delete
+  end
+
   it "two accounts scanning the same code at once: exactly one earn and one 409, and they really overlapped" do
     _batch, tokens = create_qr_batch!(points: 40)
     first = create_active_member!(demo_phone(1))
