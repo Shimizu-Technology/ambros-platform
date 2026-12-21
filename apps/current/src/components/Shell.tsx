@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { LOGO_BLACK, LOGO_WHITE, mediaUrl, RESPONSIBILITY_URL } from "../lib/config";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { loadLegalPages } from "../data/legal";
-import { useMemberSupport } from "../lib/memberSupport";
+import { telHref, useMemberSupport } from "../lib/memberSupport";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -210,6 +210,7 @@ function SignOutLine() {
  */
 function SupportLine() {
   const support = useMemberSupport();
+  const tel = support.phone ? telHref(support.phone) : null;
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const node = ref.current;
@@ -228,14 +229,11 @@ function SupportLine() {
       <a href={`mailto:${support.email}`} data-testid="footer-support-email">
         {support.email}
       </a>
-      {support.phone ? (
+      {support.phone && tel ? (
         <>
           {" "}
           ·{" "}
-          <a
-            href={`tel:${support.phone.replace(/[^0-9+]/g, "")}`}
-            data-testid="footer-support-phone"
-          >
+          <a href={tel} data-testid="footer-support-phone">
             {support.phone}
           </a>
         </>

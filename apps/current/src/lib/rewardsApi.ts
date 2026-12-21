@@ -247,10 +247,16 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
 
 /**
  * Refusals whose API message carries details the fixed copy can't (the daily limit's "You can use
- * up to 500 points a day. You have 100 left today."). Only these show the API's words; every other
+ * up to 500 points a day. You have 100 left today.", or the support contact). Only these show the
+ * API's words; every other
  * code shows ERROR_COPY.
  */
-const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set(["daily_points_limit"]);
+const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set([
+  "daily_points_limit",
+  // The API names the live support contact; the fixed copy only knows it once the footer loads.
+  "account_suspended",
+  "email_is_sign_in",
+]);
 const MAX_API_MESSAGE = 300;
 
 export class RewardsApiError extends Error {

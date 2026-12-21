@@ -56,6 +56,59 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
     expect(SiteSetting.current.current_support_email).to be_nil
   end
 
+  describe "the allowlists (the values go into Markdown links and mailto:/tel: hrefs)" do
+    let(:setting) { SiteSetting.current }
+
+    [
+      "help@ambrosguam.com?bcc=attacker@evil.test",
+      "help@x.test)[click](https://evil.test",
+      "<help@example.test>",
+      "help@example.test>",
+      "\"help\"@example.test",
+      "help@exa\tmple.test",
+      "help@example.test\u0000",
+      "help&me@example.test",
+      "help@[127.0.0.1]"
+    ].each do |email|
+      it "refuses the email #{email.inspect}" do
+        setting.current_support_email = email
+        expect(setting).not_to be_valid
+        expect(setting.errors[:current_support_email]).to be_present
+        expect(MemberSupportContact.current(setting)[:email]).to eq(MemberSupportContact::DEFAULT_EMAIL)
+      end
+    end
+
+    it "accepts an ordinary address" do
+      setting.current_support_email = "Rewards.Help+gu@mail.example-isle.test"
+      expect(setting).to be_valid
+    end
+
+    [ "() - .", "671?000", "(671) 000-0100)[x](https://evil.test", "671\n0000100", "<671>" ].each do |phone|
+      it "refuses the phone #{phone.inspect}" do
+        setting.current_support_phone = phone
+        expect(setting).not_to be_valid
+        expect(MemberSupportContact.current(setting.tap { |s| s.current_support_email = nil })[:phone]).to be_nil
+      end
+    end
+
+    it "refuses control characters in the label" do
+      setting.current_support_label = "Help\u0007desk"
+      expect(setting).not_to be_valid
+    end
+
+    it "links the phone as tel: in the Terms paragraph" do
+      paragraph = LegalPageDefaults.support_paragraph(email: "help@example.test", phone: "+1 (671) 000-0100")
+      expect(paragraph).to eq("Questions about your account, points or a pickup? Email Current Guam at " \
+                              "[help@example.test](mailto:help@example.test) or call [+1 (671) 000-0100](tel:+16710000100).")
+    end
+  end
+
+  it "names the phone in the sign-in notice email too" do
+    SiteSetting.current.update!(current_support_email: "help@example.test", current_support_phone: "(671) 000-0100")
+    expect(MemberSupportContact.reach).to eq("help@example.test or (671) 000-0100")
+    expect(MemberSupportContact.fill("x %{contact} y")).to eq("x Contact Current Guam at help@example.test or (671) 000-0100 y")
+  end
+
   describe "starting legal wording" do
     before { SiteSetting.delete_all }
 

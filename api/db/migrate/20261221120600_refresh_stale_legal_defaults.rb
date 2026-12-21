@@ -1,17 +1,20 @@
 # Three legal texts still carry starting wording that is now wrong. Each is replaced only on a row
-# whose text is still exactly that starting wording, so staff edits are never overwritten:
+# whose text is still that starting wording (compared with line endings and surrounding whitespace
+# normalized), so staff edits are never overwritten:
 #
-#   privacy_markdown                 the first Ambros privacy text said visitors' age status is kept
-#                                    in an age cookie. Neither site sets one (spec v8 §4.0, v9 §4.0b).
+#   privacy_markdown                 both earlier Ambros privacy defaults said an age cookie
+#                                    (`ambros_age` / `cg_age`) is kept. Neither site sets one
+#                                    (spec v8 §4.0, v9 §4.0b).
 #   current_official_rules_markdown  the free mail-in entry said "[Mailing address to be confirmed
 #                                    by Ambros before launch]". It now names the Guam headquarters
 #                                    mailing address from the Islands screen, the one promotions'
 #                                    free-entry text uses, or where to find it when that's empty.
 #   current_terms_markdown           gains a "Contact us" section naming the member support contact.
 #
-# Each replaced text gets a new "Last updated" stamp. One audit entry records what changed, with the
-# previous text and stamp, so `down` can put back exactly what `up` replaced (and only where the
-# text is still what `up` wrote).
+# Each replaced text gets a new "Last updated" stamp, and the row's updated_at moves, so the public
+# legal pages' ETag (CurrentLegalPagesController#stale?) changes and no cache keeps the old words.
+# One audit entry records what changed, with the previous raw text and stamps, so `down` can put
+# back exactly what `up` replaced (byte for byte, and only where the text is still what `up` wrote).
 class RefreshStaleLegalDefaults < ActiveRecord::Migration[8.1]
   ACTION = "site_settings.legal_defaults_refreshed".freeze
   RESTORE_ACTION = "site_settings.legal_defaults_restored".freeze
@@ -26,6 +29,17 @@ class RefreshStaleLegalDefaults < ActiveRecord::Migration[8.1]
     ## Age Verification Cookies
 
     Age verification status is stored in a host-only cookie (`ambros_age` or `cg_age`) without retaining your date of birth.
+  MARKDOWN
+
+  # The second Ambros default (p1.17), which the L1 migration already replaced on exact matches.
+  OLD_AMBROS_PRIVACY_P1_17 = <<~MARKDOWN.strip
+    # Privacy Policy
+
+    Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
+
+    ## Age Verification Cookies
+
+    The Ambros Inc. site has no age verification and sets no age cookie. Current Guam stores its age verification status in a host-only cookie (`cg_age`) without retaining your date of birth.
   MARKDOWN
 
   NEW_AMBROS_PRIVACY = <<~MARKDOWN.strip
@@ -116,24 +130,26 @@ class RefreshStaleLegalDefaults < ActiveRecord::Migration[8.1]
     return if row.nil?
 
     replacements = {
-      "privacy_markdown" => [ OLD_AMBROS_PRIVACY, NEW_AMBROS_PRIVACY ],
-      "current_terms_markdown" => [ OLD_CURRENT_TERMS, new_current_terms(row) ],
-      "current_official_rules_markdown" => [ OLD_CURRENT_RULES, "#{RULES_BEFORE} #{mailing_address}#{RULES_AFTER}" ]
-    }.select { |field, (old_text, _)| row[field] == old_text }
+      "privacy_markdown" => [ [ OLD_AMBROS_PRIVACY, OLD_AMBROS_PRIVACY_P1_17 ], NEW_AMBROS_PRIVACY ],
+      "current_terms_markdown" => [ [ OLD_CURRENT_TERMS ], new_current_terms(row) ],
+      "current_official_rules_markdown" => [ [ OLD_CURRENT_RULES ], "#{RULES_BEFORE} #{mailing_address}#{RULES_AFTER}" ]
+    }.select { |field, (old_texts, _)| old_texts.any? { |old_text| same_words?(row[field], old_text) } }
     return if replacements.empty?
 
-    now = Time.now.utc
+    now = quote(Time.now.utc)
     transaction do
       replacements.each do |field, (_, new_text)|
+        # The WHERE compares the raw value this migration read, so a concurrent edit isn't overwritten.
         execute <<~SQL
           UPDATE site_settings
-          SET #{field} = #{quote(new_text)}, #{STAMPS.fetch(field)} = #{quote(now)}
+          SET #{field} = #{quote(new_text)}, #{STAMPS.fetch(field)} = #{now}, updated_at = #{now}
           WHERE id = #{row['id'].to_i} AND #{field} = #{quote(row[field])}
         SQL
       end
       record_audit(ACTION, row["id"], {
         updated_fields: replacements.keys,
         previous: replacements.keys.to_h { |field| [ field, { text: row[field], updated_at: row[STAMPS.fetch(field)]&.to_s } ] },
+        previous_row_updated_at: row["updated_at"]&.to_s,
         written: replacements.to_h { |field, (_, new_text)| [ field, new_text ] }
       })
     end
@@ -148,14 +164,19 @@ class RefreshStaleLegalDefaults < ActiveRecord::Migration[8.1]
 
     metadata = entry["metadata_json"].is_a?(String) ? JSON.parse(entry["metadata_json"]) : entry["metadata_json"]
     restored = []
+    now = quote(Time.now.utc)
     transaction do
-      metadata.fetch("written").each do |field, written|
+      Hash(metadata["written"]).each do |field, written|
         next unless STAMPS.key?(field)
 
         previous = metadata.dig("previous", field)
+        next unless previous.is_a?(Hash) && previous["text"].is_a?(String)
+
+        # updated_at moves forward too (never back), so cached legal pages are revalidated.
         updated = exec_update(<<~SQL)
           UPDATE site_settings
-          SET #{field} = #{quote(previous['text'])}, #{STAMPS.fetch(field)} = #{quote(previous['updated_at'])}
+          SET #{field} = #{quote(previous['text'])}, #{STAMPS.fetch(field)} = #{quote(previous['updated_at'])},
+              updated_at = #{now}
           WHERE id = #{entry['target_id'].to_i} AND #{field} = #{quote(written)}
         SQL
         restored << field if updated.positive?
@@ -168,6 +189,13 @@ class RefreshStaleLegalDefaults < ActiveRecord::Migration[8.1]
 
   def quote(value) = connection.quote(value)
 
+  # The same words, ignoring \r\n vs \n and leading or trailing whitespace.
+  def same_words?(stored, default)
+    stored.is_a?(String) && normalize(stored) == normalize(default)
+  end
+
+  def normalize(text) = text.gsub(/\r\n?/, "\n").strip
+
   def record_audit(action, target_id, metadata)
     execute <<~SQL
       INSERT INTO audit_logs (actor_role, action, target_type, target_id, metadata_json, created_at)
@@ -176,12 +204,15 @@ class RefreshStaleLegalDefaults < ActiveRecord::Migration[8.1]
     SQL
   end
 
-  # The same wording LegalPageDefaults.current_terms gives a new row today.
+  # The same wording LegalPageDefaults.current_terms gives a new row today. Saved values that fail
+  # the allowlist (MemberSupportContact) are ignored, so nothing can break out of the links.
   def new_current_terms(row)
-    email = row["current_support_email"].to_s.strip.presence || DEFAULT_SUPPORT_EMAIL
-    phone = row["current_support_phone"].to_s.strip.presence
-    contact = "Questions about your account, points or a pickup? Email Current Guam at [#{email}](mailto:#{email})" \
-              "#{phone ? " or call #{phone}" : ''}."
+    email = row["current_support_email"].to_s.strip
+    email = DEFAULT_SUPPORT_EMAIL unless email.match?(/\A[a-z0-9._%+\-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\z/i)
+    phone = row["current_support_phone"].to_s.strip
+    phone = nil unless phone.match?(/\A(?=.*\d)[0-9+().\- ]+\z/)
+    call = phone ? " or call [#{phone}](tel:#{phone.gsub(/[^0-9+]/, '')})" : ""
+    contact = "Questions about your account, points or a pickup? Email Current Guam at [#{email}](mailto:#{email})#{call}."
     "#{TERMS_BODY}\n\n# Contact us\n\n#{contact}\n\n#{TERMS_CHANGES}"
   end
 

@@ -20,25 +20,43 @@ export const DEFAULT_MEMBER_SUPPORT: MemberSupport = Object.freeze({
   label: null,
 });
 
-const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const MAX_FIELD = 254;
+/**
+ * The same allowlists as the API (MemberSupportContact): the email and phone go into mailto: and
+ * tel: hrefs, so no `?`, `&`, brackets, quotes, angle brackets or control characters get in.
+ */
+const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+const PHONE = /^(?=.*\d)[0-9+().\- ]+$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const LIMITS = { email: 254, phone: 40, label: 60 } as const;
 
 let current: MemberSupport = DEFAULT_MEMBER_SUPPORT;
 const listeners = new Set<() => void>();
 
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() && value.length <= MAX_FIELD
-    ? value.trim()
-    : null;
+function text(value: unknown, limit: number, pattern?: RegExp): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > limit || CONTROL.test(trimmed)) return null;
+  return pattern && !pattern.test(trimmed) ? null : trimmed;
+}
+
+/** The tel: href for a phone, or null when it has no digits. */
+export function telHref(phone: string): string | null {
+  const dialable = phone.replace(/[^0-9+]/g, "");
+  return /\d/.test(dialable) ? `tel:${dialable}` : null;
 }
 
 /** The contact in an API payload, or null when it's missing or malformed. */
 export function memberSupportFrom(value: unknown): MemberSupport | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
-  const email = text(row.email);
-  if (!email || !EMAIL.test(email)) return null;
-  return { email, phone: text(row.phone), label: text(row.label) };
+  const email = text(row.email, LIMITS.email, EMAIL);
+  if (!email) return null;
+  return {
+    email,
+    phone: text(row.phone, LIMITS.phone, PHONE),
+    label: text(row.label, LIMITS.label),
+  };
 }
 
 export function getMemberSupport(): MemberSupport {

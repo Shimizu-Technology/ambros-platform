@@ -134,11 +134,12 @@ module LegalPageDefaults
   MARKDOWN
 
   # The Terms' "Contact us" paragraph for a support contact ({ email:, phone: }).
+  # Only allowlisted values reach here (MemberSupportContact), so none can break out of the links.
   def self.support_paragraph(contact)
     email = contact.fetch(:email)
-    phone = contact[:phone].presence
+    tel = MemberSupportContact.tel_href(contact[:phone])
     "Questions about your account, points or a pickup? Email Current Guam at [#{email}](mailto:#{email})" \
-      "#{phone ? " or call #{phone}" : ''}."
+      "#{tel ? " or call [#{contact[:phone]}](#{tel})" : ''}."
   end
 
   def self.current_terms(contact = MemberSupportContact.current)

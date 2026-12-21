@@ -127,12 +127,17 @@ class SiteSetting < ApplicationRecord
   validates :eeo_statement, presence: true, length: { maximum: EEO_STATEMENT_LIMIT }
   validates :accommodation_contact, length: { maximum: ACCOMMODATION_CONTACT_LIMIT }
   validates :current_support_email, length: { maximum: SUPPORT_EMAIL_LIMIT },
-                                    format: { with: PlatformMode::SIMPLE_EMAIL_REGEX, message: "doesn't look like an email address" },
+                                    format: { with: MemberSupportContact::EMAIL_FORMAT,
+                                              message: "can only use letters, digits and . _ % + - around one @" },
                                     allow_nil: true
   validates :current_support_phone, length: { maximum: SUPPORT_PHONE_LIMIT },
-                                    format: { with: /\A[0-9+().\- ]+\z/, message: "can only use digits, spaces and + ( ) - ." },
+                                    format: { with: MemberSupportContact::PHONE_FORMAT,
+                                              message: "needs a digit, and can only use digits, spaces and + ( ) - ." },
                                     allow_nil: true
-  validates :current_support_label, length: { maximum: SUPPORT_LABEL_LIMIT }
+  validates :current_support_label, length: { maximum: SUPPORT_LABEL_LIMIT },
+                                    format: { without: MemberSupportContact::CONTROL_CHARACTERS,
+                                              message: "can't contain control characters" },
+                                    allow_nil: true
 
   # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
   # rewards_daily_points_cap, under the member's lock.
@@ -334,9 +339,14 @@ class SiteSetting < ApplicationRecord
     self.team_media_caption = team_media_caption.to_s.strip.presence
     self.eeo_statement = eeo_statement.strip if eeo_statement.is_a?(String)
     self.accommodation_contact = accommodation_contact.to_s.strip.presence
-    self.current_support_email = current_support_email.to_s.strip.downcase.presence
-    self.current_support_phone = current_support_phone.to_s.squish.presence
-    self.current_support_label = current_support_label.to_s.squish.presence
+    # Only plain spaces are trimmed: a control character stays, so validation refuses it.
+    self.current_support_email = trim_spaces(current_support_email)&.downcase
+    self.current_support_phone = trim_spaces(current_support_phone)
+    self.current_support_label = trim_spaces(current_support_label)
+  end
+
+  def trim_spaces(value)
+    value.to_s.gsub(/\A +| +\z/, "").presence
   end
 
   # Every homepage photo (then/now, hero, brands door, team) uses the homepage slot's open-page

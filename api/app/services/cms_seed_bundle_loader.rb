@@ -768,6 +768,9 @@ class CmsSeedBundleLoader
       applicant_privacy_notice
       eeo_statement
       accommodation_contact
+      current_support_email
+      current_support_phone
+      current_support_label
       footer_greeting
       hero_mosaic_caption
       team_media_caption

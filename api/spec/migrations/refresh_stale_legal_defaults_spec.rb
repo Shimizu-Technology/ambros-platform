@@ -13,7 +13,8 @@ RSpec.describe RefreshStaleLegalDefaults do
         privacy_markdown: described_class::OLD_AMBROS_PRIVACY,
         current_terms_markdown: described_class::OLD_CURRENT_TERMS,
         current_official_rules_markdown: described_class::OLD_CURRENT_RULES,
-        privacy_updated_at: stamp, current_terms_updated_at: stamp, current_official_rules_updated_at: stamp
+        privacy_updated_at: stamp, current_terms_updated_at: stamp, current_official_rules_updated_at: stamp,
+        updated_at: stamp
       )
     end
   end
@@ -40,6 +41,8 @@ RSpec.describe RefreshStaleLegalDefaults do
     expect(setting.current_official_rules_markdown).to eq(LegalPageDefaults.current_official_rules)
     expect(setting.current_terms_updated_at).to be > stamp
     expect(AuditLog.where(action: described_class::ACTION).count).to eq(1)
+    after_up = setting.updated_at
+    expect(after_up).to be > stamp
 
     migrate(:down)
     setting.reload
@@ -47,6 +50,28 @@ RSpec.describe RefreshStaleLegalDefaults do
     expect(setting.current_terms_markdown).to eq(described_class::OLD_CURRENT_TERMS)
     expect(setting.current_official_rules_markdown).to eq(described_class::OLD_CURRENT_RULES)
     expect(setting.current_terms_updated_at).to be_within(1.second).of(stamp)
+    # updated_at moves forward both ways, so the legal pages' ETag changes.
+    expect(setting.updated_at).to be > after_up
+  end
+
+  it "matches \\r\\n line endings and a trailing newline, and puts the raw bytes back on down" do
+    crlf = "#{described_class::OLD_CURRENT_RULES.gsub("\n", "\r\n")}\r\n"
+    trailing = "#{described_class::OLD_AMBROS_PRIVACY}\n\n"
+    setting.update_columns(current_official_rules_markdown: crlf, privacy_markdown: trailing)
+
+    migrate(:up)
+    expect(setting.reload.current_official_rules_markdown).not_to include("[Mailing")
+    expect(setting.privacy_markdown).to eq(described_class::NEW_AMBROS_PRIVACY)
+
+    migrate(:down)
+    expect(setting.reload.current_official_rules_markdown).to eq(crlf)
+    expect(setting.privacy_markdown).to eq(trailing)
+  end
+
+  it "replaces the second earlier Ambros privacy default too" do
+    setting.update_columns(privacy_markdown: described_class::OLD_AMBROS_PRIVACY_P1_17)
+    migrate(:up)
+    expect(setting.reload.privacy_markdown).to eq(described_class::NEW_AMBROS_PRIVACY)
   end
 
   it "leaves staff-edited texts alone, both ways" do
