@@ -210,7 +210,7 @@ export function BrandDetailPage({
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Tobacco division</span>
             </Link>
-            <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
+            <h1 className="ambros-display m-0 text-[clamp(2.2rem,5vw,4rem)] font-bold uppercase leading-[0.94] text-ink [overflow-wrap:anywhere]">
               {brand.corporate_name || brand.supplier_name || brand.name}
             </h1>
           </div>
@@ -298,7 +298,7 @@ export function BrandDetailPage({
                 {brand.name}.
               </h1>
 
-              <p className="lede" data-testid="brand-detail-lede">
+              <p className="lede [overflow-wrap:anywhere]" data-testid="brand-detail-lede">
                 {realSummary ?? brandFactLede(detail)}
               </p>
 
@@ -494,7 +494,7 @@ export function BrandDetailPage({
           >
             <div className="space-y-2">
               <p className="kicker">For retailers &amp; restaurants</p>
-              <h2 id="brand-order-title" className="h3 m-0">
+              <h2 id="brand-order-title" className="h3 m-0 [overflow-wrap:anywhere]">
                 How to order {brand.name}
               </h2>
               <p className="m-0 text-[15px] leading-[1.55] text-ink-2">

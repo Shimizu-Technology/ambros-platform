@@ -294,7 +294,7 @@ export function EventsPage({
                             </span>
                           </div>
 
-                          <h3 className="h3">{event.title}</h3>
+                          <h3 className="h3 [overflow-wrap:anywhere]">{event.title}</h3>
 
                           {event.venue ? (
                             <p className="m-0 inline-flex items-center gap-1.5 text-[14px] text-ink-2">

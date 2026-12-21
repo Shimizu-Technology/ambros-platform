@@ -344,7 +344,7 @@ export function CareersPage({
                   <article
                     key={job.slug}
                     data-testid={`job-card-${job.slug}`}
-                    className="flex flex-col justify-between rounded-[10px] border border-ink/15 bg-mat p-6 space-y-5"
+                    className="flex min-w-0 flex-col justify-between rounded-[10px] border border-ink/15 bg-mat p-6 space-y-5"
                   >
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-2">
@@ -365,7 +365,7 @@ export function CareersPage({
                         )}
                       </div>
 
-                      <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,2rem)] font-bold uppercase leading-[1.02] text-ink">
+                      <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,2rem)] font-bold uppercase leading-[1.02] text-ink [overflow-wrap:anywhere]">
                         {job.title}
                       </h3>
 
