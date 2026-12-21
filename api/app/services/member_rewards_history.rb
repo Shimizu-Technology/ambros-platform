@@ -57,6 +57,8 @@ class MemberRewardsHistory
 
   def title(entry, redemption)
     case entry.entry_kind
+    when "legacy_code_claim"
+      "Scanned a printed Rewards code"
     when "legacy_opening_balance", "legacy_adjustment", "legacy_reversal"
       entry.reason
     when "qr_claim"

@@ -246,6 +246,10 @@ RSpec.describe AuditLogPresenter do
                                   "Sam Example imported the member list “Night market” (40 members of 52 rows)" ],
       "member_list.deleted" => [ "MemberList", 999_032, { title: "Night market" }, :staff,
                                  "Sam Example removed the member list “Night market”" ],
+      "legacy_rewards.void" => [ "LegacyRewardBatch", 999_034, { reference: "demo" }, :staff,
+                                 "Sam Example voided printed Rewards batch demo" ],
+      "legacy_rewards.import" => [ "LegacyRewardBatch", 999_033, { dry_run: false, new_codes: 120, unchanged: 3, batches: 2 }, :staff,
+                                   "Sam Example imported a list of older printed Rewards codes (120 new codes, 3 already loaded, 2 batches)" ],
       "reward_category.created" => [ "RewardCategory", 999_019, { slug: "beach-gear", category_name: "Beach Gear" }, :staff,
                                      "Sam Example added the Rewards shop category “Beach Gear”" ],
       "reward_category.updated" => [ "RewardCategory", 999_019, { slug: "beach-gear", updated_fields: %w[name active] }, :staff,
@@ -378,6 +382,12 @@ RSpec.describe AuditLogPresenter do
         "#{action}: #{actual.inspect} (expected #{expected.inspect})" unless actual == expected
       end
       expect(mismatches).to eq([])
+    end
+
+    it "reports codes rekeyed during a legacy Rewards import" do
+      log = record!("legacy_rewards.import", target_type: "LegacyRewardBatch", target_id: 999_033,
+                    metadata: { dry_run: false, new_codes: 1, unchanged: 3, rekeyed: 4, batches: 2 })
+      expect(sentence_for(log)).to eq("Sam Example imported a list of older printed Rewards codes (1 new code, 3 already loaded, 4 rekeyed, 2 batches)")
     end
 
     it "never shows an id, Type#id or a raw action name in a sentence" do

@@ -10,7 +10,7 @@ class RewardQrCode < ApplicationRecord
   # nil for anything that can't be a token, or a token that was never issued.
   def self.find_by_token(raw)
     token = RewardQrToken.normalize(raw)
-    token && find_by(code_hmac_hash: RewardQrToken.digest(token))
+    token && find_by(code_hmac_hash: RewardQrToken.lookup_digests(token))
   end
 
   def claimed?

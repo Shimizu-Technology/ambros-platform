@@ -214,6 +214,14 @@ class AuditLogPresenter
         "of #{e.count_words(e.meta["rows_total"].to_i, "row", "rows")})"
     },
     "member_list.deleted" => ->(e) { "removed #{e.member_list_words}" },
+    "legacy_rewards.void" => ->(e) { "voided printed Rewards batch #{e.meta["reference"]}" },
+    "legacy_rewards.import" => lambda { |e|
+      verb = ActiveModel::Type::Boolean.new.cast(e.meta["dry_run"]) ? "checked" : "imported"
+      rekeyed = e.meta["rekeyed"].to_i
+      rotation = rekeyed.positive? ? ", #{rekeyed} rekeyed" : ""
+      "#{verb} a list of older printed Rewards codes (#{e.count_words(e.meta["new_codes"].to_i, "new code", "new codes")}, " \
+        "#{e.meta["unchanged"].to_i} already loaded#{rotation}, #{e.count_words(e.meta["batches"].to_i, "batch", "batches")})"
+    },
     "reward_category.created" => ->(e) { "added #{e.the("Rewards shop category")}" },
     "reward_category.updated" => ->(e) { "edited #{e.the("Rewards shop category")}#{e.fields_parenthetical}" },
     # The name it had when deleted (kept in the entry), not its first name from the slug.

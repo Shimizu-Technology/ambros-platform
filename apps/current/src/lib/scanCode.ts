@@ -1,20 +1,30 @@
-/**
- * The printed QR's short link (`GET /s/{CODE}` on the API, PR #54) redirects to
- * `/scan#code={CODE}`. `captureScanCodeFromUrl` runs in main.tsx before React or anything else:
- * it reads the code from `?code=`, `#code=` (or from an in-app `/s/:code` path), keeps it in memory only,
- * and strips it from the address bar with `history.replaceState` so it never reaches history,
- * a referrer, analytics or a screenshot of the URL.
- *
- * The code stays here (module memory, never storage) until a member claims it, so a visitor who
- * closes Join, wanders to another tab, then joins or signs in still gets the points.
- */
+import { legacyPayload, legacyScan, type Landing } from "./legacyCode";
+import { normalizePrintedCode } from "./qrScan";
+import { rewardsMode } from "./rewardsMode";
+
+// Strip printed links before React starts. Only native Rewards restores a pending
+// claim, and only in this tab. Reloading never extends its original deadline.
+const STORAGE_KEY = "cg_pending_scan_v1";
+const TTL = 10 * 60 * 1000;
 let pendingCode: string | null = null;
+let expiresAt = 0;
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+const listeners = new Set<() => void>();
+
+export function onPendingScanChange(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 const SHORT_LINK_PATH = /^\/s\/([^/?#]+)\/?$/;
 
-type ScanLocation = Pick<Location, "pathname" | "hash"> & { search?: string };
+type ScanLocation = Landing;
 
 export function scanCodeFromUrl(loc: ScanLocation): string | null {
+  const legacy = legacyScan(loc);
+  if (legacy !== null) return legacy;
   const scan = loc.pathname === "/scan" || loc.pathname === "/scan/";
   if (scan && !loc.hash.startsWith("#code="))
     return new URLSearchParams(loc.search).get("code")?.trim() ?? null;
@@ -32,25 +42,67 @@ export function captureScanCodeFromUrl(
   history: Pick<History, "replaceState"> = window.history,
 ): string | null {
   const code = scanCodeFromUrl(loc);
-  if (code === null) return null;
+  if (code === null) {
+    if (rewardsMode() === "native") restorePendingScan();
+    else setPendingScanCode(null);
+    return null;
+  }
   history.replaceState(null, "", "/scan");
-  pendingCode = code || null;
+  setPendingScanCode(code || null);
   return pendingCode;
 }
 
-/** The code waiting to be claimed, left in place (a visitor's code waits for Join). */
+function canPersist(code: unknown): code is string {
+  if (typeof code !== "string" || rewardsMode() !== "native") return false;
+  return Boolean(legacyPayload(code) ?? normalizePrintedCode(code));
+}
+
+function restorePendingScan() {
+  try {
+    const saved = sessionStorage.getItem(STORAGE_KEY);
+    if (!saved) return;
+    const { code, deadline } = JSON.parse(saved);
+    if (
+      canPersist(code) &&
+      Number.isFinite(deadline) &&
+      deadline > Date.now() &&
+      deadline <= Date.now() + TTL
+    ) {
+      setPendingScanCode(code, deadline);
+      return;
+    }
+  } catch {
+    // Private browsing or invalid JSON. Never log the stored value.
+  }
+  setPendingScanCode(null);
+}
+
 export function peekPendingScanCode(): string | null {
+  if (pendingCode && Date.now() >= expiresAt) setPendingScanCode(null);
   return pendingCode;
 }
 
-/** Hands the captured code to the claim once, then forgets it. */
 export function takePendingScanCode(): string | null {
-  const code = pendingCode;
-  pendingCode = null;
+  const code = peekPendingScanCode();
+  setPendingScanCode(null);
   return code;
 }
 
-/** Test seam. */
-export function setPendingScanCode(code: string | null) {
+export function setPendingScanCode(code: string | null, deadline = Date.now() + TTL) {
+  if (code && code === pendingCode && Date.now() < expiresAt) return;
+  clearTimeout(expiryTimer);
   pendingCode = code;
+  expiresAt = deadline;
+  if (code)
+    expiryTimer = setTimeout(() => setPendingScanCode(null), Math.max(0, deadline - Date.now()));
+  try {
+    if (canPersist(code)) {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ code, deadline }));
+    } else {
+      sessionStorage.removeItem(STORAGE_KEY);
+    }
+  } catch {
+    // A blocked storage API still allows a claim in memory.
+  }
+  listeners.forEach((listener) => listener());
 }

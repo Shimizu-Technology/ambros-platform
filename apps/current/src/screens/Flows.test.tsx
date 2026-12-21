@@ -257,6 +257,48 @@ describe("Scan with live claims", () => {
     expect(screen.queryByTestId("scan-shutter")).toBeNull();
   });
 
+  it("keeps the case of an older code in the typing sheet and sends it to the legacy claim path", async () => {
+    const clients = liveClients(async () => ({
+      ok: true,
+      points: 35,
+      balance: 35,
+      replayed: false,
+    }));
+    const code = "SYN-aBc123456789";
+    clients.scan.accepts = (text) => text === code;
+    const rewardsApi = api({ restore: vi.fn(async () => ({ ...account, points_balance: 0 })) });
+    renderApp("/scan", { clients, rewardsApi });
+    const submit = await typeCode(code);
+    submit();
+    expect(await screen.findByTestId("scan-result")).toBeTruthy();
+    expect(clients.scan.claim).toHaveBeenCalledWith("legacy:" + code);
+  });
+
+  it("refuses a malformed legacy link before Join and never saves it", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "network" }));
+    setPendingScanCode("legacy:");
+    renderApp("/scan", { clients });
+    expect(await screen.findByText("Code not recognized")).toBeTruthy();
+    expect(screen.queryByTestId("join-form")).toBeNull();
+    expect(peekPendingScanCode()).toBeNull();
+    expect(sessionStorage.getItem("cg_pending_scan_v1")).toBeNull();
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+  });
+
+  it("lets a visitor cancel a held scan and clears this tab", async () => {
+    const clients = liveClients(async () => ({ ok: false, reason: "network" }));
+    setPendingScanCode("legacy:SYN-aBc123456789");
+    renderApp("/scan", { clients });
+    await screen.findByTestId("join-form");
+    expect(sessionStorage.getItem("cg_pending_scan_v1")).toContain("SYN-aBc123456789");
+    fireEvent.click(within(screen.getByTestId("sheet")).getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel scan" }));
+    expect(peekPendingScanCode()).toBeNull();
+    expect(sessionStorage.getItem("cg_pending_scan_v1")).toBeNull();
+    expect(screen.queryByTestId("scan-held")).toBeNull();
+    expect(clients.scan.claim).not.toHaveBeenCalled();
+  });
+
   it("keeps a visitor's code through a closed Join, then claims it once they're in", async () => {
     const clients = liveClients(async () => ({
       ok: true,
@@ -395,7 +437,7 @@ describe("Scan with live claims", () => {
     expect(screen.queryByTestId("join-form")).toBeNull();
   });
 
-  it("the typed-code sheet takes only the 28-character printed code on live claims", async () => {
+  it("the typed-code sheet rejects demo codes on live claims", async () => {
     const clients = liveClients(async () => ({
       ok: true,
       points: 10,
