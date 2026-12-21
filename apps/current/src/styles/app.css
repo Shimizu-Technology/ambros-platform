@@ -1462,6 +1462,7 @@ main {
 }
 .sr-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   justify-content: space-between;
   gap: 12px;
@@ -3679,6 +3680,7 @@ body[data-view="drop"] .mnotice {
 .prize-head {
   padding: 0 var(--g) 8px;
 }
+.p-in .p-title,
 .prize-head .p-title {
   overflow-wrap: anywhere;
 }

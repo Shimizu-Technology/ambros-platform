@@ -1,14 +1,15 @@
-import { ItemTile } from "@ambros/current-cards";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack } from "../components/Icons";
 import { itemCardPhoto } from "../components/Media";
+import { ItemTile } from "../components/RewardCards";
 import { ScreenState } from "../components/ScreenState";
 import { Footer } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import type { CatalogCategory } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle } from "../lib/ladder";
+import { formatPoints } from "../lib/points";
 import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { useAppState } from "../state/AppState";
 
@@ -73,7 +74,7 @@ export function ShopScreen() {
             <ItemTile
               key={i.id}
               name={i.name}
-              points={i.points}
+              points={formatPoints(i.points)}
               photo={itemCardPhoto(i)}
               soldOut={i.soldOut}
               isNew={i.isNew}

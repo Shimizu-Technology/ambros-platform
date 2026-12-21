@@ -440,7 +440,7 @@ export function ScanScreen() {
   } else if (result?.kind === "ok") {
     const target = result.crossed ?? result.goal;
     const drop = hero.kind === "drop" ? hero : null;
-    let say: string;
+    let say = "";
     let sub = "";
     if (result.crossed && result.crossed.id === dropLeadId && drop) {
       say = "You’re in for the drop";
@@ -451,7 +451,7 @@ export function ScanScreen() {
     } else if (result.crossed) {
       say = `You can get the ${result.crossed.shortName}`;
       sub = pickupWhereLine(app.data.stores.length);
-    } else {
+    } else if (app.data.status === "ready") {
       const g = goalCopy(result.balance, rungs, {
         dropLeadId,
         dropVoice: true,
@@ -468,9 +468,9 @@ export function ScanScreen() {
         <p className="sr-plus num go">
           {prefersReducedMotion() ? null : <Burst key={scans} delay={SCAN_LAND_MS - 40} />}
           <span ref={plusRef} data-testid="scan-plus" aria-hidden="true">
-            +{result.points}
+            +{formatPoints(result.points)}
           </span>
-          <span className="vh">Plus {result.points} points</span>
+          <span className="vh">Plus {formatPoints(result.points)} points</span>
         </p>
         <p className="sr-lab">{result.first ? "Your first points are in" : "Points added"}</p>
         {target ? (
@@ -483,7 +483,7 @@ export function ScanScreen() {
                 <small>pts</small>
               </p>
               <p className="sr-goal">
-                {target.shortName} · {target.points}
+                {target.shortName} · {formatPoints(target.points)}
                 <ItemPhoto item={target} className="" />
               </p>
             </div>

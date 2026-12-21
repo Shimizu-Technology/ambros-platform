@@ -307,7 +307,8 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
   if (dropBadge) marker = dropBadge;
   else if (soldOut) marker = "Out of stock";
   else if (canGet) marker = "You can get it";
-  else if (app.isMember && goal.goal?.id === item.id) marker = `${goal.remaining} to go`;
+  else if (app.isMember && goal.goal?.id === item.id)
+    marker = `${formatPoints(goal.remaining)} to go`;
   return (
     <li>
       <button
@@ -329,7 +330,7 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
         </ItemPhoto>
         <span className="rc-tx">
           <span className="rc-n">
-            <b className="num">{item.points}</b> pts
+            <b className="num">{formatPoints(item.points)}</b> pts
           </span>
           <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
         </span>
@@ -394,7 +395,9 @@ function RewardsLists() {
           {rungs.map((item) => {
             const isDropRung = drop && drop.drop.leadItemId === item.id;
             const toGo =
-              app.isMember && goal.goal?.id === item.id ? ` · ${goal.remaining} to go` : "";
+              app.isMember && goal.goal?.id === item.id
+                ? ` · ${formatPoints(goal.remaining)} to go`
+                : "";
             const badge = isDropRung
               ? drop.phase === "live"
                 ? `Drop · ${drop.drop.stockLeft} left`

@@ -1416,16 +1416,16 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
               {
                 id: 3,
                 kind: "staff_adjustment" as const,
-                points: 15,
+                points: 1_500,
                 title: "Adjusted by Current Guam: scan failed",
                 detail: null,
-                notice: "Current Guam added 15 points (scan failed).",
+                notice: "Current Guam added 1,500 points (scan failed).",
                 created_at: "2026-12-09T02:00:00Z",
               },
               {
                 id: 2,
                 kind: "redemption" as const,
-                points: -90,
+                points: -1_200,
                 title: "Retired Synthetic Cap pickup CG-HIS234",
                 detail: "Picked up Dec 9 at Tamuning Pickup Point",
                 notice: null,
@@ -1438,11 +1438,11 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     renderApp("/rewards", { clients: liveClients({ listHistory }), rewardsApi: restoring() });
     const history = await screen.findByTestId("rewards-history");
     await within(history).findByText("Adjusted by Current Guam: scan failed");
-    expect(within(history).getByTestId("history-3").textContent).toContain("+15");
+    expect(within(history).getByTestId("history-3").textContent).toContain("+1,500");
     expect(within(history).getByTestId("history-2").textContent).toContain(
       "Picked up Dec 9 at Tamuning Pickup Point",
     );
-    expect(within(history).getByTestId("history-2").textContent).toContain("−90");
+    expect(within(history).getByTestId("history-2").textContent).toContain("−1,200");
     fireEvent.click(within(history).getByRole("button", { name: "Show older" }));
     await within(history).findByText("Scanned a Synthetic Lager card");
     expect(listHistory).toHaveBeenCalledWith("2");

@@ -130,6 +130,24 @@ describe("scan celebration", () => {
     expect(screen.getByTestId("scan-say").className).not.toMatch(/\bin\b/);
   });
 
+  it.each(["empty", "error"])("formats a large scan award with an %s catalog", async (status) => {
+    setReducedMotion(true);
+    const clients = createFixtureClients();
+    clients.catalog.getCatalog = async () => {
+      if (status === "error") throw new Error("Catalog unavailable");
+      return { items: [], ladderIds: [], raffleIds: [], categories: [] };
+    };
+    clients.scan.claim = async () => ({ ok: true, points: 1_200, balance: 1_500, replayed: false });
+    renderApp("/scan", { session: DEMO, clients });
+    fireEvent.click(await screen.findByTestId("scan-shutter"));
+    const result = await screen.findByTestId("scan-result");
+    expect(within(result).getByTestId("scan-plus").textContent).toBe("+1,200");
+    expect(within(result).getByText("Plus 1,200 points")).toBeTruthy();
+    expect(within(result).getByTestId("scan-say").textContent).toBe(
+      status === "empty" ? "Rewards coming soon" : "",
+    );
+  });
+
   it("under reduced motion, shows the settled numbers, bar and copy at once with no burst", async () => {
     setReducedMotion(true);
     renderApp("/scan", { session: DEMO });

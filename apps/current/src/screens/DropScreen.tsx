@@ -219,7 +219,7 @@ export function DropScreen() {
                   className="btn btn-primary btn-block"
                   onClick={() => sheet.open(<ItemFlow itemId={drop.leadItemId} />, "Reward")}
                 >
-                  Redeem · {lead?.points ?? 0} pts
+                  Redeem · {formatPoints(lead?.points ?? 0)} pts
                 </button>
               )
             ) : app.restoringMember ? (
@@ -253,7 +253,7 @@ export function DropScreen() {
           </div>
           <p className="cd-fine">
             {lead
-              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${lead.points} pts · `
+              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${formatPoints(lead.points)} pts · `
               : ""}
             {drop.perMemberLimit} per member · {drop.stockTotal} on island.
             {/* A draw item missing from the catalog says nothing rather than "The draw item…". */}

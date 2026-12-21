@@ -1,4 +1,5 @@
 import type { Catalog, RewardItem } from "../data/types";
+import { formatPoints } from "./points";
 
 export const isRaffle = (item: RewardItem) =>
   item.category === "raffle" || item.category === "drop";
@@ -50,9 +51,9 @@ export function goalCopy(
   if (!goal) return { goal: null, remaining: 0, say: "Top of the ladder" };
   const remaining = goal.points - points;
   if (options.dropVoice && options.dropLeadId && goal.id === options.dropLeadId) {
-    return { goal, remaining, say: `${remaining} away from the drop` };
+    return { goal, remaining, say: `${formatPoints(remaining)} away from the drop` };
   }
-  return { goal, remaining, say: `${remaining} to the ${goal.shortName}` };
+  return { goal, remaining, say: `${formatPoints(remaining)} to the ${goal.shortName}` };
 }
 
 /** Progress toward the goal, 0–1. */

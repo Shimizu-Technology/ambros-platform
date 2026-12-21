@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ItemSheetTop,
-  LowStockLine,
-  PICKUP_HOLD,
-  shopItemKicker,
-  shopItemText,
-} from "@ambros/current-cards";
+import { LowStockLine, PICKUP_HOLD, shopItemKicker, shopItemText } from "@ambros/current-cards";
 import { Link } from "react-router-dom";
+import { ItemSheetTop } from "../components/RewardCards";
 import { ChipRow } from "../components/ChipRow";
 import { formatPoints } from "../lib/points";
 import { IconBack, IconBell, IconCheck } from "../components/Icons";
@@ -72,7 +67,7 @@ function Mini({ item, size }: { item: RewardItem; size: string | null }) {
       <div>
         <b>{item.name}</b>
         <span>
-          {item.points} pts{size ? ` · Size ${size}` : ""}
+          {formatPoints(item.points)} pts{size ? ` · Size ${size}` : ""}
         </span>
       </div>
     </div>
@@ -516,7 +511,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             disabled
             data-testid="item-at-limit"
           >
-            {limitLeft <= 0 ? "You’ve got the most this item allows" : `Enter · ${cost} pts`}
+            {limitLeft <= 0
+              ? "You’ve got the most this item allows"
+              : `Enter · ${formatPoints(cost)} pts`}
           </button>
           {limitLeft > 0 ? (
             <p className="hint">
@@ -534,10 +531,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             disabled
             data-testid="item-short"
           >
-            {raffle ? "Enter" : "Redeem"} · {cost} pts
+            {raffle ? "Enter" : "Redeem"} · {formatPoints(cost)} pts
           </button>
           <p className="hint">
-            {app.points === 0 ? "You have 0 points so far. " : ""}You need {shortBy} more points.{" "}
+            {app.points === 0 ? "You have 0 points so far. " : ""}You need {formatPoints(shortBy)}{" "}
+            more points.{" "}
             <Link className="linkbtn" to="/scan" onClick={sheet.close}>
               Scan a code
             </Link>
@@ -558,7 +556,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           onClick={() => void redeem()}
           disabled={busy}
         >
-          {raffle ? `Enter${qty > 1 ? ` ${qty} times` : ""} · ${cost} pts` : `Redeem · ${cost} pts`}
+          {raffle
+            ? `Enter${qty > 1 ? ` ${qty} times` : ""} · ${formatPoints(cost)} pts`
+            : `Redeem · ${formatPoints(cost)} pts`}
         </button>
       );
     }
@@ -572,7 +572,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           ? "Drop · Draw"
           : shopItemKicker({ drawing: raffle, drawWhen, isNew: item.isNew });
     const text = isDraw
-      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${item.points} points. Winners are drawn ${drawWhen}${demoDate}, told here in Rewards, and pick up at a store with ID.`
+      ? `Only ${item.made ?? 12} were made, so it’s a draw, not a race. Each entry is ${formatPoints(item.points)} points. Winners are drawn ${drawWhen}${demoDate}, told here in Rewards, and pick up at a store with ID.`
       : __DEMO_CONTENT__ && isLead && drop && !raffle
         ? `Red camo, double canopy, made for Guam beaches. ${live ? `${drop.stockLeft} of ${drop.stockTotal} left.` : `Goes live ${dropWhenLong(Date.parse(drop.startsAt))}.`} ${pickupWhereLine(app.data.stores.length)} Bring a valid 21+ photo ID and your pickup code.`
         : shopItemText({
@@ -590,7 +590,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           soldOut={soldOut}
           kicker={kicker}
           name={item.name}
-          points={item.points}
+          points={formatPoints(item.points)}
           drawing={raffle}
         >
           {isLead && drop ? (
@@ -867,7 +867,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <div>
             <dt>Points</dt>
             <dd>
-              {item.points} of {formatPoints(app.points)}
+              {formatPoints(item.points)} of {formatPoints(app.points)}
             </dd>
           </div>
           <div>
