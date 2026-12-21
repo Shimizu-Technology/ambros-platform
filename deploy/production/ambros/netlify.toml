@@ -1,0 +1,366 @@
+# Production template. Replace hosts before connecting this package directory.
+[build]
+  base = "."
+  command = "pnpm --filter @ambros/web... build"
+  ignore = "bash scripts/netlify-ignore.sh apps/ambros packages/contact-links packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh scripts/netlify-lockfile-scope.mjs deploy/production/ambros/netlify.toml"
+  publish = "apps/ambros/dist"
+  edge_functions = "apps/ambros/netlify/edge-functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PLATFORM_MODE = "production"
+  SITE_INDEXABLE = "false"
+  SITE_URL = "https://ambros.example.invalid"
+  VITE_API_BASE_URL = "https://api.current.example.invalid"
+  # Optional VITE_SENTRY_DSN goes in this site's build settings.
+  VITE_MEDIA_BASE_URL = "https://media.example.invalid"
+  # Set VITE_TURNSTILE_SITE_KEY in this site's build settings.
+  # Enable indexing only at cutover on the approved canonical host.
+  VITE_PLATFORM_MODE = "production"
+  VITE_CURRENT_GUAM_URL = "https://current.example.invalid"
+  VITE_ADMIN_URL = "https://admin.example.invalid"
+  MEDIA_CDN_BASE_URL = "https://media.example.invalid"
+  AMBROS_UPLOAD_ORIGIN = "https://private-bucket.s3.region.amazonaws.com"
+
+[[edge_functions]]
+  path = "/events/*"
+  function = "og-meta"
+
+[[edge_functions]]
+  path = "/brands/*"
+  function = "og-meta"
+
+[[redirects]]
+  from = "/current-guam"
+  to = "https://current.example.invalid"
+  status = 302
+  force = true
+
+# Preserve the legacy redirects before the 410 rules and app shells.
+[[redirects]]
+  from = "/products"
+  to = "/brands"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/history"
+  to = "/about"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/beer"
+  to = "/brands/beer"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/liquor"
+  to = "/brands/liquor"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/corporate-responsibility"
+  to = "/community"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/registration"
+  to = "/events"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/bread-butter-wine-soiree"
+  to = "/events"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/bread-n-butter-wine-tasting-notes"
+  to = "/brands/wine"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/ironstone-wine-tasting-notes"
+  to = "/brands/wine"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/portfolio_category/beer"
+  to = "/brands/beer"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/portfolio_category/*"
+  to = "/brands"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/portfolio-items/*"
+  to = "/brands"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-content/uploads/2021/04/Ambros-Application-Form.pdf"
+  to = "/careers"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/sitemap_index.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-posts-page-1.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-posts-avada_portfolio-1.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-taxonomies-portfolio_category-1.xml"
+  to = "/sitemap.xml"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/history/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/careers/:slug"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/products/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/beer/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/liquor/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/corporate-responsibility/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/registration/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/bread-butter-wine-soiree/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/bread-n-butter-wine-tasting-notes/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/ironstone-wine-tasting-notes/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home-test"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/home-test/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/author/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-sitemap-users-1.xml"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-content/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-includes/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-admin/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-json/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/wp-login.php"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/xmlrpc.php"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/feed/*"
+  to = "/app-shell.html"
+  status = 410
+  force = true
+
+[[redirects]]
+  from = "/about"
+  to = "/shells/about.html"
+  status = 200
+
+[[redirects]]
+  from = "/brands"
+  to = "/shells/brands.html"
+  status = 200
+
+# Keep the noindex tobacco shell ahead of the generic brand route.
+[[redirects]]
+  from = "/brands/tobacco"
+  to = "/shells/tobacco.html"
+  status = 200
+
+[[redirects]]
+  from = "/brands/:slug"
+  to = "/shells/brand.html"
+  status = 200
+
+[[redirects]]
+  from = "/oceania"
+  to = "/shells/oceania.html"
+  status = 200
+
+[[redirects]]
+  from = "/oceania/:slug"
+  to = "/shells/hub.html"
+  status = 200
+
+[[redirects]]
+  from = "/careers"
+  to = "/shells/careers.html"
+  status = 200
+
+[[redirects]]
+  from = "/careers/:slug/apply"
+  to = "/shells/job.html"
+  status = 200
+
+[[redirects]]
+  from = "/community"
+  to = "/shells/community.html"
+  status = 200
+
+[[redirects]]
+  from = "/events"
+  to = "/shells/events.html"
+  status = 200
+
+[[redirects]]
+  from = "/events/:slug"
+  to = "/shells/event.html"
+  status = 200
+
+[[redirects]]
+  from = "/contact"
+  to = "/shells/contact.html"
+  status = 200
+
+[[redirects]]
+  from = "/privacy"
+  to = "/shells/privacy.html"
+  status = 200
+
+[[redirects]]
+  from = "/terms"
+  to = "/shells/terms.html"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/app-shell.html"
+  status = 404
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Permissions-Policy = "camera=()"
+    X-Content-Type-Options = "nosniff"
