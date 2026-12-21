@@ -49,6 +49,7 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
     "Check the code",
     "It’s the letters and numbers printed on the code card inside your 12-pack.",
   ],
+  rewards_closed: ["Rewards isn't open yet.", "Keep your code and try again later."],
   legacy_unavailable: ["We’re moving Rewards", "We couldn’t find this code yet. Try again soon."],
   not_found: ["Code not recognized", "Check it and try again."],
   claimed_by_other: ["Already claimed", "This code has already been used. Each code counts once."],

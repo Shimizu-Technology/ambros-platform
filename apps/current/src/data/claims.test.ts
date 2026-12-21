@@ -148,6 +148,12 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
     return { client, fetchImpl, refresh, tokens };
   }
 
+  it("distinguishes a closed Rewards program from an outage", async () => {
+    const { client } = setup([json(503, { code: "rewards_closed" }), json(503, {})]);
+    expect(await client.claim(PRINTED)).toEqual({ ok: false, reason: "rewards_closed" });
+    expect(await client.claim(PRINTED)).toEqual({ ok: false, reason: "network" });
+  });
+
   const earned = {
     status: "claimed",
     replayed: false,

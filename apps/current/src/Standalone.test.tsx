@@ -5,7 +5,7 @@ import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { createFixtureClients } from "./data/clients";
-import type { RewardsApi } from "./lib/rewardsApi";
+import { createRewardsApi, type RewardsApi } from "./lib/rewardsApi";
 import * as settings from "./lib/rewardsMode";
 import { REWARDS_PATHS, rewrites } from "./lib/routes";
 import { captureScanCodeFromUrl, peekPendingScanCode, setPendingScanCode } from "./lib/scanCode";
@@ -21,6 +21,26 @@ afterEach(() => {
   setPendingScanCode(null);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+it("shows a closed message for a member 503 without exposing server text", async () => {
+  const api = createRewardsApi("https://api.example.com", async () =>
+    Response.json({ code: "rewards_closed", message: "internal detail" }, { status: 503 }),
+  );
+  render(
+    <MemoryRouter initialEntries={["/rewards"]}>
+      <App clients={createFixtureClients()} rewardsApi={api} />
+    </MemoryRouter>,
+  );
+  await expect(api.requestCode({ email: "member@example.com" })).rejects.toMatchObject({
+    code: "rewards_closed",
+    message: "Rewards isn't open yet.",
+  });
+  const dialog = await screen.findByRole("dialog", { name: "Rewards isn't open yet." });
+  expect(within(dialog).getByRole("link", { name: "Browse events" }).getAttribute("href")).toBe(
+    "/events",
+  );
+  expect(screen.queryByText("internal detail")).toBeNull();
 });
 
 function visit(path: string) {

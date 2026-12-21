@@ -27,6 +27,8 @@ services:
         value: "5"
       - key: WEB_CONCURRENCY
         value: "1"
+      - key: CURRENT_REWARDS_API_ENABLED
+        value: "false"
       - key: PLATFORM_MODE
         value: production
       - key: OTP_DELIVERY_MODE

@@ -113,6 +113,7 @@ export interface PreferencesInput {
 
 /** Codes the UI reacts to. `network` and `unavailable` are client-side. */
 export type RewardsErrorCode =
+  | "rewards_closed"
   | "under_21"
   | "invalid_birth_date"
   | "invalid_phone"
@@ -192,6 +193,7 @@ export const SMS_UNAVAILABLE_COPY =
  * member support contact (lib/memberSupport), read each time they're shown.
  */
 export const ERROR_COPY: Record<RewardsErrorCode, string> = {
+  rewards_closed: "Rewards isn't open yet.",
   under_21: "Rewards are for adults 21 and older.",
   invalid_birth_date: "That date doesn’t exist. Check the month and day.",
   invalid_phone: "Enter a 10-digit mobile number.",
@@ -313,6 +315,9 @@ export class RewardsApiError extends Error {
 export function errorCopy(error: RewardsApiError): string {
   return API_WORDED_CODES.has(error.code) ? error.message : ERROR_COPY[error.code];
 }
+
+// Session restore and background requests may have no visible error field.
+export const REWARDS_CLOSED_EVENT = "current:rewards-closed";
 
 const KNOWN = new Set(Object.keys(ERROR_COPY));
 
@@ -636,6 +641,9 @@ export function createRewardsApi(
     }
     if (!response.ok) {
       const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
+      if (response.status === 503 && code === "rewards_closed") {
+        window.dispatchEvent(new Event(REWARDS_CLOSED_EVENT));
+      }
       throw new RewardsApiError(errorCodeFor(response.status, code), response.status, message);
     }
     return payload as T;

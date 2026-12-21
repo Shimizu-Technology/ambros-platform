@@ -2,6 +2,8 @@ require "rails_helper"
 
 # p2.06: the public Rewards catalog and a member's redemptions (pickup, raffle entries, cancel).
 RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
+  before { stub_env("CURRENT_REWARDS_API_ENABLED" => "true") }
+
   let!(:store) { shop_store!(slug: "spec-open-daily") }
   let!(:closed_store) { shop_store!(slug: "spec-closed-store", active: false) }
   let!(:hat) { shop_item!(slug: "spec-hat", points: 80, stock: 3) }
