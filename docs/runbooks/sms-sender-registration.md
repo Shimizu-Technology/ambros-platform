@@ -12,12 +12,12 @@ While texting is off, asking for a code by phone answers "We can't text codes ri
 
 US carriers block business texts from numbers that aren't registered. There are two ways to register. Either works for sign-in codes; you only need one.
 
-| | Toll-free number (verified) | 10DLC (local 10-digit number) |
-|---|---|---|
+|                      | Toll-free number (verified)                    | 10DLC (local 10-digit number)                                                                     |
+| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | What gets registered | One toll-free number, with a verification form | A **brand** (the business) and a **campaign** (what the texts are for) with The Campaign Registry |
-| Typical wait | About 1 to 3 weeks for verification | Brand: minutes to a few days. Campaign vetting: about 1 to 3 weeks |
-| Fees | The number's monthly fee | Brand and campaign fees (one-time and monthly), plus the number |
-| Good fit | Low volume, one sender, simplest paperwork | Higher volume, or a local-looking number |
+| Typical wait         | About 1 to 3 weeks for verification            | Brand: minutes to a few days. Campaign vetting: about 1 to 3 weeks                                |
+| Fees                 | The number's monthly fee                       | Brand and campaign fees (one-time and monthly), plus the number                                   |
+| Good fit             | Low volume, one sender, simplest paperwork     | Higher volume, or a local-looking number                                                          |
 
 **Recommendation:** start with a **verified toll-free number**. It's the least paperwork for a small, single-brand sender and handles sign-in codes and occasional offers. Move to 10DLC later if volume grows.
 
@@ -110,22 +110,22 @@ Menu names in the ClickSend dashboard may differ slightly from these.
 
 Set these on the **production API** service. Leave `SMS_SIGN_IN_ENABLED` unset until approval and testing are done.
 
-| Variable | Required | What it does |
-|---|---|---|
-| `OTP_DELIVERY_MODE` | Yes (already `sms` in production) | Phone codes go by text. |
-| `SMS_SIGN_IN_ENABLED` | To go live | `1` turns texting on. Unset or `0`: phone codes answer 503 and point to email. |
-| `SMS_PROVIDER` | No | `clicksend` (default). `test` only works in development and specs. |
-| `CLICKSEND_USERNAME` | Yes, with texting on | ClickSend API username. Secret. |
-| `CLICKSEND_API_KEY` | Yes, with texting on | ClickSend API key. Secret. |
-| `CLICKSEND_SENDER_ID` | No | The registered number to send from, in `+1…` form. Blank uses the account's dedicated number. |
-| `CLICKSEND_INBOUND_TOKEN` | Yes, for STOP/HELP | At least 32 random characters; the same value as in the inbound rule's address. Unset or short: the webhook refuses everything (503). Secret. |
-| `SMS_DAILY_SEND_CAP` | No | Cost guard: at most this many texts (codes and replies) in any 24 hours. Default 300. Past it, phone codes answer 503 and point to email. |
-| `SMS_KEYWORD_REPLIES_ENABLED` | No | Default on. `0` stops our HELP/STOP/START replies (when ClickSend's own replies are on). |
-| `OTP_PHONE_COUNTRY_CODES` | No | Calling codes that may get codes, without the plus, separated by spaces or commas. Default `1` (US, Guam and the rest of the North American plan). `1671` would allow only Guam. |
-| `OTP_PHONE_DAILY_SEND_LIMIT` | No | Codes one number may ask for in 24 hours while texting. Default 10, at most 50. (The 15-minute limit of 3 always applies.) |
-| `REWARDS_CODE_SENDS_PER_IP_PER_DAY` | No (existing) | Codes asked for from one connection in a day, phone and email together. Default 30. |
-| `REWARDS_OTP_RATE_LIMIT` | No (existing) | Code requests from one connection per 10 minutes. Default 5. |
-| `CLICKSEND_WEBHOOK_RATE_LIMIT` | No | Inbound webhook calls from one IP per 5 minutes. Default 120. |
+| Variable                            | Required                          | What it does                                                                                                                                                                     |
+| ----------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OTP_DELIVERY_MODE`                 | Yes (already `sms` in production) | Phone codes go by text.                                                                                                                                                          |
+| `SMS_SIGN_IN_ENABLED`               | To go live                        | `1` turns texting on. Unset or `0`: phone codes answer 503 and point to email.                                                                                                   |
+| `SMS_PROVIDER`                      | No                                | `clicksend` (default). `test` only works in development and specs.                                                                                                               |
+| `CLICKSEND_USERNAME`                | Yes, with texting on              | ClickSend API username. Secret.                                                                                                                                                  |
+| `CLICKSEND_API_KEY`                 | Yes, with texting on              | ClickSend API key. Secret.                                                                                                                                                       |
+| `CLICKSEND_SENDER_ID`               | No                                | The registered number to send from, in `+1…` form. Blank uses the account's dedicated number.                                                                                    |
+| `CLICKSEND_INBOUND_TOKEN`           | Yes, for STOP/HELP                | At least 32 random characters; the same value as in the inbound rule's address. Unset or short: the webhook refuses everything (503). Secret.                                    |
+| `SMS_DAILY_SEND_CAP`                | No                                | Cost guard: at most this many texts (codes and replies) in any 24 hours. Default 300. Past it, phone codes answer 503 and point to email.                                        |
+| `SMS_KEYWORD_REPLIES_ENABLED`       | No                                | Default on. `0` stops our HELP/STOP/START replies (when ClickSend's own replies are on).                                                                                         |
+| `OTP_PHONE_COUNTRY_CODES`           | No                                | Calling codes that may get codes, without the plus, separated by spaces or commas. Default `1` (US, Guam and the rest of the North American plan). `1671` would allow only Guam. |
+| `OTP_PHONE_DAILY_SEND_LIMIT`        | No                                | Codes one number may ask for in 24 hours while texting. Default 10, at most 50. (The 15-minute limit of 3 always applies.)                                                       |
+| `REWARDS_CODE_SENDS_PER_IP_PER_DAY` | No (existing)                     | Codes asked for from one connection in a day, phone and email together. Default 30.                                                                                              |
+| `REWARDS_OTP_RATE_LIMIT`            | No (existing)                     | Code requests from one connection per 10 minutes. Default 5.                                                                                                                     |
+| `CLICKSEND_WEBHOOK_RATE_LIMIT`      | No                                | Inbound webhook calls from one IP per 5 minutes. Default 120.                                                                                                                    |
 
 ## 6. Go live
 

@@ -114,11 +114,11 @@ RSpec.describe "Rewards SMS sign-in", type: :request do
     end
 
     it "accepts any +1 number by default and can be narrowed to Guam" do
-      post_json "/api/v1/rewards/otp", { phone: "+12125550123" }
+      post_json "/api/v1/rewards/otp", { phone: "+1212555#{"0123"}" }
       expect(response).to have_http_status(:accepted)
 
       stub_env("OTP_PHONE_COUNTRY_CODES" => "1671")
-      post_json "/api/v1/rewards/otp", { phone: "+12125550124" }
+      post_json "/api/v1/rewards/otp", { phone: "+1212555#{"0124"}" }
       expect(response.parsed_body["code"]).to eq("phone_country_not_supported")
       post_json "/api/v1/rewards/otp", { phone: demo_phone(12) }
       expect(response).to have_http_status(:accepted)

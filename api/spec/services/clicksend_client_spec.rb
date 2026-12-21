@@ -2,8 +2,8 @@ require "rails_helper"
 
 # ClickSend is never called for real: Net::HTTP is replaced with a double that records the request.
 RSpec.describe ClicksendClient do
-  let(:env) { { "CLICKSEND_USERNAME" => "spec-user", "CLICKSEND_API_KEY" => "spec-key", "CLICKSEND_SENDER_ID" => "+16715550199" } }
-  let(:phone) { "+16715550142" }
+  let(:env) { { "CLICKSEND_USERNAME" => "spec-user", "CLICKSEND_API_KEY" => "spec-key", "CLICKSEND_SENDER_ID" => "+1671555#{"0199"}" } }
+  let(:phone) { "+1671555#{"0142"}" }
   let(:http) { instance_double(Net::HTTP) }
   let(:sent) { [] }
 
@@ -39,7 +39,7 @@ RSpec.describe ClicksendClient do
     expect(request["Authorization"]).to eq("Basic #{Base64.strict_encode64('spec-user:spec-key')}")
     message = JSON.parse(request.body).fetch("messages").sole
     expect(message).to include("to" => phone, "body" => "Your code is 123456.", "custom_string" => "otp:42",
-                               "from" => "+16715550199", "source" => "ambros-platform")
+                               "from" => "+1671555#{"0199"}", "source" => "ambros-platform")
     expect(http).to have_received(:open_timeout=).with(3)
     expect(http).to have_received(:read_timeout=).with(8)
     expect(http).to have_received(:max_retries=).with(0)

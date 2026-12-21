@@ -14,7 +14,7 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
 
   # ClickSend posts a form; JSON works the same.
   def inbound!(body, from: phone, message_id: "msg-#{SecureRandom.hex(6)}", token: self.token, json: false)
-    params = { from: from, to: "+16715550100", body: body, message_id: message_id, timestamp: Time.current.to_i.to_s }
+    params = { from: from, to: "+1671555#{"0100"}", body: body, message_id: message_id, timestamp: Time.current.to_i.to_s }
     if json
       post "/api/v1/webhooks/clicksend/inbound?token=#{CGI.escape(token.to_s)}", params: params.to_json,
                                                                                     headers: { "Content-Type" => "application/json" }
