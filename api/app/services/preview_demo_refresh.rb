@@ -117,7 +117,6 @@ class PreviewDemoRefresh
   QR_BATCH_NOTE = "Sample data for the preview (preview:demo_refresh). sample_data:clear removes it.".freeze
   QR_BATCH_POINTS = 10
   QR_BATCH_CODES = 12
-  QR_BATCH_LAST_DAY = Date.new(2027, 2, 28)
 
   def self.call(...)
     new(...).call
@@ -624,8 +623,6 @@ class PreviewDemoRefresh
 
   # A downloaded file is gone for good, but the printed cards still work.
   def refresh_qr_batch
-    return say "qr_batch: sample card period ended" if guam_today > QR_BATCH_LAST_DAY
-
     RewardQrBatch.transaction do
       # Serialize a manual run with the daily job, including when there is no batch yet.
       PlatformRuntimeMarker.lock.first!
@@ -637,6 +634,11 @@ class PreviewDemoRefresh
         create_sample_batch(live)
       end
     end
+  end
+
+  def qr_batch_expiry
+    year = guam_today.month <= 2 ? guam_today.year : guam_today.year + 1
+    Date.new(year, 2, -1).in_time_zone(GUAM).end_of_day
   end
 
   def create_sample_batch(live)
@@ -656,7 +658,7 @@ class PreviewDemoRefresh
     end
     batch = RewardQrBatchCreator.call(
       attributes: { brand_id: brand.id, label: QR_BATCH_LABEL, note: QR_BATCH_NOTE, points_value: QR_BATCH_POINTS,
-                    codes_count: QR_BATCH_CODES, print_format: "pdf", expires_at: QR_BATCH_LAST_DAY.in_time_zone(GUAM).end_of_day },
+                    codes_count: QR_BATCH_CODES, print_format: "pdf", expires_at: qr_batch_expiry },
       staff_user: owner, short_link_base_url: base, request_id: OPERATION
     ).batch
     SampleRecord.tag!(batch)
@@ -703,6 +705,15 @@ class PreviewDemoRefresh
     # Move the old fixture onto a reserved sandbox phone only if it is free.
     phones.each do |phone|
       member = ConsumerAuthLock.for_phone(phone) do |existing, at|
+        # A competing first run may have committed the member while we waited for this phone.
+        unless account
+          concurrent = ConsumerAccount.find_by(public_reference: MEMBER_CODE)
+          if concurrent
+            next concurrent if concurrent.active? && SampleRecord.exists?(record_type: "ConsumerAccount", record_id: concurrent.id)
+
+            next
+          end
+        end
         next if existing
 
         if account
@@ -738,7 +749,7 @@ class PreviewDemoRefresh
     return say "member: no active Owner to record the adjustment" unless owner
 
     AdminMemberActions.adjust_points!(account: account, staff_user: owner, owner: true, points: delta,
-                                      reason: "other", note: POINTS_NOTE, request_key: SecureRandom.uuid, request_id: OPERATION)
+                                      reason: "other", note: POINTS_NOTE, request_key: SecureRandom.uuid, request_id: OPERATION, now: @now)
     say "member: adjusted balance by #{delta} points"
   rescue AdminMemberActions::Refused => e
     say "member: balance adjustment refused (#{e.code})"
@@ -762,7 +773,7 @@ class PreviewDemoRefresh
 
     result = RewardRedemptionCreator.call(
       account: account, item_ref: item.id, size: item.sizes.first, pickup_store_ref: store.id,
-      pickup_date: date.iso8601, pickup_window: pickup_window(store), request_key: "demo-refresh-#{SecureRandom.hex(8)}"
+      pickup_date: date.iso8601, pickup_window: pickup_window(store), now: @now, request_key: "demo-refresh-#{SecureRandom.hex(8)}"
     )
     say "member: booked a pickup"
     result.redemption

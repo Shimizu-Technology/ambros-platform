@@ -308,7 +308,7 @@ RSpec.describe PreviewDemoRefresh do
                                              "hid 0 unconfirmed", "hid 0 sample prize", "promotion: turned off 0 sample promotions",
                                              "0 real Current Guam stores created", "moved 0 open pickups", "hid 0 sample stores",
                                              "cleared demo numbers on 0 desks", "0 island main lines changed")
-    expect(second_output.string).not_to include("created sample member", "granted", "booked")
+    expect(second_output.string).not_to include("created sample member", "adjusted balance", "booked")
   end
 
   it "enqueues and sends no notification, OTP, receipt or email" do
@@ -316,7 +316,9 @@ RSpec.describe PreviewDemoRefresh do
     deliveries = ActionMailer::Base.deliveries.size
     notifications = NotificationDelivery.count
 
-    run("REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test")
+    travel_to Time.iso8601("2027-03-01T00:00:00+10:00")
+    env = member_env.merge("REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test")
+    expect { described_class.call(env: env, out: out) }.to have_enqueued_job(RewardQrPrintJob)
 
     # The QR batch's card file job only writes the card file to the private bucket, as in admin.
     jobs = enqueued_jobs.map { |job| job["job_class"] || job[:job].to_s } - %w[NetlifyRebuildHookJob RewardQrPrintJob]
@@ -383,7 +385,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(out.string).to include("1 HåfaPass events this week waiting for staff", "HåfaPass feed on")
     end
 
-    it "keeps the same ten-point cards through February 28 in Guam and stops issuing them in March" do
+    it "keeps the same ten-point cards through February 28 in Guam and rolls over to leap day at local midnight" do
       travel_to Time.iso8601("2027-02-27T12:00:00+10:00")
       env = { "REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test" }
       described_class.call(env: env, out: out)
@@ -397,6 +399,9 @@ RSpec.describe PreviewDemoRefresh do
       expect { described_class.call(env: env, out: out) }.not_to change(RewardQrBatch, :count)
       travel 1.second
       expect(batch.reload.status).to eq("expired")
+      expect { described_class.call(env: env, out: out) }.to change(RewardQrBatch, :count).by(1)
+      replacement = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch)).where.not(id: batch.id).sole
+      expect(replacement.expires_at).to eq(Time.iso8601("2028-02-29T23:59:59.999999+10:00"))
       expect { described_class.call(env: env, out: out) }.not_to change(RewardQrBatch, :count)
     end
 
@@ -419,6 +424,26 @@ RSpec.describe PreviewDemoRefresh do
         run
         expect(RewardLedgerEntry.balance_for(member.id)).to eq(70)
       end
+    end
+
+    it "reuses a tagged member created while waiting for the first phone lock" do
+      allow(ConsumerAuthLock).to receive(:for_phone).and_wrap_original do |original, phone, &block|
+        account = create_active_member!(phone)
+        account.update!(public_reference: described_class::MEMBER_CODE)
+        SampleRecord.tag!(account)
+        original.call(phone, &block)
+      end
+
+      expect { run }.to change(ConsumerAccount, :count).by(1)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(70)
+      expect(out.string).not_to include("sign-in unavailable")
+    end
+
+    it "uses the supplied time for both the pickup and the balance adjustments" do
+      at = 60.days.from_now.change(usec: 0)
+      described_class.call(env: member_env, now: at, out: out)
+      expect(member.reward_redemptions.pending_pickup.sole.created_at).to eq(at)
+      expect(member.reward_ledger_entries.where(entry_kind: "staff_adjustment").distinct.pluck(:created_at)).to eq([ at ])
     end
 
     it "moves the tagged member to a free allowlisted phone and completes sandbox sign-in" do
