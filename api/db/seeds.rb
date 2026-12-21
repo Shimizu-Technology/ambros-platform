@@ -677,5 +677,5 @@ end
 # database; a database loaded from structure.sql needs them here). Missing ones only, in every mode.
 RewardCategory.ensure_defaults!
 
-# p2.06 Rewards shop: the sample merch and drawing catalog (SampleRewardCatalog), never in production.
+# p2.06 Rewards shop: the sample merch catalog (SampleRewardCatalog), never in production.
 SampleRewardCatalog.ensure! unless PlatformMode.current == "production"
