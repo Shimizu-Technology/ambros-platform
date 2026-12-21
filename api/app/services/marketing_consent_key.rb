@@ -16,6 +16,7 @@ module MarketingConsentKey
   DEV_TEST_KEY = "ambros-dev-test-marketing-consent-key-0001".freeze
   # One subkey per use, so a token key can never stand in for a contact digest or the other way.
   PURPOSES = {
+    import_report: "ambros-platform/rewards-import/report/v1",
     contact_hmac: "ambros-platform/marketing-consent/contact-hmac/v1",
     unsubscribe_token: "ambros-platform/marketing-consent/unsubscribe-token/v1",
     # Slice N3: the "Confirm your email" link (EmailConfirmation).

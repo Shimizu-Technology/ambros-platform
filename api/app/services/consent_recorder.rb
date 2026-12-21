@@ -23,7 +23,7 @@ module ConsentRecorder
     cols = COLUMNS.fetch(channel)
     latest = ConsentEvent.latest_for_contact(channel, hmac)
     already = latest&.action == "opt_in" && latest.consumer_account_id == account.id && account[cols[:flag]]
-    return false if already
+    return false if already && source != "signup"
 
     ConsentEvent.create!(channel: channel, action: "opt_in", source: source, contact_hmac: hmac,
                          consumer_account_id: account.id, consent_text_version: version,
@@ -51,7 +51,7 @@ module ConsentRecorder
     # opt-out (an old unsubscribe link, say) is written so the address is suppressed again.
     already = own&.action == "opt_out" && ConsentEvent.latest_for_contact(channel, hmac)&.action == "opt_out"
     written = false
-    unless already
+    if !already || source == "signup"
       ConsentEvent.create!(channel: channel, action: "opt_out", source: source, contact_hmac: hmac,
                            consumer_account_id: account.id, inbound_keyword: inbound_keyword, occurred_at: at)
       written = true
@@ -60,6 +60,28 @@ module ConsentRecorder
       account.update!(cols[:flag] => false, cols[:at] => nil, cols[:version] => nil)
     end
     written
+  end
+
+  # A verified Join is a fresh decision even when it repeats the imported flag.
+  # Omitted addresses keep the imported contact. A replacement gets its own history.
+  def record_imported_signup!(account:, choices:, at:)
+    require_transaction!
+    email = choices.fetch("email")
+    if email && email != account.email
+      opt_out!(account: account, channel: "email", source: "signup", at: at) if account.email_marketing_opt_in?
+      account.update!(email: email, email_verified_at: nil)
+    end
+    { "sms" => "sms_signup", "email" => "email" }.each do |channel, key|
+      next if account_contact(account, channel).blank?
+
+      version = choices.fetch("#{channel}_version")
+      if version && version == ConsentWording.version(key)
+        opt_in!(account: account, channel: channel, source: "signup", version: version,
+                text: ConsentWording.text!(key, version), at: at)
+      else
+        opt_out!(account: account, channel: channel, source: "signup", at: at)
+      end
+    end
   end
 
   # Signup (slice N2): the Join form's boxes are recorded once the number is verified, so a typed
