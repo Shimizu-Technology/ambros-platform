@@ -131,6 +131,7 @@ export function createMessagesMock(): Pick<
       can_manage: true,
       can_approve: true,
       is_owner: true,
+      can_self_approve: true,
       cap_days: 3,
     }),
     getCampaign: async (id) => {

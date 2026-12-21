@@ -146,6 +146,7 @@ RSpec.describe StaffAbility, "configurable roles" do
       # Slice Q6: QR batches are sensitive (one batch can give out 5 million points).
       expect(ability_for(staff_with_roles!("current-guam-marketing")).mfa_required?).to be(true)
       expect(ability_for(staff_with_roles!("hr")).mfa_required?).to be(true)
+      expect(ability_for(staff_with_roles!([ "island-manager", { branch: guam } ])).mfa_required?).to be(true)
       view_only = custom_role!("Applicant viewer", "careers.applications" => "view")
       expect(ability_for(staff_with_roles!([ view_only, { branch: guam } ])).mfa_required?).to be(true)
       audit_viewer = custom_role!("Audit viewer", "admin.audit_logs" => "view")
@@ -155,7 +156,6 @@ RSpec.describe StaffAbility, "configurable roles" do
     it "is not required when the scope drops every sensitive permission, or nothing is sensitive" do
       expect(ability_for(staff_with_roles!([ "hr", { store: store_a } ])).mfa_required?).to be(false)
       expect(ability_for(staff_with_roles!("ambros-site-editor", "read-only")).mfa_required?).to be(false)
-      expect(ability_for(staff_with_roles!([ "island-manager", { branch: guam } ])).mfa_required?).to be(false)
     end
   end
 
@@ -170,7 +170,15 @@ RSpec.describe StaffAbility, "configurable roles" do
 
         role.merge(permissions: role[:permissions].merge(added).except(*removed))
       end
+      # The permission additions also changed the two public-facing role descriptions.
+      with_later_additions.each do |role|
+        next unless StaffRoleDefaults::REVIEW_ACCESS.key?(role[:slug])
+
+        role[:description] = roles.fetch(role[:slug])[:description]
+      end
       expect(StaffRoleDefaults::ROLES).to eq(with_later_additions)
+      expect(roles["island-manager"][:description]).to include("applicants")
+      expect(roles["current-guam-marketing"][:description]).to include("Approves member emails")
       # The media.rights data migration only touches a marketing role that still has its seeded set.
       seeded_marketing = CreateConfigurableStaffRoles::BUILT_IN_ROLES.find { |role| role[:slug] == "current-guam-marketing" }
       expect(GrantMediaRightsToMarketing::MARKETING_SEEDED_PERMISSIONS).to eq(seeded_marketing[:permissions])
@@ -181,16 +189,15 @@ RSpec.describe StaffAbility, "configurable roles" do
       expect(roles["owner"][:permissions]).to eq({})
       expect(roles["ambros-site-editor"][:permissions]).not_to have_key("ambros.branches")
       expect(roles["ambros-site-editor"][:permissions]).to include("ambros.homepage" => "manage", "media.assets" => "manage")
-      # Every Current Guam permission except the Members ones (slices M1 and M2), member email
-      # campaigns (slice N4) which are sensitive and given to people one at a time through a role an
-      # Owner picks.
-      members_keys = %w[current.members current.member_points current.member_accounts current.campaigns
-                        current.campaign_approvals]
+      members_keys = %w[current.members current.member_points current.member_accounts]
+      expect(roles["current-guam-marketing"][:permissions]).to include(
+        "current.campaigns" => "view", "current.campaign_approvals" => "manage"
+      )
       expect(roles["current-guam-marketing"][:permissions].keys)
         .to contain_exactly(*(StaffPermissionCatalog.all.select { |p| p.area == "current" }.map(&:key) - members_keys),
                             "media.assets", "media.rights")
       expect(roles["hr"][:permissions].keys).to contain_exactly("careers.jobs", "careers.templates", "careers.applications")
-      expect(roles["island-manager"][:permissions]).not_to have_key("careers.applications")
+      expect(roles["island-manager"][:permissions]).to include("careers.applications" => "manage")
       expect(roles["inquiries-desk"][:permissions]).to eq("inquiries" => "manage")
       expect(roles["pickup-staff"][:permissions]).to eq("pickup.fulfill" => "manage")
 
@@ -200,6 +207,37 @@ RSpec.describe StaffAbility, "configurable roles" do
       expected_keys = StaffPermissionCatalog.all.reject { |p| p.sensitive || %w[inquiries pickup.fulfill].include?(p.key) }
                                             .select { |p| p.allows_level?("view") }.map(&:key)
       expect(read_only.keys).to match_array(expected_keys)
+    end
+
+    it "backfills unchanged defaults once and only rolls back the grants it inserted" do
+      manager = StaffRoleDefaults.role!("island-manager")
+      marketing = StaffRoleDefaults.role!("current-guam-marketing")
+      manager.staff_role_permissions.find_by!(permission_key: "careers.applications").destroy!
+      marketing.staff_role_permissions.find_by!(permission_key: "current.campaign_approvals").destroy!
+      ids = StaffRoleDefaults.backfill_review_access!
+      expect(ids.size).to eq(1)
+      expect(manager.reload.permission_levels).to include("careers.applications" => "manage")
+      expect(marketing.reload.permission_levels).not_to have_key("current.campaign_approvals")
+      expect(StaffRoleDefaults.backfill_review_access!).to be_empty
+      expect(StaffRoleDefaults.undo_review_access!(ids)).to eq(removed: ids, skipped: [])
+      %w[granted removed].each do |action|
+        log = AuditLog.find_by!(action: "staff_role.review_access_#{action}", target_id: manager.id.to_s)
+        expect(log).to have_attributes(actor_staff_user_id: nil, actor_role: "system")
+        expect(log.metadata_json).to include("role_slug" => manager.slug, "grant_ids" => ids)
+      end
+      expect(manager.reload.permission_levels).not_to have_key("careers.applications")
+      expect(marketing.reload.permission_levels).to include("current.campaigns" => "view")
+    end
+
+    it "reports an Owner's replacement grants as skipped and refuses an empty undo" do
+      role = StaffRoleDefaults.role!("island-manager")
+      role.staff_role_permissions.find_by!(permission_key: "careers.applications").destroy!
+      ids = StaffRoleDefaults.backfill_review_access!
+      role.staff_role_permissions.where(id: ids).delete_all
+      role.staff_role_permissions.create!(permission_key: "careers.applications", level: "manage")
+      expect(StaffRoleDefaults.undo_review_access!(ids)).to eq(removed: [], skipped: ids)
+      expect(role.reload.permission_levels).to include("careers.applications" => "manage")
+      expect { StaffRoleDefaults.undo_review_access!([]) }.to raise_error(ArgumentError, /GRANT_IDS/)
     end
 
     it "every default level is allowed by the catalog" do

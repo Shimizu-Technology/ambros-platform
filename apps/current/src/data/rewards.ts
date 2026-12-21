@@ -191,6 +191,7 @@ export interface ApiCatalog {
     address: string | null;
     hours_text: string | null;
     pickup_weekdays: number[];
+    pickup_windows?: PickupWindow[];
   }[];
   pickup_windows: { id: string; label: string }[];
 }
@@ -252,6 +253,12 @@ export function itemFromApi(
   };
 }
 
+function pickupWindows(value: PickupWindow[] | undefined): PickupWindow[] {
+  return (Array.isArray(value) ? value : []).filter(
+    (w) => typeof w?.id === "string" && !!w.id && typeof w?.label === "string" && !!w.label,
+  );
+}
+
 /** Maps the catalog response to the screens' Catalog, stores and windows. */
 export function catalogFromApi(
   body: ApiCatalog,
@@ -276,17 +283,19 @@ export function catalogFromApi(
   );
   const stores: PickupStore[] = (Array.isArray(body.stores) ? body.stores : [])
     .filter((s) => typeof s?.id === "string" && typeof s?.name === "string")
-    .map((s) => ({
-      id: s.id,
-      name: s.name,
-      area: s.village || undefined,
-      address: s.address,
-      hours: s.hours_text,
-      weekdays: Array.isArray(s.pickup_weekdays) ? s.pickup_weekdays : [],
-    }));
-  const windows = (Array.isArray(body.pickup_windows) ? body.pickup_windows : []).filter(
-    (w) => typeof w?.id === "string" && typeof w?.label === "string",
-  );
+    .map((s) => {
+      const windows = s.pickup_windows === undefined ? undefined : pickupWindows(s.pickup_windows);
+      return {
+        id: s.id,
+        name: s.name,
+        area: s.village || undefined,
+        address: s.address,
+        hours: windows?.map((w) => w.label).join(", ") ?? s.hours_text,
+        windows,
+        weekdays: Array.isArray(s.pickup_weekdays) ? s.pickup_weekdays : [],
+      };
+    });
+  const windows = pickupWindows(body.pickup_windows);
   return {
     catalog: {
       items,
@@ -436,19 +445,23 @@ export function createShopClients(
   };
   // A price or kind conflict means the cached catalog is out of date: drop it (and revalidate the
   // HTTP cache) before the caller refreshes, so the member sees the new price.
-  const redeemOrInvalidate = async (input: Parameters<RewardsApi["redeem"]>[0]) => {
+  const withCatalogCheck = async <T>(submit: () => Promise<T>) => {
     try {
-      return await api.redeem(input);
+      return await submit();
     } catch (error) {
       if (
         error instanceof RewardsApiError &&
-        (error.code === "price_changed" || error.code === "item_changed")
+        (error.code === "price_changed" ||
+          error.code === "item_changed" ||
+          error.code === "invalid_pickup_window")
       ) {
         invalidate();
       }
       throw error;
     }
   };
+  const redeemOrInvalidate = (input: Parameters<RewardsApi["redeem"]>[0]) =>
+    withCatalogCheck(() => api.redeem(input));
   const shared = () => {
     if (!load) {
       const mine = fetchLiveCatalog(
@@ -535,7 +548,7 @@ export function createShopClients(
         };
       },
       async bookPrize(winId, booking) {
-        const res = await api.bookPrize(winId, booking);
+        const res = await withCatalogCheck(() => api.bookPrize(winId, booking));
         return {
           confirmationCode: res.redemption.confirmation_code,
           balance: res.points_balance,

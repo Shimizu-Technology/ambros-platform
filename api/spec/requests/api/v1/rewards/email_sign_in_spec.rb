@@ -548,6 +548,15 @@ RSpec.describe "Rewards email sign-in", type: :request do
       expect(ConsumerEmailGuard.find_by!(email_digest: ConsumerEmail.digest(address)).failed_attempts).to eq(1)
     end
 
+    it "names the member support email and phone in the notice" do
+      SiteSetting.current.update!(current_support_email: "help@example.test", current_support_phone: "(671) 000-0100")
+      phone_member_with_address!(1)
+      phone_member_with_address!(2)
+
+      request_email_code
+      expect(notices.sole[:text]).to include("contact Current Guam at help@example.test or (671) 000-0100 to sort it out.")
+    end
+
     it "creates nothing when someone joins with it, and sends the same notice" do
       phone_member_with_address!(1)
       phone_member_with_address!(2)

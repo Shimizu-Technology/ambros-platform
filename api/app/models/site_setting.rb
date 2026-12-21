@@ -59,6 +59,10 @@ class SiteSetting < ApplicationRecord
   HEADQUARTERS_BRANCH_SLUG = "guam-hq".freeze
   EEO_STATEMENT_LIMIT = 1500
   ACCOMMODATION_CONTACT_LIMIT = 200
+  # Current Guam's member support contact (MemberSupportContact), on the Legal pages screen.
+  SUPPORT_EMAIL_LIMIT = 254
+  SUPPORT_PHONE_LIMIT = 40
+  SUPPORT_LABEL_LIMIT = 60
 
   # Each legal text (slice L1) and the column holding when its words last changed, for the
   # "Last updated" line on its public page and on the Legal pages screen.
@@ -122,6 +126,18 @@ class SiteSetting < ApplicationRecord
   validates :hero_mosaic_caption, :team_media_caption, length: { maximum: 80 }
   validates :eeo_statement, presence: true, length: { maximum: EEO_STATEMENT_LIMIT }
   validates :accommodation_contact, length: { maximum: ACCOMMODATION_CONTACT_LIMIT }
+  validates :current_support_email, length: { maximum: SUPPORT_EMAIL_LIMIT },
+                                    format: { with: MemberSupportContact::EMAIL_FORMAT,
+                                              message: "can only use letters, digits and . _ % + - around one @" },
+                                    allow_nil: true
+  validates :current_support_phone, length: { maximum: SUPPORT_PHONE_LIMIT },
+                                    format: { with: MemberSupportContact::PHONE_FORMAT,
+                                              message: "needs a digit, and can only use digits, spaces and + ( ) - ." },
+                                    allow_nil: true
+  validates :current_support_label, length: { maximum: SUPPORT_LABEL_LIMIT },
+                                    format: { without: MemberSupportContact::CONTROL_CHARACTERS,
+                                              message: "can't contain control characters" },
+                                    allow_nil: true
 
   # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
   # rewards_daily_points_cap, under the member's lock.
@@ -148,9 +164,6 @@ class SiteSetting < ApplicationRecord
     includes(*MEDIA_INCLUDES).first || ensure_defaults!
   end
 
-  # The Rewards daily limit isn't on the Ambros website, so changing only it doesn't rebuild the site.
-  NOT_ON_AMBROS_SITE = %w[rewards_daily_points_cap updated_at updated_by_staff_user_id].freeze
-
   # The daily limit alone, without loading the row and its photos. Nil means no limit.
   def self.rewards_daily_points_cap
     pick(:rewards_daily_points_cap)
@@ -160,9 +173,23 @@ class SiteSetting < ApplicationRecord
     existing = includes(*MEDIA_INCLUDES).first
     return existing if existing
 
-    create!(DEFAULT_ATTRIBUTES)
+    create!(default_attributes)
   rescue ActiveRecord::RecordNotUnique
     includes(*MEDIA_INCLUDES).first!
+  end
+
+  # DEFAULT_ATTRIBUTES with the Current Guam Terms and Official Rules naming today's support contact
+  # and headquarters mailing address.
+  def self.default_attributes
+    DEFAULT_ATTRIBUTES.merge(
+      current_terms_markdown: LegalPageDefaults.current_terms,
+      current_official_rules_markdown: LegalPageDefaults.current_official_rules
+    )
+  end
+
+  # Current Guam's member support contact ({ email:, phone:, label: }), for the public payloads.
+  def member_support
+    MemberSupportContact.current(self)
   end
 
   # Public mosaic payload. Every tile and the target photo are re-checked against the
@@ -239,12 +266,6 @@ class SiteSetting < ApplicationRecord
 
   private
 
-  def trigger_ambros_netlify_rebuild
-    return if previous_changes.any? && (previous_changes.keys - NOT_ON_AMBROS_SITE).empty?
-
-    super
-  end
-
   # Stamps "Last updated" on each legal text whose words changed, and gives a changed applicant
   # notice a new version on the server, so no client can record the wrong one.
   def stamp_legal_text_changes
@@ -305,6 +326,14 @@ class SiteSetting < ApplicationRecord
     self.team_media_caption = team_media_caption.to_s.strip.presence
     self.eeo_statement = eeo_statement.strip if eeo_statement.is_a?(String)
     self.accommodation_contact = accommodation_contact.to_s.strip.presence
+    # Only plain spaces are trimmed: a control character stays, so validation refuses it.
+    self.current_support_email = trim_spaces(current_support_email)&.downcase
+    self.current_support_phone = trim_spaces(current_support_phone)
+    self.current_support_label = trim_spaces(current_support_label)
+  end
+
+  def trim_spaces(value)
+    value.to_s.gsub(/\A +| +\z/, "").presence
   end
 
   # Every homepage photo (then/now, hero, brands door, team) uses the homepage slot's open-page

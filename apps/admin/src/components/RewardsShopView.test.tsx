@@ -76,6 +76,7 @@ const store: AdminPickupStore = {
   village: "Tamuning",
   address: "Synthetic address",
   hours_text: "10–6",
+  pickup_slots: [{ start: "10:00", end: "12:00" }],
   pickup_weekdays: [1, 3, 5],
   sort_order: 10,
   active: true,
@@ -492,6 +493,30 @@ describe("RewardsShopView", () => {
     await waitFor(() => expect(api.deleteRewardItem).toHaveBeenCalledWith(1));
   });
 
+  it("rejects overlap, preserves the remaining row and limits the editor to twelve times", async () => {
+    const api = makeApi(true);
+    renderView(api, true);
+    fireEvent.click(screen.getByRole("button", { name: "Pickup stores" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Synthetic Store" }));
+    const form = within(screen.getByTestId("pickup-store-editor"));
+    const add = () => fireEvent.click(form.getByRole("button", { name: "Add another time" }));
+    add();
+    const second = form.getByRole("group", { name: "Pickup time 2" });
+    fireEvent.change(within(second).getByLabelText("Start"), { target: { value: "11:00" } });
+    fireEvent.change(within(second).getByLabelText("End"), { target: { value: "13:00" } });
+    fireEvent.click(form.getByRole("button", { name: "Save store" }));
+    expect(await screen.findByText("Pickup times can’t overlap.")).toBeTruthy();
+    expect(api.updatePickupStore).not.toHaveBeenCalled();
+    fireEvent.click(form.getByRole("button", { name: "Remove time 1" }));
+    expect(form.getByRole("group", { name: "Pickup time 1" })).toBe(second);
+    expect((form.getByLabelText("Start") as HTMLInputElement).value).toBe("11:00");
+    for (let i = 1; i < 12; i++) add();
+    expect(form.getAllByRole("group", { name: /^Pickup time \d+$/ })).toHaveLength(12);
+    expect(form.queryByRole("button", { name: "Add another time" })).toBeNull();
+    fireEvent.click(form.getByRole("button", { name: "Remove time 12" }));
+    expect(form.getByRole("button", { name: "Add another time" })).toBeTruthy();
+  });
+
   it("sends only the store fields that changed, and deletes an unused store after confirming", async () => {
     const api = makeApi(true);
     renderView(api, true);
@@ -500,12 +525,16 @@ describe("RewardsShopView", () => {
     fireEvent.click(await within(stores).findByRole("button", { name: "Edit Synthetic Store" }));
     // Staff never type the web address: there's no slug field.
     expect(within(stores).queryByLabelText(/slug|web address/i)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Pickup hours (optional)"), {
-      target: { value: "9–5" },
-    });
+    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "14:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save store" }));
+    expect(screen.getByText(/later end/)).toBeTruthy();
+    expect(api.updatePickupStore).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "16:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save store" }));
     await waitFor(() =>
-      expect(api.updatePickupStore).toHaveBeenCalledWith(5, { hours_text: "9–5" }),
+      expect(api.updatePickupStore).toHaveBeenCalledWith(5, {
+        pickup_slots: [{ start: "14:00", end: "16:00" }],
+      }),
     );
 
     (api.deletePickupStore as ReturnType<typeof vi.fn>).mockRejectedValueOnce(

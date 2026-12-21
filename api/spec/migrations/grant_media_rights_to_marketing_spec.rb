@@ -11,6 +11,9 @@ RSpec.describe GrantMediaRightsToMarketing do
 
   let(:marketing) { StaffRoleDefaults.role!("current-guam-marketing") }
 
+  # Restore the permission set as it stood before campaign approval was introduced.
+  before { marketing.staff_role_permissions.where(permission_key: %w[current.campaigns current.campaign_approvals]).delete_all }
+
   def rights_level
     marketing.staff_role_permissions.reload.find_by(permission_key: "media.rights")&.level
   end

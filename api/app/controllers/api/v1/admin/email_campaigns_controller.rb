@@ -4,8 +4,8 @@ module Api
       # Member emails (slice N4). current.campaigns `view` to see campaigns, preview them and their
       # audience; `manage` to write, test, schedule, send and stop them. current.campaign_approvals
       # to approve or send back, never for a campaign you wrote, changed or submitted unless you're
-      # an Owner. Every change is checked here and written to the activity log. Members show only as
-      # masked member codes and counts. Answers are never cached.
+      # the only active approver and an Owner. Changes go to the activity log. Members show
+      # only as masked member codes and counts. Answers are never cached.
       #
       #   GET    /email_campaigns                    newest first, with what this person may do
       #   GET    /email_campaigns/options            islands, drawings, Notify me targets and lists
@@ -39,6 +39,7 @@ module Api
             can_manage: can_manage?,
             can_approve: can_approve?,
             is_owner: current_ability.owner?,
+            can_self_approve: can_self_approve?,
             cap_days: EmailCampaignSender.cap_days
           }
         end
@@ -136,7 +137,7 @@ module Api
             unless params[:lock_version].to_s == c.lock_version.to_s
               raise ApprovalRefused.new("changed_since", "This email changed since you opened it. Read it again before you approve it.")
             end
-            if c.authored_by?(current_staff_user) && !current_ability.owner?
+            if c.authored_by?(current_staff_user) && !solo_owner_under_lock?
               raise ApprovalRefused.new("own_campaign", "You wrote or sent this email for approval, so someone else has to approve it.")
             end
 
@@ -211,6 +212,24 @@ module Api
             @code = code
             super(message)
           end
+        end
+
+        # The solo Owner fallback excludes pending invites, inactive staff and scoped
+        # roles that cannot exercise this global permission. Recheck on approval.
+        def solo_owner_under_lock?
+          StaffAccessAdmin.lock!
+          StaffUser.uncached do
+            actor = StaffUser.with_access.active.find_by(id: current_staff_user.id)
+            actor&.clerk_user_id.present? && can_self_approve?(actor.ability)
+          end
+        end
+
+        def can_self_approve?(ability = current_ability)
+          return false unless ability.owner?
+
+          others = StaffUser.active.where.not(clerk_user_id: nil).where.not(id: current_staff_user.id)
+                            .select(:id, :deactivated_at).includes(staff_role_assignments: { staff_role: :staff_role_permissions })
+          others.none? { |user| user.ability.can?(APPROVAL_PERMISSION, :manage) }
         end
 
         def can_manage? = current_ability.can?(PERMISSION, :manage)

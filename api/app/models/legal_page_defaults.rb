@@ -1,6 +1,11 @@
 # The starting wording of the legal texts staff edit on the Legal pages screen (slice L1). A new
 # site_settings row gets these; after that the text belongs to staff. The L1 migration filled
 # existing rows with the same words, frozen there.
+#
+# Two Current Guam texts name live facts: the Terms name the member support contact
+# (MemberSupportContact) and the Official Rules name the headquarters mailing address
+# (HeadquartersMailingAddress). The constants carry the fallback wording; a new row gets
+# current_terms / current_official_rules, filled in from the saved settings.
 module LegalPageDefaults
   AMBROS_TERMS = <<~MARKDOWN.strip.freeze
     # Terms of Use
@@ -42,7 +47,7 @@ module LegalPageDefaults
                   "religious practice, contact us.".freeze
 
   # Points carry no expiry promise: nothing expires them (decision 1, until year 2).
-  CURRENT_TERMS = <<~MARKDOWN.strip.freeze
+  CURRENT_TERMS_TEMPLATE = <<~MARKDOWN.strip.freeze
     # Who can join
 
     Current Guam Rewards is for Guam residents 21 and older. We check your date of birth once, when you join, and we don’t keep it. Employees of Ambros Inc., its suppliers, agencies and retail licensees, and people in their households, can’t join.
@@ -62,6 +67,10 @@ module LegalPageDefaults
     # Responsible marketing
 
     Current Guam follows the responsible marketing principles of the International Alliance for Responsible Drinking (IARD). Please enjoy responsibly, and never drink and drive.
+
+    # Contact us
+
+    %{support}
 
     # Changes
 
@@ -94,7 +103,7 @@ module LegalPageDefaults
     Contact details are encrypted at rest, and pickup staff only see what they need to confirm a pickup.
   MARKDOWN
 
-  CURRENT_OFFICIAL_RULES = <<~MARKDOWN.strip.freeze
+  CURRENT_OFFICIAL_RULES_TEMPLATE = <<~MARKDOWN.strip.freeze
     # No purchase necessary
 
     **NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase does not improve your chances of winning.
@@ -113,7 +122,7 @@ module LegalPageDefaults
 
     # Free entry by mail
 
-    Hand-print your name, mailing address, phone number and the name of the prize drawing on a 3 × 5 inch card. Mail it in a sealed envelope to [Mailing address to be confirmed by Ambros before launch], postmarked by the day before the drawing. One entry per envelope. A mail-in entry has the same chance of winning as any other entry.
+    Hand-print your name, mailing address, phone number and the name of the prize drawing on a 3 × 5 inch card. Mail it in a sealed envelope to %{mailing_address}, postmarked by the day before the drawing. One entry per envelope. A mail-in entry has the same chance of winning as any other entry.
 
     # Odds and prizes
 
@@ -123,4 +132,24 @@ module LegalPageDefaults
 
     Please don’t share prize drawings with anyone under 21.
   MARKDOWN
+
+  # The Terms' "Contact us" paragraph for a support contact ({ email:, phone: }).
+  # Only allowlisted values reach here (MemberSupportContact), so none can break out of the links.
+  def self.support_paragraph(contact)
+    email = contact.fetch(:email)
+    tel = MemberSupportContact.tel_href(contact[:phone])
+    "Questions about your account, points or a pickup? Email Current Guam at [#{email}](mailto:#{email})" \
+      "#{tel ? " or call [#{contact[:phone]}](#{tel})" : ''}."
+  end
+
+  def self.current_terms(contact = MemberSupportContact.current)
+    format(CURRENT_TERMS_TEMPLATE, support: support_paragraph(contact))
+  end
+
+  def self.current_official_rules(mailing_address = HeadquartersMailingAddress.for_rules)
+    format(CURRENT_OFFICIAL_RULES_TEMPLATE, mailing_address: mailing_address)
+  end
+
+  CURRENT_TERMS = current_terms({ email: MemberSupportContact::DEFAULT_EMAIL }).freeze
+  CURRENT_OFFICIAL_RULES = current_official_rules(HeadquartersMailingAddress::FALLBACK).freeze
 end

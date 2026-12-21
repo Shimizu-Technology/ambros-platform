@@ -89,7 +89,7 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
                                                        "email_campaign.sent")
     end
 
-    it "refuses an approval by the person who wrote or submitted it, unless they're an Owner" do
+    it "requires a second approver for authors including Owners" do
       campaign = create_campaign!(as: writer_approver)
       act!(campaign, :submit, as: writer_approver)
       act!(campaign, :approve, as: writer_approver, lock_version: campaign.reload.lock_version)
@@ -97,6 +97,22 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
       expect(body["code"]).to eq("own_campaign")
       expect(campaign.reload.status).to eq("awaiting_approval")
 
+      marketing = staff_with_roles!("current-guam-marketing")
+      [ approver, writer_approver ].each(&:deactivate!)
+      own = create_campaign!(as: owner)
+      act!(own, :submit, as: owner)
+      act!(own, :approve, as: owner, lock_version: own.reload.lock_version)
+      expect(body["code"]).to eq("own_campaign")
+      act!(own, :approve, as: marketing, lock_version: own.reload.lock_version)
+      expect(response).to have_http_status(:ok)
+      expect(own.reload.approved_by_staff_user_id).to eq(marketing.id)
+    end
+
+    it "allows an Owner to approve only when no other active, signed-in approver exists" do
+      StaffUser.where.not(id: owner.id).update_all(deactivated_at: Time.current)
+      staff_with_roles!("current-guam-marketing", bound: false)
+      branch = Branch.create!(slug: "spec-campaign", name: "Spec Guam", territory_code: "GU", timezone: "Pacific/Guam")
+      staff_with_roles!([ "current-guam-marketing", { branch: branch } ])
       own = create_campaign!(as: owner)
       act!(own, :submit, as: owner)
       act!(own, :approve, as: owner, lock_version: own.reload.lock_version)

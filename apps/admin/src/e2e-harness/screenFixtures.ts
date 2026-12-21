@@ -8,6 +8,7 @@ import type {
   AdminCuratedEvent,
   AdminEventCandidate,
   AdminPromotion,
+  AdminPickupStore,
   AdminRewardItem,
   AdminRewardQrBatch,
   AdminHistoryMilestone,
@@ -536,6 +537,18 @@ const HIDDEN_EVENT: AdminCuratedEvent = {
 };
 
 export function screenReaders(): Partial<AdminApiClient> {
+  const pickupStore: AdminPickupStore = {
+    id: 2,
+    slug: "inarajan-papa-niyoc",
+    name: "Inarajan Papa Niyoc",
+    village: "Inalåhan",
+    address: null,
+    hours_text: null,
+    pickup_slots: [{ start: "14:00", end: "16:00" }],
+    pickup_weekdays: [3],
+    sort_order: 20,
+    active: true,
+  };
   const qrBatches: AdminRewardQrBatch[] = [
     {
       id: 1,
@@ -796,6 +809,11 @@ export function screenReaders(): Partial<AdminApiClient> {
       platform_mode: "preview",
       can_manage: true,
     }),
+    updatePickupStore: async (id, changes) => {
+      if (id !== pickupStore.id) throw new Error("Unknown test store");
+      Object.assign(pickupStore, changes);
+      return { pickup_store: { ...pickupStore } };
+    },
     listPickupStores: async () => ({
       pickup_stores: [
         {
@@ -805,10 +823,12 @@ export function screenReaders(): Partial<AdminApiClient> {
           village: "Synthetic Village",
           address: "100 Synthetic Marine Corps Drive, Synthetic Village 96900",
           hours_text: "Monday – Saturday, 9:00 AM – 6:00 PM",
+          pickup_slots: [{ start: "09:00", end: "18:00" }],
           pickup_weekdays: [1, 3, 5],
           sort_order: 10,
           active: true,
         },
+        { ...pickupStore },
       ],
       can_manage: true,
     }),
