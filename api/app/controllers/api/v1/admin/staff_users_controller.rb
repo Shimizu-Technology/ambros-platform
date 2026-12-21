@@ -231,10 +231,10 @@ module Api
           end
         end
 
-        # Staff see a plain sentence; the technical Clerk or Resend detail goes to the log only. A
+        # Staff see a plain sentence; upstream messages can contain private details. A
         # mistyped email is the person's to fix (422); anything else is on the sending side (502).
         def render_invitation_failure(error)
-          Rails.logger.warn("[StaffUsers] Staff invite failed (#{error.reason}): #{error.message}")
+          Rails.logger.warn("[StaffUsers] Staff invite failed status=#{error.http_status || "unknown"} code=#{error.error_code || "unknown"}")
           if error.invalid_email?
             render json: { error: "validation_failed", code: "invite_email_invalid",
                            message: "That email address doesn't look right. Check it for typos.",

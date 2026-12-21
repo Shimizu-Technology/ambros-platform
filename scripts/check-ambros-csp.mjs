@@ -77,6 +77,7 @@ export function verifyAmbrosBuild(dir, env = process.env) {
   }
 
   const csp = parseCsp(headers) ?? {};
+  if (csp["form-action"]?.join(" ") !== "'self'") errors.push("form-action must be 'self' only");
   for (const [directive, values] of Object.entries(csp)) {
     for (const token of values) {
       if (WILDCARDS.includes(token)) errors.push(`CSP ${directive} must not allow ${token}`);

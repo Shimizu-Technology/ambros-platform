@@ -48,8 +48,8 @@ module Api
           job = find_open_job(params[:slug])
           return render_job_not_found if job.nil?
 
-          if job.printable_pdf_url.present?
-            redirect_to job.printable_pdf_url, allow_other_host: true
+          if (pdf_url = job.trusted_printable_pdf_url)
+            redirect_to pdf_url, allow_other_host: true
             return
           end
 
@@ -98,7 +98,7 @@ module Api
             published_at: job.published_at&.iso8601,
             closes_at: job.closes_at&.iso8601,
             application_pdf_url: job.application_pdf_path,
-            has_external_pdf: job.printable_pdf_url.present?,
+            has_external_pdf: job.trusted_printable_pdf_url.present?,
             branch: {
               id: job.branch.id,
               slug: job.branch.slug,

@@ -9,8 +9,8 @@ import {
 } from "./vite-csp-plugin.mjs";
 
 /**
- * apps/current CSP gate (p2.01). The Rewards refresh token sits in sessionStorage, so the CSP is
- * the XSS backstop. dist/_headers must carry a CSP where:
+ * apps/current CSP gate (p2.01). Rewards keeps the refresh token in an HttpOnly cookie and
+ * the access token in memory. dist/_headers must carry a CSP where:
  *  - script-src is 'self', Turnstile and exactly the inline-script hashes (no keyword escapes);
  *  - img-src and connect-src name their origins (no `https:` or `*` wildcards);
  *  - object-src 'none', base-uri 'self', frame-ancestors 'none'; frame-src allows Turnstile;
@@ -62,6 +62,7 @@ export function verifyCurrentCsp(
   const csp = parseCsp(headers);
   if (!csp) return ["dist/_headers has no Content-Security-Policy"];
 
+  if (csp["form-action"]?.join(" ") !== "'self'") errors.push("form-action must be 'self' only");
   const has = (d, token) => (csp[d] ?? []).includes(token);
   const script = csp["script-src"] ?? [];
   if (!has("script-src", "'self'")) errors.push("script-src is missing 'self'");

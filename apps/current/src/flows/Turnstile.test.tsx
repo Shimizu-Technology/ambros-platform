@@ -109,6 +109,7 @@ describe("Turnstile in Join and Sign in", () => {
     const form = await openJoin(fakeApi());
     await waitFor(() => expect(widgets).toHaveLength(1));
     expect(form.contains(widgets[0]!.container)).toBe(true);
+    expect(widgets[0]!.opts.action).toBe("signup");
     await solve(widgets[0], "tok-join");
 
     const signin = await toSignin();
@@ -120,6 +121,7 @@ describe("Turnstile in Join and Sign in", () => {
     expect(isOff(send)).toBe(true);
     await solve(widgets[0], "late-from-old-widget");
     expect(isOff(send)).toBe(true);
+    expect(last()!.opts.action).toBe("signin");
     await solve(last(), "tok-signin");
     expect(isOff(send)).toBe(false);
   });
