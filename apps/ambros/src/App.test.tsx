@@ -1039,8 +1039,12 @@ describe("apps/ambros flagship shell & routes", () => {
         </MemoryRouter>,
       );
       await screen.findByText("Event not found.");
-      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
-        "noindex",
+      // The page sets noindex in an effect after it renders not found, and findByText can resolve
+      // between the two: wait for the tag itself.
+      await waitFor(() =>
+        expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+          "noindex",
+        ),
       );
       unmount();
       expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
