@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { matchPath, Route, Routes, useLocation } from "react-router-dom";
+import { Link, matchPath, Route, Routes, useLocation } from "react-router-dom";
 import { APP_PATHS, PUBLIC_PATHS, REWARDS_PATHS } from "./lib/routes";
 import { rewardsMode } from "./lib/rewardsMode";
 import { RewardsHandoff, RewardsLanding } from "./screens/RewardsLanding";
@@ -9,7 +9,7 @@ import { Header, TabBar, tabFor } from "./components/Shell";
 import type { DataClients } from "./data/clients";
 import { readDemoParams } from "./lib/config";
 import type { DropPhase } from "./lib/dropState";
-import type { RewardsApi } from "./lib/rewardsApi";
+import { ERROR_COPY, REWARDS_CLOSED_EVENT, type RewardsApi } from "./lib/rewardsApi";
 import { DropScreen, PromoLanding } from "./screens/DropScreen";
 import { EventsScreen } from "./screens/EventsScreen";
 import { NotFoundPage, PrivacyPage, RulesPage, TermsPage } from "./screens/LegalPages";
@@ -126,6 +126,29 @@ const memberScreens: Record<(typeof REWARDS_PATHS)[number], ReactNode> = {
 };
 
 function Shell() {
+  const { open, close } = useSheet();
+  useEffect(() => {
+    const showClosed = () =>
+      open(
+        <>
+          <div className="done">
+            <h2 tabIndex={-1} data-autofocus>
+              {ERROR_COPY.rewards_closed}
+            </h2>
+            <p>Check back later. You can still browse events and drops.</p>
+          </div>
+          <div className="pfoot">
+            <Link className="btn btn-primary btn-block" to="/events" onClick={close}>
+              Browse events
+            </Link>
+          </div>
+        </>,
+        ERROR_COPY.rewards_closed,
+      );
+    window.addEventListener(REWARDS_CLOSED_EVENT, showClosed);
+    return () => window.removeEventListener(REWARDS_CLOSED_EVENT, showClosed);
+  }, [open, close]);
+
   return (
     <>
       <ScrollManager />

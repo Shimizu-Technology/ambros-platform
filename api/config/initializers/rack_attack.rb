@@ -118,6 +118,26 @@ class Rack::Attack
     req.ip if resend_webhook?(req)
   end
 
+  # Members' replies to our SMS number (ClickSend's inbound webhook). Each one is a text a person
+  # typed, so a modest per-IP budget is plenty; a wrong token is refused before anything is written,
+  # and counted (clicksend_webhook_failure!, called by the controller): past
+  # CLICKSEND_WEBHOOK_FAILURE_LIMIT in the period, wrong-token calls are answered 429.
+  CLICKSEND_WEBHOOK_PATH = %r{\A/api/v1/webhooks/clicksend/inbound(?:\.[^/]+)?/?\z}
+  CLICKSEND_WEBHOOK_THROTTLE_LIMIT = positive_int_env("CLICKSEND_WEBHOOK_RATE_LIMIT", 120)
+  CLICKSEND_WEBHOOK_FAILURE_LIMIT = positive_int_env("CLICKSEND_WEBHOOK_FAILURE_LIMIT", 20)
+  CLICKSEND_WEBHOOK_FAILURE_PERIOD = 10.minutes
+
+  # Counts one wrong-token ClickSend webhook call from this IP and returns the count.
+  def self.clicksend_webhook_failure!(ip)
+    return 0 if ip.blank?
+
+    cache.count("clicksend_webhook_failures:#{ip}", CLICKSEND_WEBHOOK_FAILURE_PERIOD.to_i).to_i
+  end
+
+  throttle("webhooks/clicksend/ip", limit: proc { CLICKSEND_WEBHOOK_THROTTLE_LIMIT }, period: 5.minutes) do |req|
+    req.ip if req.post? && path_of(req).match?(CLICKSEND_WEBHOOK_PATH)
+  end
+
   throttle("admin/ip", limit: proc { ADMIN_THROTTLE_LIMIT }, period: 5.minutes) do |req|
     req.ip if admin_path?(req)
   end
@@ -280,7 +300,8 @@ class Rack::Attack
   # Codes asked for (signup or sign-in, by phone or email) from one connection in a day. Each one
   # can cost a text or an email, and the per-contact guards only see one number or address.
   REWARDS_CODE_SEND_PATH = %r{\A/api/v1/rewards/(?:signup|otp)#{REWARDS_PATH_END}}
-  throttle("rewards/code_sends/ip/day", limit: positive_int_env("REWARDS_CODE_SENDS_PER_IP_PER_DAY", 30), period: 1.day) do |req|
+  REWARDS_CODE_SENDS_PER_IP_PER_DAY = positive_int_env("REWARDS_CODE_SENDS_PER_IP_PER_DAY", 30)
+  throttle("rewards/code_sends/ip/day", limit: proc { REWARDS_CODE_SENDS_PER_IP_PER_DAY }, period: 1.day) do |req|
     req.ip if req.post? && path_of(req).match?(REWARDS_CODE_SEND_PATH)
   end
 

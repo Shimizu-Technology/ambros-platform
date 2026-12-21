@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { matchPath } from "react-router-dom";
+import { legacyPaths } from "./src/lib/legacyPatterns";
 import { APP_PATHS, rewrites } from "./src/lib/routes";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -65,7 +66,12 @@ function previewHeadersFromBuild(): Plugin {
       server.middlewares.use((req, res, next) => {
         // Mirrors netlify.toml: the printed-QR landings send no referrer, so a code in /s/{code}
         // never reaches another request's Referer. The e2e suite checks this.
-        if (/^\/(scan\/?|s\/[^/?#]+)(\?|$)/.test(req.url ?? "")) {
+        const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+        if (
+          /^\/(scan\/?|s\/[^/?#]+)?$/.test(pathname) ||
+          legacyPaths.some((p) => matchPath(p, pathname))
+        ) {
+          res.setHeader("Cache-Control", "no-store");
           res.setHeader("Referrer-Policy", "no-referrer");
         }
         try {
@@ -79,7 +85,6 @@ function previewHeadersFromBuild(): Plugin {
           // No build yet: serve without a CSP.
         }
         // Mirror the Netlify fallback for document requests in the built-app tests.
-        const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
         if (
           req.headers.accept?.includes("text/html") &&
           !APP_PATHS.some((pattern) => matchPath(pattern, pathname)) &&
@@ -242,6 +247,7 @@ export default defineConfig(({ command, mode }) => {
   }
 
   const csp = currentCspSources(env);
+  let outputDir = path.join(APP_ROOT, "dist");
 
   return {
     define: {
@@ -262,6 +268,23 @@ export default defineConfig(({ command, mode }) => {
       createIndexabilityPlugin({ appName: "apps/current", permissionsPolicy: "camera=(self)" }),
       // After the indexability plugin, whose closeBundle writes dist/_headers first.
       createCspPlugin(csp),
+      {
+        name: "current-legacy-landing-headers",
+        apply: "build",
+        configResolved(config) {
+          outputDir = path.resolve(config.root, config.build.outDir);
+        },
+        closeBundle() {
+          if (!fs.existsSync(outputDir)) return;
+          const paths = new Set(legacyPaths.map((p) => p.replace(/:code$/, "*")));
+          for (const landing of paths) {
+            fs.appendFileSync(
+              path.join(outputDir, "_headers"),
+              "\n" + landing + "\n  Referrer-Policy: no-referrer\n  Cache-Control: no-store\n",
+            );
+          }
+        },
+      },
       previewHeadersFromBuild(),
       // The latin cuts every screen paints with; the latin-ext files stay on demand.
       createFontPreloadPlugin({

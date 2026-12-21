@@ -147,6 +147,22 @@ class SiteSetting < ApplicationRecord
                             less_than_or_equal_to: REWARDS_DAILY_POINTS_CAP_MAX },
             allow_nil: true
 
+  # Slice R4: the store visit rules (StoreVisitRules reads them). The database checks the same ranges.
+  validates :rewards_visit_window_minutes, numericality: { only_integer: true, in: StoreVisitRules::WINDOW_MINUTES_RANGE }
+  validate { errors.add(:rewards_visit_window_minutes, "must be in steps of 15 minutes") if rewards_visit_window_minutes.to_i % 15 != 0 }
+  validates :rewards_visit_days_ahead, numericality: { only_integer: true, in: StoreVisitRules::DAYS_AHEAD_RANGE }
+  validates :rewards_visit_same_day, inclusion: { in: [ true, false ] }
+  validate :rewards_visit_same_day_given_as_boolean
+  after_save { remove_instance_variable(:@rewards_visit_same_day_input) if defined?(@rewards_visit_same_day_input) }
+
+  # Slice R4: keeps the same-day input as sent, for rewards_visit_same_day_given_as_boolean.
+  def rewards_visit_same_day=(value)
+    @rewards_visit_same_day_input = value
+    super
+  end
+  validates :rewards_visit_lead_minutes, numericality: { only_integer: true, in: StoreVisitRules::LEAD_MINUTES_RANGE }
+  validates :rewards_missed_visit_policy, inclusion: { in: StoreVisitRules::MISSED_POLICIES }
+
   rich_text_fields :terms_markdown, :privacy_markdown, :applicant_privacy_notice,
                    :current_terms_markdown, :current_privacy_markdown, :current_official_rules_markdown
 
@@ -345,5 +361,16 @@ class SiteSetting < ApplicationRecord
   def validate_hero_media_compliance
     validate_media_slot(:hero_then_media_id, slot: "homepage")
     validate_media_slot(:hero_now_media_id, slot: "homepage")
+  end
+
+  # A boolean column casts any other word ("maybe", "off", a list) to true or false: the input as
+  # sent is kept on every assignment (the writer above) and refused unless it is plainly on or off,
+  # even when the cast value matches what is saved.
+  BOOLEAN_INPUTS = [ true, false, "true", "false", "1", "0", 1, 0 ].freeze
+  def rewards_visit_same_day_given_as_boolean
+    return unless defined?(@rewards_visit_same_day_input)
+    return if BOOLEAN_INPUTS.include?(@rewards_visit_same_day_input)
+
+    errors.add(:rewards_visit_same_day, "must be on or off")
   end
 end

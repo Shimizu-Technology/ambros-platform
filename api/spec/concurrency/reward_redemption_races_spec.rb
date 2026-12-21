@@ -17,6 +17,10 @@ RSpec.describe "Rewards shop redemption concurrency" do
     @store_ids = []
     # A brand this example owns (never a shared fixture slug), so teardown deletes only its own.
     @brand = reward_brand(slug: "spec-race-brand-#{SecureRandom.hex(4)}")
+    # Slice R4: these races are about the refund paths, so missed visits refund here (the "refund"
+    # rule). The committed settings row gets its own value back after each example.
+    @missed_policy = SiteSetting.current.rewards_missed_visit_policy
+    visit_rules!(missed_policy: "refund")
   end
 
   # Committed rows go by id (never by an encrypted column). The ledger only lets rows go inside the
@@ -41,6 +45,7 @@ RSpec.describe "Rewards shop redemption concurrency" do
     end
     Brand.where(id: @brand.id).delete_all
     BrandCategory.where.not(id: @preexisting_category_ids).delete_all
+    visit_rules!(missed_policy: @missed_policy)
   end
 
   def member!(suffix, points:)
@@ -279,6 +284,33 @@ RSpec.describe "Rewards shop redemption concurrency" do
     expect(last.reload.stock_qty).to eq(0)
     loser = made.first.redemption.consumer_account_id == first.id ? second : first
     expect(RewardLedgerEntry.balance_for(loser.id)).to eq(100)
+  end
+
+  it "two members racing for the last place in a visit window: one booking, one 409 visit_window_full" do
+    store = store!
+    store.update!(visit_window_capacity: 1)
+    first = member!(61, points: 100)
+    second = member!(62, points: 100)
+    hat = item!(slug: "spec-race-window-hat", points: 30, stock: 5)
+    tee = item!(slug: "spec-race-window-tee", points: 30, stock: 5)
+
+    results = nil
+    observed = with_overlap_probes(2, before_event: RewardRedemptionCreator::BEFORE_LOCK_EVENT,
+                                      locked_event: StoreVisitSchedule::CAPACITY_LOCKED_EVENT) do
+      results = race(-> { redeem(first, hat, store) }, -> { redeem(second, tee, store) })
+    end
+
+    expect(unexpected_errors(results)).to be_empty
+    expect(observed[:arrived_together]).to be(true)
+    expect(observed[:blocked_waiter_seen]).to be(true), "no racer was ever blocked: the bookings did not overlap"
+    # Different members and items: only the (store, day) capacity lock serializes them.
+    expect(observed[:wait_events]).to include("advisory")
+    made = results.grep(RewardRedemptionCreator::Result)
+    refused = results.grep(RewardRedemptionError)
+    expect(made.size).to eq(1)
+    expect(refused.map { |e| [ e.code, e.status ] }).to eq([ [ "visit_window_full", :conflict ] ])
+    expect(RewardRedemption.where(pickup_store_id: store.id).count).to eq(1)
+    expect(hat.reload.stock_qty + tee.reload.stock_qty).to eq(9)
   end
 
   it "five members racing for three left: exactly three redemptions, stock_qty never below 0" do

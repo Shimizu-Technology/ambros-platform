@@ -68,12 +68,16 @@ Rails.application.routes.draw do
         get :redemptions, to: "redemptions#index"
         post :redemptions, to: "redemptions#create"
         post "redemptions/:confirmation_code/cancel", to: "redemptions#cancel", as: :redemption_cancel
+        post "redemptions/:confirmation_code/reschedule", to: "redemptions#reschedule", as: :redemption_reschedule
+        get :visit_days, to: "redemptions#visit_days"
         post "wins/:id/pickup", to: "redemptions#book_prize", as: :win_pickup
       end
 
       # Resend's delivery webhook (slice N4): Svix-signed, no sign-in.
       namespace :webhooks do
         post "resend", to: "resend#create"
+        # Members' replies to our SMS number (STOP, HELP, START): a secret token in the URL.
+        post "clicksend/inbound", to: "clicksend#inbound"
       end
 
       namespace :admin do
@@ -215,6 +219,8 @@ Rails.application.routes.draw do
         post "reward_drawing_winners/:id/redraw", to: "reward_drawings#redraw", as: :reward_drawing_winner_redraw
         # The Rewards report (counts and totals only) and the optional daily points limit.
         get "rewards_report", to: "rewards_report#show"
+        post "legacy_reward_batches/:reference/void", to: "legacy_reward_batches#void"
+        post "legacy_reward_imports", to: "legacy_reward_imports#create"
         resource :reward_rules, only: %i[show update]
         get "reward_pick_list", to: "reward_pick_list#show"
         post "reward_pick_list/sent", to: "reward_pick_list#sent", as: :reward_pick_list_sent
@@ -253,6 +259,8 @@ Rails.application.routes.draw do
         post "pickup_desk/lookup", to: "pickup_desk#lookup"
         post "pickup_desk/pickups/:id/fulfill", to: "pickup_desk#fulfill", as: :pickup_desk_fulfill
         post "pickup_desk/pickups/:id/no_show", to: "pickup_desk#no_show", as: :pickup_desk_no_show
+        get "pickup_desk/visits", to: "pickup_desk#visits"
+        post "pickup_desk/pickups/:id/rebook", to: "pickup_desk#rebook", as: :pickup_desk_rebook
       end
     end
   end

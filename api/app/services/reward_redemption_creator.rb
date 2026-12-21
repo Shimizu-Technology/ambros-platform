@@ -261,18 +261,13 @@ class RewardRedemptionCreator
     store
   end
 
+  # Slice R4: a dated store visit under StoreVisitRules (the window inside the store's hours, the
+  # day in range and open, the lead time), then the window's capacity under the (store, day) lock.
   def resolve_day_and_window(store, at)
-    raise RewardRedemptionError.new(:invalid_pickup_window) unless store.pickup_windows.any? { |slot| slot[:id] == @pickup_window }
-
-    date = begin
-      Date.iso8601(@pickup_date)
-    rescue Date::Error
-      nil
-    end
-    guam_today = at.in_time_zone(RewardRedemption::GUAM_TIMEZONE).to_date
-    bookable = date && date > guam_today && date <= guam_today + RewardRedemption::BOOKING_HORIZON_DAYS
-    raise RewardRedemptionError.new(:invalid_pickup_day) unless bookable && store.pickup_on?(date)
-
+    schedule = StoreVisitSchedule.new(store, at: at)
+    date = StoreVisitSchedule.parse_date(@pickup_date)
+    schedule.check!(date, @pickup_window)
+    schedule.reserve!(date, @pickup_window)
     [ date, @pickup_window ]
   end
 

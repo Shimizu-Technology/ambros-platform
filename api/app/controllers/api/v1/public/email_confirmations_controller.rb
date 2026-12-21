@@ -9,6 +9,8 @@ module Api
       #   POST /api/v1/public/email_confirmation/:token  sets email_verified_at; a second POST
       #                                                  changes nothing.
       class EmailConfirmationsController < UnsubscribesController
+        include RewardsAvailability
+
         def show
           status, _target = EmailConfirmation.resolve(params[:token])
           return render_refused(status) unless status == :ok
@@ -33,6 +35,10 @@ module Api
         end
 
         private
+
+        def render_rewards_closed
+          render_page(:service_unavailable, "Rewards isn't open yet", "Please try your confirmation link again later.")
+        end
 
         def render_refused(status)
           if status == :expired

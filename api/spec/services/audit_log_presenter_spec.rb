@@ -47,6 +47,12 @@ RSpec.describe AuditLogPresenter do
   # Targets that no longer exist use the ids 999_001 and up.
   def examples
     {
+      "reward_import.import.failed" => [ "RewardImport", "batch", {}, :staff, "Sam Example stopped a Rewards import before it finished" ],
+      "reward_import.import.started" => [ "RewardImport", "batch", {}, :staff, "Sam Example started a Rewards import" ],
+      "reward_import.import" => [ "RewardImport", "batch", {}, :staff, "Sam Example finished a Rewards import" ],
+      "reward_import.rollback.failed" => [ "RewardImport", "batch", {}, :staff, "Sam Example stopped a Rewards import reversal before it finished" ],
+      "reward_import.rollback.started" => [ "RewardImport", "batch", {}, :staff, "Sam Example started reversing a Rewards import" ],
+      "reward_import.rollback" => [ "RewardImport", "batch", {}, :staff, "Sam Example finished a Rewards import reversal" ],
       "staff.invited" => [ "StaffUser", person.id, { assignments: [ assignment(island_manager, branch: saipan) ], clerk_invitation_dispatched: true }, :staff,
                            "Sam Example invited Test Person (Island manager · Saipan Branch)" ],
       "staff.invite_resent" => [ "StaffUser", person.id, { clerk_invitation_dispatched: true }, :staff,
@@ -240,6 +246,10 @@ RSpec.describe AuditLogPresenter do
                                   "Sam Example imported the member list “Night market” (40 members of 52 rows)" ],
       "member_list.deleted" => [ "MemberList", 999_032, { title: "Night market" }, :staff,
                                  "Sam Example removed the member list “Night market”" ],
+      "legacy_rewards.void" => [ "LegacyRewardBatch", 999_034, { reference: "demo" }, :staff,
+                                 "Sam Example voided printed Rewards batch demo" ],
+      "legacy_rewards.import" => [ "LegacyRewardBatch", 999_033, { dry_run: false, new_codes: 120, unchanged: 3, batches: 2 }, :staff,
+                                   "Sam Example imported a list of older printed Rewards codes (120 new codes, 3 already loaded, 2 batches)" ],
       "reward_category.created" => [ "RewardCategory", 999_019, { slug: "beach-gear", category_name: "Beach Gear" }, :staff,
                                      "Sam Example added the Rewards shop category “Beach Gear”" ],
       "reward_category.updated" => [ "RewardCategory", 999_019, { slug: "beach-gear", updated_fields: %w[name active] }, :staff,
@@ -259,6 +269,13 @@ RSpec.describe AuditLogPresenter do
       "reward_redemption.no_show" => [ "RewardRedemption", 999_018,
                                        { confirmation_code: "CG-ABC234", reward_item_id: 999_017, refunded_points: 40, before_window_end: false }, :staff,
                                        "Sam Example marked Rewards pickup CG-ABC234 as a no-show (40 points refunded)" ],
+      "reward_redemption.rescheduled" => [ "RewardRedemption", 999_018,
+                                           { source: "member", confirmation_code: "CG-ABC234", reward_item_id: 999_017,
+                                             from_date: "2026-12-22", from_window: "am", to_date: "2026-12-23", to_window: "1300-1500" }, :member,
+                                           "A Rewards member changed the time of Rewards pickup CG-ABC234 from Dec 22, 10 AM – 12 PM to Dec 23, 1 – 3 PM" ],
+      "reward_redemption.visit_missed" => [ "RewardRedemption", 999_018,
+                                            { confirmation_code: "CG-ABC234", reward_item_id: 999_017, before_window_end: false }, :staff,
+                                            "Sam Example marked the visit for Rewards pickup CG-ABC234 as missed (points held)" ],
       "reward_drawing.drawn" => [ "RewardItem", 999_017, { reward_item_id: 999_017, winner_count: 2, entries_total: 148 }, :staff,
                                   "Sam Example drew 2 winners for a prize drawing (148 entries)" ],
       "reward_drawing.redrawn" => [ "RewardItem", 999_017,
@@ -278,6 +295,12 @@ RSpec.describe AuditLogPresenter do
                                     "Sam Example took 40 points from a Rewards member (correction)" ],
       "member.suspended" => [ "ConsumerAccount", 999_020, { cancelled_pickups: 2 }, :staff,
                               "Sam Example paused a Rewards member’s account and cancelled 2 waiting pickups (points returned)" ],
+      # SMS sign-in: a texted STOP. The number is never shown.
+      "consumer.sms_keyword_opt_out" => [ "ConsumerAccount", 999_021, { keyword: "STOP", had_account: true }, :system,
+                                          "Automatic: stopped all texts to a number that texted STOP" ],
+      "consumer.sms_keyword_resumed" => [ "SmsOptOut", "0123abcd", { keyword: "START" }, :system,
+                                          "Automatic: turned texted sign-in codes back on for a number that texted START " \
+                                          "(offers by text stay off)" ],
       "member.unsuspended" => [ "ConsumerAccount", 999_020, {}, :staff, "Sam Example unpaused a Rewards member’s account" ],
       "member.account_closed" => [ "ConsumerAccount", 999_020, { cancelled_pickups: 0 }, :staff,
                                    "Sam Example closed a Rewards member’s account for them" ],
@@ -370,6 +393,12 @@ RSpec.describe AuditLogPresenter do
         "#{action}: #{actual.inspect} (expected #{expected.inspect})" unless actual == expected
       end
       expect(mismatches).to eq([])
+    end
+
+    it "reports codes rekeyed during a legacy Rewards import" do
+      log = record!("legacy_rewards.import", target_type: "LegacyRewardBatch", target_id: 999_033,
+                    metadata: { dry_run: false, new_codes: 1, unchanged: 3, rekeyed: 4, batches: 2 })
+      expect(sentence_for(log)).to eq("Sam Example imported a list of older printed Rewards codes (1 new code, 3 already loaded, 4 rekeyed, 2 batches)")
     end
 
     it "never shows an id, Type#id or a raw action name in a sentence" do

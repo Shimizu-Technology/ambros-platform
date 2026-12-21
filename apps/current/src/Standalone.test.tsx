@@ -5,7 +5,8 @@ import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { createFixtureClients } from "./data/clients";
-import type { RewardsApi } from "./lib/rewardsApi";
+import { createLiveScanClient } from "./data/claims";
+import { createRewardsApi, tokenStore, type RewardsApi } from "./lib/rewardsApi";
 import * as settings from "./lib/rewardsMode";
 import { REWARDS_PATHS, rewrites } from "./lib/routes";
 import { captureScanCodeFromUrl, peekPendingScanCode, setPendingScanCode } from "./lib/scanCode";
@@ -18,9 +19,101 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  tokenStore.clear();
   setPendingScanCode(null);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+const baseUrl = "https://api.example.com";
+const closed = () =>
+  Response.json({ code: "rewards_closed", message: "internal detail" }, { status: 503 });
+
+it.each(["/", "/events"])(
+  "silently restores a returning member on %s while closed",
+  async (path) => {
+    tokenStore.set("existing");
+    const fetchImpl = vi.fn(async () => closed());
+    const api = createRewardsApi(baseUrl, fetchImpl);
+    const restore = vi.spyOn(api, "restore");
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App clients={createFixtureClients()} rewardsApi={api} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(restore).toHaveBeenCalled(), { timeout: 3000 });
+    await expect(restore.mock.results[0]?.value).resolves.toBeNull();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      baseUrl + "/api/v1/rewards/token/refresh",
+      expect.anything(),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(tokenStore.hinted()).toBe(true);
+    expect(tokenStore.access).toBe("existing");
+  },
+);
+
+it("keeps a closed refresh inline when scanning a printed code", async () => {
+  const api = createRewardsApi(baseUrl, async () => closed());
+  const clients = createFixtureClients();
+  const refresh = vi.fn(api.refresh);
+  clients.scan = createLiveScanClient({
+    baseUrl,
+    tokens: tokenStore,
+    refresh,
+    fetchImpl: async () => closed(),
+  });
+  setPendingScanCode("7K2M9QXR4HTW3N8DPZ6V1BC5JE0A");
+  const account = {
+    public_reference: "cg_test",
+    status: "active",
+    phone_masked: null,
+    age_verified: true,
+    sms_marketing_opt_in: false,
+    points_balance: 0,
+  };
+  render(
+    <MemoryRouter initialEntries={["/scan"]}>
+      <App
+        clients={clients}
+        rewardsApi={api}
+        initialSession={{ status: "member", kind: "live", account }}
+      />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Keep your code and try again later.")).toBeTruthy();
+  expect(refresh).toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+async function requestSignInCode(reply: () => Response) {
+  const api = createRewardsApi(baseUrl, async () => reply());
+  render(
+    <MemoryRouter initialEntries={["/join"]}>
+      <App clients={createFixtureClients()} rewardsApi={api} />
+    </MemoryRouter>,
+  );
+  const form = await screen.findByTestId("join-form");
+  fireEvent.click(within(form).getByRole("button", { name: "Already a member? Sign in" }));
+  const signin = within(await screen.findByTestId("join-signin"));
+  fireEvent.click(signin.getByTestId("join-method-email"));
+  fireEvent.change(signin.getByLabelText("Email"), { target: { value: "member@example.com" } });
+  fireEvent.click(signin.getByRole("button", { name: "Email me a code" }));
+}
+
+it("shows a closed message for a sign-in action without exposing server text", async () => {
+  await requestSignInCode(closed);
+  const dialog = await screen.findByRole("dialog", { name: "Rewards isn't open yet." });
+  expect(within(dialog).getByRole("link", { name: "Browse events" }).getAttribute("href")).toBe(
+    "/events",
+  );
+  expect(screen.queryByText("internal detail")).toBeNull();
+});
+
+it("keeps an ordinary 503 in the sign-in form", async () => {
+  await requestSignInCode(() => Response.json({}, { status: 503 }));
+  expect(await screen.findByText("Rewards is busy right now. Try again in a minute.")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Rewards isn't open yet." })).toBeNull();
 });
 
 function visit(path: string) {
@@ -61,6 +154,7 @@ it("lists every SPA rewrite before Netlify's 404, with no wildcard 200", () => {
     "/items/:id",
     "/member",
     "/member/preferences",
+    "/c/:code",
   ]);
   expect(readFileSync("src/App.tsx", "utf8")).not.toMatch(
     /<Route\b[^>]*\bpath\s*=\s*(?:\{\s*)?["'\x60]\//,

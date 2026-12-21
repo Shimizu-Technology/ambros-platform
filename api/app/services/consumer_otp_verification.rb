@@ -36,17 +36,20 @@ class ConsumerOtpVerification
         next guard.register_failed_attempt!(now: at) ? :otp_locked : :otp_invalid
       end
 
-      challenge.update!(consumed_at: at, verified_at: at)
+      choices = JSON.parse(challenge.import_signup) if challenge.import_signup
+      challenge.update!(consumed_at: at, verified_at: at, import_signup: nil)
       guard.register_success!(now: at)
       # Pausing deletes the account's codes, so this is a backstop for a code issued just before.
       # Only a correct code may learn the account is paused (no enumeration).
       next :account_suspended if account.suspended?
 
       if account.pending_verification?
+        if choices
+          ConsentRecorder.record_imported_signup!(account: account, choices: choices, at: at)
+          account.assign_attributes(age_verified_at: at, exclusion_attested_at: at, residency_attested_at: at)
+        end
         account.activate!(at: at, channel: contact.channel)
-        # Slice N2: the Join form's marketing boxes count once the contact is proven the member's
-        # (always with that Join's own code; see above).
-        ConsentRecorder.record_signup!(account: account, at: at)
+        ConsentRecorder.record_signup!(account: account, at: at) unless choices
         # Slice N3: an email given at a phone signup gets its "Confirm your email" link now.
         EmailConfirmation.queue_automatic(account, at)
       end

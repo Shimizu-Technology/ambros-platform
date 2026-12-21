@@ -99,6 +99,7 @@ function pickup(
     selected_size: size,
     pickup_store: { id: store.id, name: store.name },
     pickup_date: day,
+    pickup_window: WINDOWS.find((w) => w.endHour === endHour)?.id ?? "pm",
     pickup_window_label:
       endHour === 12 ? "10 AM – 12 PM" : endHour === 15 ? "1 – 3 PM" : "4 – 6 PM",
     pickup_window_ends_at: ends,
@@ -115,6 +116,13 @@ function pickup(
 }
 
 const PHONE_MEMBER = "CGR-•••••Q7Z";
+
+/** Slice R4: the harness stores' visit times (no per-time limit). */
+const WINDOWS = [
+  { id: "am", label: "10 AM – 12 PM", endHour: 12 },
+  { id: "mid", label: "1 – 3 PM", endHour: 15 },
+  { id: "pm", label: "4 – 6 PM", endHour: 18 },
+];
 
 /** 12 synthetic stores with 10 lines each: more than fits on one printed page. */
 function bigPickList(from: string, to: string, today: string): AdminPickListResponse {
@@ -173,6 +181,8 @@ export function createPickupDeskMock(options: {
   | "cancelRewardRedemption"
   | "getPickList"
   | "markPickListSent"
+  | "getPickupVisits"
+  | "rebookPickup"
 > {
   const today = guamDay(0);
   const tomorrow = guamDay(1);
@@ -424,8 +434,88 @@ export function createPickupDeskMock(options: {
     },
   };
 
+  // Slice R4: one store's visits on one day, and moving a visit to another day and time.
+  const live = (p: PickupDeskPickup) => p.status === "pending_pickup" || p.status === "fulfilled";
+  const visitsApi: Pick<AdminApiClient, "getPickupVisits" | "rebookPickup"> = {
+    getPickupVisits: async (storeId, date) => {
+      await wait();
+      if (!canWork(storeId)) throw fail(403, "wrong_store", "This pickup is for another store.");
+      const day = date ?? today;
+      const here = pickups.filter((p) => p.pickup_store?.id === storeId && live(p));
+      const waitingOn = (d: string) =>
+        here.filter((p) => p.pickup_date === d && p.status === "pending_pickup").length;
+      const days = Array.from({ length: 22 }, (_, i) => guamDay(i)).map((d) => ({
+        date: d,
+        waiting: waitingOn(d),
+      }));
+      // Visits by day also keeps the last week's days that still have visits, marked past.
+      const pastDays = Array.from({ length: 7 }, (_, i) => guamDay(i - 7))
+        .filter((d) => here.some((p) => p.pickup_date === d))
+        .map((d) => ({ date: d, waiting: waitingOn(d), bookable: false, past: true }));
+      const scheduleDays = [
+        ...pastDays,
+        ...days.map((d) => ({ ...d, bookable: true, past: false })),
+      ].map((d) => ({
+        ...d,
+        visits: here.filter((p) => p.pickup_date === d.date).length,
+        closed: false,
+      }));
+      return {
+        store_id: storeId,
+        date: day,
+        today,
+        closed: false,
+        pickup_day: true,
+        capacity: null,
+        rules: {
+          window_minutes: 120,
+          days_ahead: 21,
+          same_day: false,
+          lead_minutes: 0,
+          missed_policy: "refund",
+        },
+        windows: WINDOWS.map((w) => {
+          const over = Date.parse(windowEnd(day, w.endHour)) <= Date.now();
+          return {
+            id: w.id,
+            label: w.label,
+            open: !over,
+            reason: over ? ("ended" as const) : null,
+            booked: here.filter((p) => p.pickup_date === day && p.pickup_window === w.id).length,
+            capacity: null,
+          };
+        }),
+        days,
+        schedule_days: scheduleDays,
+        visits: here.filter((p) => p.pickup_date === day),
+      };
+    },
+    rebookPickup: async (id, input) => {
+      await wait();
+      const found = guard(id);
+      if (found.status !== "pending_pickup")
+        throw fail(409, "not_pending", "This pickup was already closed.");
+      const w = WINDOWS.find((x) => x.id === input.pickupWindow);
+      if (!w) throw fail(422, "invalid_pickup_window", "Pick a time from the list.");
+      const ends = windowEnd(input.pickupDate, w.endHour);
+      return {
+        pickup: update(id, {
+          pickup_date: input.pickupDate,
+          pickup_window: w.id,
+          pickup_window_label: w.label,
+          pickup_window_ends_at: ends,
+          window_over: false,
+          expires_at: new Date(Date.parse(ends) + 7 * 86_400_000).toISOString(),
+          visit_missed_at: null,
+        }),
+        changed: true,
+      };
+    },
+  };
+
   return {
     ...shop,
+    ...visitsApi,
     getPickupDesk: async (storeId) => {
       await wait(60);
       const chosen =

@@ -13,6 +13,7 @@ class ConsumerOtpRequest
     contact.ensure_delivery_configured!
 
     pending = contact.lock(now: now) do |account, at, resolution|
+      contact.ensure_not_opted_out!
       contact.guard!.register_otp_request!(now: at)
       # An address verified on several phone accounts signs in to none (ConsumerEmailSignIn): no
       # code, the same answer, and the address is told to use the phone.

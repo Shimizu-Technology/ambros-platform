@@ -192,6 +192,38 @@ test.describe("Rewards pickup desk at 390px", () => {
     ]);
   });
 
+  // Slice R4: one store's visits on one day, time by time; a visit opens on the desk and moves.
+  test("lists a day's visits by time and rebooks one into another time", async ({ page }) => {
+    await openDesk(page, 390);
+    await pickStoreA(page);
+    await page.getByRole("button", { name: "Visits by day" }).click();
+    const schedule = page.getByTestId("visit-schedule");
+    // Yesterday's waiting pickup keeps its day on the list, marked past; tomorrow follows today.
+    await expect(schedule.getByLabel("Day").locator("option").first()).toContainText(
+      "(past) · 1 waiting",
+    );
+    const tomorrow = await schedule
+      .getByLabel("Day")
+      .locator("option:has-text('(today)') + option")
+      .getAttribute("value");
+    await schedule.getByLabel("Day").selectOption(tomorrow);
+    const evening = schedule.getByTestId("visit-window").filter({ hasText: "4 – 6 PM" });
+    await expect(evening).toContainText("1 booked");
+    await evening.getByRole("button", { name: /Open CG-HAT234/ }).click();
+
+    const card = page.getByTestId("pickup-card");
+    await expect(card).toContainText("CG-HAT234");
+    await card.getByRole("button", { name: "Rebook" }).click();
+    const dialog = page.getByTestId("rebook-dialog");
+    await dialog.getByLabel("Day").selectOption(tomorrow);
+    await expect(dialog.getByRole("radio", { name: /4 – 6 PM/ })).toBeDisabled();
+    await dialog.getByRole("radio", { name: /1 – 3 PM/ }).check();
+    await page.getByTestId("rebook-save").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(card).toContainText("1 – 3 PM");
+    expect(await undersized(page, '[data-testid="pickup-desk-view"]')).toEqual([]);
+  });
+
   test("store-scoped staff see their store fixed, and another store's code is refused without naming it", async ({
     page,
   }) => {

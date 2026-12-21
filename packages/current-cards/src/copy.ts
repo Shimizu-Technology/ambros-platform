@@ -4,6 +4,18 @@
 export const PICKUP_HOLD =
   "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";
 
+/**
+ * Slice R4, the optional "hold" visit rule (off unless staff turn it on): a missed visit keeps its
+ * points until the store books a new time or gives them back, so nothing expires on its own.
+ */
+export const PICKUP_HOLD_MISSED =
+  "If you miss your time, we keep your points and the store books you a new one. If you cancel before your time, your points come back.";
+
+/** The pickup hold sentence for the visit rule in force. */
+export function pickupHoldText(holdMissed?: boolean): string {
+  return holdMissed ? PICKUP_HOLD_MISSED : PICKUP_HOLD;
+}
+
 /** "Sat, Dec 19" in Guam time. */
 export function drawDateLabel(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -42,6 +54,7 @@ export function shopItemText({
   demo,
   storeCount,
   perMemberLimit,
+  holdMissed,
 }: {
   drawing: boolean;
   description?: string | null;
@@ -51,6 +64,8 @@ export function shopItemText({
   /** Stores taking pickups now; null when it isn't known (the sentence leaves the number out). */
   storeCount: number | null;
   perMemberLimit?: number | null;
+  /** Slice R4: the "hold" visit rule is on (missed visits keep their points). */
+  holdMissed?: boolean;
 }): string {
   const lead = description?.trim() ? `${description.trim()} ` : "";
   if (drawing) {
@@ -64,6 +79,6 @@ export function shopItemText({
   return `${lead}${
     storeCount === 0
       ? "Pickup isn’t available right now."
-      : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`}. Bring a valid 21+ photo ID and your pickup code. ${PICKUP_HOLD}`
+      : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`}. Bring a valid 21+ photo ID and your pickup code. ${pickupHoldText(holdMissed)}`
   }`;
 }

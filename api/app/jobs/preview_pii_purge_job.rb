@@ -119,8 +119,11 @@ class PreviewPiiPurgeJob < ApplicationJob
 
       ledger_scope = RewardLedgerEntry.where(consumer_account_id: claimed_account_ids)
                                       .or(RewardLedgerEntry.where(reward_qr_code_id: locked_code_ids))
+      # Delete both encrypted legacy identifiers with the claimed account. Keep the
+      # opening balance and identity together for accounts added after the snapshot.
+      RewardImportMember.where(consumer_account_id: claimed_account_ids).delete_all
       # Redemption entries stay with their redemption: only the purged accounts' go (above).
-      ledger_scope = ledger_scope.or(RewardLedgerEntry.where(reward_qr_code_id: nil, reward_redemption_id: nil)) if purge_all_flag
+      ledger_scope = ledger_scope.or(RewardLedgerEntry.where(reward_qr_code_id: nil, reward_redemption_id: nil, import_batch_id: nil)) if purge_all_flag
       purged_reward_ledger_entries_count = ledger_scope.delete_all
       ActiveSupport::Notifications.instrument(LEDGER_PURGED_EVENT, locked_reward_qr_code_count: locked_code_ids.size)
 

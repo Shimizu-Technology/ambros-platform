@@ -1387,6 +1387,9 @@ main {
   margin-bottom: 12px;
   text-align: center;
 }
+.scan-held .linkbtn {
+  color: var(--teal);
+}
 .scan-held p {
   margin: 0;
   max-width: 22em;
@@ -1539,6 +1542,7 @@ main {
   text-transform: uppercase;
 }
 .sr-used p {
+  overflow-wrap: anywhere;
   color: rgba(255, 255, 255, 0.75);
 }
 .sr.v1 .sr-plus.go {
@@ -1577,7 +1581,6 @@ main {
   padding: 12px 14px;
   font: 500 20px/1.35 var(--fl);
   letter-spacing: 0.08em;
-  text-transform: uppercase;
   text-align: center;
   resize: none;
 }
@@ -3398,6 +3401,13 @@ p.rt-plain {
 }
 .order-x[disabled] {
   opacity: 0.5;
+}
+/* Slice R4: a pickup's Change time and Cancel, side by side under its details. */
+.order-acts {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .receipt-input {
   width: 100%;

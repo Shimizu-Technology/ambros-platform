@@ -4,6 +4,10 @@ require "rails_helper"
 # own store only, an Owner picks any store. Lookups return the code, item and size, store and
 # window, and a masked member reference, never a phone, email or date of birth. Hand-over needs the
 # 21+ ID check; no-show refunds the points; both are idempotent per device key.
+#
+# These examples run under the "refund" rule for missed visits (StoreVisitRules), where a no-show
+# and the expiry refund at once. The default "hold" rule, the visit list and rebooking are in
+# pickup_desk_visits_spec.rb.
 RSpec.describe "Admin pickup desk", type: :request do
   let!(:store_a) { shop_store!(slug: "spec-desk-store-a") }
   let!(:store_b) { shop_store!(slug: "spec-desk-store-b") }
@@ -12,7 +16,10 @@ RSpec.describe "Admin pickup desk", type: :request do
   let!(:clerk_a) { staff_with_roles!([ "pickup-staff", { store: store_a } ]).tap { |u| u.update!(full_name: "Sam Example") } }
   let!(:clerk_b) { staff_with_roles!([ "pickup-staff", { store: store_b } ]) }
 
-  before { configure_test_clerk_jwks! }
+  before do
+    configure_test_clerk_jwks!
+    visit_rules!(missed_policy: "refund")
+  end
 
   def h(user) = staff_headers(user).merge("Content-Type" => "application/json")
 
@@ -46,7 +53,7 @@ RSpec.describe "Admin pickup desk", type: :request do
 
   DESK_KEYS = %w[
     id confirmation_code status member_reference item_title prize item_image dispatched_at selected_size pickup_store pickup_date
-    pickup_window_label pickup_window_ends_at window_over expires_at collected_at collected_by
+    pickup_window pickup_window_label pickup_window_ends_at window_over visit_missed_at expires_at collected_at collected_by
     no_show_at no_show_by cancelled_at expired_at
   ].freeze
 

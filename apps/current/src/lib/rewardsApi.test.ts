@@ -7,6 +7,7 @@ import {
   errorCopy,
   parseNotifyKey,
   REFRESH_RETRY_MS,
+  REWARDS_CLOSED_EVENT,
   RewardsApiError,
   tokenStore,
 } from "./rewardsApi";
@@ -40,6 +41,26 @@ const signup = {
 };
 
 describe("Rewards API client", () => {
+  it("reports closure once for a redemption sharing a passive restore's refresh", async () => {
+    tokenStore.writeHint(true);
+    const fetchImpl = reply(503, { code: "rewards_closed" });
+    const api = createRewardsApi(BASE, fetchImpl);
+    const onClosed = vi.fn();
+    window.addEventListener(REWARDS_CLOSED_EVENT, onClosed);
+    try {
+      const restore = api.restore();
+      await expect(api.redeem({ itemId: "hat", entries: 1 })).rejects.toMatchObject({
+        code: "rewards_closed",
+      });
+      expect(await restore).toBeNull();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(tokenStore.hinted()).toBe(true);
+    } finally {
+      window.removeEventListener(REWARDS_CLOSED_EVENT, onClosed);
+    }
+  });
+
   it("joins and signs in by email: the address in place of the phone, and no optional email", async () => {
     const fetchImpl = reply(202, {
       status: "otp_sent",
@@ -90,6 +111,8 @@ describe("Rewards API client", () => {
     [422, "under_21"],
     [422, "invalid_birth_date"],
     [422, "sandbox_number_not_allowed"],
+    [422, "phone_country_not_supported"],
+    [422, "sms_opted_out"],
     [422, "attestation_required"],
     [422, "turnstile_failed"],
     [429, "otp_rate_limited"],
@@ -787,5 +810,36 @@ describe("the daily points limit (#122)", () => {
     );
     const error = (await api.redeem(redeem).catch((e: unknown) => e)) as RewardsApiError;
     expect(errorCopy(error)).toBe(ERROR_COPY.out_of_stock);
+  });
+});
+
+describe("store visits (slice R4)", () => {
+  it("asks for one store's visit days and moves a visit with the day and window", async () => {
+    tokenStore.set("access-a");
+    const fetchImpl = reply(200, { days: [], redemption: { confirmation_code: "CG-AAA234" } });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await api.visitDays("tumon 1");
+    await api.rescheduleRedemption("CG-AAA234", { day: "2026-12-22", windowId: "mid" });
+    const [daysUrl, daysInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(daysUrl).toBe(`${BASE}/api/v1/rewards/visit_days?pickup_store_id=tumon%201`);
+    expect(daysInit.method).toBe("GET");
+    const [moveUrl, moveInit] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(moveUrl).toBe(`${BASE}/api/v1/rewards/redemptions/CG-AAA234/reschedule`);
+    expect(moveInit.method).toBe("POST");
+    expect(JSON.parse(String(moveInit.body))).toEqual({
+      pickup_date: "2026-12-22",
+      pickup_window: "mid",
+    });
+  });
+
+  it("words the visit refusals", async () => {
+    tokenStore.set("access-a");
+    const fetchImpl = reply(409, { code: "visit_window_full" });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await expect(
+      api.rescheduleRedemption("CG-AAA234", { day: "2026-12-22", windowId: "mid" }),
+    ).rejects.toMatchObject({ code: "visit_window_full", status: 409 });
+    expect(ERROR_COPY.visit_window_full).toBeTruthy();
+    expect(ERROR_COPY.visit_started).toBeTruthy();
   });
 });

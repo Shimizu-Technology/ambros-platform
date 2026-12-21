@@ -11,6 +11,7 @@ import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
 import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { PrizeFlow } from "../flows/PrizeFlow";
+import { RescheduleFlow } from "../flows/RescheduleFlow";
 import { isRaffle, progressTo } from "../lib/ladder";
 import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
@@ -140,6 +141,7 @@ function PointsHeader() {
 /** "Your pickups": each code, with Cancel while it's still pending (points come back). */
 function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][number] }) {
   const app = useAppState();
+  const sheet = useSheet();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // One tap opens the question; only "Cancel pickup" in it cancels.
@@ -171,7 +173,9 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
       setError(
         err instanceof RewardsApiError && err.code === "not_pending"
           ? ERROR_COPY.not_pending
-          : "We couldn’t cancel that pickup. Try again.",
+          : err instanceof RewardsApiError && err.code === "visit_started"
+            ? ERROR_COPY.visit_started
+            : "We couldn’t cancel that pickup. Try again.",
       );
       setBusy(false);
       // Back on this row's Cancel (enabled again), next to the message.
@@ -190,7 +194,25 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
           <span>
             {order.storeName} · {order.dayLabel}, {order.windowLabel}
           </span>
-          {order.expiresAt && !Number.isNaN(Date.parse(order.expiresAt)) ? (
+          {order.storeAddress ? (
+            <span className="order-hold" data-testid={`order-address-${order.code}`}>
+              {order.storeAddress}
+            </span>
+          ) : null}
+          {order.visitMissed ? (
+            // Slice R4, the "hold" rule: a missed visit keeps its points (a prize, its place); the
+            // store books a new time or closes it.
+            <span className="order-hold" data-testid={`order-missed-${order.code}`}>
+              {order.prize
+                ? "You missed this time. Ask the store to book a new time for your prize."
+                : "You missed this time. Your points are held: ask the store to book a new time."}
+            </span>
+          ) : app.data.catalog.holdMissed ? (
+            // Under the hold rule nothing expires on its own, so there's no "held until" date.
+            <span className="order-hold" data-testid={`order-hold-${order.code}`}>
+              Bring a photo ID.
+            </span>
+          ) : order.expiresAt && !Number.isNaN(Date.parse(order.expiresAt)) ? (
             <span className="order-hold" data-testid={`order-hold-${order.code}`}>
               Bring a photo ID. Held until {monthDay(Date.parse(order.expiresAt))}.
             </span>
@@ -203,18 +225,34 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
           ) : null}
         </span>
         <span className="num order-code">{order.code}</span>
-        {order.cancellable ? (
-          <button
-            ref={cancelButton}
-            type="button"
-            className="order-x"
-            onClick={() => setConfirming(true)}
-            disabled={busy}
-            aria-label={`Cancel pickup ${order.code}`}
-            aria-haspopup="dialog"
-          >
-            Cancel
-          </button>
+        {(order.reschedulable && !order.prize && order.storeId) || order.cancellable ? (
+          <span className="order-acts">
+            {order.reschedulable && !order.prize && order.storeId ? (
+              <button
+                type="button"
+                className="order-x"
+                onClick={() => sheet.open(<RescheduleFlow order={order} />, "Change pickup time")}
+                disabled={busy}
+                aria-label={`Change the time for pickup ${order.code}`}
+                data-testid={`order-reschedule-${order.code}`}
+              >
+                Change time
+              </button>
+            ) : null}
+            {order.cancellable ? (
+              <button
+                ref={cancelButton}
+                type="button"
+                className="order-x"
+                onClick={() => setConfirming(true)}
+                disabled={busy}
+                aria-label={`Cancel pickup ${order.code}`}
+                aria-haspopup="dialog"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </span>
         ) : null}
       </div>
       {confirming ? (

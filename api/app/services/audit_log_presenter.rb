@@ -157,6 +157,12 @@ class AuditLogPresenter
     "promotion.deleted" => ->(e) { "deleted #{e.the("promotion", "title", deleted: true)}" },
 
     # Rewards
+    "reward_import.import.failed" => ->(_e) { "stopped a Rewards import before it finished" },
+    "reward_import.import.started" => ->(_e) { "started a Rewards import" },
+    "reward_import.import" => ->(_e) { "finished a Rewards import" },
+    "reward_import.rollback.failed" => ->(_e) { "stopped a Rewards import reversal before it finished" },
+    "reward_import.rollback.started" => ->(_e) { "started reversing a Rewards import" },
+    "reward_import.rollback" => ->(_e) { "finished a Rewards import reversal" },
     "reward_qr_batch.created" => lambda { |e|
       count = e.meta["codes_count"].to_i
       points = e.meta["points_value"].to_i
@@ -208,6 +214,14 @@ class AuditLogPresenter
         "of #{e.count_words(e.meta["rows_total"].to_i, "row", "rows")})"
     },
     "member_list.deleted" => ->(e) { "removed #{e.member_list_words}" },
+    "legacy_rewards.void" => ->(e) { "voided printed Rewards batch #{e.meta["reference"]}" },
+    "legacy_rewards.import" => lambda { |e|
+      verb = ActiveModel::Type::Boolean.new.cast(e.meta["dry_run"]) ? "checked" : "imported"
+      rekeyed = e.meta["rekeyed"].to_i
+      rotation = rekeyed.positive? ? ", #{rekeyed} rekeyed" : ""
+      "#{verb} a list of older printed Rewards codes (#{e.count_words(e.meta["new_codes"].to_i, "new code", "new codes")}, " \
+        "#{e.meta["unchanged"].to_i} already loaded#{rotation}, #{e.count_words(e.meta["batches"].to_i, "batch", "batches")})"
+    },
     "reward_category.created" => ->(e) { "added #{e.the("Rewards shop category")}" },
     "reward_category.updated" => ->(e) { "edited #{e.the("Rewards shop category")}#{e.fields_parenthetical}" },
     # The name it had when deleted (kept in the entry), not its first name from the slug.
@@ -222,6 +236,16 @@ class AuditLogPresenter
     },
     "reward_redemption.fulfilled" => lambda { |e|
       "handed over #{e.pickup_words}#{e.reward_item_words}#{e.pickup_store_words} after a 21+ photo ID check"
+    },
+    # Slice R4: dated store visits. A member's own change says "changed the time"; staff "rebooked".
+    "reward_redemption.rescheduled" => lambda { |e|
+      verb = e.meta["source"] == "staff" ? "rebooked" : "changed the time of"
+      "#{verb} #{e.pickup_words}#{e.reward_item_words}#{e.pickup_store_words} " \
+        "#{e.visit_move_words}#{e.meta["was_missed"] ? " after a missed visit" : ""}"
+    },
+    "reward_redemption.visit_missed" => lambda { |e|
+      "marked the visit for #{e.pickup_words}#{e.reward_item_words}#{e.pickup_store_words} as missed" \
+        "#{e.meta["before_window_end"] ? " before its pickup time ended" : ""} (points held)"
     },
     "reward_redemption.no_show" => lambda { |e|
       "marked #{e.pickup_words}#{e.reward_item_words} as a no-show" \
@@ -266,6 +290,15 @@ class AuditLogPresenter
       "#{points.negative? ? "took #{-points}" : "added #{points}"} #{points.abs == 1 ? "point" : "points"} " \
         "#{points.negative? ? "from" : "to"} a Rewards member (#{reason})"
     },
+    # SMS sign-in: someone texted STOP (or a word like it) to our number. The number isn't shown.
+    "consumer.sms_keyword_opt_out" => lambda { |e|
+      "stopped all texts to a number that texted #{e.meta["keyword"].to_s.match?(/\A[A-Z]{1,12}\z/) ? e.meta["keyword"] : "STOP"}" \
+        "#{e.meta["had_account"] ? "" : " (no Rewards account uses it)"}"
+    },
+    # ...and texted START again: sign-in codes only, never offers.
+    "consumer.sms_keyword_resumed" => lambda { |_e|
+      "turned texted sign-in codes back on for a number that texted START (offers by text stay off)"
+    },
     "member.suspended" => ->(e) { "paused a Rewards member’s account#{e.closure_pickup_words}" },
     "member.unsuspended" => ->(_e) { "unpaused a Rewards member’s account" },
     "member.account_closed" => ->(e) { "closed a Rewards member’s account for them#{e.closure_pickup_words}" },
@@ -277,12 +310,14 @@ class AuditLogPresenter
     },
     "reward_rules.updated" => lambda { |e|
       word = ->(cap) { cap.to_i.positive? ? "#{cap.to_i.to_fs(:delimited)} points" : "no limit" }
+      parts = []
       if Array(e.meta["updated_fields"]).include?("rewards_daily_points_cap")
-        "changed the Rewards daily points limit from #{word.call(e.meta["previous_daily_points_cap"])} " \
-          "to #{word.call(e.meta["new_daily_points_cap"])}"
-      else
-        "saved the Rewards daily points limit with no change"
+        parts << "changed the Rewards daily points limit from #{word.call(e.meta["previous_daily_points_cap"])} " \
+                 "to #{word.call(e.meta["new_daily_points_cap"])}"
       end
+      visit = e.visit_rule_words
+      parts << "changed the Rewards store visit rules: #{visit}" if visit
+      parts.empty? ? "saved the Rewards rules with no change" : parts.join("; ")
     },
     "pickup_desk.member_lookup" => lambda { |e|
       how = e.meta["method"] == "reference" ? "member reference" : "phone number"
@@ -814,6 +849,43 @@ class AuditLogPresenter
     def pickup_store_words
       name = record("PickupStore", meta["pickup_store_id"])&.name.to_s.strip.presence
       name ? " at #{name}" : ""
+    end
+
+    # Slice R4: "from Dec 22, 10 AM – 12 PM to Dec 23, 1 – 3 PM" (Guam days, as booked).
+    def visit_move_words
+      from = visit_slot_words(meta["from_date"], meta["from_window"])
+      to = visit_slot_words(meta["to_date"], meta["to_window"])
+      from ? "from #{from} to #{to}" : "to #{to}"
+    end
+
+    def visit_slot_words(date, window)
+      day = Date.iso8601(date.to_s).strftime("%b %-d")
+      label = RewardRedemption.window_label(window.to_s)
+      label ? "#{day}, #{label}" : day
+    rescue Date::Error
+      nil
+    end
+
+    VISIT_RULE_WORDS = {
+      "visit_window_minutes" => [ "visit windows", ->(v) { v.to_i % 60 == 0 ? "#{v.to_i / 60} h" : "#{v.to_i} min" } ],
+      "visit_days_ahead" => [ "days ahead", ->(v) { v.to_i.to_s } ],
+      "visit_same_day" => [ "same-day booking", ->(v) { ActiveModel::Type::Boolean.new.cast(v) ? "on" : "off" } ],
+      "visit_lead_minutes" => [ "lead time", ->(v) { "#{v.to_i} min" } ],
+      "missed_visit_policy" => [ "missed visits", ->(v) { v.to_s == "refund" ? "points back" : "points held" } ]
+    }.freeze
+
+    # "visit windows 2 h → 90 min, days ahead 14 → 21", from the logged old and new values.
+    def visit_rule_words
+      changes = meta["visit_rules"]
+      return nil unless changes.is_a?(Hash) && changes.any?
+
+      # In the rules' own order (the stored metadata's key order isn't kept).
+      VISIT_RULE_WORDS.filter_map do |key, (label, format)|
+        change = changes[key]
+        next unless change.is_a?(Hash)
+
+        "#{label} #{format.call(change["from"])} → #{format.call(change["to"])}"
+      end.join(", ").presence
     end
 
     def refund_words
