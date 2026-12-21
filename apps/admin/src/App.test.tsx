@@ -1131,10 +1131,21 @@ describe("apps/admin Clerk shell & RBAC views", () => {
     expect(screen.getByText("Staff sign-in isn't set up on this site yet")).toBeTruthy();
   });
 
-  it("renders the signed-out state with the Staff sign in card", () => {
+  it("keeps the invitation instructions and lets the sign-in step supply the only title", () => {
     const api = createMockApi();
-    render(<AdminShell isLoaded={true} isSignedIn={false} api={api} onSignOut={vi.fn()} />);
-    expect(screen.getByText("Staff sign in")).toBeTruthy();
+    render(
+      <AdminShell
+        isLoaded={true}
+        isSignedIn={false}
+        api={api}
+        onSignOut={vi.fn()}
+        signInSlot={<h1>Sign in</h1>}
+      />,
+    );
+    expect(screen.queryByText("Staff sign in")).toBeNull();
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 }).textContent).toBe(
+      "Sign in",
+    );
     expect(screen.getByText(/Use the email address your invite was sent to/)).toBeTruthy();
     expect(api.getMe).not.toHaveBeenCalled();
   });

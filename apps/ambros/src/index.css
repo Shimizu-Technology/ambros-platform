@@ -1117,8 +1117,7 @@ h3.ambros-display {
     aspect-ratio: 16 / 9;
   }
 }
-.tn img,
-.tn .tn-plate {
+.tn img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1265,8 +1264,7 @@ h3.ambros-display {
   overflow: hidden;
   background: var(--ink);
 }
-.tn-static img,
-.tn-static .tn-plate {
+.tn-static img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1275,6 +1273,10 @@ h3.ambros-display {
 }
 
 /* ---------- The road ---------- */
+/* Without the comparison band, the story already supplies the gap above the road. */
+#story + #road {
+  padding-top: 0;
+}
 .road-view {
   position: relative;
   margin-top: 44px;

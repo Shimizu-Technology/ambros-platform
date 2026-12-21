@@ -174,8 +174,8 @@ describe("HomePage open-page media (p1.13 rework)", () => {
       <ThenNowSplit
         thenLabel="1960s"
         nowLabel="Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={media("then")}
+        nowMedia={media("now")}
         reducedMotionOverride={false}
       />,
     );
@@ -283,8 +283,21 @@ describe("HomePage from data (W2)", () => {
     );
   }
 
+  it.each([
+    { then: null, now: media("now") },
+    { then: { ...media("then"), url: null }, now: media("now") },
+    { then: media("then"), now: null },
+  ])("omits the entire comparison when a photo is missing (%#)", ({ then, now }) => {
+    renderHome({ hero_then_media: then, hero_now_media: now });
+    expect(document.getElementById("then-now")).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(document.getElementById("road")).toBeTruthy();
+  });
+
   it("shows the Then and now heading, line and captions staff saved", () => {
     renderHome({
+      hero_then_media: media("then"),
+      hero_now_media: media("now"),
       then_now_heading: "Synthetic heading from the admin.",
       then_now_lede: "Synthetic line under the heading.",
       then_caption_title: "Then · Synthetic Road",
@@ -303,7 +316,7 @@ describe("HomePage from data (W2)", () => {
   });
 
   it("shows today's words by default, so nothing changes before staff edit them", () => {
-    renderHome();
+    renderHome({ hero_then_media: media("then"), hero_now_media: media("now") });
     expect(screen.getByTestId("then-now-heading").textContent).toBe("Same family. New address.");
     expect(screen.getByTestId("company-saipan-marpac").textContent).toContain(
       "Saipan, Tinian & Rota · since 1974",

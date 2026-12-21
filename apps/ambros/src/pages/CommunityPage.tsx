@@ -1,12 +1,14 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, HeartHandshake } from "lucide-react";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
-import type { PublicCommunityInitiative } from "../lib/communityEvents";
+import { isSignatureEvent, usePublicEvents } from "../lib/usePublicEvents";
+import type { PublicCommunityInitiative, PublicEventItem } from "../lib/communityEvents";
 import { usePageTitle } from "../lib/pageTitle";
 
 export interface CommunityPageProps {
   apiBaseUrl?: string;
   skipRemoteFetch?: boolean;
+  initialEvents?: PublicEventItem[];
   initialInitiatives?: PublicCommunityInitiative[];
 }
 
@@ -14,8 +16,11 @@ export function CommunityPage({
   apiBaseUrl,
   skipRemoteFetch = false,
   initialInitiatives,
+  initialEvents,
 }: CommunityPageProps) {
   usePageTitle("Community");
+  const { events } = usePublicEvents({ apiBaseUrl, skipRemoteFetch, initialEvents });
+  const hasSignatureEvents = events.some(isSignatureEvent);
   return (
     <div>
       <section aria-labelledby="community-page-heading" className="page-band text-ink">
@@ -38,13 +43,17 @@ export function CommunityPage({
             veteran community partnerships, Ambros Inc. invests in the islands we call home.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link to="/events" className="ambros-btn ambros-btn--red">
-              <span>Explore signature events</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+            {hasSignatureEvents && (
+              <Link to="/events?filter=signature" className="ambros-btn ambros-btn--red">
+                <span>Explore signature events</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            )}
             <Link
               to="/contact?door=sponsorship#inquiry-form"
-              className="ambros-btn ambros-btn--line"
+              className={
+                hasSignatureEvents ? "ambros-btn ambros-btn--line" : "ambros-btn ambros-btn--red"
+              }
             >
               Request sponsorship info
             </Link>
