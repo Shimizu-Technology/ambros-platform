@@ -15,8 +15,8 @@ require "securerandom"
 #   this_week      (B-01)  6 sample events over the next 7 days on Current Guam's This Week
 #   leaders        (A6)    hides the leadership card the family hasn't confirmed (HIDE_UNCONFIRMED_LEADERS=0 shows it)
 #   shop                   the sample shop items (SampleRewardCatalog), made again after a clear
-#   drawings       (B-04)  hides the sample prize drawings and their shop category (SHOW_DRAWINGS=1 shows them)
-#   promotion      (B-08)  exactly one running sample promotion, the Drop tab's hero, with a non-alcohol merch prize
+#   drawings       (B-04)  hides the sample prize drawings and their shop category
+#   promotion      (B-08)  turns off sample promotions unless the umbrella giveaway is requested
 #   renames        (LC-01) "Raffle(s)" -> "Prize drawing(s)" in shop category and item names
 #   stores         (B-07)  the 6 pickup stores the public locator lists; the sample stores are hidden (SHOW_SAMPLE_STORES=1 shows them)
 #   desks                  no 555 demo numbers or demo labels on contact desks; those desks show the main line (RESTORE_DESK_NUMBERS=1 puts them back)
@@ -106,31 +106,20 @@ class PreviewDemoRefresh
   # Ambros's public main line, from https://ambrosguam.com/contact/ (read 2026-12-12).
   AMBROS_MAIN_LINE = "(671) 477-1826".freeze
 
-  # C-01/C-02. A fixed member code, so Leon can type it in Members. The phone is a reserved
-  # fictional demo number (ConsumerPhone::RESERVED_DEMO_FORMAT), put together from its parts in
-  # .member_phone so no whole demo number sits in this public repo (scripts/check-public-hygiene.mjs).
+  # The member code is stable for staff lookup. Only the sandbox configuration supplies the phone.
   MEMBER_CODE = "CGR-SAMPLE0001".freeze
-  MEMBER_PHONE_AREA = "671".freeze
-  MEMBER_PHONE_EXCHANGE = "555".freeze
-  MEMBER_PHONE_LINE_OFFSET = 88 # added to 100: the reserved range's line numbers
-  MEMBER_POINTS = 600
-  MEMBER_TOP_UP_BELOW = 200
-  POINTS_NOTE = "Sample points for the preview demo (preview:demo_refresh).".freeze
+  MEMBER_POINTS = 70
+  POINTS_NOTE = "Balance restored by the daily refresh.".freeze
   PICKUP_ITEM_SLUGS = %w[fokai-towel bl-trucker].freeze
 
   # The sample QR card batch. Its label and note show only in admin.
-  QR_BATCH_LABEL = "Holiday cooler cards".freeze
+  QR_BATCH_LABEL = "Sample QR cards".freeze
   QR_BATCH_NOTE = "Sample data for the preview (preview:demo_refresh). sample_data:clear removes it.".freeze
-  QR_BATCH_POINTS = 25
+  QR_BATCH_POINTS = 10
   QR_BATCH_CODES = 12
-  QR_BATCH_DAYS = 60
 
   def self.call(...)
     new(...).call
-  end
-
-  def self.member_phone
-    ConsumerPhone.normalize("+1#{MEMBER_PHONE_AREA}#{MEMBER_PHONE_EXCHANGE}#{format('%04d', 100 + MEMBER_PHONE_LINE_OFFSET)}")
   end
 
   def initialize(env: ENV, now: Time.current, out: $stdout)
@@ -295,7 +284,7 @@ class PreviewDemoRefresh
 
   # The sample shop items, made again when sample_data:clear removed them.
   def refresh_shop
-    created = SampleRewardCatalog.ensure!(now: @now)
+    created = SampleRewardCatalog.ensure!
     say "shop: #{created.size} sample items made#{names(created)}, " \
         "#{SampleRewardCatalog::ITEMS.size - created.size} already there"
   end
@@ -333,21 +322,10 @@ class PreviewDemoRefresh
 
   # B-04
   def refresh_drawings
-    show = flag?("SHOW_DRAWINGS")
-    if show
-      drawings = hidden_by_this_task(RewardItem, "drawings")
-      categories = hidden_by_this_task(RewardCategory, "drawings")
-      (drawings + categories).each { |record| show!(record, "drawings") }
-    else
-      drawings = RewardItem.where(kind: "raffle", is_sample: true, active: true).order(:id).to_a
-      categories = RewardCategory.where(system: true, active: true).to_a
-      (drawings + categories).each { |record| hide!(record, "drawings") }
-    end
-    category_changed = categories.any?
-    say "drawings: #{show ? 'showed' : 'hid'} #{drawings.size} sample prize drawings#{names(drawings)}; " \
-        "Prize drawings category #{category_changed ? (show ? 'shown' : 'hidden') : 'unchanged'}" \
-        "#{show ? '' : ' (SHOW_DRAWINGS=1 shows them)'}"
-    return if show
+    drawings = RewardItem.where(kind: "raffle", is_sample: true, active: true).order(:id).to_a
+    categories = RewardCategory.where(system: true, active: true).to_a
+    (drawings + categories).each { |record| hide!(record, "drawings") }
+    say "drawings: hid #{drawings.size} sample prize drawings#{names(drawings)}"
 
     real = RewardItem.where(kind: "raffle", is_sample: false, active: true).order(:id).to_a
     say "drawings: WARNING #{real.size} non-sample drawings still active#{names(real)}" if real.any?
@@ -355,8 +333,21 @@ class PreviewDemoRefresh
 
   # B-08
   def refresh_promotion
+    samples = Promotion.where(is_sample: true, active: true)
+    running = samples.where("starts_at <= :now AND ends_at > :now", now: @now)
+    unless flag?("SHOW_SAMPLE_PROMOTION")
+      # Retire the umbrella even outside its run window. Other scheduled samples stay scheduled.
+      umbrella = samples.where(slug: [ PROMOTION_SLUG, OLD_PROMOTION_SLUG ])
+      hidden = running.or(umbrella).order(:id).to_a
+      hidden.each { |row| hide!(row, "promotion") }
+      say "promotion: turned off #{hidden.size} sample promotions#{names(hidden)}"
+      return
+    end
+
     promotion = Promotion.find_by(slug: PROMOTION_SLUG) || Promotion.find_by(slug: OLD_PROMOTION_SLUG, is_sample: true) ||
                 Promotion.new(slug: PROMOTION_SLUG)
+    others = running.where.not(id: promotion.id).order(:id).to_a
+    others.each { |other| hide!(other, "promotion") }
     if promotion.persisted? && !promotion.is_sample?
       say "promotion: left alone, #{PROMOTION_SLUG} was made real by staff"
       return
@@ -372,7 +363,7 @@ class PreviewDemoRefresh
     promotion.assign_attributes(
       slug: PROMOTION_SLUG,
       title: "Holiday Umbrella Giveaway",
-      summary: "Scan any Current Guam QR card before the deadline for a chance at one of ten Budweiser × Fōkai beach umbrellas.",
+      summary: "The first ten eligible members to request a beach umbrella can pick one up while supplies last.",
       timezone: GUAM,
       starts_at: guam_time(guam_today - 1, 0),
       ends_at: guam_time(guam_today + PROMOTION_DAYS, 23, 59),
@@ -388,14 +379,10 @@ class PreviewDemoRefresh
     changed = promotion.changed?
     promotion.save! if changed
 
-    others = Promotion.where(is_sample: true, active: true).where.not(id: promotion.id)
-                      .where("starts_at <= :now AND ends_at > :now", now: @now).order(:id).to_a
-    others.each { |other| other.update!(active: false) }
     state = created ? "created" : (changed ? "refreshed" : "already current")
     say "promotion: #{state} \"#{promotion.title}\" (ends #{promotion.ends_at.in_time_zone(GUAM).strftime('%b %-d')}), " \
         "#{others.size} other running sample promotions turned off#{names(others)}"
-    say "promotion: NOTE \"#{promotion.title}\" is sample data (is_sample), not a real promotion. As the latest " \
-        "running promotion it is the Drop tab's hero. It stays until Leon decides; sample_data:clear removes it"
+    say "promotion: SHOW_SAMPLE_PROMOTION=1 enabled the sample giveaway on Drop"
   end
 
   def promotion_brand
@@ -414,9 +401,7 @@ class PreviewDemoRefresh
 
   def promotion_rules
     <<~MARKDOWN.strip
-      **NO PURCHASE NECESSARY.** A purchase does not improve your chances.
-
-      Open to Guam residents 21 and older. Each Current Guam QR card scanned during the promotion is one entry. Ten winners are picked at random after the promotion ends and are told in the Current Guam app. Each prize is one Budweiser × Fōkai beach umbrella, picked up at a Current Guam pickup store. Prizes are merch only: no alcohol and no vouchers for alcohol.
+      **NO PURCHASE NECESSARY.** Open to Guam residents 21 and older. The first ten eligible requests received during the promotion get one beach umbrella each. Limit one per member. Pick up at a Current Guam pickup store.
     MARKDOWN
   end
 
@@ -636,34 +621,47 @@ class PreviewDemoRefresh
     digits.length == 10 && (digits[3, 3] == "555" || %w[0 1].include?(digits[3]))
   end
 
-  # One sample QR card batch, through the same creator as admin (which queues the card file job),
-  # tagged in sample_records. A fresh one is made only when the last one was voided or ran out.
+  # A downloaded file is gone for good, but the printed cards still work.
   def refresh_qr_batch
-    live = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch), voided_at: nil).where("expires_at > ?", @now)
-    if live.exists?
-      say "qr_batch: sample batch #{live.order(:id).last.public_reference} already there"
-      return
+    RewardQrBatch.transaction do
+      # Serialize a manual run with the daily job, including when there is no batch yet.
+      PlatformRuntimeMarker.lock.first!
+      live = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch), voided_at: nil).where("expires_at > ?", @now)
+      batch = live.find_by(label: QR_BATCH_LABEL)
+      if batch
+        say "qr_batch: sample batch #{batch.public_reference} already there (#{batch.print_status})"
+      else
+        create_sample_batch(live)
+      end
     end
+  end
 
+  def qr_batch_expiry
+    year = guam_today.month <= 2 ? guam_today.year : guam_today.year + 1
+    Date.new(year, 2, -1).in_time_zone(GUAM).end_of_day
+  end
+
+  def create_sample_batch(live)
     owner = StaffUser.active_owners.order(:id).first
     brand = promotion_brand
-    base = @env["REWARD_QR_SHORT_LINK_BASE_URL"].to_s.strip.presence
+    base = @env["REWARD_QR_SHORT_LINK_BASE_URL"].to_s.strip.presence || @env["API_PUBLIC_URL"].to_s.strip.presence
     missing = { "no active Owner" => owner, "no active non-tobacco brand" => brand,
-                "REWARD_QR_SHORT_LINK_BASE_URL unset" => base }.select { |_why, value| value.nil? }.keys
+                "REWARD_QR_SHORT_LINK_BASE_URL and API_PUBLIC_URL unset" => base }.select { |_why, value| value.nil? }.keys
     if missing.any?
       say "qr_batch: skipped, #{missing.join(', ')}"
       return
     end
 
-    batch = RewardQrBatch.transaction do
-      result = RewardQrBatchCreator.call(
-        attributes: { brand_id: brand.id, label: QR_BATCH_LABEL, note: QR_BATCH_NOTE, points_value: QR_BATCH_POINTS,
-                      codes_count: QR_BATCH_CODES, print_format: "pdf", expires_at: @now + QR_BATCH_DAYS.days },
-        staff_user: owner, short_link_base_url: base, request_id: OPERATION
-      )
-      SampleRecord.tag!(result.batch)
-      result.batch
+    # The previous 25-point PDF has different terms and cannot be reprinted with new ones.
+    live.where(label: "Holiday cooler cards", points_value: 25).each do |legacy|
+      RewardQrBatchVoider.call(batch: legacy, staff_user: owner, request_id: OPERATION)
     end
+    batch = RewardQrBatchCreator.call(
+      attributes: { brand_id: brand.id, label: QR_BATCH_LABEL, note: QR_BATCH_NOTE, points_value: QR_BATCH_POINTS,
+                    codes_count: QR_BATCH_CODES, print_format: "pdf", expires_at: qr_batch_expiry },
+      staff_user: owner, short_link_base_url: base, request_id: OPERATION
+    ).batch
+    SampleRecord.tag!(batch)
     say "qr_batch: made sample batch #{batch.public_reference} (#{QR_BATCH_CODES} cards, #{QR_BATCH_POINTS} points each); " \
         "download its card file in admin QR codes"
   end
@@ -673,10 +671,15 @@ class PreviewDemoRefresh
     account = member_account
     return if account.nil?
 
-    SampleRecord.tag!(account)
-    grant_member_points(account)
-    pickup = member_pickup(account)
-    say "member: member code #{account.public_reference} (phone: fictional 555-01xx demo number), " \
+    pickup = ConsumerAuthLock.for_account(account) do |locked, _at|
+      next unless locked&.active?
+
+      restore_member_points(locked)
+      booking = member_pickup(locked)
+      restore_member_points(locked) if booking
+      booking
+    end
+    say "member: member code #{account.public_reference}, " \
         "#{RewardLedgerEntry.balance_for(account.id)} points"
     return if pickup.nil?
 
@@ -686,58 +689,70 @@ class PreviewDemoRefresh
 
   def member_account
     account = ConsumerAccount.find_by(public_reference: MEMBER_CODE)
-    if account
-      return account if account.active?
-
+    if account && !account.active?
       words = account.suspended? ? "paused: unpause it in admin Members, then rerun" : account.status.tr("_", " ")
       say "member: skipped, #{MEMBER_CODE} is #{words}"
       return nil
     end
-
-    phone = self.class.member_phone
-    created = ConsumerAuthLock.for_phone(phone) do |existing, at|
-      next nil if existing
-
-      # Made directly, never through ConsumerSignup: no OTP is issued or sent. No email and no
-      # marketing opt-in, so no member email or campaign can reach it.
-      ConsumerAccount.create!(
-        public_reference: MEMBER_CODE, phone_e164: phone, status: "active", phone_verified_at: at,
-        age_verified_at: at, age_verification_method: "self_attested_dob",
-        exclusion_attested_at: at, residency_attested_at: at
-      )
-    end
-    if created.nil?
-      say "member: skipped, the sample phone number already belongs to another member"
+    if account && !SampleRecord.exists?(record_type: "ConsumerAccount", record_id: account.id)
+      say "member: skipped, member code belongs to an untagged account"
       return nil
     end
 
-    say "member: created sample member #{MEMBER_CODE}"
-    created
+    phones = ConsumerOtpDelivery.sandbox_allowlist(env: @env)
+    return account if account && phones.include?(account.phone_e164)
+
+    # Move the old fixture onto a reserved sandbox phone only if it is free.
+    phones.each do |phone|
+      member = ConsumerAuthLock.for_phone(phone) do |existing, at|
+        # A competing first run may have committed the member while we waited for this phone.
+        unless account
+          concurrent = ConsumerAccount.find_by(public_reference: MEMBER_CODE)
+          if concurrent
+            next concurrent if concurrent.active? && SampleRecord.exists?(record_type: "ConsumerAccount", record_id: concurrent.id)
+
+            next
+          end
+        end
+        next if existing
+
+        if account
+          account.update!(phone_e164: phone, phone_verified_at: at)
+          account
+        else
+          create_sample_member(phone, at)
+        end
+      end
+      return member if member
+    end
+    say "member: sign-in unavailable, reserve an unused fictional phone in SANDBOX_OTP_ALLOWLIST"
+    account
   end
 
-  # Through the same staff adjustment as admin Members (ledger row plus audit entry), as the first
-  # active Owner. A fixed request key makes the grant once; a dated one tops up a spent balance.
-  def grant_member_points(account)
+  def create_sample_member(phone, at)
+    account = ConsumerAccount.create!(
+      public_reference: MEMBER_CODE, phone_e164: phone, status: "active", phone_verified_at: at,
+      age_verified_at: at, age_verification_method: "self_attested_dob",
+      exclusion_attested_at: at, residency_attested_at: at
+    )
+    SampleRecord.tag!(account)
+    say "member: created sample member #{MEMBER_CODE}"
+    account
+  end
+
+  # The caller holds the member lock across the balance read, adjustment and pickup.
+  def restore_member_points(account)
+    delta = MEMBER_POINTS - RewardLedgerEntry.balance_for(account.id)
+    return if delta.zero?
+
     owner = StaffUser.active_owners.order(:id).first
-    if owner.nil?
-      say "member: no points granted: no active Owner to record the adjustment"
-      return
-    end
+    return say "member: no active Owner to record the adjustment" unless owner
 
-    balance = RewardLedgerEntry.balance_for(account.id)
-    key = "demo-refresh-points"
-    if RewardLedgerEntry.exists?(idempotency_key: RewardLedgerEntry.staff_adjustment_key(account.id, key))
-      return if balance >= MEMBER_TOP_UP_BELOW
-
-      key = "demo-refresh-topup-#{guam_today.strftime('%Y%m%d')}"
-      return if RewardLedgerEntry.exists?(idempotency_key: RewardLedgerEntry.staff_adjustment_key(account.id, key))
-    end
-
-    AdminMemberActions.adjust_points!(account: account, staff_user: owner, owner: true, points: MEMBER_POINTS,
-                                      reason: "other", note: POINTS_NOTE, request_key: key, request_id: OPERATION)
-    say "member: granted #{MEMBER_POINTS} sample points"
+    AdminMemberActions.adjust_points!(account: account, staff_user: owner, owner: true, points: delta,
+                                      reason: "other", note: POINTS_NOTE, request_key: SecureRandom.uuid, request_id: OPERATION, now: @now)
+    say "member: adjusted balance by #{delta} points"
   rescue AdminMemberActions::Refused => e
-    say "member: no points granted (#{e.code})"
+    say "member: balance adjustment refused (#{e.code})"
   end
 
   # One waiting pickup whose window hasn't ended. An older one is left to the hourly expiry job,
@@ -758,7 +773,7 @@ class PreviewDemoRefresh
 
     result = RewardRedemptionCreator.call(
       account: account, item_ref: item.id, size: item.sizes.first, pickup_store_ref: store.id,
-      pickup_date: date.iso8601, pickup_window: pickup_window(store), request_key: "demo-refresh-#{SecureRandom.hex(8)}"
+      pickup_date: date.iso8601, pickup_window: pickup_window(store), now: @now, request_key: "demo-refresh-#{SecureRandom.hex(8)}"
     )
     say "member: booked a pickup"
     result.redemption

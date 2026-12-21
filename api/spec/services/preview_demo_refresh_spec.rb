@@ -75,8 +75,10 @@ RSpec.describe PreviewDemoRefresh do
     (1..7).map { |offset| today + offset }.find { |day| day.wday == wday }
   end
 
+  let(:member_env) { { "SANDBOX_OTP_ALLOWLIST" => demo_phone(41) } }
+
   def run(env = {})
-    described_class.call(env: env, now: now, out: out)
+    described_class.call(env: member_env.merge(env), now: now, out: out)
     out.string
   end
 
@@ -161,17 +163,14 @@ RSpec.describe PreviewDemoRefresh do
       expect(ours.find_by(source_kind: "hafagolf").valid_partner_destination?).to be(true)
     end
 
-    it "keeps the whole sample shop, tagged, and hides only the drawings" do
+    it "creates only tagged merchandise in the sample shop" do
       slugs = SampleRewardCatalog::ITEMS.map { |item| item[:slug] }
       expect(RewardItem.where(slug: slugs, is_sample: true).count).to eq(slugs.size)
-      expect(RewardItem.publicly_visible.where(slug: slugs, kind: "merch").count)
-        .to eq(SampleRewardCatalog::ITEMS.count { |item| item.fetch(:kind, "merch") == "merch" })
+      expect(RewardItem.publicly_visible.where(slug: slugs, kind: "merch").count).to eq(slugs.size)
+      expect(RewardItem.where(slug: slugs).minimum(:points_cost)).to eq(40)
     end
 
     it "says nothing about sample or demo data on any page it fills" do
-      promotion = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
-      text = [ promotion.title, promotion.summary, promotion.official_rules_markdown, promotion.sase_amoe_instructions ].join(" ")
-      expect(text).not_to match(/sample|demo|preview/i)
       catalog = RewardItem.where(slug: SampleRewardCatalog::ITEMS.map { |item| item[:slug] })
       expect(catalog.pluck(:title, :short_name, :image_alt).flatten.join(" ")).not_to match(/sample|demo/i)
       expect(PickupStore.bookable.pluck(:name, :address, :hours_text).flatten.compact.join(" ")).not_to match(/sample|demo/i)
@@ -190,15 +189,20 @@ RSpec.describe PreviewDemoRefresh do
       expect(RewardItem.publicly_visible.where(kind: "raffle", is_sample: true)).to be_empty
     end
 
-    it "notes in the log that the running promotion is sample data, and keeps it (B-08)" do
-      expect(out.string).to include("promotion: NOTE \"Holiday Umbrella Giveaway\" is sample data")
-      expect(Promotion.find_by!(slug: described_class::PROMOTION_SLUG)).to have_attributes(active: true, is_sample: true)
+    it "leaves Drop without a sample promotion by default (B-08)" do
+      expect(Promotion.where(is_sample: true, active: true)).to be_empty
+      expect(out.string).to include("promotion: turned off 0 sample promotions")
     end
 
-    it "leaves exactly one running sample promotion with rules and free entry, ending about 10 days out (B-08)" do
+    it "restores only the umbrella giveaway with SHOW_SAMPLE_PROMOTION=1 (B-08)" do
+      create_promotion!(brands: [ brand ], is_sample: true)
+      run("SHOW_SAMPLE_PROMOTION" => "1")
       running = Promotion.publicly_visible.where(is_sample: true).select { |promotion| promotion.running?(at: now) }
       expect(running.size).to eq(1)
-      promotion = running.first
+      promotion = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
+      text = [ promotion.title, promotion.summary, promotion.official_rules_markdown, promotion.sase_amoe_instructions ].join(" ")
+      expect(text).not_to match(/sample|demo|preview|drawing|raffle|random/i)
+      expect(running.first).to eq(promotion)
       expect(promotion.official_rules_markdown).to include("NO PURCHASE NECESSARY")
       expect(promotion.sase_amoe_instructions).to include("100 Spec Road, Tamuning, Guam 96913")
       expect(promotion.is_raffle_demo).to be(false)
@@ -253,13 +257,13 @@ RSpec.describe PreviewDemoRefresh do
 
     it "uses slugs that match the titles, with no sample word in any public URL" do
       slugs = CuratedEvent.where(is_sample: true, active: true).pluck(:slug) + Promotion.where(is_sample: true, active: true).pluck(:slug)
-      expect(slugs).to include("current-guam-trivia-night", "holiday-umbrella-giveaway")
+      expect(slugs).to include("current-guam-trivia-night")
       expect(slugs.join(" ")).not_to match(/sample|demo|bud-light|michelob/)
     end
 
     it "makes one sample member with points and one waiting pickup, and prints its codes, not its phone (C-01, C-02)" do
       expect(member).to be_active
-      expect(member.phone_e164).to eq(described_class.member_phone)
+      expect(member.phone_e164).to eq(demo_phone(41))
       expect(ConsumerPhone.reserved_demo_number?(member.phone_e164)).to be(true)
       expect(member.email).to be_nil
       expect(SampleRecord.exists?(record_type: "ConsumerAccount", record_id: member.id)).to be(true)
@@ -267,7 +271,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(pickup.pickup_store.is_sample).to be(false)
       expect(pickup.pickup_window).to eq(described_class::REAL_PICKUP_STORES.find { |spec| spec[:slug] == pickup.pickup_store.slug }[:window])
       expect(pickup.pickup_window_ends_at).to be > now
-      expect(RewardLedgerEntry.balance_for(member.id)).to eq(described_class::MEMBER_POINTS - pickup.points_spent)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(70)
       expect(out.string).to include("member code #{member.public_reference}", "pickup code #{pickup.confirmation_code}")
       expect(out.string).not_to include(member.phone_e164, member.phone_e164.delete("+"), member.phone_e164[-7..])
     end
@@ -297,14 +301,14 @@ RSpec.describe PreviewDemoRefresh do
     run
     first = demo_state
     second_output = StringIO.new
-    described_class.call(env: {}, now: now, out: second_output)
+    described_class.call(env: member_env, now: now, out: second_output)
 
     expect(demo_state).to eq(first)
     expect(second_output.string).to include("announcements: ended 0", "6 already current", "shop: 0 sample items made", "hid 0 sample Ambros",
-                                             "hid 0 unconfirmed", "hid 0 sample prize", "promotion: already current",
+                                             "hid 0 unconfirmed", "hid 0 sample prize", "promotion: turned off 0 sample promotions",
                                              "0 real Current Guam stores created", "moved 0 open pickups", "hid 0 sample stores",
                                              "cleared demo numbers on 0 desks", "0 island main lines changed")
-    expect(second_output.string).not_to include("created sample member", "granted", "booked")
+    expect(second_output.string).not_to include("created sample member", "adjusted balance", "booked")
   end
 
   it "enqueues and sends no notification, OTP, receipt or email" do
@@ -312,7 +316,9 @@ RSpec.describe PreviewDemoRefresh do
     deliveries = ActionMailer::Base.deliveries.size
     notifications = NotificationDelivery.count
 
-    run("REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test")
+    travel_to Time.iso8601("2027-03-01T00:00:00+10:00")
+    env = member_env.merge("REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test")
+    expect { described_class.call(env: env, out: out) }.to have_enqueued_job(RewardQrPrintJob)
 
     # The QR batch's card file job only writes the card file to the private bucket, as in admin.
     jobs = enqueued_jobs.map { |job| job["job_class"] || job[:job].to_s } - %w[NetlifyRebuildHookJob RewardQrPrintJob]
@@ -323,6 +329,41 @@ RSpec.describe PreviewDemoRefresh do
     expect(NotificationDelivery.count).to eq(notifications)
     expect(NotifyInterest.notified).to be_empty
     expect(member.sms_marketing_opt_in || member.email_marketing_opt_in).to be(false)
+  end
+
+  describe "sample promotions (B-08)" do
+    it "retires the umbrella outside its run window, including the old slug" do
+      future = create_promotion!(brands: [ brand ], slug: described_class::PROMOTION_SLUG, is_sample: true,
+                                 starts_at: now + 1.day, ends_at: now + 2.days)
+      expired = create_promotion!(brands: [ brand ], slug: described_class::OLD_PROMOTION_SLUG, is_sample: true,
+                                  starts_at: now - 2.days, ends_at: now - 1.day)
+      expect(run).to include("promotion: turned off 2 sample promotions")
+      expect([ future, expired ].map { |row| row.reload.active }).to eq([ false, false ])
+    end
+
+    it "turns off the umbrella and other running samples once, leaving scheduled and real promotions alone" do
+      run("SHOW_SAMPLE_PROMOTION" => "1")
+      umbrella = Promotion.find_by!(slug: described_class::PROMOTION_SLUG)
+      other = create_promotion!(brands: [ brand ], is_sample: true)
+      scheduled = create_promotion!(brands: [ brand ], is_sample: true, starts_at: now + 1.day)
+      real = create_promotion!(brands: [ brand ], is_sample: false)
+
+      expect(run).to include("promotion: turned off 2 sample promotions", umbrella.title, other.title)
+      expect([ umbrella, other ].map { |row| row.reload.active }).to eq([ false, false ])
+      expect([ scheduled, real ].map { |row| row.reload.active }).to eq([ true, true ])
+      expect { run }.not_to change { umbrella.reload.updated_at }
+      expect(run("SHOW_SAMPLE_PROMOTION" => "true")).to include("promotion: refreshed")
+      expect(umbrella.reload.active).to be(true)
+    end
+
+    it "turns off a running sample on opt-in even when staff own the umbrella" do
+      real = create_promotion!(brands: [ brand ], slug: described_class::PROMOTION_SLUG, is_sample: false)
+      sample = create_promotion!(brands: [ brand ], is_sample: true)
+      expect do
+        run("SHOW_SAMPLE_PROMOTION" => "1")
+      end.not_to change { real.reload.attributes }
+      expect(sample.reload.active).to be(false)
+    end
   end
 
   describe "edge cases" do
@@ -344,23 +385,94 @@ RSpec.describe PreviewDemoRefresh do
       expect(out.string).to include("1 HåfaPass events this week waiting for staff", "HåfaPass feed on")
     end
 
-    it "makes one tagged sample QR batch through the admin creator, and only one" do
+    it "keeps the same ten-point cards through February 28 in Guam and rolls over to leap day at local midnight" do
+      travel_to Time.iso8601("2027-02-27T12:00:00+10:00")
       env = { "REWARD_QR_SHORT_LINK_BASE_URL" => "https://api.example.test" }
-      run(env)
+      described_class.call(env: env, out: out)
       tagged = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch))
       expect(tagged.count).to eq(1)
-      expect(tagged.first).to have_attributes(codes_count: described_class::QR_BATCH_CODES, print_status: "queued")
-      expect(AuditLog.where(action: "reward_qr_batch.created", target_id: tagged.first.id.to_s, request_id: "preview:demo_refresh")).to exist
+      batch = tagged.sole
+      expect(batch).to have_attributes(codes_count: 12, points_value: 10, print_status: "queued", label: /Sample/)
+      expect(AuditLog.where(action: "reward_qr_batch.created", target_id: batch.id.to_s, request_id: "preview:demo_refresh")).to exist
+      travel_to Time.iso8601("2027-02-28T23:59:59+10:00")
+      expect(batch.status).to eq("active")
+      expect { described_class.call(env: env, out: out) }.not_to change(RewardQrBatch, :count)
+      travel 1.second
+      expect(batch.reload.status).to eq("expired")
+      expect { described_class.call(env: env, out: out) }.to change(RewardQrBatch, :count).by(1)
+      replacement = RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch)).where.not(id: batch.id).sole
+      expect(replacement.expires_at).to eq(Time.iso8601("2028-02-29T23:59:59.999999+10:00"))
+      expect { described_class.call(env: env, out: out) }.not_to change(RewardQrBatch, :count)
+    end
+
+    it "retires only the tagged legacy run and prefers the configured short link" do
+      travel_to Time.iso8601("2027-01-01T12:00:00+10:00")
+      legacy, = create_qr_batch!(label: "Holiday cooler cards")
+      staff, = create_qr_batch!(label: legacy.label)
+      SampleRecord.tag!(legacy)
+      env = { "REWARD_QR_SHORT_LINK_BASE_URL" => "https://short.example.test/", "API_PUBLIC_URL" => "https://api.example.test" }
+      expect { described_class.call(env: env, out: out) }.to have_enqueued_job(RewardQrPrintJob).with(anything, "https://short.example.test")
+      expect(legacy.reload).to be_voided
+      expect(staff.reload).not_to be_voided
+    end
+
+    it "restores points after spending and after earning on the same day" do
+      run
+      [ -40, 10 ].each do |delta|
+        AdminMemberActions.adjust_points!(account: member, staff_user: owner, owner: true, points: delta,
+                                          reason: "other", note: "Spec points.", request_key: SecureRandom.uuid)
+        run
+        expect(RewardLedgerEntry.balance_for(member.id)).to eq(70)
+      end
+    end
+
+    it "reuses a tagged member created while waiting for the first phone lock" do
+      allow(ConsumerAuthLock).to receive(:for_phone).and_wrap_original do |original, phone, &block|
+        account = create_active_member!(phone)
+        account.update!(public_reference: described_class::MEMBER_CODE)
+        SampleRecord.tag!(account)
+        original.call(phone, &block)
+      end
+
+      expect { run }.to change(ConsumerAccount, :count).by(1)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(70)
+      expect(out.string).not_to include("sign-in unavailable")
+    end
+
+    it "uses the supplied time for both the pickup and the balance adjustments" do
+      at = 60.days.from_now.change(usec: 0)
+      described_class.call(env: member_env, now: at, out: out)
+      expect(member.reward_redemptions.pending_pickup.sole.created_at).to eq(at)
+      expect(member.reward_ledger_entries.where(entry_kind: "staff_adjustment").distinct.pluck(:created_at)).to eq([ at ])
+    end
+
+    it "moves the tagged member to a free allowlisted phone and completes sandbox sign-in" do
+      run
+      original = member.id
+      env = { "OTP_DELIVERY_MODE" => "sandbox", "SANDBOX_OTP_ALLOWLIST" => [ demo_phone(5), demo_phone(42) ].join(",") }
+      stub_env(env)
       run(env)
-      expect(RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch)).count).to eq(1)
-      tagged.first.update!(voided_at: now)
-      run(env)
-      expect(RewardQrBatch.where(id: SampleRecord.ids_for(RewardQrBatch), voided_at: nil).count).to eq(1)
+      expect(member.id).to eq(original)
+      expect(member.phone_e164).to eq(demo_phone(42))
+      expect(out.string).not_to include(member.phone_e164)
+      capture_sandbox_otps!
+      perform_enqueued_jobs(only: ConsumerOtpDeliveryJob) do
+        ConsumerOtpRequest.call(params: { phone: member.phone_e164 }, remote_ip: "127.0.0.1")
+      end
+      code = sandbox_outbox.sole.fetch(:text)[/^\d{6}$/]
+      verified = ConsumerOtpVerification.call(params: { phone: member.phone_e164, code: code })
+      expect(verified.consumer_account.id).to eq(original)
+    end
+
+    it "leaves occupied phones alone when no unused sandbox number is available" do
+      expect { run("SANDBOX_OTP_ALLOWLIST" => demo_phone(5)) }.not_to change { demo_state[:members] }
+      expect(out.string).to include("sign-in unavailable")
     end
 
     it "skips the QR batch without a short-link base, and says why" do
-      run
-      expect(out.string).to include("qr_batch: skipped, REWARD_QR_SHORT_LINK_BASE_URL unset")
+      travel_to Time.iso8601("2027-01-01T12:00:00+10:00")
+      described_class.call(env: {}, out: out)
+      expect(out.string).to include("qr_batch: skipped, REWARD_QR_SHORT_LINK_BASE_URL and API_PUBLIC_URL unset")
       expect(SampleRecord.where(record_type: "RewardQrBatch")).to be_empty
     end
 
@@ -432,7 +544,7 @@ RSpec.describe PreviewDemoRefresh do
 
     it "asks for an unpause, never a closure, when the sample member is paused" do
       at = Time.current
-      ConsumerAccount.create!(public_reference: described_class::MEMBER_CODE, phone_e164: described_class.member_phone,
+      ConsumerAccount.create!(public_reference: described_class::MEMBER_CODE, phone_e164: demo_phone(41),
                               status: "suspended", phone_verified_at: at, suspended_at: at, suspended_reason: "Spec pause",
                               age_verified_at: at, exclusion_attested_at: at, residency_attested_at: at)
       run
@@ -485,37 +597,23 @@ RSpec.describe PreviewDemoRefresh do
       expect(hq.reload.phone).to eq("(671) 477-1826")
     end
 
-    it "shows the prize drawings and their category again with SHOW_DRAWINGS=1" do
+    it "never restores legacy sample drawings even with the old flag" do
       run
       run("SHOW_DRAWINGS" => "1")
-      expect(drawing.reload.active).to be(true)
-      expect(RewardCategory.system_category.active).to be(true)
+      expect(drawing.reload.active).to be(false)
+      expect(RewardCategory.system_category.active).to be(false)
     end
 
     it "shows again only the rows it hid, never ones that were already off" do
-      off_drawing = shop_item!(slug: "spec-off-drawing", kind: "raffle", points: 20, stock: 1, is_sample: true,
-                               title: "Spec Retired Drawing", draw_at: 30.days.from_now, active: false)
       off_event = CuratedEvent.create!(slug: "spec-off-derby", title: "Spec Old Derby", site_scope: "ambros",
                                        starts_at: 50.days.from_now, summary: "Spec summary.", is_sample: true, active: false)
       off_leader = LeadershipProfile.create!(slug: "spec-off-gm", name: "Spec Former", position: 4, active: false,
                                              title: "General Manager, SoPac (Samoa office)")
       run
-      run("SHOW_DRAWINGS" => "1", "HIDE_SAMPLE_AMBROS_EVENTS" => "0", "HIDE_UNCONFIRMED_LEADERS" => "0")
+      run("HIDE_SAMPLE_AMBROS_EVENTS" => "0", "HIDE_UNCONFIRMED_LEADERS" => "0")
 
-      expect([ drawing, ambros_sample_event, unconfirmed_leader ].map { |row| row.reload.active }).to all(be(true))
-      expect([ off_drawing, off_event, off_leader, synthetic_this_week ].map { |row| row.reload.active }).to all(be(false))
-      shown = AuditLog.where(action: "preview.demo_shown", target_type: "RewardItem").pluck(:target_id)
-      expect(shown).to include(drawing.id.to_s)
-      expect(shown).not_to include(off_drawing.id.to_s)
-    end
-
-    it "hides a row again after an undo, and its next undo shows it again" do
-      run
-      run("SHOW_DRAWINGS" => "1")
-      run
-      expect(drawing.reload.active).to be(false)
-      run("SHOW_DRAWINGS" => "1")
-      expect(drawing.reload.active).to be(true)
+      expect([ ambros_sample_event, unconfirmed_leader ].map { |row| row.reload.active }).to all(be(true))
+      expect([ off_event, off_leader, synthetic_this_week ].map { |row| row.reload.active }).to all(be(false))
     end
   end
 
