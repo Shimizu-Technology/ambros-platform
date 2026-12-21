@@ -40,7 +40,7 @@ Active Job uses Solid Queue in development and production (specs use the `:test`
 
 ## Monitoring
 
-Four pieces, each off or harmless until its account and env var exist. The accounts are created by Shimizu Technology (Leon), not by the code.
+Four pieces, each off or harmless until its account and env var exist. Shimizu Technology creates the accounts.
 
 ### Error tracking (Sentry, D-24)
 
@@ -129,8 +129,8 @@ Real:
 
 Sample (tagged):
 
-- six events on This Week over the next 7 days, with slugs that match their titles (no "sample" in any public URL; a card under an older slug is renamed in place), at public places (Ypao Beach Park, Paseo de Susana, Skinner Plaza, Tumon Bay, Chamorro Village) and sensible times, with no local business named as a host. Real events come from HåfaPass curation: the log counts the HåfaPass events this week waiting in admin, and the task publishes none;
-- one running promotion, "Holiday Umbrella Giveaway" (`/promos/holiday-umbrella-giveaway`), which is the Drop tab's hero as the latest running promotion. The log notes it is sample data; it stays until Leon decides;
+- Six events appear on This Week, starting at 7 AM or later in Guam. The schedule skips Jan 1, July 4, Liberation Day (July 21), Nov 11, Dec 8, Dec 24–25, Dec 31, Memorial Day, Labor Day and Thanksgiving. When Christmas or New Year’s Day falls on Sunday, it skips the following Monday too. Morning and later events can share a date to stay within the week. Event URLs use the titles. The refresh renames older slugs in place and uses public venues without naming a local business as host. It counts HåfaPass events waiting for staff review and leaves publication to staff.
+- By default the refresh turns off the sample Holiday Umbrella Giveaway, even outside its run window, and any other running sample promotions. It leaves staff-owned promotions alone. With no running promotion, Drop shows “The next drop is on its way.”
 - the sample shop items (`SampleRewardCatalog`, made again if a clear removed them);
 - one QR card batch, made like admin makes one (it queues the card file job). It needs `REWARD_QR_SHORT_LINK_BASE_URL`; without it the step is skipped and says so;
 - one sample member (`CGR-SAMPLE0001`) with points and a waiting pickup at a real store. The log ends with its member code and pickup code, for admin Members and the pickup desk.
@@ -140,6 +140,7 @@ Hidden: the sample Ambros community events (the family runs those), the unconfir
 - It refuses unless `PLATFORM_MODE` and the database marker are both `preview`, `development` or `test`.
 - It sends nothing: no OTP, receipt, email or staff alert.
 - `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `SHOP`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `DESKS`, `QR_BATCH`, `MEMBER`).
+- `SHOW_SAMPLE_PROMOTION=1` creates or reactivates the sample Holiday Umbrella Giveaway (`/promos/holiday-umbrella-giveaway`) for that run. It turns off other running sample promotions. The next default refresh turns the giveaway off again.
 - The hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0`, `SHOW_DRAWINGS=1`, `SHOW_SAMPLE_STORES=1` or `RESTORE_DESK_NUMBERS=1` (a desk or main line staff changed since is left as it is), for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Showing the sample stores again leaves moved pickups where they are. One limit: an undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
 - The other changes have no undo flag. For each one the log prints what you'd need to put it back by hand in admin:
   - an ended announcement: its title and its old end time in full (Guam time), or that it had no end. One starting at the moment of the run is turned off instead, and a scheduled one is left alone;

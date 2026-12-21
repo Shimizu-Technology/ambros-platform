@@ -12,7 +12,7 @@ RSpec.describe SampleDataClear do
   let!(:brand) { reward_brand }
 
   def refresh
-    PreviewDemoRefresh.call(env: {}, now: now, out: StringIO.new)
+    PreviewDemoRefresh.call(env: { "SHOW_SAMPLE_PROMOTION" => "1" }, now: now, out: StringIO.new)
   end
 
   let(:confirm) { { "CONFIRM" => "clear-sample-data" } }
