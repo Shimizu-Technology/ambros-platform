@@ -990,7 +990,7 @@ CREATE TABLE public.consent_events (
     CONSTRAINT consent_events_opt_in_wording_not_blank CHECK ((((action)::text <> 'opt_in'::text) OR ((char_length(btrim((consent_text_version)::text)) > 0) AND (char_length(btrim(consent_text)) > 0) AND ((consent_text_sha256)::text ~ '^[0-9a-f]{64}$'::text)))),
     CONSTRAINT consent_events_valid_action CHECK (((action)::text = ANY ((ARRAY['opt_in'::character varying, 'opt_out'::character varying])::text[]))),
     CONSTRAINT consent_events_valid_channel CHECK (((channel)::text = ANY ((ARRAY['email'::character varying, 'sms'::character varying])::text[]))),
-    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying, 'bounce'::character varying, 'complaint'::character varying])::text[])))
+    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying, 'bounce'::character varying, 'complaint'::character varying, 'legacy_import'::character varying])::text[])))
 );
 
 
@@ -2618,6 +2618,41 @@ ALTER SEQUENCE public.reward_item_categories_id_seq OWNED BY public.reward_item_
 
 
 --
+-- Name: reward_import_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_import_members (
+    id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    source character varying NOT NULL,
+    legacy_member_id text NOT NULL,
+    batch_id uuid NOT NULL,
+    rolled_back_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: reward_import_members_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_import_members_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_import_members_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_import_members_id_seq OWNED BY public.reward_import_members.id;
+
+
+--
 -- Name: reward_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2706,6 +2741,13 @@ CREATE TABLE public.reward_ledger_entries (
     adjusted_by_staff_user_id bigint,
     adjustment_reason character varying,
     adjustment_note text,
+    import_batch_id uuid,
+    legacy_member_id text,
+    CONSTRAINT reward_ledger_entries_import_shape CHECK (
+CASE
+    WHEN ((entry_kind)::text = ANY ((ARRAY['legacy_opening_balance'::character varying, 'legacy_adjustment'::character varying, 'legacy_reversal'::character varying])::text[])) THEN ((import_batch_id IS NOT NULL) AND (legacy_member_id IS NOT NULL) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL) AND (((entry_kind)::text <> 'legacy_opening_balance'::text) OR (delta_points > 0)) AND (((entry_kind)::text <> 'legacy_reversal'::text) OR (delta_points < 0)))
+    ELSE ((import_batch_id IS NULL) AND (legacy_member_id IS NULL))
+END),
     CONSTRAINT reward_ledger_entries_nonzero_delta CHECK ((delta_points <> 0)),
     CONSTRAINT reward_ledger_entries_qr_claim_shape CHECK ((((entry_kind)::text <> 'qr_claim'::text) OR ((reward_qr_code_id IS NOT NULL) AND (delta_points > 0)))),
     CONSTRAINT reward_ledger_entries_redemption_refund_shape CHECK ((((entry_kind)::text <> 'redemption_refund'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points > 0) AND (reward_qr_code_id IS NULL)))),
@@ -2715,7 +2757,7 @@ CASE
     WHEN ((entry_kind)::text = 'staff_adjustment'::text) THEN ((adjusted_by_staff_user_id IS NOT NULL) AND (adjustment_reason IS NOT NULL) AND ((adjustment_reason)::text = ANY ((ARRAY['lost_or_damaged_card'::character varying, 'scan_failed'::character varying, 'goodwill'::character varying, 'correction'::character varying, 'other'::character varying])::text[])) AND (adjustment_note IS NOT NULL) AND ((char_length(btrim(adjustment_note)) >= 1) AND (char_length(btrim(adjustment_note)) <= 500)) AND ((delta_points >= '-100000'::integer) AND (delta_points <= 100000)) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))
     ELSE ((adjusted_by_staff_user_id IS NULL) AND (adjustment_reason IS NULL) AND (adjustment_note IS NULL))
 END),
-    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying])::text[])))
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying, 'legacy_opening_balance'::character varying, 'legacy_adjustment'::character varying, 'legacy_reversal'::character varying])::text[])))
 );
 
 
@@ -4007,6 +4049,13 @@ ALTER TABLE ONLY public.reward_item_categories ALTER COLUMN id SET DEFAULT nextv
 
 
 --
+-- Name: reward_import_members id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_import_members ALTER COLUMN id SET DEFAULT nextval('public.reward_import_members_id_seq'::regclass);
+
+
+--
 -- Name: reward_items id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4562,6 +4611,14 @@ ALTER TABLE ONLY public.reward_drawing_winners
 
 ALTER TABLE ONLY public.reward_item_categories
     ADD CONSTRAINT reward_item_categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reward_import_members reward_import_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_import_members
+    ADD CONSTRAINT reward_import_members_pkey PRIMARY KEY (id);
 
 
 --
@@ -5936,6 +5993,27 @@ CREATE INDEX index_reward_items_on_updated_by_staff_user_id ON public.reward_ite
 
 
 --
+-- Name: index_reward_import_members_on_batch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_import_members_on_batch_id ON public.reward_import_members USING btree (batch_id);
+
+
+--
+-- Name: index_reward_import_members_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_import_members_on_consumer_account_id ON public.reward_import_members USING btree (consumer_account_id);
+
+
+--
+-- Name: index_reward_import_members_on_source_and_legacy_member_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_import_members_on_source_and_legacy_member_id ON public.reward_import_members USING btree (source, legacy_member_id);
+
+
+--
 -- Name: index_reward_ledger_entries_on_adjusted_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6897,6 +6975,14 @@ ALTER TABLE ONLY public.external_event_snapshots
 
 
 --
+-- Name: reward_import_members fk_rails_b9d9cce512; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_import_members
+    ADD CONSTRAINT fk_rails_b9d9cce512 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE CASCADE;
+
+
+--
 -- Name: reward_ledger_entries fk_rails_25cfd455d8; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7695,6 +7781,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221130001'),
+('20261221130000'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261212390200'),
