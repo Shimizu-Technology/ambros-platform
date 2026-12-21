@@ -60,17 +60,21 @@ module SmsInboundKeyword
   end
 
   # Returns :applied or :replayed.
-  def apply!(provider:, provider_message_id:, from:, body:, received_at: nil, env: ENV, now: Time.current)
+  # now: nil (the default) lets ConsumerAuthLock read the time after it holds the number's lock, so a
+  # STOP and a START (or a code request) are stamped in the order they actually ran.
+  def apply!(provider:, provider_message_id:, from:, body:, received_at: nil, env: ENV, now: nil)
     phone = ConsumerPhone.normalize(from.to_s)
     keyword, word = classify(body)
     message_id = provider_message_id.to_s.strip.first(128).presence ||
                  "sha256:#{Digest::SHA256.hexdigest([ from, body, received_at ].join("\u0000"))}"
 
+    arrived = now || Time.current
     inbound_id = nil
     SmsInboundMessage.transaction do
       inserted = SmsInboundMessage.insert_all(
         [ { provider: provider, provider_message_id: message_id, keyword: keyword,
-            phone_digest: phone && ConsumerPhone.digest(phone), received_at: now, created_at: now, updated_at: now } ],
+            phone_digest: phone && ConsumerPhone.digest(phone), received_at: arrived, created_at: arrived,
+            updated_at: arrived } ],
         unique_by: %i[provider provider_message_id], returning: [ :id ]
       )
       inbound_id = inserted.rows.first&.first

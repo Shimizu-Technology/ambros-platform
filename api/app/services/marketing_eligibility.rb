@@ -36,8 +36,9 @@ module MarketingEligibility
     end
   end
 
-  # Slice N4: the same answer for many accounts at once, in two queries (a campaign's audience
-  # preview and each send batch). { account id => Result }.
+  # Slice N4: the same answer for many accounts at once, in two queries, plus one for the STOP list
+  # when the channel is sms (a campaign's audience preview and each send batch).
+  # { account id => Result }.
   def check_many(accounts, channel)
     channel = channel!(channel)
     accounts = accounts.compact
@@ -55,10 +56,9 @@ module MarketingEligibility
                   .order(:contact_hmac, occurred_at: :desc, id: :desc)
                   .each { |event| latest[event.contact_hmac] = event }
     end
-    stopped = stopped_digests(accounts, channel)
+    stopped = stopped_account_ids(accounts, channel)
     accounts.to_h do |account|
-      stop = account.phone_e164.present? && stopped.include?(ConsumerPhone.digest(account.phone_e164))
-      [ account.id, decide(account, channel, stop) { |hmac| [ own[[ account.id, hmac ]], latest[hmac] ] } ]
+      [ account.id, decide(account, channel, stopped.include?(account.id)) { |hmac| [ own[[ account.id, hmac ]], latest[hmac] ] } ]
     end
   end
 
@@ -81,12 +81,18 @@ module MarketingEligibility
     Result.new(allowed: true, reason: nil)
   end
 
-  # The SmsOptOut digests among these accounts' phones (sms only; one query).
-  def stopped_digests(accounts, channel)
+  # Ids of the accounts whose phone texted STOP (SmsOptOut). Empty, with no digests computed and no
+  # query, for email; for sms each phone is digested once and looked up in one query.
+  def stopped_account_ids(accounts, channel)
     return Set.new unless channel == "sms"
 
-    digests = accounts.filter_map { |a| a.phone_e164.presence && ConsumerPhone.digest(a.phone_e164) }
-    digests.empty? ? Set.new : SmsOptOut.where(phone_digest: digests).pluck(:phone_digest).to_set
+    digests = accounts.each_with_object({}) do |account, by_id|
+      by_id[account.id] = ConsumerPhone.digest(account.phone_e164) if account.phone_e164.present?
+    end
+    return Set.new if digests.empty?
+
+    found = SmsOptOut.where(phone_digest: digests.values.uniq).pluck(:phone_digest).to_set
+    digests.filter_map { |id, digest| id if found.include?(digest) }.to_set
   end
 
   def channel!(channel)

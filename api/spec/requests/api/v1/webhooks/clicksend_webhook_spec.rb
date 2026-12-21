@@ -218,13 +218,13 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       expect(AuditLog.where(action: "consumer.sms_keyword_opt_out").count).to eq(1)
     end
 
-    it "takes the number's lock for START, the same lock as STOP" do
-      inbound!("STOP")
+    it "takes the number's lock for STOP and START, stamping each once the lock is held (no time passed in)" do
       allow(ConsumerAuthLock).to receive(:for_phone).and_call_original
 
+      inbound!("STOP")
       inbound!("START")
 
-      expect(ConsumerAuthLock).to have_received(:for_phone).with(phone, now: anything)
+      expect(ConsumerAuthLock).to have_received(:for_phone).with(phone, now: nil).twice
     end
 
     it "keeps marketing texts suppressed while the number is stopped, even after an in-app opt-in" do
@@ -242,6 +242,13 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       bulk = MarketingEligibility.check_many([ account, other ], "sms")
       expect(bulk[account.id].reason).to eq(:suppressed)
       expect(bulk[other.id].allowed?).to be(true)
+
+      # An email campaign never looks up the STOP list, so it digests no phone numbers.
+      allow(ConsumerPhone).to receive(:digest).and_call_original
+      allow(SmsOptOut).to receive(:where).and_call_original
+      MarketingEligibility.check_many([ account, other ], "email")
+      expect(ConsumerPhone).not_to have_received(:digest)
+      expect(SmsOptOut).not_to have_received(:where)
 
       inbound!("START")
       expect(MarketingEligibility.allowed?(account.reload, "sms")).to be(true)

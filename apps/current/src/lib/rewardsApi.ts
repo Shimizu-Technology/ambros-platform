@@ -174,6 +174,13 @@ export type RewardsErrorCode =
  * A 503 on a phone code: texting is off (the sender isn't approved yet) or today's text budget is
  * spent. Email codes still work, so the member is pointed there.
  */
+/**
+ * `sms_opted_out` on the signed-in Marketing texts switch: the member is already signed in, so
+ * email isn't the way round it; texting START is.
+ */
+export const SMS_OPTED_OUT_PREFERENCES_COPY =
+  "This number replied STOP to our texts, so we can’t text it. Text START to our number first, then turn marketing texts on here.";
+
 export const SMS_UNAVAILABLE_COPY =
   "We can’t text codes right now. Use your email instead, or try again in a little while.";
 

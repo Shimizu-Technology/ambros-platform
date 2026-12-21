@@ -244,6 +244,27 @@ describe("Preferences (slice N2)", () => {
     );
   });
 
+  it("says to text START when the number replied STOP, and doesn't promise codes always come", async () => {
+    const api = fakeApi({
+      updatePreferences: vi.fn(async () =>
+        Promise.reject(new RewardsApiError("sms_opted_out", 422)),
+      ),
+    });
+    renderPrefs(api);
+    const section = await screen.findByTestId("prefs-sms");
+    expect(screen.queryByText(/Sign-in codes always come/)).toBeNull();
+    expect(screen.getByText(/Turning offers off here doesn’t stop sign-in codes\./)).toBeTruthy();
+
+    fireEvent.click(within(section).getByRole("switch", { name: "Marketing texts" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Yes, text me" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("prefs-error").textContent).toBe(
+        "This number replied STOP to our texts, so we can’t text it. Text START to our number first, then turn marketing texts on here.",
+      ),
+    );
+    expect(screen.getByTestId("prefs-error").textContent).not.toContain("email");
+  });
+
   it("closes the account only after the confirm step", async () => {
     const api = fakeApi();
     renderPrefs(api);

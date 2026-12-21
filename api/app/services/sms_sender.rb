@@ -39,12 +39,15 @@ module SmsSender
   end
 
   # A sign-in code's checks and claim, in one short transaction under the number's lock. Returns the
-  # claimed row, nil (claimed by another run) or the refusal as a Symbol.
+  # claimed row, nil (another run already claimed this key: the caller reports that run's outcome)
+  # or the refusal as a Symbol. The existing claim is looked up again first, under the lock, so a
+  # duplicate run never reports an already-texted code as opted out or capped (which would fail it).
   def self.claim_code(claim_args, env:, now:)
     phone_e164 = claim_args.fetch(:phone_e164)
     return :unsupported_destination unless ConsumerPhone.country_allowed?(phone_e164, env: env)
 
     ConsumerAuthLock.for_phone(phone_e164, now: now) do |_account, _at|
+      next nil if SmsDelivery.exists?(idempotency_key: claim_args.fetch(:key))
       next :opted_out if SmsOptOut.opted_out?(phone_e164)
       next :daily_cap_reached if SmsSignIn.cap_reached?(env: env, now: now)
 

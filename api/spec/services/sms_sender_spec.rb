@@ -134,6 +134,21 @@ RSpec.describe SmsSender do
     expect(SmsTestProvider.outbox).to be_empty
   end
 
+  it "reports a run that claimed the key while this one waited for the lock, before the STOP and cap checks" do
+    capped = env.merge("SMS_DAILY_SEND_CAP" => "1")
+    allow(ConsumerAuthLock).to receive(:for_phone).and_wrap_original do |original, *args, **kwargs, &block|
+      # Both land while this run waits: the first run texts the code, then the number texts STOP.
+      SmsDelivery.create!(purpose: "otp", idempotency_key: "otp:1", provider: "test", phone_digest: "d",
+                          phone_last_four: "0000", status: "sent", provider_message_id: "first-run")
+      SmsOptOut.record!(phone, keyword: "STOP", at: Time.current)
+      original.call(*args, **kwargs, &block)
+    end
+
+    expect(deliver(env: capped)).to eq(delivered: true, status: "duplicate", message_id: "first-run")
+    expect(SmsDelivery.count).to eq(1)
+    expect(SmsTestProvider.outbox).to be_empty
+  end
+
   it "records a provider refusal as failed" do
     SmsTestProvider.fail_next = "http_500"
 

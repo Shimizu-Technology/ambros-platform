@@ -1,4 +1,4 @@
-# SMS sign-in (ClickSend, behind SMS_SIGN_IN_ENABLED). Two bookkeeping tables, neither holding a
+# SMS sign-in (ClickSend, behind SMS_SIGN_IN_ENABLED). Three bookkeeping tables, none holding a
 # phone number, a code or a message body:
 #
 #   sms_deliveries         one row per text we try to send (a sign-in code or a reply to HELP,
