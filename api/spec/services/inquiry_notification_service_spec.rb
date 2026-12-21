@@ -123,6 +123,21 @@ RSpec.describe TurnstileVerifier do
         expect(verified?("inquiry", hostname: "public.example.test", action: nil)).to be(false)
       end
 
+      it "works on preview, which runs RAILS_ENV=production, but not in production" do
+        allow(Rails.env).to receive(:production?).and_return(true)
+        allow(Rails).to receive(:env).and_return(ActiveSupport::EnvironmentInquirer.new("production"))
+        env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"] = "2026-12-22T06:00:00Z"
+
+        env["PLATFORM_MODE"] = "preview"
+        expect(verified?("signup", hostname: "current.example.test", action: nil)).to be(true)
+        env["PLATFORM_MODE"] = "production"
+        expect(verified?("signup", hostname: "current.example.test", action: nil)).to be(false)
+        env.delete("PLATFORM_MODE")
+        expect(verified?("signup", hostname: "current.example.test", action: nil)).to be(false)
+        env["PLATFORM_MODE"] = "prod"
+        expect(verified?("signup", hostname: "current.example.test", action: nil)).to be(false)
+      end
+
       it "is strict when unset, malformed, or in production" do
         env["PLATFORM_MODE"] = "preview"
         expect(verified?("signin", hostname: "current.example.test", action: nil)).to be(false)

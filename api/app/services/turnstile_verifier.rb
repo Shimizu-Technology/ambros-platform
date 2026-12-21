@@ -5,6 +5,8 @@ require "socket"
 require "uri"
 
 class TurnstileVerifier
+  # Render preview runs RAILS_ENV=production with PLATFORM_MODE=preview, so gate on the platform mode.
+  ROLLOUT_WINDOW_MODES = %w[preview development test].freeze
   VERIFY_ENDPOINT = "https://challenges.cloudflare.com/turnstile/v0/siteverify".freeze
   VERIFY_URI = URI(VERIFY_ENDPOINT).freeze
   NETWORK_ERRORS = [
@@ -110,11 +112,11 @@ class TurnstileVerifier
     # TURNSTILE_ALLOW_MISSING_ACTION_UNTIL (ISO 8601), a token with NO action is still accepted so
     # forms already published before the action names keep working until the sites are released.
     # A wrong, non-empty action is always refused, the hostname is always checked, and production
-    # never honours the window.
+    # never honours the window (nor an unset PLATFORM_MODE under RAILS_ENV=production).
     def action_matches?(token_action, action, env)
       return true if token_action == action
       return false unless token_action.to_s.empty?
-      return false if PlatformMode.current(env: env) == "production" || Rails.env.production?
+      return false unless ROLLOUT_WINDOW_MODES.include?(PlatformMode.current(env: env))
 
       until_at = Time.iso8601(env["TURNSTILE_ALLOW_MISSING_ACTION_UNTIL"].to_s.strip)
       Time.current < until_at
