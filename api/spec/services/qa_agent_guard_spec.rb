@@ -81,9 +81,11 @@ RSpec.describe QaAgentGuard do
 
     expect(result.reasons).to contain_exactly(
       "staff=#{login.id} holds sensitive permission careers.applications:view",
+      "staff=#{login.id} holds sensitive permission current.campaign_approvals:manage",
+      "staff=#{login.id} holds sensitive permission current.campaigns:view",
       "staff=#{login.id} holds sensitive permission current.qr_batches:manage"
     )
-    expect(result.lines.first).to include("sensitive=admin.audit_logs:view,careers.applications:view,current.qr_batches:manage")
+    expect(result.lines.first).to include("sensitive=admin.audit_logs:view,careers.applications:view,current.campaign_approvals:manage,current.campaigns:view,current.qr_batches:manage")
   end
 
   it "fails admin.audit_logs at manage even when another role holds it at view, in either order" do
