@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -108,6 +108,7 @@ test.describe("open browsing, no age gate", () => {
     await page.getByTestId("event-row-201").click();
     const sheet = page.getByTestId("sheet");
     await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
+    await expect(page).toHaveTitle("Event · Current Guam");
   });
 });
 
@@ -689,10 +690,6 @@ test("route titles use only public screen labels", async ({ page }) => {
     "/member/preferences": "Preferences",
     "/rewards/shop": "Shop",
     "/rewards/shop/hats": "Shop",
-    "/items/synthetic": "Reward item",
-    "/rewards/items/synthetic": "Reward item",
-    "/events/synthetic": "Event",
-    "/promos/synthetic": "Promotion",
     "/terms": "Terms",
     "/privacy": "Privacy",
     "/rules": "Official Rules",
@@ -700,5 +697,30 @@ test("route titles use only public screen labels", async ({ page }) => {
   })) {
     await page.goto(route + "?ref=synthetic");
     await expect(page).toHaveTitle(title + " · Current Guam");
+  }
+});
+
+test("event detail keeps its title after the URL returns to the list", async ({ page }) => {
+  await page.goto("/events/synthetic-201?ref=synthetic");
+  await expect(page).toHaveURL(/\/events\?ref=synthetic$/);
+  await expect(page.getByTestId("event-sheet")).toBeVisible();
+  await expect(page).toHaveTitle("Event · Current Guam");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveTitle("Events · Current Guam");
+
+  await page.goto("/events/missing");
+  await expect(page).toHaveURL(/\/events$/);
+  await expect(page).toHaveTitle("Events · Current Guam");
+});
+
+test("promotion and reward detail titles survive data loading", async ({ page }) => {
+  await page.goto("/promos/synthetic-promo-1");
+  await expect(page.getByTestId("promo-sheet")).toBeVisible();
+  await expect(page).toHaveTitle("Promotion · Current Guam");
+  const item = catalogItems()[0]!;
+  for (const prefix of ["/items", "/rewards/items"]) {
+    await page.goto(`${prefix}/${item.id}?ref=synthetic`);
+    await expect(page.getByTestId("item-detail")).toBeVisible();
+    await expect(page).toHaveTitle("Reward item · Current Guam");
   }
 });

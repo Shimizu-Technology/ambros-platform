@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { APP_PATHS } from "../lib/routes";
 import { IconClose } from "./Icons";
 import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
 
@@ -19,8 +20,12 @@ import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
  * It is a dialog over the page, never an age gate, and it never marks the page `inert`.
  */
 
+type TitlePath = (typeof APP_PATHS)[number];
+
 interface SheetApi {
-  open: (content: ReactNode, label: string) => void;
+  open: (content: ReactNode, label: string, titlePath?: TitlePath) => void;
+  /** A detail sheet can outlive its route. Never use the dialog label as a page title. */
+  titlePath?: TitlePath;
   /** Replace the content of the open sheet (next step of a flow). */
   replace: (content: ReactNode, label?: string) => void;
   close: () => void;
@@ -60,9 +65,12 @@ function showFocusedField(body: HTMLElement | null) {
 }
 
 export function SheetProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{ content: ReactNode; label: string; key: number } | null>(
-    null,
-  );
+  const [state, setState] = useState<{
+    content: ReactNode;
+    label: string;
+    titlePath?: TitlePath;
+    key: number;
+  } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const lastFocus = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -84,13 +92,13 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     document.getElementById("main")?.focus({ preventScroll: true });
   }, []);
 
-  const open = useCallback((content: ReactNode, label: string) => {
+  const open = useCallback((content: ReactNode, label: string, titlePath?: TitlePath) => {
     if (!panelRef.current?.classList.contains("open")) {
       lastFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     keyRef.current += 1;
-    setState({ content, label, key: keyRef.current });
+    setState({ content, label, titlePath, key: keyRef.current });
     setIsOpen(true);
   }, []);
 
@@ -285,9 +293,10 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     else e.currentTarget.style.transform = "";
   };
 
+  const titlePath = isOpen ? state?.titlePath : undefined;
   const api = useMemo<SheetApi>(
-    () => ({ open, replace, close, isOpen }),
-    [open, replace, close, isOpen],
+    () => ({ open, replace, close, isOpen, titlePath }),
+    [open, replace, close, isOpen, titlePath],
   );
 
   return (

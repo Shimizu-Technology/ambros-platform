@@ -4,7 +4,7 @@ import { APP_PATHS, PUBLIC_PATHS, REWARDS_PATHS } from "./lib/routes";
 import { rewardsMode } from "./lib/rewardsMode";
 import { RewardsHandoff, RewardsLanding } from "./screens/RewardsLanding";
 import { ScrollManager } from "./components/ScrollManager";
-import { SheetProvider } from "./components/Sheet";
+import { SheetProvider, useSheet } from "./components/Sheet";
 import { Header, TabBar, tabFor } from "./components/Shell";
 import type { DataClients } from "./data/clients";
 import { readDemoParams } from "./lib/config";
@@ -56,12 +56,13 @@ const VIEW_BY_TAB: Record<string, string> = {
  */
 function ViewMarker() {
   const { pathname } = useLocation();
+  const { titlePath } = useSheet();
   useLayoutEffect(() => {
-    const path = APP_PATHS.find((pattern) => matchPath(pattern, pathname));
+    const path = titlePath ?? APP_PATHS.find((pattern) => matchPath(pattern, pathname));
     document.title = `${path ? TITLES[path] : "Page not found"} · Current Guam`;
     const tab = tabFor(pathname);
     document.body.dataset.view = (tab && VIEW_BY_TAB[tab]) || "page";
-  }, [pathname]);
+  }, [pathname, titlePath]);
   return null;
 }
 
