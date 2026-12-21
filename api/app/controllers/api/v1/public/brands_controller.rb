@@ -122,29 +122,40 @@ module Api
         end
 
         # A handful of other brands from the same division, closest first: the same brand family,
-        # then the same supplier, then featured brands, then A to Z. Tobacco never appears here,
-        # and a tobacco listing has no related brands.
+        # then the same supplier, then featured brands, then A to Z, then id. The database does the
+        # ranking and the limit, and the id makes the order total, so it never depends on what
+        # else happens to be in the table. Tobacco never appears here, and a tobacco listing has
+        # no related brands.
         def related_brands_for(brand, guam_today)
           return [] if brand.tobacco_listing?
 
-          candidates = Brand.publicly_visible
-                            .non_tobacco
-                            .where.not(brand_categories: { slug: "tobacco" })
-                            .where(brand_category_id: brand.brand_category_id)
-                            .where.not(id: brand.id)
-                            .includes(:brand_category, :logo_media_asset, :hero_media_asset)
-                            .ordered
-                            .to_a
-
           family = brand.brand_family_id.presence
           supplier = brand.supplier_name.to_s.strip.downcase.presence
-          ranked = candidates.each_with_index.sort_by do |candidate, index|
-            same_family = family && candidate.brand_family_id == family ? 0 : 1
-            same_supplier = supplier && candidate.supplier_name.to_s.strip.downcase == supplier ? 0 : 1
-            [ same_family, same_supplier, index ]
+          closeness = []
+          if family
+            closeness << ActiveRecord::Base.sanitize_sql_array(
+              [ "CASE WHEN brands.brand_family_id = ? THEN 0 ELSE 1 END ASC", family ]
+            )
+          end
+          if supplier
+            closeness << ActiveRecord::Base.sanitize_sql_array(
+              [ "CASE WHEN LOWER(TRIM(COALESCE(brands.supplier_name, ''))) = ? THEN 0 ELSE 1 END ASC", supplier ]
+            )
           end
 
-          ranked.first(RELATED_BRANDS_LIMIT).map do |candidate, _index|
+          related = Brand.publicly_visible
+                         .non_tobacco
+                         .where.not(brand_categories: { slug: "tobacco" })
+                         .where(brand_category_id: brand.brand_category_id)
+                         .where.not(id: brand.id)
+          related = related.order(Arel.sql(closeness.join(", "))) if closeness.any?
+          # `ordered` ends in brands.id, the tiebreaker. preload (not includes) keeps the
+          # ORDER BY expressions out of an eager-load DISTINCT.
+          related = related.ordered
+                           .limit(RELATED_BRANDS_LIMIT)
+                           .preload(:brand_category, :logo_media_asset)
+
+          related.map do |candidate|
             {
               id: candidate.id,
               slug: candidate.slug,
