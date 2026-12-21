@@ -206,7 +206,6 @@ These are optional. The notification migration can initialize work inboxes from 
 | `REPORT`                                  | Owner    | `/private/reconcile.csv`    | Fresh private path for a Rewards import or rollback     |
 | `DRY_RUN`                                 | Owner    | `1`                         | Preview Rewards changes. Only 0 writes                  |
 | `APPLY_DELTAS`                            | Owner    | `unset`                     | Set to 1 for approved Rewards corrections only          |
-| `GRANT_IDS`                               | Shimizu  | `unset`                     | Review permission IDs to undo a specific backfill       |
 | `MODE`                                    | Shimizu  | `import`                    | Required for evergreen promotion task only              |
 | `CMS_PROMOTE_KEY`                         | Shimizu  | `promotions/approved.json`  | Private evergreen object key                            |
 | `CMS_PROMOTE_PATH`                        | Shimizu  | `/private/approved.json`    | Local evergreen file override                           |
