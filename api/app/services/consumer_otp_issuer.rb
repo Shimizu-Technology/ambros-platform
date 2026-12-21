@@ -15,7 +15,7 @@ class ConsumerOtpIssuer
 
   class << self
     # contact: a ConsumerOtpContact (phone or email).
-    def create_challenge!(account:, contact:, purpose:, remote_ip:, now: Time.current)
+    def create_challenge!(account:, contact:, purpose:, remote_ip:, now: Time.current, import_signup: nil)
       code = ConsumerOtpChallenge.generate_code
 
       # Only one live code per account: earlier unconsumed codes stop working, on either channel.
@@ -25,6 +25,7 @@ class ConsumerOtpIssuer
       challenge = account.consumer_otp_challenges.create!(
         **contact.challenge_attributes,
         purpose: purpose,
+        import_signup: import_signup,
         code_hash: ConsumerOtpChallenge.digest_code(code),
         expires_at: now + ConsumerOtpChallenge::TTL,
         requested_ip_hash: Inquiry.hash_ip(remote_ip)

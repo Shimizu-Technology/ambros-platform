@@ -1136,6 +1136,7 @@ CREATE TABLE public.consumer_otp_challenges (
     updated_at timestamp(6) without time zone NOT NULL,
     channel character varying DEFAULT 'phone'::character varying NOT NULL,
     email_digest character varying,
+    import_signup text,
     CONSTRAINT consumer_otp_challenges_attempts_range CHECK (((attempts >= 0) AND (attempts <= 5))),
     CONSTRAINT consumer_otp_challenges_channel_contact CHECK (((((channel)::text = 'phone'::text) AND (phone_e164 IS NOT NULL) AND (email_digest IS NULL) AND ((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying])::text[]))) OR (((channel)::text = 'email'::text) AND (phone_e164 IS NULL) AND (email_digest IS NOT NULL) AND ((delivery_mode)::text = 'email'::text)))),
     CONSTRAINT consumer_otp_challenges_failed_delivery_is_unusable CHECK (((delivery_failed_at IS NULL) OR ((consumed_at IS NOT NULL) AND (verified_at IS NULL)))),
@@ -2629,7 +2630,9 @@ CREATE TABLE public.reward_import_members (
     batch_id uuid NOT NULL,
     rolled_back_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    join_email_digest character varying,
+    expires_on date
 );
 
 
@@ -7781,6 +7784,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221133000'),
 ('20261221130001'),
 ('20261221130000'),
 ('20261221120600'),
