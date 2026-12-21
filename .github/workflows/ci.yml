@@ -148,7 +148,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
-        run: pnpm lint
+        run: |
+          pnpm lint
+          node scripts/check-production-env-doc.mjs
 
       - name: Typecheck
         run: pnpm typecheck

@@ -809,7 +809,8 @@ RSpec.describe CmsContentPromoter do
 
     it "exports every store with its pickup fields and none of the shop's items or redemptions, and imports them back" do
       store = shop_store!(slug: "promote-pickup-store", weekdays: [ 2, 4, 6 ])
-      store.update!(hours_text: "Pickups 10 AM – 6 PM", sort_order: 30)
+      slots = [ { "start" => "10:00", "end" => "12:00" }, { "start" => "14:15", "end" => "18:00" } ]
+      store.update!(hours_text: "Pickups 10 AM – 6 PM", pickup_slots: slots, sort_order: 30)
       member = create_active_member!(demo_phone(71))
       member.update!(email: "promote-member@example.test")
       grant_points!(member, 100)
@@ -824,13 +825,14 @@ RSpec.describe CmsContentPromoter do
       expect(row).to include("name" => store.name, "village" => "Tamuning", "address" => "Synthetic address",
                              "hours_text" => "Pickups 10 AM – 6 PM", "pickup_weekdays" => [ 2, 4, 6 ],
                              "sort_order" => 30, "active" => true)
+      expect(row["pickup_slots"]).to eq(slots)
       strings = collect_all_strings(bundle)
       expect(strings).not_to include("Promote Shop Hat", redemption.confirmation_code, "promote-member@example.test",
                                      member.public_reference)
 
-      store.update_columns(hours_text: nil, pickup_weekdays: [ 1 ], address: nil)
+      store.update_columns(hours_text: nil, pickup_weekdays: [ 1 ], pickup_slots: slots.first(1), address: nil)
       described_class.import!(bundle_data: bundle, env: { "PLATFORM_MODE" => "production" })
-      expect(store.reload).to have_attributes(hours_text: "Pickups 10 AM – 6 PM", pickup_weekdays: [ 2, 4, 6 ],
+      expect(store.reload).to have_attributes(pickup_slots: slots, hours_text: "Pickups 10 AM – 6 PM", pickup_weekdays: [ 2, 4, 6 ],
                                               address: "Synthetic address")
     end
 

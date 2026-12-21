@@ -76,6 +76,10 @@ RSpec.describe AuditLogPresenter do
                                 "Sam Example changed what “HR” can do: can now edit Job postings; can no longer see Applicants and résumé downloads (affects 3 people)" ],
       "staff_role.reset_to_default" => [ "StaffRole", hr.id, { role_slug: "hr", role_label: "HR" }, :staff,
                                          "Sam Example reset “HR” to its original settings" ],
+      "staff_role.review_access_granted" => [ "StaffRole", island_manager.id, { role_slug: island_manager.slug, grant_ids: [ 101 ] }, :system,
+                                              "Automatic: granted default review access on “Island manager”" ],
+      "staff_role.review_access_removed" => [ "StaffRole", island_manager.id, { role_slug: island_manager.slug, grant_ids: [ 101 ] }, :system,
+                                              "Automatic: removed backfilled review access from “Island manager”" ],
       "staff_role.deleted" => [ "StaffRole", 999_003, { role_slug: "saipan-marketing", role_label: "Saipan marketing" }, :staff,
                                 "Sam Example deleted the role “Saipan marketing”" ],
       "homepage.updated" => [ "SiteSetting", 1, { updated_fields: %w[hero_headline hero_mosaic_tiles] }, :staff,
@@ -335,17 +339,18 @@ RSpec.describe AuditLogPresenter do
   end
 
   # Every action string the app passes to AuditLog.record!, directly or through a helper
-  # (audit!, record_audit!, audit_role!, audit_action).
+  # (audit!, record_audit!, audit_role!, audit_review_access!, audit_action).
   def recorded_actions
-    pattern = /(?:action:\s*|audit!\(\s*|record_audit!\(\s*|audit_role!\(\s*\w+,\s*|def audit_action\s*=\s*)"([a-z_]+(?:\.[a-z_]+)+)"/
+    pattern = /(?:action:\s*|audit!\(\s*|record_audit!\(\s*|audit_(?:role|review_access)!\(\s*\w+,\s*|def audit_action\s*=\s*)"([a-z_]+(?:\.[a-z_]+)+)"/
     Dir[Rails.root.join("app/**/*.rb")].flat_map { |file| File.read(file).scan(pattern).flatten }.uniq.sort
   end
 
   describe "coverage" do
     # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64), 3 from the
     # pickup desk (p2.07) and 8 from photo uploads (4 in slice M1a, 4 in M1c).
-    it "finds every recorded action (78 today)" do
+    it "finds actions recorded directly and through audit helpers" do
       expect(recorded_actions.size).to be >= 78
+      expect(recorded_actions).to include("staff_role.review_access_granted", "staff_role.review_access_removed")
       expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
     end
 

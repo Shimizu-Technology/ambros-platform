@@ -88,6 +88,18 @@ RSpec.describe "Admin paper job applications", type: :request do
   end
 
   describe "permissions and island scope" do
+    it "refuses another island's form and paper application to an island manager" do
+      headers, = staff_headers(role_slug: "island-manager", branch: guam)
+      get "/api/v1/admin/paper_job_applications/form", params: { job_posting_id: guam_job.id }, headers: headers
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/admin/paper_job_applications/form", params: { job_posting_id: saipan_job.id }, headers: headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("application_scope_forbidden")
+      expect { walk_in(job: saipan_job, headers: headers) }.not_to change(JobApplication, :count)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["code"]).to eq("application_scope_forbidden")
+    end
+
     it "lets island HR open the form for their own island's jobs only" do
       get "/api/v1/admin/paper_job_applications/form", params: { job_posting_id: guam_job.id }, headers: guam_hr_headers
       expect(response).to have_http_status(:ok)
