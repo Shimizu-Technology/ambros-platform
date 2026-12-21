@@ -1911,6 +1911,72 @@ ALTER SEQUENCE public.leadership_profiles_id_seq OWNED BY public.leadership_prof
 
 
 --
+-- Name: legacy_reward_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.legacy_reward_batches (
+    id bigint NOT NULL,
+    reference character varying NOT NULL,
+    points integer NOT NULL,
+    valid_from timestamp(6) without time zone NOT NULL,
+    valid_until timestamp(6) without time zone NOT NULL,
+    use_policy character varying NOT NULL,
+    CONSTRAINT legacy_batch_policy CHECK (((use_policy)::text = ANY ((ARRAY['single_use'::character varying, 'per_member_once'::character varying])::text[]))),
+    CONSTRAINT legacy_batch_terms CHECK ((((points >= 1) AND (points <= 1000)) AND (valid_from < valid_until)))
+);
+
+
+--
+-- Name: legacy_reward_batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.legacy_reward_batches_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: legacy_reward_batches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.legacy_reward_batches_id_seq OWNED BY public.legacy_reward_batches.id;
+
+
+--
+-- Name: legacy_reward_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.legacy_reward_codes (
+    id bigint NOT NULL,
+    legacy_reward_batch_id bigint NOT NULL,
+    code_hmac_hash character varying NOT NULL,
+    CONSTRAINT legacy_code_hash_only CHECK (((code_hmac_hash)::text ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: legacy_reward_codes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.legacy_reward_codes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: legacy_reward_codes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.legacy_reward_codes_id_seq OWNED BY public.legacy_reward_codes.id;
+
+
+--
 -- Name: media_assets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2715,7 +2781,7 @@ CASE
     WHEN ((entry_kind)::text = 'staff_adjustment'::text) THEN ((adjusted_by_staff_user_id IS NOT NULL) AND (adjustment_reason IS NOT NULL) AND ((adjustment_reason)::text = ANY ((ARRAY['lost_or_damaged_card'::character varying, 'scan_failed'::character varying, 'goodwill'::character varying, 'correction'::character varying, 'other'::character varying])::text[])) AND (adjustment_note IS NOT NULL) AND ((char_length(btrim(adjustment_note)) >= 1) AND (char_length(btrim(adjustment_note)) <= 500)) AND ((delta_points >= '-100000'::integer) AND (delta_points <= 100000)) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))
     ELSE ((adjusted_by_staff_user_id IS NULL) AND (adjustment_reason IS NULL) AND (adjustment_note IS NULL))
 END),
-    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying])::text[])))
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK ((((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying])::text[])) OR (((entry_kind)::text = 'legacy_code_claim'::text) AND (delta_points > 0) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))))
 );
 
 
@@ -3888,6 +3954,20 @@ ALTER TABLE ONLY public.leadership_profiles ALTER COLUMN id SET DEFAULT nextval(
 
 
 --
+-- Name: legacy_reward_batches id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_batches ALTER COLUMN id SET DEFAULT nextval('public.legacy_reward_batches_id_seq'::regclass);
+
+
+--
+-- Name: legacy_reward_codes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_codes ALTER COLUMN id SET DEFAULT nextval('public.legacy_reward_codes_id_seq'::regclass);
+
+
+--
 -- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4418,6 +4498,22 @@ ALTER TABLE ONLY public.job_postings
 
 ALTER TABLE ONLY public.leadership_profiles
     ADD CONSTRAINT leadership_profiles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: legacy_reward_batches legacy_reward_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_batches
+    ADD CONSTRAINT legacy_reward_batches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: legacy_reward_codes legacy_reward_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_codes
+    ADD CONSTRAINT legacy_reward_codes_pkey PRIMARY KEY (id);
 
 
 --
@@ -5520,6 +5616,27 @@ CREATE INDEX index_leadership_profiles_on_photo_media_id ON public.leadership_pr
 --
 
 CREATE UNIQUE INDEX index_leadership_profiles_on_slug ON public.leadership_profiles USING btree (slug);
+
+
+--
+-- Name: index_legacy_reward_batches_on_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_legacy_reward_batches_on_reference ON public.legacy_reward_batches USING btree (reference);
+
+
+--
+-- Name: index_legacy_reward_codes_on_code_hmac_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_legacy_reward_codes_on_code_hmac_hash ON public.legacy_reward_codes USING btree (code_hmac_hash);
+
+
+--
+-- Name: index_legacy_reward_codes_on_legacy_reward_batch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_legacy_reward_codes_on_legacy_reward_batch_id ON public.legacy_reward_codes USING btree (legacy_reward_batch_id);
 
 
 --
@@ -6889,6 +7006,14 @@ ALTER TABLE ONLY public.external_event_snapshots
 
 
 --
+-- Name: legacy_reward_codes fk_rails_24ee9e41b5; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_codes
+    ADD CONSTRAINT fk_rails_24ee9e41b5 FOREIGN KEY (legacy_reward_batch_id) REFERENCES public.legacy_reward_batches(id);
+
+
+--
 -- Name: external_event_snapshots fk_rails_252618ece1; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7695,6 +7820,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221130100'),
+('20261221130000'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261212390200'),
