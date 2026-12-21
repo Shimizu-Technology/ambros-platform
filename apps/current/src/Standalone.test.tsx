@@ -61,6 +61,7 @@ it("lists every SPA rewrite before Netlify's 404, with no wildcard 200", () => {
     "/items/:id",
     "/member",
     "/member/preferences",
+    "/c/:code",
   ]);
   expect(readFileSync("src/App.tsx", "utf8")).not.toMatch(
     /<Route\b[^>]*\bpath\s*=\s*(?:\{\s*)?["'\x60]\//,

@@ -1,4 +1,4 @@
-import { legacyPayload, legacyScan } from "./legacyCode";
+import { bareLegacyCode, legacyPayload, legacyScan } from "./legacyCode";
 import { getApiBaseUrl } from "./config";
 
 /**
@@ -9,7 +9,7 @@ import { getApiBaseUrl } from "./config";
  *
  * Only our codes count: the printed short link `<API base>/s/<code>` (the exact origin) or a bare
  * printed code. Anything else is ignored: a decoded URL is never opened, fetched or shown, and a
- * decoded value is never logged or stored. An accepted code goes to the same pending-code path as
+ * decoded value is never logged. An accepted code goes to the same pending-code path as
  * the phone-camera route (scanCode.ts).
  */
 
@@ -39,7 +39,8 @@ export function normalizePrintedCode(raw: string): string | null {
 export function acceptScannedValue(raw: string, apiBase: string = getApiBaseUrl()): string | null {
   const value = raw.trim();
   if (!value) return null;
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return normalizePrintedCode(value);
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(value))
+    return bareLegacyCode(value) ?? normalizePrintedCode(value);
   if (hasUnsafeUrlChar(value)) return null;
   if (/^https:\/\/[^/?#@\\]+\/[^#\\]*$/i.test(value)) {
     try {

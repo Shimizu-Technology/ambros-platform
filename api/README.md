@@ -101,7 +101,7 @@ In production/preview (`RAILS_ENV=production` or `PLATFORM_MODE_ENFORCE=true`), 
 - `PLATFORM_MODE` is explicitly `preview` or `production`.
 - `OTP_DELIVERY_MODE` and `EMAIL_DELIVERY_MODE` match the active mode (`sandbox`/`sandbox` with a work-domain `EMAIL_SANDBOX_TO` in preview; `sms`/`live` in production).
 - The singleton PostgreSQL row in `platform_runtime_markers` matches `PLATFORM_MODE`.
-- `REWARD_QR_HMAC_KEY` is set to a random secret of at least 32 characters (Rewards QR codes are stored only as HMACs under it; changing it invalidates every printed card).
+- `REWARD_QR_HMAC_KEY` is set to a random secret of at least 32 characters (see [rotation steps](#rotate-the-printing-key) before changing it).
 - `MARKETING_CONSENT_KEY` is set to a random secret of at least 32 characters, separate from `SECRET_KEY_BASE`. The marketing consent record (`consent_events`, keyed by HMACs of phones and emails) and every unsubscribe link sent are keyed by it; changing it would un-suppress every opted-out contact and break those links, so never rotate it. Development and test fall back to a fixed key.
 
 Render runs `bundle exec rails db:migrate platform:init_marker` as `preDeployCommand` (see `../render.yaml`) so the database marker is initialized idempotently before Puma boots. `PlatformRuntimeMarker.ensure!` refuses to overwrite an existing different environment marker.
@@ -223,11 +223,15 @@ Printed QR cards earn points into an append-only ledger.
 
 ### Printed codes from the legacy vendor
 
-Current and Rails read [the same reviewed patterns](config/legacy_reward_patterns.json). This keeps the in-app camera, URL capture and CSV import in sync without a public lookup endpoint. The checked-in example is synthetic. Each entry names exact HTTPS origins, a pathname, the sole query parameter and a case-sensitive code expression. Both runtimes anchor it to the entire code. Use a bounded expression common to JavaScript and Ruby, with at most 128 printable ASCII characters and no spaces.
+Current and Rails read [the same reviewed patterns](config/legacy_reward_patterns.json). The examples are synthetic. Configure exact HTTPS origins and either a path with a single query parameter (`path` of `/` and `query` of `qr`) or a final path segment (`path` of `/c/:code`, no `query`). The camera and typing sheet also accept the bare code. Choose distinct formats that do not overlap native codes or each other.
 
-Before cutover, add the approved origins and real shape, deploy the API and Current together and verify the landing in native Rewards mode. The example uses the existing root document. For any new path, also verify a 200 shell rewrite and no-referrer and no-store headers. A query code reaches the hosting provider on the first request. Keep it out of access log exports and analytics. Current replaces the URL with `/scan` and holds the code in memory for sign-in or Join. Reloading requires scanning again.
+Rails checks the patterns at boot and Current checks them at build time. Use ASCII letters, digits, underscores, hyphens, character classes such as `[A-Z0-9]` and fixed repeats such as `{6}`. The expression and the matched code each have a 128-character limit. Matching covers the whole code. Keep `caseInsensitive` false unless the printed format explicitly ignores case. When true, Rails uppercases the code before hashing it. Do not change case rules for an imported format.
 
-An Owner sends an authenticated JSON POST to `/api/v1/admin/legacy_reward_imports`. Set `csv` to the UTF-8 file contents (up to 2 MiB). Preview first with `dry_run` set to true. Check `new_codes`, `unchanged` and `batches` before resending with the JSON boolean false. Both successful operations write an audit event with the actor, request ID and counts. Keep the source file private and out of Git.
+Before cutover, confirm the approved origins and formats, native Rewards mode, a 200 shell rewrite, and no-referrer and no-store headers on each landing. The first URL reaches the hosting provider. Exclude it from log exports and analytics. Current replaces it with `/scan` and keeps a pending code in this tab’s `sessionStorage` for ten minutes. Reloading can restart Join or sign-in without another scan. Closing Join keeps the scan. Cancel scan, an underage refusal, expiry or submitting the claim clears it. If storage is unavailable, rescan after a reload.
+
+#### Import and void
+
+Use an Owner session with the staff two-step sign-in policy enabled. Send a JSON POST to `/api/v1/admin/legacy_reward_imports`. Set `csv` to the UTF-8 file contents (up to 2 MiB). Preview first with `dry_run` set to true. Check `new_codes`, `unchanged`, `rekeyed` and `batches` before resending with the JSON boolean false. Both operations record the actor, request ID and counts in the Rewards activity log. Keep the source file private and out of Git.
 
 ```csv
 code,batch_id,points,valid_from,valid_until,use_policy
@@ -235,6 +239,15 @@ SYN-aBc123456789,synthetic-A,35,2026-01-01T00:00:00Z,2028-01-01T00:00:00Z,single
 SYN-000000000002,synthetic-B,10,2026-01-01T00:00:00Z,2028-01-01T00:00:00Z,per_member_once
 ```
 
-Use a separate batch reference of 1–64 letters, digits, underscores or hyphens. All codes in a batch share the same 1–1000 points, policy and validity window (RFC 3339 with whole seconds and an explicit offset, start inclusive, end exclusive). Matching rows can be imported again. A changed batch, reassigned code or invalid row rejects the whole file. Only import eligible unused codes. Reconcile prior claims with the legacy vendor before switching traffic.
+Use a separate batch reference of 1–64 letters, digits, underscores or hyphens. All codes in a batch share the same 1–1000 points, policy and validity window (RFC 3339 with whole seconds and an explicit offset, start inclusive, end exclusive). Matching rows can be imported again. A changed batch, reassigned code or invalid row rejects the whole file. Reconcile prior uses before importing eligible codes at cutover.
 
-Keep `REWARD_QR_HMAC_KEY` stable. The import stores only HMAC-SHA256 over `legacy:v1:` followed by the exact code. The member client sends `source` set to `legacy` and `code` in the existing claims POST. A unique ledger key covers the digest for single use and the digest plus member ID for per-member use. Reuse returns 409. Missing and future batches share one migration response. The validity window controls earning only. Existing points expiry behavior stays in effect.
+To stop a batch permanently, use the same Owner authentication to POST to `/api/v1/admin/legacy_reward_batches/:reference/void` with the batch reference in the path. Verify HTTP 204 and the actor and batch in the Rewards activity log. Repeating the request or importing the file again leaves the batch voided. Claims return 410 with `qr_code_void`. Existing credits and points expiry stay unchanged.
+
+The client posts `source` set to `legacy` and the printed `code` to the existing claims endpoint. The API stores only HMAC-SHA256 over `legacy:v1:` followed by the normalized code. The unique ledger key uses the code row ID, plus the member ID for per-member use. A duplicate returns 409. Missing and future batches share a response. Preserve both legacy tables and their IDs during recovery. A CSV alone cannot restore claim identity.
+
+#### Rotate the printing key
+
+1. Keep `REWARD_QR_HMAC_KEY` stable between rotations. Before rotating, verify you have all original imports and no outstanding cards from an earlier rotation. Pause imports and printing during the change.
+2. In the API secret manager, put the old key in optional `REWARD_QR_HMAC_PREVIOUS_KEY` and set a fresh random `REWARD_QR_HMAC_KEY` of at least 32 characters. Roll out both values together to every API and printing process. Verify a prior card still resolves before resuming issuance.
+3. Dry-run each original import. Expect zero new codes. Reconcile `rekeyed` and `unchanged` against the original inventory, then commit the import. It changes the hash in place. Repeat the preview and confirm zero new and zero rekeyed codes. Verify a previously used code still returns 409.
+4. Keep the previous key until all legacy rows have been updated and every native card printed with the old key has expired or been withdrawn. Native card tokens cannot be recovered from their hashes. Only then remove the previous key. Never replace it while older cards still depend on it.

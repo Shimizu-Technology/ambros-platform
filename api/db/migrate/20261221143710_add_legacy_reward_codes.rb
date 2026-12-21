@@ -8,6 +8,7 @@ class AddLegacyRewardCodes < ActiveRecord::Migration[8.1]
       t.integer :points, null: false
       t.datetime :valid_from, null: false
       t.datetime :valid_until, null: false
+      t.datetime :voided_at
       t.string :use_policy, null: false
       t.check_constraint "points BETWEEN 1 AND 1000 AND valid_from < valid_until", name: "legacy_batch_terms"
       t.check_constraint "use_policy IN ('single_use', 'per_member_once')", name: "legacy_batch_policy"

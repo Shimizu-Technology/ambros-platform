@@ -13,6 +13,12 @@ RSpec.describe "Rewards QR claims (POST /api/v1/rewards/claims)", type: :request
     post path, params: { code: code }.to_json, headers: json_headers(bearer(access_token))
   end
 
+  it "still finds native cards while the prior printing key is configured" do
+    stub_env("REWARD_QR_HMAC_PREVIOUS_KEY" => RewardQrToken.key, "REWARD_QR_HMAC_KEY" => "b" * 40)
+    claim(codes[0])
+    expect(response).to have_http_status(:ok)
+  end
+
   it "earns once: 200 with points_earned and the new balance, and one ledger entry" do
     claim(codes[0])
 

@@ -1920,6 +1920,7 @@ CREATE TABLE public.legacy_reward_batches (
     points integer NOT NULL,
     valid_from timestamp(6) without time zone NOT NULL,
     valid_until timestamp(6) without time zone NOT NULL,
+    voided_at timestamp(6) without time zone,
     use_policy character varying NOT NULL,
     CONSTRAINT legacy_batch_policy CHECK (((use_policy)::text = ANY ((ARRAY['single_use'::character varying, 'per_member_once'::character varying])::text[]))),
     CONSTRAINT legacy_batch_terms CHECK ((((points >= 1) AND (points <= 1000)) AND (valid_from < valid_until)))
@@ -7820,8 +7821,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
-('20261221130100'),
-('20261221130000'),
+('20261221143711'),
+('20261221143710'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261212390200'),

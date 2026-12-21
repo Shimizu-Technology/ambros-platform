@@ -2428,7 +2428,7 @@ export interface MemberAdjustmentInput {
 /** One line of a member's points history, newest first. */
 export interface AdminMemberLedgerRow {
   id: number;
-  kind: "qr_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
+  kind: "qr_claim" | "legacy_code_claim" | "redemption" | "redemption_refund" | "staff_adjustment";
   /** Positive for points in, negative for points spent. */
   points: number;
   /** Plain words: "Scanned a Synthetic Lager card", "Points returned: no-show". */

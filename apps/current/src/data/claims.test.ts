@@ -157,6 +157,19 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
     brand: { name: "Synthetic", slug: "synthetic" },
   };
 
+  it.each(["SYN-aBc123456789", "Test-aBc123"])(
+    "preserves typed legacy case for %s",
+    async (code) => {
+      const { client, fetchImpl } = setup([json(200, earned)]);
+      expect(client.accepts(code)).toBe(true);
+      expect(await client.claim(code)).toMatchObject({ ok: true });
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]![1].body))).toEqual({
+        code,
+        source: "legacy",
+      });
+    },
+  );
+
   it("sends the normalized code only in the body, with the Bearer token", async () => {
     const { client, fetchImpl } = setup([json(200, earned)]);
     expect(await client.claim(PRINTED.toLowerCase())).toEqual({

@@ -206,6 +206,7 @@ class AuditLogPresenter
         "of #{e.count_words(e.meta["rows_total"].to_i, "row", "rows")})"
     },
     "member_list.deleted" => ->(e) { "removed #{e.member_list_words}" },
+    "legacy_rewards.void" => ->(e) { "voided printed Rewards batch #{e.meta["reference"]}" },
     "legacy_rewards.import" => lambda { |e|
       verb = ActiveModel::Type::Boolean.new.cast(e.meta["dry_run"]) ? "checked" : "imported"
       "#{verb} a list of older printed Rewards codes (#{e.count_words(e.meta["new_codes"].to_i, "new code", "new codes")}, " \

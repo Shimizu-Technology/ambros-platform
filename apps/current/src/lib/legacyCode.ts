@@ -1,13 +1,8 @@
-import patterns from "../../../../api/config/legacy_reward_patterns.json";
+import { legacyFormats } from "./legacyPatterns";
 import { rewardsMode } from "./rewardsMode";
 
-// Preserve the source through the existing in-memory Join flow, even if a future
-// legacy format overlaps the 28-character native alphabet.
+// Preserve the source even for formats that overlap the native alphabet.
 const PREFIX = "legacy:";
-const formats = patterns.map(({ code, ...shape }) => ({
-  ...shape,
-  regex: new RegExp(`^(?:${code})$`),
-}));
 
 export type Landing = Pick<Location, "pathname" | "hash"> &
   Partial<Pick<Location, "origin" | "search">>;
@@ -16,26 +11,44 @@ function matches(code: string, regex: RegExp) {
   return code.length <= 128 && /^[!-~]+$/.test(code) && regex.test(code);
 }
 
+export function bareLegacyCode(code: string): string | null {
+  if (rewardsMode() !== "native") return null;
+  return legacyFormats.some(({ regex }) => matches(code, regex)) ? PREFIX + code : null;
+}
+
 export function legacyScan(loc: Landing): string | null {
-  if (!loc.origin || !loc.search || loc.hash || rewardsMode() !== "native") return null;
+  if (!loc.origin || rewardsMode() !== "native") return null;
   const params = new URLSearchParams(loc.search);
   // Only hermetic Playwright/dev builds serve this shape on loopback.
   const local = __DEMO_CONTENT__ && /^http:\/\/127\.0\.0\.1:\d+$/.test(loc.origin);
   let matchedShape = false;
-  for (const pattern of formats) {
+  for (const pattern of legacyFormats) {
     if (!local && !pattern.origins.includes(loc.origin)) continue;
-    if (loc.pathname !== pattern.path || !params.has(pattern.query)) continue;
-    matchedShape = true;
-    const code = params.get(pattern.query)!;
-    // Scrub malformed landings too, but never submit an ambiguous value.
-    if (params.size !== 1 || !matches(code, pattern.regex)) continue;
-    return PREFIX + code;
+    let code: string;
+    if (pattern.query) {
+      if (loc.pathname !== pattern.path || !params.has(pattern.query)) continue;
+      matchedShape = true;
+      if (params.size !== 1) continue;
+      code = params.get(pattern.query)!;
+    } else {
+      const prefix = pattern.path.replace(/:code$/, "");
+      if (!loc.pathname.startsWith(prefix)) continue;
+      matchedShape = true;
+      if (loc.search) continue;
+      try {
+        code = decodeURIComponent(loc.pathname.slice(prefix.length));
+      } catch {
+        continue;
+      }
+    }
+    if (!loc.hash && matches(code, pattern.regex)) return PREFIX + code;
   }
+  // Scrub malformed landings too. The empty payload is never saved or claimed.
   return matchedShape ? PREFIX : null;
 }
 
 export function legacyPayload(value: string): string | null {
   if (!value.startsWith(PREFIX)) return null;
   const code = value.slice(PREFIX.length);
-  return formats.some(({ regex }) => matches(code, regex)) ? code : "";
+  return bareLegacyCode(code) ? code : "";
 }

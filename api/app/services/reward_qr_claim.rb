@@ -6,8 +6,8 @@
 #      never lands on an account that is mid-closure, and one member's retries run one at a time.
 #   2. The reward_qr_codes or legacy_reward_codes row, SELECT ... FOR UPDATE. Two members claiming one code queue here;
 #      the second sees claimed_at or the existing ledger entry for its use policy.
-# Every check, and the claimed_at written, uses the time read after the code lock is held (the
-# last lock taken), so a claim that waited on the code past its expiry is refused with 410.
+#   3. Legacy only: a shared batch lock, so voiding waits for claims and vice versa.
+# Every check uses the time read after the last lock is held, so a claim that waited on the code past its expiry is refused with 410.
 #
 # Legacy claims use the same lock order. The unique ledger key scopes the claim to the
 # code or (code, account). A duplicate in that scope always returns 409.
@@ -37,10 +37,13 @@ class RewardQrClaim
 
   def self.call(account:, raw_code:, now: nil, legacy: false)
     if legacy
-      digest = LegacyRewardCode.digest(raw_code)
-      raise RewardClaimError.new(:qr_code_not_found) unless digest
+      digests = LegacyRewardCode.lookup_digests(raw_code)
+      raise RewardClaimError.new(:qr_code_not_found) if digests.empty?
 
-      code = LegacyRewardCode.find_by(code_hmac_hash: digest)
+      # Missing and not-yet-active codes both exit after one non-locking query.
+      code = LegacyRewardCode.joins(:legacy_reward_batch)
+                             .where(legacy_reward_batches: { valid_from: ..(now || Time.current) })
+                             .find_by(code_hmac_hash: digests)
       raise RewardClaimError.new(:legacy_unavailable) unless code
     else
       code = RewardQrCode.find_by_token(raw_code)
@@ -56,9 +59,9 @@ class RewardQrClaim
       raise RewardClaimError.new(:qr_code_not_found) if locked_code.nil?
 
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_qr_code_id: code.id)
-      # Read after the code lock (the last lock taken), not when the account lock was taken.
+      next claim_legacy(locked_account, locked_code, now) if legacy
+
       at = now || Time.current
-      next claim_legacy(locked_account, locked_code, at) if legacy
 
       batch = locked_code.reward_qr_batch
 
@@ -86,19 +89,25 @@ class RewardQrClaim
     end
   end
 
-  def self.claim_legacy(account, code, at)
-    batch = code.legacy_reward_batch
-    key = code.claim_key(account)
+  def self.claim_legacy(account, code, now)
+    batch = LegacyRewardBatch.lock("FOR SHARE").find(code.legacy_reward_batch_id)
+    at = now || Time.current
+    raise RewardClaimError.new(:qr_code_void) if batch.voided_at
+
+    key = "legacy_code_claim:#{code.id}"
+    key += ":#{account.id}" if batch.use_policy == "per_member_once"
     raise RewardClaimError.new(:already_claimed) if RewardLedgerEntry.exists?(idempotency_key: key)
     raise RewardClaimError.new(:legacy_unavailable) if at < batch.valid_from
     raise RewardClaimError.new(:qr_code_expired) if at >= batch.valid_until
 
     entry = RewardLedgerEntry.create!(
       consumer_account: account, entry_kind: "legacy_code_claim", delta_points: batch.points,
-      idempotency_key: key, reason: "Scanned a printed Rewards code", created_at: at
+      idempotency_key: key, reason: "Printed Rewards batch #{batch.reference}", created_at: at
     )
     { status: "claimed", replayed: false, points_earned: entry.delta_points,
       balance: RewardLedgerEntry.balance_for(account.id), claimed_at: at.utc.iso8601 }
+  rescue ActiveRecord::RecordNotUnique
+    raise RewardClaimError.new(:already_claimed)
   end
   private_class_method :claim_legacy
 

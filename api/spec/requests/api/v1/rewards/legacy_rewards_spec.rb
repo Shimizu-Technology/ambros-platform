@@ -31,6 +31,89 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
          headers: json_headers(bearer(member_access_token(account))).merge("REMOTE_ADDR" => ip)
   end
 
+  it "rejects anonymous, QA, read-only and unverified Owner requests to import or void" do
+    require_staff_mfa!
+    upload
+    qa = custom_role!("QA demo", "admin.audit_logs" => "view")
+    [ [ {}, :unauthorized ], [ staff_headers(staff_with_roles!(qa)), :forbidden ],
+      [ staff_headers(staff_with_roles!("read-only")), :forbidden ],
+      [ staff_headers(owner, mfa: false), :forbidden ] ].each do |headers, status|
+      post "/api/v1/admin/legacy_reward_imports", params: { csv: csv, dry_run: false }.to_json, headers: json_headers(headers)
+      expect(response).to have_http_status(status)
+      post "/api/v1/admin/legacy_reward_batches/demo/void", headers: json_headers(headers)
+      expect(response).to have_http_status(status)
+    end
+    expect(LegacyRewardBatch.sole.voided_at).to be_nil
+    expect(AuditLog.where(action: %w[legacy_rewards.import legacy_rewards.void]).count).to eq(1)
+  end
+
+  it "rejects syntax errors, wrong headers, empty input, reversed windows, out-of-range points and oversized imports" do
+    bad_window = csv.sub(/,\d{4}-/, ",9999-")
+    [ csv + '"', csv.sub("code,", "value,"), "", csv.lines.first, bad_window,
+      csv.sub(",35,", ",0,"), csv.sub(",35,", ",1001,"), csv.ljust(LegacyRewardImport::MAX_BYTES + 1) ].each do |bad|
+      upload(bad)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).not_to include(raw)
+    end
+    expect(LegacyRewardBatch.count).to eq(0)
+  end
+
+  it "voids once as Owner, records both actions under Rewards, and blocks claims after re-import" do
+    upload
+    batch = LegacyRewardBatch.sole
+    2.times do
+      post "/api/v1/admin/legacy_reward_batches/demo/void", headers: json_headers(staff_headers(owner))
+      expect(response).to have_http_status(:no_content)
+    end
+    expect(batch.reload.voided_at).to be_present
+    events = AuditLog.where(action: %w[legacy_rewards.import legacy_rewards.void])
+    expect(AuditLogVocabulary.scope_for_area(events, "rewards").count).to eq(2)
+    expect(AuditLogVocabulary.scope_for_area(events, "system")).to be_empty
+    events.each { |event| expect(AuditLogVocabulary.area_for(event.action).key).to eq("rewards") }
+    expect(events.find_by!(action: "legacy_rewards.void")).to have_attributes(actor_staff_user_id: owner.id, target_id: batch.id.to_s)
+    upload
+    claim
+    expect(response).to have_http_status(:gone)
+    expect(response.parsed_body["code"]).to eq("qr_code_void")
+    expect(RewardLedgerEntry.count).to eq(0)
+  end
+
+  it "folds only configured case-insensitive short codes" do
+    upload(csv.sub(raw, "Test-AbC123"))
+    claim("test-abc123")
+    expect(response).to have_http_status(:ok)
+    claim("TEST-ABC123")
+    expect(response).to have_http_status(:conflict)
+  end
+
+  it "finds previous hashes, prevents reassignment and rekeys in place without resetting claims" do
+    stub_env("REWARD_QR_HMAC_KEY" => "a" * 40)
+    upload
+    original = LegacyRewardCode.sole
+    stub_env("REWARD_QR_HMAC_KEY" => "b" * 40, "REWARD_QR_HMAC_PREVIOUS_KEY" => "a" * 40)
+    claim
+    expect(response).to have_http_status(:ok)
+    expect(RewardLedgerEntry.sole.reason).to include("demo")
+    upload(csv.sub("demo", "other"))
+    expect(response).to have_http_status(:unprocessable_content)
+    upload(dry_run: true)
+    expect(response.parsed_body).to include("new_codes" => 0, "rekeyed" => 1)
+    expect(LegacyRewardCode.sole.code_hmac_hash).to eq(original.code_hmac_hash)
+    upload
+    stub_env("REWARD_QR_HMAC_PREVIOUS_KEY" => nil)
+    expect(LegacyRewardCode.sole).to have_attributes(id: original.id, code_hmac_hash: LegacyRewardCode.digest(raw))
+    claim(account: other)
+    expect(response).to have_http_status(:conflict)
+    expect(RewardLedgerEntry.count).to eq(1)
+  end
+
+  it "turns a ledger uniqueness conflict into 409" do
+    upload
+    allow(RewardLedgerEntry).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique)
+    claim
+    expect(response).to have_http_status(:conflict)
+  end
+
   it "requires an Owner, defaults to preview, imports once and audits counts without codes" do
     upload(user: staff_with_roles!("current-guam-marketing"))
     expect(response).to have_http_status(:forbidden)
@@ -117,7 +200,10 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
     claim(raw.upcase)
     expect(response.parsed_body).to eq(missing)
     batch = LegacyRewardBatch.sole
-    travel_to(batch.valid_from - 1.second) { claim }
+    no_lock = ->(*) { raise "future code reached claim locks" }
+    ActiveSupport::Notifications.subscribed(no_lock, RewardQrClaim::BEFORE_LOCK_EVENT) do
+      travel_to(batch.valid_from - 1.second) { claim }
+    end
     expect(response.parsed_body).to eq(missing)
     travel_to(batch.valid_until) { claim }
     expect(response).to have_http_status(:gone)
@@ -131,6 +217,7 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
     expect(response).to have_http_status(:not_found)
     claim(ip: "203.0.113.2")
     expect(response).to have_http_status(:too_many_requests)
+    expect(response.headers["Retry-After"]).to eq(Rack::Attack::REWARDS_RATE_PERIOD.to_i.to_s)
     claim(account: other)
     expect(response).to have_http_status(:too_many_requests)
     expect(RewardLedgerEntry.count).to eq(0)

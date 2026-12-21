@@ -8,9 +8,9 @@
  * Codes (PR #54 contract): printed cards carry 28 Crockford base32 characters (0-9, A-Z without
  * I L O U), shown in 7 groups of 4 for typing (up to 34 characters with hyphens). Typed input may
  * use any case, spaces, line breaks or hyphens. The demo shutter makes 9-character codes.
- * A code is never logged, sent to analytics or written to storage.
+ * Only a pending scan survives a reload during Join. Codes never go to logs or analytics.
  */
-import { legacyPayload } from "../lib/legacyCode";
+import { bareLegacyCode, legacyPayload } from "../lib/legacyCode";
 import { getApiBaseUrl } from "../lib/config";
 import { createRewardsApi, tokenStore, type RewardsApi } from "../lib/rewardsApi";
 import type { ClaimFailure, ClaimResult, DataSource } from "./types";
@@ -26,8 +26,8 @@ export interface ScanClient {
 
 export const PRINTED_CODE_LENGTH = 28;
 export const DEMO_CODE_LENGTH = 9;
-/** 28 characters plus 6 hyphens, with a little room for stray spaces while typing. */
-export const TYPED_CODE_MAX_LENGTH = 40;
+/** Legacy formats can be longer than the grouped native code. */
+export const TYPED_CODE_MAX_LENGTH = 128;
 
 const DEMO_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 
@@ -56,6 +56,7 @@ const FAILURE_BY_STATUS: Record<number, ClaimFailure> = {
 };
 
 const isPrintedCode = (value: string) => normalizeClaimCode(value).length === PRINTED_CODE_LENGTH;
+const acceptsTypedCode = (raw: string) => Boolean(bareLegacyCode(raw.trim())) || isPrintedCode(raw);
 
 /**
  * Maps a `/api/v1/rewards/claims` response (status + JSON body) to a ClaimResult. A 200 must be
@@ -110,7 +111,7 @@ export interface LiveScanDeps {
 }
 
 /**
- * The live claim. The code travels only in the JSON body: never in the URL, a header, storage,
+ * The live claim. The code travels only in the JSON body: never in the URL, a header,
  * a log or analytics. A 401 triggers at most one refresh per claim and one retry; if the session
  * has ended, both tokens are cleared and the result is `signed_out`, and the Scan screen keeps
  * the code and asks the member to sign in again.
@@ -156,9 +157,9 @@ export function createLiveScanClient({
   return {
     source: "live",
     label: "live-scan-client",
-    accepts: isPrintedCode,
+    accepts: acceptsTypedCode,
     async claim(raw) {
-      const legacy = legacyPayload(raw);
+      const legacy = legacyPayload(bareLegacyCode(raw.trim()) ?? raw);
       if (legacy === "") return { ok: false, reason: "not_found" };
       if (legacy === null && !isPrintedCode(raw)) return { ok: false, reason: "format" };
       const code = legacy ?? normalizeClaimCode(raw);
@@ -235,7 +236,7 @@ function createUnavailableScanClient(): ScanClient {
   return {
     source: "live",
     label: "unavailable-scan-client",
-    accepts: isPrintedCode,
+    accepts: acceptsTypedCode,
     claim: async () => ({ ok: false, reason: "network" }),
   };
 }

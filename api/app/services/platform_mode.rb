@@ -115,9 +115,11 @@ module PlatformMode
     if value.empty?
       raise ConfigurationError, "Missing required #{RewardQrToken::KEY_ENV}."
     end
-    if value.length < RewardQrToken::MIN_KEY_LENGTH || value == RewardQrToken::DEV_TEST_KEY
-      raise ConfigurationError,
-            "#{RewardQrToken::KEY_ENV} must be a random secret of at least #{RewardQrToken::MIN_KEY_LENGTH} characters."
+    [ RewardQrToken::KEY_ENV, RewardQrToken::PREVIOUS_KEY_ENV ].each do |name|
+      secret = env[name].to_s.strip
+      next if secret.empty? || (secret.length >= RewardQrToken::MIN_KEY_LENGTH && secret != RewardQrToken::DEV_TEST_KEY)
+
+      raise ConfigurationError, "#{name} must be a random secret of at least #{RewardQrToken::MIN_KEY_LENGTH} characters."
     end
   end
 

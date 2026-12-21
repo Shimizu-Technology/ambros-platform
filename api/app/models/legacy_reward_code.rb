@@ -1,22 +1,39 @@
 class LegacyRewardCode < ApplicationRecord
   belongs_to :legacy_reward_batch
 
-  FORMATS = JSON.parse(Rails.root.join("config/legacy_reward_patterns.json").read).map do |pattern|
-    /\A(?:#{pattern.fetch("code")})\z/
-  end.freeze
+  # Same fixed-width grammar as Current. No groups, escapes, alternation or variable repeats.
+  ATOM = /\G(?:[A-Za-z0-9_-]|\[[A-Za-z0-9_-]+\])(?:\{([1-9]\d{0,2})\})?/
 
-  # Exact bytes, domain-separated from native tokens. Never use native case folding.
-  def self.digest(raw)
-    return unless raw.is_a?(String) && raw.bytesize <= 128 && raw.match?(/\A[!-~]+\z/)
-    return unless FORMATS.any? { |format| format.match?(raw) }
+  def self.compile(pattern)
+    source = pattern.fetch("code")
+    insensitive = pattern.fetch("caseInsensitive", false)
+    raise ArgumentError unless [ true, false ].include?(insensitive) && source.is_a?(String) && source.size.between?(1, 128)
 
-    RewardQrToken.digest("legacy:v1:#{raw}")
+    offset = width = 0
+    while offset < source.length
+      atom = ATOM.match(source, offset)
+      raise ArgumentError, "Unsafe legacy Rewards pattern" unless atom
+
+      width += (atom[1] || "1").to_i
+      raise ArgumentError, "Legacy Rewards code too long" if width > 128
+
+      offset = atom.end(0)
+    end
+    Regexp.new("\\A(?:#{source})\\z", insensitive ? Regexp::IGNORECASE : 0, timeout: 0.01)
   end
 
-  # The ledger's unique idempotency_key index enforces both policies, including retries.
-  # Use the digest so a re-import cannot reset a claim.
-  def claim_key(account)
-    key = "legacy_code_claim:#{code_hmac_hash}"
-    legacy_reward_batch.use_policy == "single_use" ? key : "#{key}:#{account.id}"
+  FORMATS = JSON.parse(Rails.root.join("config/legacy_reward_patterns.json").read).map { |p| compile(p) }.freeze
+
+  def self.lookup_digests(raw)
+    return [] unless raw.is_a?(String) && raw.bytesize <= 128 && raw.match?(/\A[!-~]+\z/)
+
+    format = FORMATS.find { |regex| regex.match?(raw) }
+    return [] unless format
+
+    RewardQrToken.lookup_digests("legacy:v1:#{format.casefold? ? raw.upcase : raw}")
+  end
+
+  def self.digest(raw)
+    lookup_digests(raw).first
   end
 end
