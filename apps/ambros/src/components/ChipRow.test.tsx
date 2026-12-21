@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChipRow } from "./ChipRow";
 
@@ -94,5 +94,43 @@ describe("ChipRow", () => {
       </ChipRow>,
     );
     expect(row.scrollLeft).toBeGreaterThan(0);
+  });
+
+  it("adds desktop scroll buttons on each edge with more to scroll, and drops each at its end", async () => {
+    render(
+      <ChipRow label="Filter by island" testId="row">
+        <button type="button">Guam</button>
+        <button type="button">Majuro &amp; Ebeye (Marshall Islands)</button>
+      </ChipRow>,
+    );
+    const row = screen.getByTestId("row");
+    expect(screen.queryByTestId("row-scroll-end")).toBeNull();
+    Object.defineProperty(row, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(row, "clientWidth", { configurable: true, value: 300 });
+    const calls: ScrollToOptions[] = [];
+    row.scrollBy = ((options: ScrollToOptions) => calls.push(options)) as typeof row.scrollBy;
+
+    act(() => {
+      row.dispatchEvent(new Event("scroll"));
+    });
+    const end = await screen.findByRole("button", { name: "Filter by island: scroll right" });
+    expect(end.getAttribute("aria-controls")).toBe(row.id);
+    expect(screen.queryByRole("button", { name: "Filter by island: scroll left" })).toBeNull();
+    fireEvent.click(end);
+    expect(calls[0]?.left).toBe(240);
+
+    // Scrolled to the end: the end button goes, the start button shows, and focus moves to it.
+    end.focus();
+    row.scrollLeft = 600;
+    act(() => {
+      row.dispatchEvent(new Event("scroll"));
+    });
+    const start = await screen.findByRole("button", { name: "Filter by island: scroll left" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Filter by island: scroll right" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(start);
+    fireEvent.click(start);
+    expect(calls[1]?.left).toBe(-240);
   });
 });

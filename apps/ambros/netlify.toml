@@ -16,6 +16,12 @@
   VITE_CURRENT_GUAM_URL = "https://current.shimizu-technology.com"
   VITE_ADMIN_URL = "https://admin-ambros.shimizu-technology.com"
   VITE_MEDIA_BASE_URL = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com"
+  # D-29 CSP (apps/ambros/csp.ts; checked by `pnpm check:ambros-csp`): img-src and connect-src
+  # name exact origins, never `https:`. Résumé uploads from the apply form go straight to the
+  # private bucket, so its origin is in connect-src. Production needs the production bucket here
+  # (the build fails without it), and MEDIA_CDN_BASE_URL when photos come from a CDN other than
+  # VITE_MEDIA_BASE_URL.
+  AMBROS_UPLOAD_ORIGIN = "https://ambros-private-preview.s3.ap-southeast-1.amazonaws.com"
   # VITE_SENTRY_DSN (Netlify UI) turns on error tracking (D-24) and adds its ingest origin to the
   # CSP's connect-src. Unset: no Sentry code in the build.
 
