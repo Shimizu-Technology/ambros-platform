@@ -196,6 +196,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       }
       if (err.code === "invalid_pickup_window") {
         app.refreshCatalog();
+        setDay(null);
         setWindowId(null);
         setNotice("Pickup hours changed. Choose a store and time again.");
         setStep("store");

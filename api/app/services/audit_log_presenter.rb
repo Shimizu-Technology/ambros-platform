@@ -70,6 +70,8 @@ class AuditLogPresenter
     },
     "staff_role.updated" => ->(e) { e.role_updated },
     "staff_role.reset_to_default" => ->(e) { "reset #{e.quote(e.role_name)} to its original settings" },
+    "staff_role.review_access_granted" => ->(e) { "granted default review access on #{e.quote(e.role_name)}" },
+    "staff_role.review_access_removed" => ->(e) { "removed backfilled review access from #{e.quote(e.role_name)}" },
     "staff_role.deleted" => ->(e) { "deleted the role #{e.quote(e.role_name)}" },
 
     # Ambros site

@@ -1239,7 +1239,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     };
 
     it.each(["prize", "pickup"] as const)(
-      "refreshes stale %s times and leaves disabled stores unavailable",
+      "clears the day and time after stale %s hours and disables stores without times",
       async (flow) => {
         const slot = { id: "1400-1600", label: "2 – 4 PM" };
         const replacement = { id: "1415-1630", label: "2:15 – 4:30 PM" };
@@ -1287,9 +1287,14 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
           ).toBe(true);
           const option = stores.getByRole("button", { name: /Inarajan/ });
           expect(option.textContent).toContain(label);
-          fireEvent.click(option);
+          // Continue with the selected store after a refresh. Tapping it again resets the day itself.
+          if (option.getAttribute("aria-pressed") !== "true") fireEvent.click(option);
           fireEvent.click(stores.getByRole("button", { name: "Continue" }));
           const days = within(await screen.findByTestId(`${flow}-day`));
+          expect(days.queryByRole("button", { pressed: true })).toBeNull();
+          expect(
+            (days.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
+          ).toBe(true);
           fireEvent.click(within(days.getByRole("group")).getAllByRole("button")[0]!);
           fireEvent.click(days.getByRole("button", { name: "Continue" }));
           const times = within(await screen.findByTestId(`${flow}-window`));
