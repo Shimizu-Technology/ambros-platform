@@ -220,4 +220,46 @@ describe("LegalPagesView", () => {
     const contact = screen.getByRole("textbox", { name: "How to ask for an accommodation" });
     expect((contact as HTMLInputElement).required).toBe(false);
   });
+
+  it("edits Current Guam's member support contact, which falls back to the public inbox when empty", async () => {
+    const withSupport = {
+      ...SETTINGS,
+      current_support_email: null,
+      current_support_phone: null,
+      current_support_label: null,
+      member_support: { email: "info@example.test", phone: null, label: null },
+    };
+    const api = mockApi({
+      getSiteSettings: vi.fn().mockResolvedValue({ site_settings: withSupport }),
+    });
+    render(<LegalPagesView api={api} />);
+    const email = await screen.findByRole("textbox", { name: "Email" });
+    expect(document.body.textContent).toContain(
+      "Leave it empty to show the island's public inbox (info@example.test).",
+    );
+    fireEvent.change(email, { target: { value: " help@example.test " } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Phone (optional)" }), {
+      target: { value: "671-000-0100" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save legal pages" }));
+    await waitFor(() => expect(api.updateSiteSettings).toHaveBeenCalledTimes(1));
+    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(payload).toMatchObject({
+      current_support_email: "help@example.test",
+      current_support_phone: "671-000-0100",
+      current_support_label: null,
+    });
+  });
+
+  it("hides the member support fields when the server doesn't have them", async () => {
+    const api = mockApi();
+    render(<LegalPagesView api={api} />);
+    await screen.findByRole("textbox", { name: "Terms of use text" });
+    expect(screen.queryByTestId("legal-support-email")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Notice"), { target: { value: "21+ · Updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save legal pages" }));
+    await waitFor(() => expect(api.updateSiteSettings).toHaveBeenCalledTimes(1));
+    const payload = (api.updateSiteSettings as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(payload).not.toHaveProperty("current_support_email");
+  });
 });

@@ -23,7 +23,8 @@ import { ScreenHeader } from "./ScreenHeader";
 /**
  * Legal pages (`admin.site_settings`, sensitive): for the Ambros website, the Terms of use, the
  * Privacy policy, the applicant privacy notice and the drinking notice; for Current Guam, the
- * Terms, the Privacy policy, the prize drawing official rules and the age check. Each page shows
+ * Terms, the Privacy policy, the prize drawing official rules, the member support contact and the
+ * age check. Each page shows
  * when its words last changed and links to the live page. Sends only these fields; the homepage
  * has its own screen and permission.
  */
@@ -42,6 +43,9 @@ interface Draft {
   current_terms_markdown: string;
   current_privacy_markdown: string;
   current_official_rules_markdown: string;
+  current_support_email: string;
+  current_support_phone: string;
+  current_support_label: string;
 }
 
 const DRAFT_KEYS: Array<keyof Draft> = [
@@ -54,10 +58,21 @@ const DRAFT_KEYS: Array<keyof Draft> = [
   "current_terms_markdown",
   "current_privacy_markdown",
   "current_official_rules_markdown",
+  "current_support_email",
+  "current_support_phone",
+  "current_support_label",
 ];
 
-/** May be left empty: the site then shows the headquarters phone (LC-18). */
-const OPTIONAL_KEYS: Array<keyof Draft> = ["accommodation_contact"];
+/**
+ * May be left empty: the accommodation contact then shows the headquarters phone (LC-18), and the
+ * support email the island's public inbox.
+ */
+const SUPPORT_KEYS: Array<keyof Draft> = [
+  "current_support_email",
+  "current_support_phone",
+  "current_support_label",
+];
+const OPTIONAL_KEYS: Array<keyof Draft> = ["accommodation_contact", ...SUPPORT_KEYS];
 const EEO_KEYS: Array<keyof Draft> = ["eeo_statement", "accommodation_contact"];
 
 function draftFrom(settings: AdminLegalSettings): Draft {
@@ -142,7 +157,12 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
   const save = async () => {
     if (!draft || !saved || !canEdit || saving) return;
     // A server without the equal opportunity fields (before LC-18) isn't sent them.
-    const keys = DRAFT_KEYS.filter((key) => !EEO_KEYS.includes(key) || "eeo_statement" in saved);
+    // Nor one without the member support contact.
+    const keys = DRAFT_KEYS.filter(
+      (key) =>
+        (!EEO_KEYS.includes(key) || "eeo_statement" in saved) &&
+        (!SUPPORT_KEYS.includes(key) || "current_support_email" in saved),
+    );
     const payload: AdminLegalSettingsUpdateInput = Object.fromEntries(
       keys.map((key) => [key, draft[key].trim() || (OPTIONAL_KEYS.includes(key) ? null : "")]),
     );
@@ -206,6 +226,7 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
     : null;
   const readOnly = !canEdit;
   const eeoSupported = "eeo_statement" in saved;
+  const supportSupported = "current_support_email" in saved;
 
   return (
     <form
@@ -427,6 +448,58 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
           data-testid="legal-current-rules-editor"
         />
       </Section>
+
+      {/* Only when the server has the fields; an older one would drop the edits. */}
+      {supportSupported && (
+        <Section
+          id="legal-current-support"
+          headingLevel="h3"
+          title="Member support contact"
+          description="How members reach Current Guam: shown in the Current Guam footer and in every “Contact Current Guam” message. The Terms page names it too; if you change it, update the Terms text above."
+        >
+          <Field
+            label="Email"
+            id="legal-support-email"
+            help={`Leave it empty to show the island's public inbox${
+              saved.member_support?.email && !saved.current_support_email
+                ? ` (${saved.member_support.email})`
+                : ""
+            }.`}
+          >
+            <TextInput
+              type="email"
+              value={draft.current_support_email}
+              maxLength={254}
+              onChange={(event) => update("current_support_email", event.target.value)}
+              disabled={readOnly}
+              data-testid="legal-support-email"
+            />
+          </Field>
+          <Field label="Phone (optional)" id="legal-support-phone">
+            <TextInput
+              type="tel"
+              value={draft.current_support_phone}
+              maxLength={40}
+              onChange={(event) => update("current_support_phone", event.target.value)}
+              disabled={readOnly}
+              data-testid="legal-support-phone"
+            />
+          </Field>
+          <Field
+            label="Footer label (optional)"
+            id="legal-support-label"
+            help="The words before the contact in the footer. Leave it empty to show “Member support”."
+          >
+            <TextInput
+              value={draft.current_support_label}
+              maxLength={60}
+              onChange={(event) => update("current_support_label", event.target.value)}
+              disabled={readOnly}
+              data-testid="legal-support-label"
+            />
+          </Field>
+        </Section>
+      )}
 
       {!readOnly && (
         <div className="space-y-3">

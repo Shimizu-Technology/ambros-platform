@@ -3,12 +3,13 @@
 # starts from the same eligibility, 21+ and free-entry wording, and staff edit from there.
 #
 # Placeholders: {{title}}, {{brands}}, {{starts_on}}, {{ends_on}} and {{mailing_address}}. The
-# mailing address stays a placeholder until Ambros confirms one; counsel approves the final rules
-# before any live launch (spec §4 "Demo — Official Rules / AMOE required before live launch").
+# admin fills {{mailing_address}} with `mailing_address_placeholder`: the Guam headquarters mailing
+# address from the Islands screen, or where to find it while that's empty (never a bracketed
+# placeholder). Counsel approves the final rules before any live launch (spec §4 "Demo — Official
+# Rules / AMOE required before live launch").
 module PromotionComplianceTemplate
   VERSION = "2026-12-v1".freeze
   PLACEHOLDERS = %w[title brands starts_on ends_on mailing_address].freeze
-  MAILING_ADDRESS_PLACEHOLDER = "[Mailing address to be confirmed by Ambros before launch]".freeze
 
   OFFICIAL_RULES_MARKDOWN = <<~MD.freeze
     **NO PURCHASE NECESSARY TO ENTER OR WIN.** A purchase does not improve your chances of winning.
@@ -38,7 +39,7 @@ module PromotionComplianceTemplate
     {
       version: VERSION,
       placeholders: PLACEHOLDERS,
-      mailing_address_placeholder: MAILING_ADDRESS_PLACEHOLDER,
+      mailing_address_placeholder: HeadquartersMailingAddress.for_rules,
       official_rules_markdown: OFFICIAL_RULES_MARKDOWN,
       sase_amoe_instructions: SASE_AMOE_INSTRUCTIONS
     }

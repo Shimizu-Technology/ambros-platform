@@ -19,6 +19,7 @@ const LEGAL = {
       updated_at: "2026-12-11T03:00:00Z",
     },
   },
+  member_support: { email: "help@current-e2e.test", phone: "(671) 000-0100", label: null },
 };
 
 async function stub(page: Page, status = 200) {
@@ -72,6 +73,19 @@ for (const width of [390, 1280]) {
     });
   });
 }
+
+test("the footer names the member support contact the legal pages send", async ({ page }) => {
+  await stub(page);
+  await page.goto("/privacy");
+  await expect(page.getByTestId("legal-body")).toContainText("Your mobile number.");
+  const support = page.getByTestId("footer-member-support");
+  await expect(support).toHaveText("Member support: help@current-e2e.test · (671) 000-0100");
+  await expect(page.getByTestId("footer-support-email")).toHaveAttribute(
+    "href",
+    "mailto:help@current-e2e.test",
+  );
+  await expect(page.getByTestId("footer-support-phone")).toHaveAttribute("href", "tel:6710000100");
+});
 
 test("says the page didn't load when the API is down, and tries again", async ({ page }) => {
   await stub(page, 503);
