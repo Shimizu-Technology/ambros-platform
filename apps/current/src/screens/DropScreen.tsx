@@ -349,7 +349,9 @@ export function DropScreen() {
               The next drop <span>is on its way.</span>
             </h1>
             {mode === "native" ? (
-              <p className="line hero-l">Scan your 12-packs now and you’ll be ready when it lands.</p>
+              <p className="line hero-l">
+                Scan your 12-packs now and you’ll be ready when it lands.
+              </p>
             ) : null}
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
