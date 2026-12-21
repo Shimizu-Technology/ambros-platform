@@ -75,15 +75,16 @@ function startRequest(url: string) {
 /**
  * The brand's logo is the page's largest image, and its address is in the brand response. Asking
  * for it as soon as that response lands, rather than after React draws the page, takes the logo's
- * own round trip off the first screen. The page's <img> then uses the preloaded copy.
+ * own round trip off the first screen. The page's <img> then uses the preloaded copy. A visitor
+ * who has already moved to another page by then doesn't need it, so nothing is fetched.
  */
-function preloadLogo(response: Promise<Response>) {
+function preloadLogo(response: Promise<Response>, slug: string) {
   void response
     // The clone is read here; the page reads the original when it claims it.
     .then((res) => (res.ok ? res.clone().json() : null))
     .then((payload: unknown) => {
       const url = logoUrlOf(payload);
-      if (!url) return;
+      if (!url || brandSlugFromPath(window.location.pathname) !== slug) return;
       const preloads = document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]');
       if (Array.from(preloads).some((el) => el.getAttribute("href") === url)) return;
       const link = document.createElement("link");
@@ -96,10 +97,24 @@ function preloadLogo(response: Promise<Response>) {
     .catch(() => {});
 }
 
-/** The logo address in a brand response, when it is an https URL; tobacco never has one. */
+interface BrandLogoFields {
+  brand?: {
+    is_tobacco_corporate_only?: unknown;
+    category_slug?: unknown;
+    logo_media?: { url?: unknown } | null;
+  };
+}
+
+/**
+ * The logo address in a brand response, when it is an https URL. Tobacco listings never show an
+ * image (the page leaves the plate out), so they never get a preload either.
+ */
 export function logoUrlOf(payload: unknown): string | null {
-  const brand = (payload as { brand?: { logo_media?: { url?: unknown } | null } } | null)?.brand;
-  const url = brand?.logo_media?.url;
+  const brand = (payload as BrandLogoFields | null)?.brand;
+  if (!brand || brand.is_tobacco_corporate_only === true || brand.category_slug === "tobacco") {
+    return null;
+  }
+  const url = brand.logo_media?.url;
   return typeof url === "string" && url.startsWith("https://") ? url : null;
 }
 
@@ -108,7 +123,7 @@ export function startEarlyRequests(pathname: string, base: string = apiBase()) {
   if (!base.startsWith("https://")) return;
   const slug = brandSlugFromPath(pathname);
   if (!slug) return;
-  preloadLogo(startRequest(brandDetailUrl(base, slug)));
+  preloadLogo(startRequest(brandDetailUrl(base, slug)), slug);
   startRequest(contactDesksUrl(base));
   // The page's frame asks for these once the app chunk has run. Left until then, they open their
   // own round trip after the slowest download, and a phone sees the page later.

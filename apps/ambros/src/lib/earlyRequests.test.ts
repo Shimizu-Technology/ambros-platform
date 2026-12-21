@@ -20,6 +20,8 @@ const API = "https://api.example.test";
 
 afterEach(() => {
   resetEarlyRequests();
+  document.head.querySelectorAll('link[rel="preload"]').forEach((el) => el.remove());
+  window.history.replaceState(null, "", "/");
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -114,6 +116,7 @@ describe("early requests for a brand page", () => {
   it("preloads the brand's logo once the early response lands, and the page still reads it", async () => {
     const logo = "https://media.example.test/brands/reef.png";
     stubFetch({ brand: { slug: "synthetic-reef-lager", logo_media: { url: logo } } });
+    window.history.replaceState(null, "", "/brands/synthetic-reef-lager");
     startEarlyRequests("/brands/synthetic-reef-lager", API);
     await vi.waitFor(() => {
       const link = document.head.querySelector<HTMLLinkElement>('link[rel="preload"][as="image"]');
@@ -122,7 +125,30 @@ describe("early requests for a brand page", () => {
     });
     const detail = await fetchPublicBrandDetail("synthetic-reef-lager", API);
     expect(detail.status === "ok" && detail.data.brand.slug).toBe("synthetic-reef-lager");
-    document.head.querySelectorAll('link[rel="preload"]').forEach((el) => el.remove());
+  });
+
+  it("skips the logo preload when the visitor has left the brand page before the answer", async () => {
+    const logo = "https://media.example.test/brands/reef.png";
+    let answer!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>((input) =>
+        String(input).includes("/brands/")
+          ? new Promise<Response>((resolve) => (answer = resolve))
+          : Promise.resolve(new Response("{}")),
+      ),
+    );
+    window.history.replaceState(null, "", "/brands/synthetic-reef-lager");
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    window.history.replaceState(null, "", "/careers");
+    answer(
+      new Response(
+        JSON.stringify({ brand: { slug: "synthetic-reef-lager", logo_media: { url: logo } } }),
+      ),
+    );
+    // Let the response and its clone settle before looking.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.head.querySelector('link[rel="preload"][as="image"]')).toBeNull();
   });
 
   it("preloads only https logos, and nothing for a brand without one", () => {
@@ -132,6 +158,13 @@ describe("early requests for a brand page", () => {
     expect(logoUrlOf({ brand: { logo_media: { url: "http://m.example.test/a.png" } } })).toBeNull();
     expect(logoUrlOf({ brand: { logo_media: null } })).toBeNull();
     expect(logoUrlOf(null)).toBeNull();
+  });
+
+  it("never preloads an image for a tobacco listing, which the page shows without one", () => {
+    const logo_media = { url: "https://m.example.test/leaf.png" };
+    expect(logoUrlOf({ brand: { is_tobacco_corporate_only: true, logo_media } })).toBeNull();
+    expect(logoUrlOf({ brand: { category_slug: "tobacco", logo_media } })).toBeNull();
+    expect(logoUrlOf({ brand: { category_slug: "beer", logo_media } })).toBe(logo_media.url);
   });
 
   it("fills in the lists and sharing tags a brand-only answer leaves out", async () => {
