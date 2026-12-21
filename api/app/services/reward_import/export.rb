@@ -8,6 +8,7 @@ class RewardImport
     FIELDS = %w[member_id first_name last_name phone email balance lifetime joined sms_consent sms_at sms_text
                 email_consent email_at email_text activity status attested_at].freeze
     Invalid = Class.new(StandardError)
+    MEMBER_ID = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\z/
     attr_reader :source
 
     def initialize(path, mapping)
@@ -27,20 +28,40 @@ class RewardImport
     def each
       return enum_for(:each) unless block_given?
 
-      counts = Hash.new(0)
-      rows { |row| fingerprints(row).each { |key| counts[key] += 1 } }
+      duplicates = duplicate_lines
       rows do |row|
-        row[:conflict] = "duplicate identity in file" if fingerprints(row).any? { |key| counts[key] > 1 }
+        row[:conflict] = "duplicate identity in file" if duplicates.include?(row[:line])
         yield row
       end
     end
 
     private
 
-    def fingerprints(row)
-      [ row[:member_id], row[:phone], row[:email] ].each_with_index.filter_map do |value, index|
-        Digest::SHA256.digest("#{index}:#{value}") if value.present?
+    def duplicate_lines
+      seen = {}
+      duplicates = Set.new
+      enum_for(:rows).each_slice(250) do |chunk|
+        valid = chunk.reject { |row| row[:error] }
+        phones = {}
+        emails = {}
+        # A phone-only row and a separate email-only row can still reach the same account.
+        Matches.contact_scope(valid).pluck(:id, :phone_e164, :email_digest).each do |id, phone, email|
+          phones[phone] = id if phone
+          emails[email] = id if email
+        end
+        chunk.each do |row|
+          keys = [ row[:member_id], row[:phone], row[:email] ].each_with_index.filter_map do |value, index|
+            Digest::SHA256.digest("#{index}:#{value}") if value.present?
+          end
+          keys << phones[row[:phone]]
+          keys << emails[ConsumerEmail.digest(row[:email])] if row[:email]
+          keys.compact.uniq.each do |key|
+            duplicates.merge([ seen[key], row[:line] ]) if seen.key?(key)
+            seen[key] = row[:line]
+          end
+        end
       end
+      duplicates
     end
 
     def rows
@@ -54,6 +75,7 @@ class RewardImport
         csv.each.with_index(2) do |cells, line|
           row = indexes.transform_values { |i| cells[i].to_s.strip.presence }.symbolize_keys
           row[:line] = line
+          row[:input_points] = row[:balance].to_i if row[:balance]&.match?(/\A\d{1,10}\z/)
           begin
             raise Invalid, "column count" if cells.length != header.length
             normalize!(row)
@@ -69,7 +91,7 @@ class RewardImport
       row[:phone] = ConsumerPhone.normalize(row[:phone]) || raise(Invalid, "invalid phone") if row[:phone]
       row[:email] = ConsumerEmail.normalize(row[:email]) || raise(Invalid, "invalid email") if row[:email]
       raise Invalid, "missing contact" unless row[:phone] || row[:email]
-      raise Invalid, "invalid member id" unless row[:member_id]&.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\z/)
+      raise Invalid, "invalid member id" unless row[:member_id]&.match?(MEMBER_ID)
       raise Invalid, "inactive status" unless row[:status] == "active"
 
       %i[balance lifetime].each do |key|

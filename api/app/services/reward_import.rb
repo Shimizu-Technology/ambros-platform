@@ -151,7 +151,8 @@ class RewardImport
   end
 
   def reverse(member, account)
-    active = account.consumer_sessions.where("created_at > ?", member.created_at).exists? ||
+    active = [ account.phone_verified_at, account.email_verified_at ].compact.any? { |at| at > member.created_at } ||
+             account.consumer_sessions.where("created_at > :at OR last_refreshed_at > :at", at: member.created_at).exists? ||
              account.reward_ledger_entries.where(import_batch_id: nil).where("created_at > ?", member.created_at).exists?
     before = member.entries.sum(:delta_points)
     ledger = RewardLedgerEntry.balance_for(account.id)
@@ -161,7 +162,7 @@ class RewardImport
       post(member, "legacy_reversal", credit)
       member.update!(rolled_back_at: Time.current)
     end
-    @report.add({ member_id: member.legacy_member_id, balance: 0 }, conflict ? :conflicts : :matched,
+    @report.add({ member_id: member.legacy_member_id, input_points: 0 }, conflict ? :conflicts : :matched,
                 batch: member.batch_id, reason: conflict ? "insufficient balance" : nil,
                 before: before, credit: credit, imported: member.entries.sum(:delta_points),
                 ledger: RewardLedgerEntry.balance_for(account.id), active: active)

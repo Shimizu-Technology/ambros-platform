@@ -91,6 +91,14 @@ RSpec.describe RewardImport do
     expect(RewardLedgerEntry.count).to eq(0)
   end
 
+  it "holds both rows when distinct contact keys reach the same account" do
+    account
+    write_rows(row.merge(email: nil, email_at: nil),
+               row.merge(member_id: "demo-2", phone: nil, sms_consent: nil, sms_at: nil))
+    expect(service.import(path: file.path)).to include(conflicts: 2, credit: 0)
+    expect(service(dry_run: false).import(path: file.path)).to include(conflicts: 2, credit: 0)
+  end
+
   it "requires evidence for new accounts, leaves them pending and preserves exact consent records once" do
     expect(apply(row.merge(attested_at: nil))).to include(rejected: 1)
     expect(apply(row.merge(sms_at: nil))).to include(rejected: 1)

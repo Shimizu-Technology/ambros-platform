@@ -19,8 +19,8 @@ class RewardImport
       totals[:pending_deltas] += 1 if reason == "requires APPLY_DELTAS=1"
       totals[:active_since] += 1 if active
       # Invalid rows never echo arbitrary input into a spreadsheet.
-      id = row[:member_id] if row[:member_id]&.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\z/)
-      points = row[:balance] if row[:balance].is_a?(Integer)
+      id = row[:member_id] if row[:member_id]&.match?(Export::MEMBER_ID)
+      points = row[:input_points]
       totals[:input_points] += points.to_i
       totals[:credit] += credit
       totals[:imported_after] += imported.to_i

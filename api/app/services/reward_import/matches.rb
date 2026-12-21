@@ -2,11 +2,15 @@ class RewardImport
   class Matches
     # Read a chunk in a fixed number of queries for previews. Inside a write transaction,
     # resolve a single row again under the contact and account locks.
-    def initialize(rows, source, lock: false)
+    def self.contact_scope(rows)
       phones = rows.filter_map { |r| r[:phone] }
       emails = rows.filter_map { |r| r[:email] && ConsumerEmail.digest(r[:email]) }
       open = ConsumerAccount.open_accounts
-      scope = open.where(phone_e164: phones).or(open.where(email_digest: emails))
+      open.where(phone_e164: phones).or(open.where(email_digest: emails))
+    end
+
+    def initialize(rows, source, lock: false)
+      scope = self.class.contact_scope(rows)
       accounts = (lock ? scope.order(:id).lock : scope).to_a
       @phones = accounts.group_by(&:phone_e164)
       @emails = accounts.group_by(&:email_digest)
