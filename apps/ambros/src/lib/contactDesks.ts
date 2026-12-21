@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { mailtoHref, telHref, whatsappHref } from "@ambros/contact-links";
+import { contactDesksUrl, takeEarlyResponse } from "./earlyRequests";
 import { getPublicApiBaseUrl } from "./siteSettings";
 
 // The link rules live in @ambros/contact-links, shared with the admin's desk list.
@@ -109,10 +110,10 @@ export async function fetchPublicContactDesks(
   const normalized = baseUrl.trim().replace(/\/+$/, "");
   if (!normalized) return { status: "error", message: CONTACT_DESKS_ERROR };
   try {
-    const response = await fetch(`${normalized}/api/v1/public/contact_desks`, {
-      headers: { Accept: "application/json" },
-      signal,
-    });
+    const url = contactDesksUrl(normalized);
+    // A brand page's entry script may have asked already (lib/earlyRequests.ts).
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, { headers: { Accept: "application/json" }, signal }));
     if (!response.ok) return { status: "error", message: CONTACT_DESKS_ERROR };
     const payload = (await response.json()) as { contact_desks?: PublicContactDesk[] };
     if (!Array.isArray(payload?.contact_desks)) {

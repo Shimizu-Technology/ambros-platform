@@ -1,3 +1,5 @@
+import { brandDetailUrl, takeEarlyResponse } from "./earlyRequests";
+import { formatPageTitle } from "./pageTitle";
 import { getPublicApiBaseUrl, type PublicMediaAsset } from "./siteSettings";
 
 export const BRAND_DIVISION_SLUGS = [
@@ -304,13 +306,10 @@ export async function fetchPublicBrandDetail(
   }
 
   try {
-    const response = await fetch(
-      `${baseUrl}/api/v1/public/brands/${encodeURIComponent(normalized)}`,
-      {
-        signal,
-        headers: { Accept: "application/json" },
-      },
-    );
+    const url = brandDetailUrl(baseUrl, normalized);
+    // On a cold load the entry script has usually asked already (lib/earlyRequests.ts).
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, { signal, headers: { Accept: "application/json" } }));
     if (response.status === 404) {
       return { status: "not_found" };
     }
@@ -318,10 +317,32 @@ export async function fetchPublicBrandDetail(
       return { status: "error", message: BRANDS_UNAVAILABLE_MESSAGE };
     }
     const payload = (await response.json()) as PublicBrandDetailResponse;
-    if (!payload.brand) {
+    if (!payload?.brand) {
       return { status: "error", message: BRANDS_UNAVAILABLE_MESSAGE };
     }
-    return { status: "ok", data: payload };
+    // A thinner answer (an older API, a stub) still draws the page: missing lists are empty, and
+    // missing sharing tags fall back to the brand's own name and summary.
+    const title = formatPageTitle(payload.brand.name);
+    const { summary, supplier_name: supplier } = payload.brand;
+    const description = isPlaceholderBrandSummary(summary, supplier) ? "" : (summary ?? "").trim();
+    return {
+      status: "ok",
+      data: {
+        ...payload,
+        og: payload.og ?? {
+          title,
+          description,
+          image_url: null,
+          og_title: title,
+          og_description: description,
+          og_image: null,
+          age_restricted: false,
+        },
+        territories: Array.isArray(payload.territories) ? payload.territories : [],
+        service_markets: Array.isArray(payload.service_markets) ? payload.service_markets : [],
+        related_brands: Array.isArray(payload.related_brands) ? payload.related_brands : [],
+      },
+    };
   } catch {
     return { status: "error", message: BRANDS_UNAVAILABLE_MESSAGE };
   }

@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  announcementsUrl,
+  brandDetailUrl,
+  logoUrlOf,
+  brandSlugFromPath,
+  contactDesksUrl,
+  resetEarlyRequests,
+  siteSettingsUrl,
+  startEarlyRequests,
+  takeEarlyResponse,
+} from "./earlyRequests";
+import { fetchPublicBrandDetail } from "./brands";
+import { fetchPublicContactDesks } from "./contactDesks";
+import { fetchPublicAnnouncements } from "./oceania";
+import { fetchPublicSiteSettings } from "./siteSettings";
+
+const API = "https://api.example.test";
+
+afterEach(() => {
+  resetEarlyRequests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function stubFetch(body: unknown = {}) {
+  // Each call gets its own Response: a body can only be read once.
+  const fetchMock = vi.fn<typeof fetch>(() =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+describe("early requests for a brand page", () => {
+  it("knows a brand page from a division page or any other page", () => {
+    expect(brandSlugFromPath("/brands/synthetic-reef-lager")).toBe("synthetic-reef-lager");
+    expect(brandSlugFromPath("/brands/Synthetic-Reef-Lager/")).toBe("synthetic-reef-lager");
+    expect(brandSlugFromPath("/brands/beer")).toBeNull();
+    expect(brandSlugFromPath("/brands/tobacco")).toBeNull();
+    expect(brandSlugFromPath("/brands")).toBeNull();
+    expect(brandSlugFromPath("/brands/a/b")).toBeNull();
+    expect(brandSlugFromPath("/brands/%E0%A4%A")).toBeNull();
+    expect(brandSlugFromPath("/")).toBeNull();
+  });
+
+  it("asks for the brand, the desks and the frame's data at once, only on a brand page over HTTPS", () => {
+    const fetchMock = stubFetch();
+    startEarlyRequests("/brands/beer", API);
+    startEarlyRequests("/careers", API);
+    startEarlyRequests("/brands/synthetic-reef-lager", "http://api.example.test");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      brandDetailUrl(API, "synthetic-reef-lager"),
+      contactDesksUrl(API),
+      siteSettingsUrl(API),
+      announcementsUrl(API),
+    ]);
+  });
+
+  it("hands each response out once", () => {
+    stubFetch();
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    const url = brandDetailUrl(API, "synthetic-reef-lager");
+    expect(takeEarlyResponse(url)).not.toBeNull();
+    expect(takeEarlyResponse(url)).toBeNull();
+  });
+
+  it("drops a response the page didn't claim in time", () => {
+    vi.useFakeTimers();
+    stubFetch();
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    vi.advanceTimersByTime(16_000);
+    expect(takeEarlyResponse(brandDetailUrl(API, "synthetic-reef-lager"))).toBeNull();
+  });
+
+  it("lets each loader use its early response instead of asking again", async () => {
+    const fetchMock = stubFetch({
+      brand: { slug: "synthetic-reef-lager" },
+      contact_desks: [],
+      site_settings: {},
+      announcements: [],
+    });
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    const detail = await fetchPublicBrandDetail("synthetic-reef-lager", API);
+    const desks = await fetchPublicContactDesks(API);
+    const settings = await fetchPublicSiteSettings(API);
+    const notices = await fetchPublicAnnouncements({ baseUrl: API });
+    expect(detail.status).toBe("ok");
+    expect(desks.status).toBe("ok");
+    expect(settings).not.toBeNull();
+    expect(notices).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // A retry asks again, and so does a branch's own notice list.
+    await fetchPublicBrandDetail("synthetic-reef-lager", API);
+    await fetchPublicAnnouncements({ baseUrl: API, branchSlug: "saipan-marpac" });
+    expect(fetchMock.mock.calls.slice(4).map(([url]) => url)).toEqual([
+      brandDetailUrl(API, "synthetic-reef-lager"),
+      `${announcementsUrl(API)}?branch_slug=saipan-marpac`,
+    ]);
+  });
+
+  it("preloads the brand's logo once the early response lands, and the page still reads it", async () => {
+    const logo = "https://media.example.test/brands/reef.png";
+    stubFetch({ brand: { slug: "synthetic-reef-lager", logo_media: { url: logo } } });
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    await vi.waitFor(() => {
+      const link = document.head.querySelector<HTMLLinkElement>('link[rel="preload"][as="image"]');
+      expect(link?.getAttribute("href")).toBe(logo);
+      expect(link?.getAttribute("fetchpriority")).toBe("high");
+    });
+    const detail = await fetchPublicBrandDetail("synthetic-reef-lager", API);
+    expect(detail.status === "ok" && detail.data.brand.slug).toBe("synthetic-reef-lager");
+    document.head.querySelectorAll('link[rel="preload"]').forEach((el) => el.remove());
+  });
+
+  it("preloads only https logos, and nothing for a brand without one", () => {
+    expect(logoUrlOf({ brand: { logo_media: { url: "https://m.example.test/a.png" } } })).toBe(
+      "https://m.example.test/a.png",
+    );
+    expect(logoUrlOf({ brand: { logo_media: { url: "http://m.example.test/a.png" } } })).toBeNull();
+    expect(logoUrlOf({ brand: { logo_media: null } })).toBeNull();
+    expect(logoUrlOf(null)).toBeNull();
+  });
+
+  it("fills in the lists and sharing tags a brand-only answer leaves out", async () => {
+    stubFetch({ brand: { slug: "synthetic-reef-lager", name: "Synthetic Reef Lager" } });
+    const detail = await fetchPublicBrandDetail("synthetic-reef-lager", API);
+    expect(detail.status).toBe("ok");
+    if (detail.status !== "ok") return;
+    expect(detail.data.territories).toEqual([]);
+    expect(detail.data.service_markets).toEqual([]);
+    expect(detail.data.related_brands).toEqual([]);
+    expect(detail.data.og.og_title).toBe("Synthetic Reef Lager · Ambros Inc.");
+    expect(detail.data.og.og_description).toBe("");
+  });
+
+  it("reports a failed early request as the page's usual error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("offline"))),
+    );
+    startEarlyRequests("/brands/synthetic-reef-lager", API);
+    const detail = await fetchPublicBrandDetail("synthetic-reef-lager", API);
+    expect(detail.status).toBe("error");
+  });
+});
