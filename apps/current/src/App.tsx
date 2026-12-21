@@ -133,7 +133,7 @@ function Shell() {
         Skip to content
       </a>
       <Header />
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         {rewardsMode() === "native" ? <MemberNotice /> : null}
         <ScreenFade>
           <Routes>

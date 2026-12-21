@@ -88,11 +88,12 @@ async function stubPage(page: Page) {
 
 test.describe("open browsing, no age gate", () => {
   for (const path of ROUTES) {
-    test(`${path} shows content with no gate, overlay or inert`, async ({ page }) => {
+    test(`${path} keeps browsing open with only the closed sheet inert`, async ({ page }) => {
       await page.goto(path);
       await expect(page.locator("main")).toBeVisible();
       await expect(page.locator("#age-gate")).toHaveCount(0);
-      await expect(page.locator("[inert]")).toHaveCount(0);
+      await expect(page.locator("[inert]")).toHaveCount(1);
+      await expect(page.getByTestId("sheet")).toHaveAttribute("inert", "");
       await expect(page.locator("[data-ag-reset]")).toHaveCount(0);
       expect(await page.textContent("body")).not.toMatch(
         /Verify age|Reset age gate|Enter your birth date to continue/i,
@@ -670,6 +671,7 @@ test("Drop restores keyboard focus to Join Rewards after Escape", async ({ page 
   await page.keyboard.press("Enter");
   await sheetSettled(page);
   await expect(page.locator("#suPhone")).toBeFocused();
+  await expect(page.getByTestId("sheet")).not.toHaveAttribute("inert");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("sheet")).toBeHidden();
   await expect(opener).toBeFocused();

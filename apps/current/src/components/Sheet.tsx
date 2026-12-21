@@ -76,7 +76,12 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     if (panel) panel.style.transform = "";
     const back = lastFocus.current;
     lastFocus.current = null;
-    if (back && back.isConnected) back.focus({ preventScroll: true });
+    // Completing Join replaces its opener with the signed-in view.
+    if (back?.isConnected && back !== document.body) {
+      back.focus({ preventScroll: true });
+      if (document.activeElement === back) return;
+    }
+    document.getElementById("main")?.focus({ preventScroll: true });
   }, []);
 
   const open = useCallback((content: ReactNode, label: string) => {
@@ -182,12 +187,15 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!isOpen || !body || typeof ResizeObserver === "undefined") return;
+    const measureDock = () => body.style.setProperty("--dock-height", `${pinnedHeight(body)}px`);
     const observer = new ResizeObserver(() => {
-      body.style.setProperty("--dock-height", `${pinnedHeight(body)}px`);
+      measureDock();
       showFocusedField(body);
     });
     observer.observe(body);
     const observeDock = () => {
+      // Removing a message can leave every surviving dock part the same size.
+      measureDock();
       body.querySelectorAll(".pdock, .pagree, .pmsg, .pfoot").forEach((el) => observer.observe(el));
     };
     observeDock();
@@ -297,6 +305,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         className={`panel${isOpen ? " open" : ""}`}
         role="dialog"
         aria-modal="true"
+        inert={!isOpen}
         aria-hidden={!isOpen}
         aria-label={state?.label ?? "Details"}
         data-testid="sheet"

@@ -20,12 +20,12 @@ function renderAt(path: string) {
 
 describe("apps/current shell", () => {
   it.each(["/", "/events", "/scan", "/rewards", "/terms", "/privacy", "/s/K7Q2MX4PD"])(
-    "%s has no age gate, overlay or inert content",
+    "%s has no age gate and only the closed sheet is inert",
     async (path) => {
       const { container } = renderAt(path);
       await screen.findByRole("main");
       expect(document.getElementById("age-gate")).toBeNull();
-      expect(container.querySelector("[inert]")).toBeNull();
+      expect([...container.querySelectorAll("[inert]")]).toEqual([screen.getByTestId("sheet")]);
       expect(document.body.textContent).not.toMatch(/Verify age|Reset age gate/);
     },
   );

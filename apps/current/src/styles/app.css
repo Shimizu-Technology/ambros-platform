@@ -76,6 +76,7 @@
   box-sizing: border-box;
 }
 html {
+  scroll-padding-top: calc(var(--head) + env(safe-area-inset-top) + 8px);
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   background: var(--bg);
@@ -1536,6 +1537,9 @@ main {
   font-weight: 600;
 }
 @media (max-width: 1023px) {
+  html:has(body[data-view="scan"]) {
+    scroll-padding-top: 0;
+  }
   body[data-view="scan"] .top {
     display: none;
   }
@@ -2241,11 +2245,6 @@ body[data-view="scan"] .tab[aria-current="page"] {
   box-shadow: 0 0 0 3px rgba(10, 106, 99, 0.18);
 }
 /* A field with an error: after the :focus rules, so it stays red while it's being fixed. */
-.phone:has(input:user-invalid),
-.dob input:user-invalid,
-input.receipt-input:user-invalid,
-.otp:user-invalid,
-.codein:user-invalid,
 .phone:has(input[aria-invalid="true"]),
 .dob input[aria-invalid="true"],
 input.receipt-input[aria-invalid="true"],
@@ -3319,7 +3318,7 @@ p.rt-plain {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   border-radius: 6px;
   font: inherit;
   font-size: 16px;

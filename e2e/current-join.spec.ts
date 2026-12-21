@@ -228,6 +228,8 @@ test.describe("Join to signed in", () => {
 
       await expect(page.getByTestId("rewards-points")).toBeVisible();
       await expect(page.getByTestId("rewards-pitch")).toHaveCount(0);
+      await expect(page.getByTestId("sheet")).toHaveAttribute("inert", "");
+      await expect(page.locator("#main")).toBeFocused();
       await expect(page.getByTestId("site-footer")).toContainText(
         `Signed in as ${method === "phone" ? "•••-•••-0000" : EMAIL}`,
       );
@@ -1028,6 +1030,27 @@ test.describe("every Join error is in view without scrolling", () => {
     }
   }
 
+  test("clearing a pinned error releases its space while the keypad stays open", async ({
+    page,
+  }) => {
+    await stubJoinApi(page);
+    await stubVisualViewport(page);
+    await refuse(page, "signup", "otp_rate_limited", 429);
+    await join("phone")(page);
+    await moveKeypad(page, "covers", { width: 390, height: 844 }, true);
+    await tapSend("phone")(page);
+    await expect(page.locator(".pmsg")).toBeVisible();
+    const reserved = () =>
+      page
+        .locator(".pbody")
+        .evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--dock-height")));
+    const footer = (await page.locator(".pfoot").boundingBox())!;
+    await expect.poll(reserved).toBeGreaterThan(footer.height);
+    await page.getByTestId("join-method-email").click();
+    await expect(page.locator(".pmsg")).toHaveCount(0);
+    await expect.poll(reserved).toBeCloseTo(footer.height);
+  });
+
   test("an error on the field already in use is announced, as focus doesn't move", async ({
     page,
   }) => {
@@ -1208,6 +1231,21 @@ test("Rewards footer focus clears the fixed tabs", async ({ page }) => {
   }
 });
 
+test("Shift+Tab keeps Rewards links below the sticky header", async ({ page }) => {
+  await stubJoinApi(page);
+  await page.goto("/rewards");
+  const categories = page.getByTestId("shop-categories").getByRole("link");
+  await categories.nth(1).focus();
+  await categories.first().evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 8));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.keyboard.press("Shift+Tab");
+  const box = await settledBox(categories.first());
+  const headerBottom = await page
+    .locator(".top")
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(box.top).toBeGreaterThanOrEqual(headerBottom);
+});
+
 async function contrast(target: Locator, property: "color" | "borderTopColor") {
   return target.evaluate((el, property) => {
     const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number);
@@ -1264,12 +1302,22 @@ test("Join identifies birth date parts and maintains input boundary contrast", a
   }
   const email = page.locator("#suEmail");
   const normal = await email.evaluate((el) => getComputedStyle(el).borderTopColor);
-  await email.evaluate((el: HTMLInputElement) => {
-    el.value = "incomplete";
-  });
-  await expect(email).toHaveCSS("border-top-color", normal);
-  await email.pressSequentially("x");
+  await page.route("**/api/v1/rewards/signup", (route) =>
+    json(route, 422, { error: "invalid_email", code: "invalid_email" }),
+  );
+  await fillJoin(page, "phone");
+  await email.pressSequentially("incomplete");
   await email.press("Tab");
+  await expect(email).toHaveCSS("border-top-color", normal);
+  await expect(email).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByTestId("join-error")).toHaveCount(0);
+  await sendButton(page, "phone").click();
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveAttribute("aria-describedby", "join-error");
+  await expect(page.getByTestId("join-error")).toHaveText(
+    "Enter a valid email address or leave it blank.",
+  );
+  await email.blur();
   await expect(email).not.toHaveCSS("border-top-color", normal);
   expect(await contrast(email, "borderTopColor")).toBeGreaterThanOrEqual(3);
 });
