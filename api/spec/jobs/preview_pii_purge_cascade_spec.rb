@@ -16,7 +16,10 @@ RSpec.describe PreviewPiiPurgeJob, "full consumer cascade" do
     member_list_entries.consumer_account_id
     notify_interests.consumer_account_id
     reward_drawing_winners.consumer_account_id
+    reward_import_members.consumer_account_id
+    reward_import_members.legacy_member_id
     reward_ledger_entries.consumer_account_id
+    reward_ledger_entries.legacy_member_id
     reward_qr_codes.claimed_by_consumer_id
     reward_redemptions.consumer_account_id
   ].freeze
@@ -41,7 +44,9 @@ RSpec.describe PreviewPiiPurgeJob, "full consumer cascade" do
   def rows_naming(account_id)
     HANDLED_MEMBER_COLUMNS.to_h do |qualified|
       table, column = qualified.split(".")
-      [ qualified, ActiveRecord::Base.connection.select_value("SELECT count(*) FROM #{table} WHERE #{column} = #{account_id.to_i}").to_i ]
+      # Encrypted IDs are opaque. Count their presence on this member's rows.
+      predicate = column == "legacy_member_id" ? "consumer_account_id = #{account_id.to_i} AND legacy_member_id IS NOT NULL" : "#{column} = #{account_id.to_i}"
+      [ qualified, ActiveRecord::Base.connection.select_value("SELECT count(*) FROM #{table} WHERE #{predicate}").to_i ]
     end
   end
 
@@ -56,6 +61,11 @@ RSpec.describe PreviewPiiPurgeJob, "full consumer cascade" do
     )
     ConsumerTokens.issue!(member)
     grant_points!(member, 100)
+    link = RewardImportMember.create!(consumer_account: member, source: "legacy_vendor", legacy_member_id: "demo-#{suffix}",
+                                      batch_id: SecureRandom.uuid)
+    member.reward_ledger_entries.create!(entry_kind: "legacy_opening_balance", delta_points: 10, reason: "Opening balance",
+                                         legacy_member_id: link.legacy_member_id, import_batch_id: link.batch_id,
+                                         idempotency_key: "legacy_opening_balance:#{link.id}")
     book = lambda do
       RewardRedemptionCreator.call(account: member, item_ref: item.slug, pickup_store_ref: store.slug,
                                    pickup_date: next_pickup_date(store).iso8601, pickup_window: "am").redemption

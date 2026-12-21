@@ -157,6 +157,19 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
     expect(MemberRewardsHistory.new(member).page.first.first[:title]).to include("printed Rewards")
   end
 
+  it "adds a printed claim to an imported opening balance and shows both in history" do
+    RewardLedgerEntry.create!(consumer_account: member, entry_kind: "legacy_opening_balance", delta_points: 42,
+                              reason: "Opening Rewards balance", import_batch_id: SecureRandom.uuid,
+                              legacy_member_id: "demo-1", idempotency_key: SecureRandom.uuid)
+    upload
+    claim
+    expect(response.parsed_body).to include("points_earned" => 35, "balance" => 77)
+    expect(AdminMemberHistory.new(member).summary("demo")).to include(points_balance: 77, points_earned: 77)
+    expect(MemberRewardsHistory.new(member).page.first.pluck(:title)).to contain_exactly(
+      "Opening Rewards balance", "Scanned a printed Rewards code"
+    )
+  end
+
   it "enforces the use key in Postgres even if application checks are bypassed" do
     upload
     claim

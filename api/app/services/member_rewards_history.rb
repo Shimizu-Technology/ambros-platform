@@ -45,6 +45,8 @@ class MemberRewardsHistory
     case entry.entry_kind
     when "legacy_code_claim"
       "Scanned a printed Rewards code"
+    when "legacy_opening_balance", "legacy_adjustment", "legacy_reversal"
+      entry.reason
     when "qr_claim"
       brand = entry.reward_qr_code&.reward_qr_batch&.brand
       brand ? "Scanned a #{brand.name} card" : "Scanned a QR card"

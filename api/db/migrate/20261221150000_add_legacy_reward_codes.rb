@@ -1,5 +1,9 @@
 class AddLegacyRewardCodes < ActiveRecord::Migration[8.1]
-  KINDS = "entry_kind IN ('qr_claim', 'redemption', 'redemption_refund', 'staff_adjustment')".freeze
+  # Preserve the balance import kinds on both upgrade and rollback.
+  KINDS = <<~SQL.squish.freeze
+    entry_kind IN ('qr_claim', 'redemption', 'redemption_refund', 'staff_adjustment',
+                   'legacy_opening_balance', 'legacy_adjustment', 'legacy_reversal')
+  SQL
   CHECK_NAME = "reward_ledger_entries_valid_kind".freeze
 
   def up
