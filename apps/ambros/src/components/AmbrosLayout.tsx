@@ -60,6 +60,7 @@ export function AmbrosLayout({
   const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstMenuLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const closeMenuRef = useRef<HTMLButtonElement | null>(null);
   const brandLinkRef = useRef<HTMLAnchorElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const noticeSlotRef = useRef<HTMLDivElement | null>(null);
@@ -103,7 +104,12 @@ export function AmbrosLayout({
     };
   }, [menuOpen]);
 
-  // Escape closes mobile drawer + lock body scroll while open
+  function closeMenu() {
+    setMenuOpen(false);
+    menuButtonRef.current?.focus();
+  }
+
+  // Keep keyboard focus in the drawer and lock body scroll while open.
   useEffect(() => {
     if (!menuOpen) return;
     const previousOverflow = document.body.style.overflow;
@@ -112,8 +118,18 @@ export function AmbrosLayout({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMenuOpen(false);
-        menuButtonRef.current?.focus();
+        closeMenu();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const first = firstMenuLinkRef.current;
+      const last = closeMenuRef.current;
+      const active = document.activeElement;
+      // The header and dismissible notice remain available to pointer users.
+      if (!active?.closest("#ambros-mobile-menu") || active === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
       }
     };
 
@@ -252,14 +268,22 @@ export function AmbrosLayout({
           >
             Current Guam <span aria-hidden="true">↗</span>
           </a>
+          <button
+            ref={closeMenuRef}
+            type="button"
+            className="ambros-btn mt-3 w-full"
+            onClick={closeMenu}
+          >
+            Close menu
+          </button>
         </div>
       )}
 
-      <main id="main-content" className="flex-1">
+      <main id="main-content" className="flex-1" inert={menuOpen}>
         {children}
       </main>
 
-      <footer className="foot">
+      <footer className="foot" inert={menuOpen}>
         <div className="wrap">
           <p className="foot-greet">{siteSettings.footer_greeting}</p>
           <div className="foot-top">
@@ -363,7 +387,9 @@ export function AmbrosLayout({
               </a>
               <span className="foot-links" data-testid="footer-legal-links">
                 <Link to="/privacy">Privacy</Link>
-                <Link to="/terms">Terms</Link>
+                <Link to="/terms" className="min-h-[44px] min-w-[44px] justify-center">
+                  Terms
+                </Link>
                 <a href={staffAdminUrl} rel="nofollow" data-testid="footer-staff-signin">
                   Staff sign-in
                 </a>
