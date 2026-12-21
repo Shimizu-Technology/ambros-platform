@@ -76,3 +76,25 @@ describe("Last updated (slice L1)", () => {
     );
   });
 });
+
+describe("Privacy page facts", () => {
+  it("shows the preview-site note only on a preview build", () => {
+    renderPage(<PrivacyPage siteSettings={DEFAULT_SITE_SETTINGS} platformMode="preview" />);
+    expect(screen.getByTestId("privacy-preview-note")).toBeTruthy();
+    cleanup();
+
+    renderPage(<PrivacyPage siteSettings={DEFAULT_SITE_SETTINGS} platformMode="production" />);
+    expect(screen.queryByTestId("privacy-preview-note")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/preview/i);
+    // The contact route for data requests stays on every build.
+    expect(screen.getByRole("link", { name: "General inquiry desk" })).toBeTruthy();
+  });
+
+  it("makes no sign-in security promise and claims no age cookie", () => {
+    renderPage(<PrivacyPage siteSettings={DEFAULT_SITE_SETTINGS} platformMode="production" />);
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Only staff whose role allows it can see applications.");
+    expect(text).not.toMatch(/multi-factor|two-step|MFA/i);
+    expect(text).not.toMatch(/ambros_age|cg_age/);
+  });
+});
