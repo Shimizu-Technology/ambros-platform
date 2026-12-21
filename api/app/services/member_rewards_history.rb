@@ -37,7 +37,21 @@ class MemberRewardsHistory
       title: title(entry, redemption),
       detail: detail(entry, redemption),
       notice: notice(entry, redemption),
+      visit: visit(entry, redemption),
       created_at: entry.created_at.iso8601
+    }
+  end
+
+  # Slice R4: the store visit booked with this pickup (on the row that spent the points): store,
+  # address, Guam day and window, and whether it's still waiting or was missed.
+  def visit(entry, redemption)
+    return nil unless entry.entry_kind == "redemption" && redemption&.kind == "pickup" && redemption.pickup_date
+
+    store = redemption.pickup_store
+    {
+      store_name: store&.name, address: store&.address, date: redemption.pickup_date.iso8601,
+      window_label: redemption.window_label,
+      status: redemption.pending_pickup? && redemption.visit_missed? ? "missed" : redemption.status
     }
   end
 
@@ -77,7 +91,12 @@ class MemberRewardsHistory
 
     case redemption.status
     when "pending_pickup"
-      "Waiting at #{redemption.pickup_store&.name || "the store"}. Held until #{day(redemption.expires_at)}"
+      store = redemption.pickup_store&.name || "the store"
+      if redemption.visit_missed?
+        "Visit missed at #{store}. Your points are held: ask the store to book a new time"
+      else
+        "Visit #{redemption.pickup_date&.strftime("%a, %b %-d")}, #{redemption.window_label} at #{store}"
+      end
     when "fulfilled"
       "Picked up #{day(redemption.id_checked_at)} at #{redemption.pickup_store&.name || "the store"}"
     when "no_show", "expired", "cancelled"

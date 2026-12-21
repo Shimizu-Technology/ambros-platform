@@ -147,6 +147,13 @@ class SiteSetting < ApplicationRecord
                             less_than_or_equal_to: REWARDS_DAILY_POINTS_CAP_MAX },
             allow_nil: true
 
+  # Slice R4: the store visit rules (StoreVisitRules reads them). The database checks the same ranges.
+  validates :rewards_visit_window_minutes, numericality: { only_integer: true, in: StoreVisitRules::WINDOW_MINUTES_RANGE }
+  validate { errors.add(:rewards_visit_window_minutes, "must be in steps of 15 minutes") if rewards_visit_window_minutes.to_i % 15 != 0 }
+  validates :rewards_visit_days_ahead, numericality: { only_integer: true, in: StoreVisitRules::DAYS_AHEAD_RANGE }
+  validates :rewards_visit_lead_minutes, numericality: { only_integer: true, in: StoreVisitRules::LEAD_MINUTES_RANGE }
+  validates :rewards_missed_visit_policy, inclusion: { in: StoreVisitRules::MISSED_POLICIES }
+
   rich_text_fields :terms_markdown, :privacy_markdown, :applicant_privacy_notice,
                    :current_terms_markdown, :current_privacy_markdown, :current_official_rules_markdown
 
@@ -168,6 +175,7 @@ class SiteSetting < ApplicationRecord
   # only them doesn't rebuild the site.
   NOT_ON_AMBROS_SITE = %w[
     rewards_daily_points_cap current_support_email current_support_phone current_support_label
+    rewards_visit_window_minutes rewards_visit_days_ahead rewards_visit_lead_minutes rewards_missed_visit_policy
     updated_at updated_by_staff_user_id
   ].freeze
 

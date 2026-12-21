@@ -7,6 +7,10 @@ module Api
       #
       #   GET   /api/v1/admin/reward_rules
       #   PATCH /api/v1/admin/reward_rules  { reward_rules: { rewards_daily_points_cap: 1200 | null } }
+      #
+      # Slice R4 adds the store visit rules (StoreVisitRules): rewards_visit_window_minutes,
+      # rewards_visit_days_ahead, rewards_visit_lead_minutes and rewards_missed_visit_policy
+      # ("hold" | "refund"). Each change is logged with its old and new value.
       class RewardRulesController < SiteSettingSectionsController
         private
 
@@ -23,11 +27,23 @@ module Api
             # "none" for no limit: the activity log leaves out empty values.
             metadata.merge!(previous_daily_points_cap: previous || "none", new_daily_points_cap: current || "none")
           end
+          visit_changes = VISIT_FIELDS.filter_map do |field|
+            next unless setting.public_send("#{field}_previously_changed?")
+
+            previous, current = setting.public_send("#{field}_previous_change")
+            [ field.delete_prefix("rewards_"), { "from" => previous, "to" => current } ]
+          end
+          metadata[:visit_rules] = visit_changes.to_h if visit_changes.any?
           metadata
         end
 
+        VISIT_FIELDS = %w[rewards_visit_window_minutes rewards_visit_days_ahead rewards_visit_lead_minutes
+                          rewards_missed_visit_policy].freeze
+
         def serialize(setting)
-          { rewards_daily_points_cap: setting.rewards_daily_points_cap }.merge(common_fields(setting))
+          { rewards_daily_points_cap: setting.rewards_daily_points_cap }
+            .merge(VISIT_FIELDS.to_h { |field| [ field.to_sym, setting.public_send(field) ] })
+            .merge(common_fields(setting))
         end
       end
     end

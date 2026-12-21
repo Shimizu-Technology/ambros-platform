@@ -50,7 +50,12 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     expect(refund["notice"]).to eq("Current Guam cancelled your #{towel.title} pickup. 40 points are back.")
     expect(cancelled_spend["detail"]).to start_with("Cancelled by Current Guam")
     expect(kept_spend["title"]).to eq("#{towel.title} pickup #{kept.confirmation_code}")
-    expect(kept_spend["detail"]).to start_with("Waiting at #{store.name}. Held until ")
+    expect(kept_spend["detail"]).to eq("Visit #{kept.pickup_date.strftime('%a, %b %-d')}, 10 AM – 12 PM at #{store.name}")
+    # Slice R4: the booked store visit, with the store's address.
+    expect(kept_spend["visit"]).to eq("store_name" => store.name, "address" => store.address,
+                                      "date" => kept.pickup_date.iso8601, "window_label" => "10 AM – 12 PM",
+                                      "status" => "pending_pickup")
+    expect(refund["visit"]).to be_nil
     expect(kept_spend["notice"]).to be_nil
     expect(scan["title"]).to start_with("Scanned a ")
     expect(scan["notice"]).to be_nil
@@ -58,10 +63,11 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     # Never the staff note or the staff member's name.
     expect(response.body).not_to include("Synthetic Staff")
     expect(response.body).not_to include("said hi")
-    expect(rows.first.keys).to contain_exactly("id", "kind", "points", "title", "detail", "notice", "created_at")
+    expect(rows.first.keys).to contain_exactly("id", "kind", "points", "title", "detail", "notice", "visit", "created_at")
   end
 
   it "says when a pickup was missed, expired or cancelled by the member" do
+    visit_rules!(missed_policy: "refund")
     grant_points!(member, 200)
     missed = book(member)
     RewardRedemptionRefund.expire!(redemption: missed, now: missed.expires_at + 1.minute)
@@ -114,7 +120,20 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     expect(response.parsed_body["history"].pluck("id") & others).to be_empty
   end
 
+  it "shows a missed visit whose points are held (the default rule), with its store and window" do
+    grant_points!(member, 100)
+    missed = book(member)
+    RewardPickupDesk.no_show!(redemption: missed, staff_user: staff, action_key: "spec-history-held", override_window: true)
+
+    history
+    row = response.parsed_body["history"].find { |r| r["kind"] == "redemption" }
+    expect(row["detail"]).to eq("Visit missed at #{store.name}. Your points are held: ask the store to book a new time")
+    expect(row["visit"]).to include("status" => "missed", "address" => store.address, "window_label" => "10 AM – 12 PM")
+    expect(response.parsed_body["history"].pluck("kind")).not_to include("redemption_refund")
+  end
+
   it "words picked-up and missed pickups and drawing entries" do
+    visit_rules!(missed_policy: "refund")
     grant_points!(member, 200)
     collected = book(member)
     RewardPickupDesk.fulfill!(redemption: collected, staff_user: staff, action_key: "spec-history-fulfil", id_checked: true)

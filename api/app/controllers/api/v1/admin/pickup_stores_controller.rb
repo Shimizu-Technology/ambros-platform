@@ -92,7 +92,10 @@ module Api
 
         def store_attributes
           source = params[:pickup_store].is_a?(ActionController::Parameters) ? params[:pickup_store] : params
-          attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active, pickup_weekdays: []).to_h
+          attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active,
+                                :visit_window_capacity, pickup_weekdays: [], closed_dates: []).to_h
+          # Slice R4: an empty list clears the closed dates (strong params drop an empty array).
+          attrs[:closed_dates] = [] if source.key?(:closed_dates) && source[:closed_dates].blank?
           if source.key?(:pickup_slots)
             # Never let strong params silently drop malformed entries or turn a
             # single object into an array of one window.
@@ -141,6 +144,8 @@ module Api
           counts = usage.fetch(store.id)
           RewardShopPayload.store(store).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
                                                pickup_slots: store.pickup_slots,
+                                               visit_window_capacity: store.visit_window_capacity,
+                                               closed_dates: Array(store.closed_dates).map(&:iso8601),
                                                active: store.active, is_sample: store.is_sample,
                                                waiting_pickups: counts[:waiting], staff_count: counts[:staff],
                                                in_use: counts[:in_use], updated_at: store.updated_at.iso8601)

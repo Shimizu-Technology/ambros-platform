@@ -21,7 +21,7 @@ require "securerandom"
 #   stores         (B-07)  the 6 pickup stores the public locator lists; the sample stores are hidden (SHOW_SAMPLE_STORES=1 shows them)
 #   desks                  no 555 demo numbers or demo labels on contact desks; those desks show the main line (RESTORE_DESK_NUMBERS=1 puts them back)
 #   qr_batch               one sample QR card batch, made like admin makes one
-#   member         (C-01/C-02) one sample member with points and one waiting pickup
+#   member         (C-01/C-02) one sample member with points and two booked store visits (slice R4)
 #
 # Refuses unless PLATFORM_MODE and the database marker are both preview, development or test.
 # Sends nothing: no OTP (the member is made without ConsumerSignup), no receipt (made without the
@@ -117,6 +117,8 @@ class PreviewDemoRefresh
   MEMBER_TOP_UP_BELOW = 200
   POINTS_NOTE = "Sample points for the preview demo (preview:demo_refresh).".freeze
   PICKUP_ITEM_SLUGS = %w[fokai-towel bl-trucker].freeze
+  # Slice R4: the sample member's booked store visits (each a waiting pickup on its own day).
+  MEMBER_VISITS = 2
 
   # The sample QR card batch. Its label and note show only in admin.
   QR_BATCH_LABEL = "Holiday cooler cards".freeze
@@ -675,13 +677,13 @@ class PreviewDemoRefresh
 
     SampleRecord.tag!(account)
     grant_member_points(account)
-    pickup = member_pickup(account)
+    pickups = member_pickups(account)
     say "member: member code #{account.public_reference} (phone: fictional 555-01xx demo number), " \
         "#{RewardLedgerEntry.balance_for(account.id)} points"
-    return if pickup.nil?
-
-    say "member: pickup code #{pickup.confirmation_code}, #{pickup.reward_item.title} at #{pickup.pickup_store.name}, " \
-        "#{pickup.pickup_date.strftime('%a %b %-d')} #{pickup.window_label}"
+    pickups.each do |pickup|
+      say "member: pickup code #{pickup.confirmation_code}, #{pickup.reward_item.title} at #{pickup.pickup_store.name}, " \
+          "#{pickup.pickup_date.strftime('%a %b %-d')} #{pickup.window_label}"
+    end
   end
 
   def member_account
@@ -740,31 +742,50 @@ class PreviewDemoRefresh
     say "member: no points granted (#{e.code})"
   end
 
-  # One waiting pickup whose window hasn't ended. An older one is left to the hourly expiry job,
-  # which refunds it.
-  def member_pickup(account)
+  # MEMBER_VISITS waiting pickups whose windows haven't ended, each a store visit on its own day,
+  # booked through the same creator and rules as the app (slice R4). Older ones are left to staff:
+  # a missed visit keeps its points until staff rebook it or give them back.
+  def member_pickups(account)
     waiting = RewardRedemption.pending_pickup.where(consumer_account_id: account.id)
-                              .where("pickup_window_ends_at > ?", @now).order(:id).first
-    return waiting if waiting
+                              .where("pickup_window_ends_at > ?", @now).order(:id).to_a
+    return waiting if waiting.size >= MEMBER_VISITS
 
-    item = pickup_item(RewardLedgerEntry.balance_for(account.id))
     store = pickup_store
-    date = store && (1..RewardRedemption::BOOKING_HORIZON_DAYS).map { |offset| guam_today + offset }
-                                                               .find { |day| store.pickup_on?(day) }
-    if item.nil? || date.nil?
-      say "member: no pickup booked: #{item.nil? ? 'no merch item in stock the member can afford' : 'no bookable pickup store'}"
-      return nil
-    end
+    taken = waiting.map(&:pickup_date)
+    slots = store ? open_visit_slots(store).reject { |date, _window| taken.include?(date) } : []
+    (MEMBER_VISITS - waiting.size).times do
+      item = pickup_item(RewardLedgerEntry.balance_for(account.id))
+      date, window = slots.shift
+      if item.nil? || date.nil?
+        say "member: no pickup booked: #{item.nil? ? 'no merch item in stock the member can afford' : 'no open visit time'}"
+        break
+      end
 
+      waiting << book_member_pickup(account, item, store, date, window)
+    end
+    waiting.compact
+  end
+
+  def book_member_pickup(account, item, store, date, window)
     result = RewardRedemptionCreator.call(
       account: account, item_ref: item.id, size: item.sizes.first, pickup_store_ref: store.id,
-      pickup_date: date.iso8601, pickup_window: pickup_window(store), request_key: "demo-refresh-#{SecureRandom.hex(8)}"
+      pickup_date: date.iso8601, pickup_window: window, request_key: "demo-refresh-#{SecureRandom.hex(8)}", now: @now
     )
-    say "member: booked a pickup"
+    say "member: booked a store visit"
     result.redemption
   rescue RewardRedemptionError => e
     say "member: no pickup booked (#{e.code})"
     nil
+  end
+
+  # [date, window] for each open visit window at the store, one per day, in the window matching the
+  # store's listed hours (any window at a sample store).
+  def open_visit_slots(store)
+    wanted = store_window(store)
+    StoreVisitSchedule.new(store, at: @now).days.filter_map do |day|
+      slot = day[:windows].find { |window| window[:open] && (wanted.nil? || window[:id] == wanted) }
+      [ Date.iso8601(day[:date]), slot[:id] ] if slot
+    end
   end
 
   # The preferred sample item if the member can afford it, otherwise the cheapest one they can.
@@ -778,10 +799,5 @@ class PreviewDemoRefresh
   def pickup_store
     stores = PickupStore.bookable.ordered
     stores.where(is_sample: false).find { |store| store_window(store) } || stores.where(is_sample: true).first
-  end
-
-  # The window matching the store's listed hours, or the morning one at a sample store.
-  def pickup_window(store)
-    store_window(store) || "am"
   end
 end

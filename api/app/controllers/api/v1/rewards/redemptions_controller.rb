@@ -4,7 +4,12 @@ module Api
       # A member's Rewards shop redemptions (p2.06).
       #   GET  /api/v1/rewards/redemptions                     the member's pickups and raffle entries
       #   POST /api/v1/rewards/redemptions                     redeem: a pickup or raffle entries
-      #   POST /api/v1/rewards/redemptions/:code/cancel        cancel a pending pickup (points back)
+      #   POST /api/v1/rewards/redemptions/:code/cancel        cancel a pending pickup (points back),
+      #                                                        until its visit window starts
+      #   POST /api/v1/rewards/redemptions/:code/reschedule    { pickup_date, pickup_window }: move a
+      #                                                        waiting visit (same store), until it starts
+      #   GET  /api/v1/rewards/visit_days?pickup_store_id=     slice R4: the days and visit windows a
+      #                                                        member can book at a store right now
       #   POST /api/v1/rewards/wins/:id/pickup                 a drawing winner books the prize pickup
       #                                                        (slice D1): store, day and time, free
       # Refusals: 422 insufficient_points / invalid pickup or size; 409 out_of_stock,
@@ -93,12 +98,33 @@ module Api
           }, status: result.replayed ? :ok : :created
         end
 
-        def cancel
-          redemption = current_consumer_account.reward_redemptions
-                                               .find_by(confirmation_code: params[:confirmation_code].to_s.strip.upcase)
-          raise RewardRedemptionError.new(:redemption_not_found) if redemption.nil?
+        # The store's bookable days and windows under StoreVisitRules: each window says whether it
+        # can be booked and, if not, why (too_soon, ended, full). Never anyone's booking.
+        def visit_days
+          ref = params[:pickup_store_id]
+          ref = ref.to_s.strip
+          stores = PickupStore.bookable
+          store = ref.match?(/\A\d+\z/) ? stores.find_by(id: ref.to_i) || stores.find_by(slug: ref) : stores.find_by(slug: ref.downcase)
+          raise RewardRedemptionError.new(:invalid_pickup_store) if ref.empty? || store.nil?
 
-          result = RewardRedemptionRefund.cancel!(redemption: redemption, source: "consumer", request_id: request.request_id)
+          rules = StoreVisitRules.current
+          schedule = StoreVisitSchedule.new(store, rules: rules)
+          render json: { pickup_store_id: store.slug, today: schedule.today.iso8601,
+                         rules: rules.as_json.except(:missed_policy), days: schedule.days }
+        end
+
+        def reschedule
+          redemption = own_redemption!
+          result = RewardVisitReschedule.call(redemption: redemption, pickup_date: params[:pickup_date],
+                                              pickup_window: params[:pickup_window], by: "member",
+                                              request_id: request.request_id)
+          render json: { redemption: RewardShopPayload.consumer_redemption(result.redemption), changed: result.changed }
+        end
+
+        def cancel
+          redemption = own_redemption!
+          result = RewardRedemptionRefund.cancel!(redemption: redemption, source: "consumer", request_id: request.request_id,
+                                                  before_window_start: true)
           render json: {
             redemption: RewardShopPayload.consumer_redemption(result.redemption),
             points_balance: result.balance,
@@ -107,6 +133,15 @@ module Api
         end
 
         private
+
+        # Only the signed-in member's own pickup: anyone else's code reads like one that doesn't exist.
+        def own_redemption!
+          redemption = current_consumer_account.reward_redemptions
+                                               .find_by(confirmation_code: params[:confirmation_code].to_s.strip.upcase)
+          raise RewardRedemptionError.new(:redemption_not_found) if redemption.nil?
+
+          redemption
+        end
 
         # The booking has committed by now; a receipt that can't be queued must not turn it into an
         # error (a retry would book and charge again). Logs the error class only, never the address.

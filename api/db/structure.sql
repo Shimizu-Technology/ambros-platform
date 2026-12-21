@@ -2316,8 +2316,12 @@ CREATE TABLE public.pickup_stores (
     sort_order integer DEFAULT 0 NOT NULL,
     is_sample boolean DEFAULT false NOT NULL,
     pickup_slots jsonb DEFAULT '[{"end": "12:00", "start": "10:00"}, {"end": "15:00", "start": "13:00"}, {"end": "18:00", "start": "16:00"}]'::jsonb NOT NULL,
+    visit_window_capacity integer,
+    closed_dates date[] DEFAULT '{}'::date[] NOT NULL,
+    CONSTRAINT pickup_stores_closed_dates_size CHECK ((cardinality(closed_dates) <= 400)),
     CONSTRAINT pickup_stores_valid_slots CHECK (((jsonb_typeof(pickup_slots) = 'array'::text) AND ((jsonb_array_length(pickup_slots) >= 1) AND (jsonb_array_length(pickup_slots) <= 12)))),
-    CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
+    CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6]))),
+    CONSTRAINT pickup_stores_visit_window_capacity_range CHECK (((visit_window_capacity IS NULL) OR ((visit_window_capacity >= 1) AND (visit_window_capacity <= 1000))))
 );
 
 
@@ -2872,6 +2876,7 @@ CREATE TABLE public.reward_redemptions (
     dispatched_at timestamp(6) without time zone,
     dispatched_by_id bigint,
     reward_drawing_winner_id bigint,
+    visit_missed_at timestamp(6) without time zone,
     CONSTRAINT reward_redemptions_cancelled_at_present CHECK ((((status)::text <> 'cancelled'::text) OR (cancelled_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
     CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
@@ -3045,9 +3050,17 @@ CREATE TABLE public.site_settings (
     current_support_email character varying,
     current_support_phone character varying,
     current_support_label character varying,
+    rewards_visit_window_minutes integer DEFAULT 120 NOT NULL,
+    rewards_visit_days_ahead integer DEFAULT 14 NOT NULL,
+    rewards_visit_lead_minutes integer DEFAULT 60 NOT NULL,
+    rewards_missed_visit_policy character varying DEFAULT 'hold'::character varying NOT NULL,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
+    CONSTRAINT site_settings_missed_visit_policy_valid CHECK (((rewards_missed_visit_policy)::text = ANY ((ARRAY['hold'::character varying, 'refund'::character varying])::text[]))),
     CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
-    CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
+    CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true)),
+    CONSTRAINT site_settings_visit_days_ahead_range CHECK (((rewards_visit_days_ahead >= 1) AND (rewards_visit_days_ahead <= 60))),
+    CONSTRAINT site_settings_visit_lead_minutes_range CHECK (((rewards_visit_lead_minutes >= 0) AND (rewards_visit_lead_minutes <= 1440))),
+    CONSTRAINT site_settings_visit_window_minutes_range CHECK ((((rewards_visit_window_minutes >= 30) AND (rewards_visit_window_minutes <= 480)) AND ((rewards_visit_window_minutes % 15) = 0)))
 );
 
 
@@ -7697,6 +7710,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221170000'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261221090000'),

@@ -2,6 +2,8 @@ require "rails_helper"
 
 # p2.06: a pickup still pending 7 days after its window ended expires: one refund ledger entry, the
 # item back in stock (+1). Idempotent; never touches cancelled, fulfilled or not-yet-due pickups.
+# Slice R4: that is the "refund" rule for missed visits; under the default "hold" rule nothing
+# expires on its own (staff rebook the visit or give the points back).
 RSpec.describe RewardRedemptionExpiryJob do
   let!(:store) { shop_store!(slug: "spec-expiry-store") }
   let!(:item) { shop_item!(slug: "spec-expiry-hat", points: 30, stock: 5) }
@@ -15,7 +17,20 @@ RSpec.describe RewardRedemptionExpiryJob do
                                  pickup_date: date.iso8601, pickup_window: "pm", now: now).redemption
   end
 
+  it "holds a missed visit's points under the default rule: nothing expires, nothing is refunded" do
+    redemption = book(now: 12.days.ago)
+    expect(redemption.expires_at).to be < Time.current
+
+    expect(described_class.perform_now).to eq(expired: 0, held: true)
+    expect(RewardRedemptionRefund.expire!(redemption: redemption)).to be_nil
+    expect(redemption.reload.status).to eq("pending_pickup")
+    expect(balance_of(member)).to eq(70)
+    expect(item.reload.stock_qty).to eq(4)
+    expect(AuditLog.where(action: "reward_redemption.expired")).to be_empty
+  end
+
   it "expires a pickup exactly when expires_at (window end + 7 days) passes, refunding once and restoring stock" do
+    visit_rules!(missed_policy: "refund")
     redemption = book(now: Time.current)
     expect(item.reload.stock_qty).to eq(4)
 
@@ -37,6 +52,7 @@ RSpec.describe RewardRedemptionExpiryJob do
   end
 
   it "leaves cancelled pickups alone, and a member's cancel after expiry gets 409" do
+    visit_rules!(missed_policy: "refund")
     cancelled = book(now: 12.days.ago)
     RewardRedemptionRefund.cancel!(redemption: cancelled, source: "consumer")
     expired = book(now: 12.days.ago)
