@@ -29,8 +29,8 @@ function originOf(value: string | undefined): string | null {
  * Current Guam's CSP. No inline script by keyword (script-src is 'self', Turnstile and the exact
  * hashes of any inline <script>), images only from the media origin, and fetches only to the API
  * and Turnstile (and Sentry's ingest origin when the build has VITE_SENTRY_DSN). The Rewards refresh
- * token sits in sessionStorage, so this is the XSS backstop. `pnpm check:current-csp` asserts the
- * emitted header.
+ * token lives in an HttpOnly cookie. The access token stays in memory.
+ * `pnpm check:current-csp` asserts the emitted header.
  */
 export function currentCspSources(env: Record<string, string | undefined>) {
   const apiOrigin = originOf(env.VITE_API_BASE_URL);

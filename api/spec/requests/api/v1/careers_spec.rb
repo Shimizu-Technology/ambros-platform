@@ -219,7 +219,22 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "rejects off-site PDF links and generates a local PDF for an old untrusted row" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("AMBROS_SITE_URL").and_return("https://public.example.test")
+      expect(guam_open_job.update(printable_pdf_url: "https://public.example.test/form.pdf")).to be(true)
+      bad_url = "https://public.example.test.other.test/form.pdf"
+      expect(guam_open_job.update(printable_pdf_url: bad_url)).to be(false)
+      expect(guam_open_job.errors[:printable_pdf_url]).to be_present
+      guam_open_job.update_column(:printable_pdf_url, bad_url)
+      get "/api/v1/public/jobs/#{guam_open_job.slug}/application.pdf"
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/pdf")
+    end
+
     it "redirects safely to printable_pdf_url when configured on an open job" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("MEDIA_CDN_BASE_URL").and_return("https://media.shimizu-technology.com")
       guam_open_job.update!(printable_pdf_url: "https://media.shimizu-technology.com/careers/warehouse.pdf")
 
       get "/api/v1/public/jobs/#{guam_open_job.slug}/application.pdf"
@@ -395,7 +410,9 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(response.parsed_body.fetch("details")).to have_key("consent_attested")
 
       # Turnstile failure -> 422
-      TurnstileVerifier.custom_verifier = lambda { |**|
+      turnstile_actions = []
+      TurnstileVerifier.custom_verifier = lambda { |action:, **|
+        turnstile_actions << action
         TurnstileVerifier::Result.new(success?: false, error_message: "Human verification failed.")
       }
       post "/api/v1/public/jobs/#{guam_open_job.slug}/applications",
@@ -413,6 +430,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
            as: :json
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("turnstile_failed")
+      expect(turnstile_actions).to eq([ "job_application" ])
     end
 
     it "reports a job that closed mid-submit without pointing at the attachment field" do
@@ -435,6 +453,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
 
     it "fails closed on Turnstile in production mode or Rails.env.production? and rescues network errors" do
       result = TurnstileVerifier.verify(
+        action: "job_application",
         token: "any-token",
         env: { "PLATFORM_MODE" => "production", "TURNSTILE_SECRET_KEY" => "" }
       )
@@ -442,6 +461,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
 
       allow(Rails.env).to receive(:production?).and_return(true)
       rails_prod_result = TurnstileVerifier.verify(
+        action: "job_application",
         token: "any-token",
         env: { "PLATFORM_MODE" => "preview", "TURNSTILE_SECRET_KEY" => "" }
       )
@@ -450,6 +470,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
 
       allow(TurnstileVerifier).to receive(:post_siteverify).and_raise(Errno::EHOSTUNREACH)
       net_result = TurnstileVerifier.verify(
+        action: "job_application",
         token: "valid-token",
         env: { "TURNSTILE_SECRET_KEY" => "synthetic-secret" }
       )

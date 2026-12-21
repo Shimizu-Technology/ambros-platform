@@ -7,11 +7,13 @@ class ClerkInvitationClient
   # `reason` is :invalid_email when Clerk rejected the address itself (a typo), so the admin can
   # say so in plain words; anything else is :upstream (Clerk down, misconfigured, rate limited).
   class DeliveryError < StandardError
-    attr_reader :reason
+    attr_reader :reason, :http_status, :error_code
 
-    def initialize(message = nil, reason: :upstream)
+    def initialize(message = nil, reason: :upstream, http_status: nil, error_code: nil)
       super(message)
       @reason = reason
+      @http_status = http_status
+      @error_code = error_code if error_code.is_a?(String) && error_code.match?(/\A[a-zA-Z0-9_-]{1,80}\z/)
     end
 
     def invalid_email?
@@ -71,9 +73,11 @@ class ClerkInvitationClient
       parsed = parse_json(response.body)
 
       unless response.is_a?(Net::HTTPSuccess)
-        detail = extract_error_detail(parsed)
+        first_error = Array(parsed["errors"]).first
         raise DeliveryError.new(
-          "Clerk invitation API rejected request (HTTP #{response.code}#{detail}).",
+          "Clerk invitation API rejected request (HTTP #{response.code}).",
+          http_status: response.code.to_i,
+          error_code: first_error.is_a?(Hash) ? first_error["code"] : nil,
           reason: invalid_email_rejection?(response.code, parsed) ? :invalid_email : :upstream
         )
       end
@@ -158,12 +162,6 @@ class ClerkInvitationClient
         about_email = param.empty? || param == "email_address"
         about_email && (INVALID_EMAIL_CODES.include?(error["code"].to_s) || error["message"].to_s.match?(/\bis invalid\b/i))
       end
-    end
-
-    def extract_error_detail(parsed)
-      first_error = Array(parsed["errors"]).first
-      message = first_error.is_a?(Hash) ? (first_error["message"] || first_error["code"]) : nil
-      message.present? ? ": #{message}" : ""
     end
   end
 end

@@ -33,7 +33,7 @@ import { ACTIVITY_URL_KEYS } from "./lib/activityLog";
 import { URL_REPLACED_EVENT } from "./lib/inquiryWords";
 import { STAFF_SIGN_IN_APPEARANCE } from "./lib/clerkAppearance";
 import { canAny } from "./lib/permissions";
-import { canOpen } from "./lib/sections";
+import { canOpen, SECTIONS } from "./lib/sections";
 import { ConfirmDialog, forgetScrollPosition } from "./ui";
 import { UnsavedRegistryContext, type UnsavedRegistry } from "./ui/unsavedRegistry";
 import type { AdminMeResponse, AdminSectionId } from "./types/admin";
@@ -393,6 +393,22 @@ export function AdminShell({
     void loadAuthorization();
   }, [isLoaded, isSignedIn, loadAuthorization]);
 
+  // A Back or Forward to a screen this person can't open (or one that isn't built) shows the
+  // Overview, and the sidebar marks Overview as the current row.
+  const shownSection: AdminSectionId =
+    gate.status === "authorized" && canOpen(gate.me, activeSection) ? activeSection : "dashboard";
+
+  useEffect(() => {
+    const previous = document.title;
+    document.title =
+      gate.status === "authorized" && isSignedIn
+        ? `${SECTIONS[shownSection].label} · Ambros Admin`
+        : "Ambros Admin";
+    return () => {
+      document.title = previous;
+    };
+  }, [gate.status, isSignedIn, shownSection]);
+
   if (!isLoaded) {
     return <AuthStateScreen kind="loading" />;
   }
@@ -454,10 +470,6 @@ export function AdminShell({
   }
 
   const { me } = gate;
-  // A Back or Forward to a screen this person can't open (or one that isn't built) shows the
-  // Overview, and the sidebar marks Overview as the current row.
-  const shownSection: AdminSectionId = canOpen(me, activeSection) ? activeSection : "dashboard";
-
   return (
     <UnsavedRegistryContext.Provider value={registry}>
       {/* Above the screens, so photos keep uploading while staff move between sections. */}

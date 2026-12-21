@@ -857,6 +857,23 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
     end
   end
 
+  describe "each Rewards form asks the bot check for its own action" do
+    it "uses signup for Join and signin for a sign-in code" do
+      actions = []
+      TurnstileVerifier.custom_verifier = lambda do |action:, **|
+        actions << action
+        TurnstileVerifier::Result.new(success: false, code: "turnstile_verification_failed")
+      end
+
+      post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
+      expect(response).to have_http_status(:unprocessable_content)
+      post_json "/api/v1/rewards/otp", { phone: phone }
+      expect(response).to have_http_status(:unprocessable_content)
+
+      expect(actions).to eq(%w[signup signin])
+    end
+  end
+
   describe "a lost first-signup race is a clean 409, never a 500" do
     it "maps the phone-taken validation error to signup_conflict" do
       sign_up_and_verify!(phone: phone)

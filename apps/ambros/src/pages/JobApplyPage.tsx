@@ -338,6 +338,7 @@ export function JobApplyPage({
       if (!active || !turnstile || !turnstileRef.current) return;
       const widgetId = turnstile.render(turnstileRef.current, {
         sitekey: effectiveSiteKey,
+        action: "job_application",
         callback: (token: string) => setTurnstileToken(token),
         "expired-callback": () => setTurnstileToken(""),
         "error-callback": () => setTurnstileToken(""),

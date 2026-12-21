@@ -388,7 +388,9 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body.dig("details", "contact_email")).to be_present
 
-      TurnstileVerifier.custom_verifier = lambda do |**|
+      turnstile_actions = []
+      TurnstileVerifier.custom_verifier = lambda do |action:, **|
+        turnstile_actions << action
         TurnstileVerifier::Result.new(
           success: false,
           code: "turnstile_verification_failed",
@@ -408,6 +410,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("turnstile_verification_failed")
       expect(Inquiry.count).to eq(0)
+      expect(turnstile_actions).to eq([ "inquiry" ])
     end
 
     it "throttles repeated POST /api/v1/public/inquiries requests with 429 JSON via Rack::Attack" do
