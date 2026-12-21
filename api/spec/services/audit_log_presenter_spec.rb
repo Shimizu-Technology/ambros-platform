@@ -236,6 +236,8 @@ RSpec.describe AuditLogPresenter do
                                   "Sam Example imported the member list “Night market” (40 members of 52 rows)" ],
       "member_list.deleted" => [ "MemberList", 999_032, { title: "Night market" }, :staff,
                                  "Sam Example removed the member list “Night market”" ],
+      "legacy_rewards.import" => [ "LegacyRewardBatch", 999_033, { dry_run: false, new_codes: 120, unchanged: 3, batches: 2 }, :staff,
+                                   "Sam Example imported a list of older printed Rewards codes (120 new codes, 3 already loaded, 2 batches)" ],
       "reward_category.created" => [ "RewardCategory", 999_019, { slug: "beach-gear", category_name: "Beach Gear" }, :staff,
                                      "Sam Example added the Rewards shop category “Beach Gear”" ],
       "reward_category.updated" => [ "RewardCategory", 999_019, { slug: "beach-gear", updated_fields: %w[name active] }, :staff,
