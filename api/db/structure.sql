@@ -3149,6 +3149,39 @@ ALTER SEQUENCE public.sms_inbound_messages_id_seq OWNED BY public.sms_inbound_me
 
 
 --
+-- Name: sms_opt_outs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_opt_outs (
+    id bigint NOT NULL,
+    phone_digest character varying NOT NULL,
+    inbound_keyword character varying,
+    opted_out_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: sms_opt_outs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_opt_outs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_opt_outs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_opt_outs_id_seq OWNED BY public.sms_opt_outs.id;
+
+
+--
 -- Name: solid_queue_batch_executions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4157,6 +4190,13 @@ ALTER TABLE ONLY public.sms_inbound_messages ALTER COLUMN id SET DEFAULT nextval
 
 
 --
+-- Name: sms_opt_outs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_opt_outs ALTER COLUMN id SET DEFAULT nextval('public.sms_opt_outs_id_seq'::regclass);
+
+
+--
 -- Name: solid_queue_batch_executions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4744,6 +4784,14 @@ ALTER TABLE ONLY public.sms_deliveries
 
 ALTER TABLE ONLY public.sms_inbound_messages
     ADD CONSTRAINT sms_inbound_messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_opt_outs sms_opt_outs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_opt_outs
+    ADD CONSTRAINT sms_opt_outs_pkey PRIMARY KEY (id);
 
 
 --
@@ -6382,6 +6430,13 @@ CREATE INDEX index_sms_inbound_messages_on_received_at ON public.sms_inbound_mes
 
 
 --
+-- Name: index_sms_opt_outs_on_phone_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_opt_outs_on_phone_digest ON public.sms_opt_outs USING btree (phone_digest);
+
+
+--
 -- Name: index_solid_queue_batch_executions_on_batch_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7840,8 +7895,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
-('20261221130100'),
-('20261221130000'),
+('20261221160100'),
+('20261221160000'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261221090000'),

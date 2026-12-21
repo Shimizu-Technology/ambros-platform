@@ -39,8 +39,8 @@ class ConsumerOtpContact
   def email? = channel == "email"
   def phone? = channel == "phone"
 
-  # Sandbox refuses contacts outside its allowlist, and every mode refuses a phone outside the
-  # served countries, before anything is written.
+  # Sandbox refuses contacts outside its allowlist, every mode refuses a phone outside the served
+  # countries, and texting refuses a number that texted STOP, before anything is written.
   def ensure_permitted!
     if email?
       raise ConsumerAuthError.new(:sandbox_email_not_allowed) unless ConsumerOtpDelivery.email_permitted?(value)
@@ -48,6 +48,8 @@ class ConsumerOtpContact
       raise ConsumerAuthError.new(:sandbox_number_not_allowed) unless ConsumerOtpDelivery.phone_permitted?(value)
       # Codes are texted only to the countries we serve (ConsumerPhone.country_allowed?).
       raise ConsumerAuthError.new(:phone_country_not_supported) unless ConsumerPhone.country_allowed?(value)
+      # The number texted STOP: no text reaches it until it texts START (SmsOptOut).
+      raise ConsumerAuthError.new(:sms_opted_out) if ConsumerOtpDelivery.mode == "sms" && SmsOptOut.opted_out?(value)
     end
   end
 

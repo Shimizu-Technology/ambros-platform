@@ -76,6 +76,12 @@ services:
         sync: false
       - key: RESEND_WEBHOOK_SECRET
         sync: false
+      - key: CLICKSEND_USERNAME
+        sync: false
+      - key: CLICKSEND_API_KEY
+        sync: false
+      - key: CLICKSEND_INBOUND_TOKEN
+        sync: false
       - key: RESEND_FROM_EMAIL
         sync: false
       - key: STAFF_INVITE_FROM_EMAIL

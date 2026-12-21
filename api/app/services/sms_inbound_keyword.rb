@@ -4,26 +4,23 @@ require "digest"
 # first word, any case, punctuation ignored:
 #
 #   STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPTOUT, OPT OUT, REVOKE
-#       Records an SMS opt-out (consent_events, source "keyword", the word in inbound_keyword) for
-#       the number, on its open account when there is one (which also turns off the account's
-#       sms_marketing_opt_in) and for the bare number when there isn't. MarketingEligibility then
-#       refuses marketing texts to that number on every account until a member opts in again in the
-#       app. Also writes an audit log entry ("consumer.sms_keyword_opt_out"). Replies once to
-#       confirm.
+#       A full opt-out from our texts, the way toll-free and carrier STOP handling treats it:
+#       - SmsOptOut records the number, and no text of any kind goes to it, sign-in codes included.
+#         Asking for a code by phone answers `sms_opted_out` (sign in by email, or text START).
+#       - An SMS marketing opt-out is recorded too (consent_events, source "keyword", the word in
+#         inbound_keyword), on the number's open account when there is one (which also turns off its
+#         sms_marketing_opt_in) and for the bare number when there isn't.
+#       - An audit log entry ("consumer.sms_keyword_opt_out"), and one confirmation reply.
 #   HELP, INFO
 #       Replies with fixed help text naming the member support contact (MemberSupportContact).
 #   START, UNSTOP
-#       Replies, and changes nothing. Marketing texts come back only when the member opts in again
-#       in the app, where the consent wording is shown and recorded (ConsentRecorder.opt_in!): a
-#       texted START carries no wording we could prove the member agreed to.
+#       Turns texted sign-in codes back on (removes the SmsOptOut row; audit
+#       "consumer.sms_keyword_resumed") and replies. It NEVER turns marketing texts back on: those
+#       come back only when the member opts in again in the app, where the consent wording is shown
+#       and recorded (ConsentRecorder.opt_in!), since a texted START carries no wording we could
+#       prove the member agreed to.
 #   anything else
 #       Ignored (kept as "other" for the once-only check).
-#
-# Sign-in codes after STOP: we keep texting a code when someone asks for one on the sign-in screen.
-# Each one is a single transactional message sent only because that person just asked for it, never
-# a marketing text, and refusing would lock a phone-only member out of their points. The STOP reply
-# says so. If the provider or carrier blocks the number after STOP, the send fails, the code is
-# never usable, and the member can sign in by email.
 #
 # Applied once per provider message id (sms_inbound_messages), so a webhook the provider retries
 # records and replies nothing more. Nothing from the text (number or body) is stored or logged.
@@ -32,17 +29,20 @@ module SmsInboundKeyword
   HELP_WORDS = %w[HELP INFO].freeze
   START_WORDS = %w[START UNSTOP].freeze
 
-  # Plain GSM characters so each reply is cheap and renders on every handset.
-  STOP_REPLY = "Current Guam Rewards: you won't get offers by text from us. Sign-in codes you ask for " \
-               "will still be sent. Reply HELP for help.".freeze
-  START_REPLY = "Current Guam Rewards: thanks. To get offers by text again, turn them on in your Rewards " \
-                "settings in the Current Guam app. Reply STOP to opt out.".freeze
+  # Plain GSM characters (straight apostrophes) so each reply is one cheap segment and renders on
+  # every handset. STOP uses the standard full opt-out confirmation.
+  STOP_REPLY = "Current Guam Rewards: You have been unsubscribed and will get no more texts from us. " \
+               "Reply START to get sign-in codes again.".freeze
+  START_REPLY = "Current Guam Rewards: sign-in codes by text are back on. Offers by text stay off unless " \
+                "you turn them on in the app. Reply STOP to opt out.".freeze
 
   module_function
 
+  # One segment (160 characters) with the default support email; a long support contact can push
+  # it into two.
   def help_reply(contact = MemberSupportContact.current)
-    "Current Guam Rewards: sign-in codes and, if you opted in, offers. Msg freq varies. " \
-      "Help: #{MemberSupportContact.reach(contact)}. Reply STOP to stop offers. Msg & data rates may apply."
+    "Current Guam Rewards: sign-in codes, and offers if you opted in. Help: #{MemberSupportContact.reach(contact)}. " \
+      "Msg&data rates may apply. Reply STOP to opt out."
   end
 
   # [keyword, the word as typed (upcased)]. keyword: "stop", "help", "start" or "other".
@@ -74,7 +74,10 @@ module SmsInboundKeyword
         unique_by: %i[provider provider_message_id], returning: [ :id ]
       )
       inbound_id = inserted.rows.first&.first
-      opt_out!(phone, word, now) if inbound_id && keyword == "stop" && phone
+      if inbound_id && phone
+        opt_out!(phone, word, now) if keyword == "stop"
+        resume!(phone, word) if keyword == "start"
+      end
     end
     return :replayed if inbound_id.nil?
 
@@ -84,6 +87,7 @@ module SmsInboundKeyword
 
   def opt_out!(phone, word, now)
     ConsumerAuthLock.for_phone(phone, now: now) do |account, at|
+      SmsOptOut.record!(phone, keyword: word, at: at)
       hmac = ConsentEvent.contact_hmac("sms", phone)
       written =
         if account
@@ -100,6 +104,14 @@ module SmsInboundKeyword
                        target_id: account ? account.id : ConsentEvent.latest_for_contact("sms", hmac).id,
                        metadata: { keyword: word, had_account: account.present? })
     end
+  end
+
+  # Sign-in codes only; marketing consent is untouched.
+  def resume!(phone, word)
+    return unless SmsOptOut.clear!(phone)
+
+    AuditLog.record!(actor: nil, actor_role: "system", action: "consumer.sms_keyword_resumed",
+                     target_type: "SmsOptOut", target_id: ConsumerPhone.digest(phone).first(16), metadata: { keyword: word })
   end
 
   # After the opt-out has committed: a failed reply never undoes it. Sent only while texting is on.

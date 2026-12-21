@@ -3,27 +3,32 @@
 # 1. Refuses (sends nothing, writes nothing) when texting is off, the number is outside the served
 #    countries (ConsumerPhone.country_allowed?, default +1: US, Guam and the rest of the North
 #    American plan; the request is refused earlier too), or the SMS_DAILY_SEND_CAP is reached.
+#    A sign-in code is also refused while the number is opted out (SmsOptOut, a texted STOP).
 # 2. Claims an sms_deliveries row for the key (unique index). If the row already exists, an earlier
 #    run sent (or tried to send) this text: nothing is sent again, whatever its status. That is the
-#    once-only guard for a ConsumerOtpDeliveryJob run twice after a worker restart.
+#    once-only guard for a ConsumerOtpDeliveryJob run twice after a worker restart. The existing row
+#    is looked up FIRST, before the flag, the opt-out or the cap, so a rerun never turns an
+#    already-sent code into a failed one.
 # 3. Calls the provider once (never retried) and records its message id and status.
 #
 # Logs show the last four digits and a status word only: never the number, the body or the code.
 module SmsSender
-  # { delivered:, status:, message_id: }. delivered is true for a duplicate (the first attempt owns
-  # the outcome).
+  # { delivered:, status:, message_id: }. For a duplicate, the first attempt owns the outcome:
+  # delivered unless that attempt is recorded as failed (one still "sending" counts as delivered).
   def self.deliver(purpose:, idempotency_key:, phone_e164:, body:, challenge_id: nil, env: ENV, now: Time.current)
+    existing = SmsDelivery.find_by(idempotency_key: idempotency_key)
+    return duplicate(existing, purpose, phone_e164) if existing
+
     provider = SmsSignIn.provider(env: env)
     raise ConsumerOtpDelivery::DeliveryUnavailable, "SMS sending is off or unconfigured" if provider.nil?
     return refused("unsupported_destination", phone_e164) unless ConsumerPhone.country_allowed?(phone_e164, env: env)
+    return refused("opted_out", phone_e164) if purpose == "otp" && SmsOptOut.opted_out?(phone_e164)
     return refused("daily_cap_reached", phone_e164) if SmsSignIn.cap_reached?(env: env, now: now)
 
     row = claim(purpose: purpose, key: idempotency_key, provider: provider.name, phone_e164: phone_e164,
                 challenge_id: challenge_id, now: now)
-    if row.nil?
-      Rails.logger.info("[SmsSender] #{purpose} to #{ConsumerPhone.masked(phone_e164)} already attempted; not sent again")
-      return { delivered: true, status: "duplicate", message_id: nil }
-    end
+    # Another run claimed it between the lookup and the insert.
+    return duplicate(SmsDelivery.find_by!(idempotency_key: idempotency_key), purpose, phone_e164) if row.nil?
 
     result = send_once(provider, row, phone_e164, body, idempotency_key)
     Rails.logger.info("[SmsSender] #{purpose} to #{ConsumerPhone.masked(phone_e164)}: #{result.status}")
@@ -50,6 +55,11 @@ module SmsSender
     # Class name only: a message could echo the number or the body.
     row.update_columns(status: "failed", error_code: e.class.name.first(60), updated_at: Time.current)
     SmsProviderResult.failed("error")
+  end
+
+  def self.duplicate(row, purpose, phone_e164)
+    Rails.logger.info("[SmsSender] #{purpose} to #{ConsumerPhone.masked(phone_e164)} already attempted (#{row.status}); not sent again")
+    { delivered: row.status != "failed", status: "duplicate", message_id: row.provider_message_id }
   end
 
   def self.refused(status, phone_e164)

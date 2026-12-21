@@ -106,9 +106,22 @@ class Rack::Attack
   end
 
   # Members' replies to our SMS number (ClickSend's inbound webhook). Each one is a text a person
-  # typed, so a modest per-IP budget is plenty; a wrong token is refused before anything is written.
+  # typed, so a modest per-IP budget is plenty; a wrong token is refused before anything is written,
+  # and counted (clicksend_webhook_failure!, called by the controller): past
+  # CLICKSEND_WEBHOOK_FAILURE_LIMIT in the period, wrong-token calls are answered 429.
   CLICKSEND_WEBHOOK_PATH = %r{\A/api/v1/webhooks/clicksend/inbound(?:\.[^/]+)?/?\z}
-  throttle("webhooks/clicksend/ip", limit: positive_int_env("CLICKSEND_WEBHOOK_RATE_LIMIT", 120), period: 5.minutes) do |req|
+  CLICKSEND_WEBHOOK_THROTTLE_LIMIT = positive_int_env("CLICKSEND_WEBHOOK_RATE_LIMIT", 120)
+  CLICKSEND_WEBHOOK_FAILURE_LIMIT = positive_int_env("CLICKSEND_WEBHOOK_FAILURE_LIMIT", 20)
+  CLICKSEND_WEBHOOK_FAILURE_PERIOD = 10.minutes
+
+  # Counts one wrong-token ClickSend webhook call from this IP and returns the count.
+  def self.clicksend_webhook_failure!(ip)
+    return 0 if ip.blank?
+
+    cache.count("clicksend_webhook_failures:#{ip}", CLICKSEND_WEBHOOK_FAILURE_PERIOD.to_i).to_i
+  end
+
+  throttle("webhooks/clicksend/ip", limit: proc { CLICKSEND_WEBHOOK_THROTTLE_LIMIT }, period: 5.minutes) do |req|
     req.ip if req.post? && path_of(req).match?(CLICKSEND_WEBHOOK_PATH)
   end
 

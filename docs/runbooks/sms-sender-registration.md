@@ -57,28 +57,31 @@ Use these exact texts in the registration form. They match what the API sends.
 
 **HELP reply** (the support contact comes from the Legal pages screen in the admin):
 
-> Current Guam Rewards: sign-in codes and, if you opted in, offers. Msg freq varies. Help: &lt;support contact&gt;. Reply STOP to stop offers. Msg & data rates may apply.
+> Current Guam Rewards: sign-in codes, and offers if you opted in. Help: &lt;support contact&gt;. Msg&data rates may apply. Reply STOP to opt out.
+
+With the default support email this fits one 160-character text. A long support contact (an email and a phone) can make it two.
 
 **STOP reply:**
 
-> Current Guam Rewards: you won't get offers by text from us. Sign-in codes you ask for will still be sent. Reply HELP for help.
+> Current Guam Rewards: You have been unsubscribed and will get no more texts from us. Reply START to get sign-in codes again.
 
 **START reply:**
 
-> Current Guam Rewards: thanks. To get offers by text again, turn them on in your Rewards settings in the Current Guam app. Reply STOP to opt out.
+> Current Guam Rewards: sign-in codes by text are back on. Offers by text stay off unless you turn them on in the app. Reply STOP to opt out.
 
 ### What each keyword does
 
-- **STOP** (also STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPT OUT, REVOKE, in any case, as the first word): records an SMS opt-out for that number in the consent record (`consent_events`, source "Texted a reply word"), turns off the member's "offers by text" setting, and adds an entry to the admin Activity log. No marketing text goes to that number again, on any account, until a member turns offers back on in the app. A number with no Rewards account is opted out too.
-- **HELP** (or INFO): replies with the help text above. Changes nothing.
-- **START** (or UNSTOP): replies with the START text above. It does **not** turn offers back on. Offers come back only when the member turns them on in the app, where the consent wording is shown and recorded; a texted START carries no wording we could prove the member agreed to.
+- **STOP** (also STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPT OUT, REVOKE, in any case, as the first word): a full opt-out from every text we send, as toll-free and carrier STOP handling treats it.
+  - No text goes to that number again, **sign-in codes included**, until it texts START. Asking for a code with that number answers "This number replied STOP to our texts… Sign in with your email, or text START to our number and try again."
+  - Also records an SMS marketing opt-out in the consent record (`consent_events`, source "Texted a reply word") and turns off the member's "offers by text" setting. A number with no Rewards account is opted out too.
+  - Adds an entry to the admin Activity log and sends the STOP reply above, once.
+- **HELP** (or INFO): replies with the help text above. Changes nothing. HELP gets an answer even after STOP.
+- **START** (or UNSTOP): turns **sign-in codes** back on for that number, adds an Activity log entry and sends the START reply above. It **never** turns offers back on. Offers come back only when the member turns them on in the app, where the consent wording is shown and recorded; a texted START carries no wording we could prove the member agreed to.
 - Anything else: ignored.
 
-### Sign-in codes after STOP
+### Why codes stop after STOP
 
-We still text a sign-in code when someone asks for one on the sign-in screen after texting STOP. Each code is one transactional message sent only because that person just asked for it, never marketing, and refusing would lock a phone-only member out of their points. The STOP reply tells the member this.
-
-If the provider or a carrier blocks the number after STOP anyway, the code isn't delivered, the app makes that code unusable, and the member signs in by email instead. **Leon to confirm this choice before go-live**; if the registration reviewer objects, the alternative is to refuse codes to opted-out numbers and point those members to email.
+Toll-free and carrier STOP handling blocks every text from our number to a number that replied STOP, sign-in codes included. Sending a code anyway would fail, so the app refuses it up front and tells the member how to get in: email sign-in, or text START. Members who sign in only by phone need to text START before they can get a code again.
 
 ## 3. Guam numbers
 
@@ -126,13 +129,14 @@ Set these on the **production API** service. Leave `SMS_SIGN_IN_ENABLED` unset u
 | `REWARDS_CODE_SENDS_PER_IP_PER_DAY` | No (existing)                     | Codes asked for from one connection in a day, phone and email together. Default 30.                                                                                              |
 | `REWARDS_OTP_RATE_LIMIT`            | No (existing)                     | Code requests from one connection per 10 minutes. Default 5.                                                                                                                     |
 | `CLICKSEND_WEBHOOK_RATE_LIMIT`      | No                                | Inbound webhook calls from one IP per 5 minutes. Default 120.                                                                                                                    |
+| `CLICKSEND_WEBHOOK_FAILURE_LIMIT`   | No                                | Wrong-token webhook calls from one IP per 10 minutes before they get 429. Default 20.                                                                                            |
 
 ## 6. Go live
 
 1. Confirm the registration is approved in the ClickSend dashboard.
 2. Set the variables in section 5, with `SMS_SIGN_IN_ENABLED=1`, and redeploy the API.
 3. From a staff handset, sign in to Current Guam by phone. Check the code arrives within a minute and works.
-4. Text **HELP** to the number: check the reply names the support contact. Text **STOP**: check the reply, and that the member's "offers by text" setting is now off. Text **START**: check the reply.
+4. Text **HELP** to the number: check the reply names the support contact. Text **STOP**: check the reply, that the member's "offers by text" setting is now off, and that asking for a code by phone now says to use email or text START. Text **START**: check the reply, that a code by phone works again, and that "offers by text" is still off.
 5. Repeat step 3 on a handset from each Guam carrier.
 
 **To turn texting off again:** set `SMS_SIGN_IN_ENABLED=0` (or remove it) and redeploy. Phone sign-in answers 503 and points to email; nothing else changes.
@@ -141,6 +145,7 @@ Set these on the **production API** service. Leave `SMS_SIGN_IN_ENABLED` unset u
 
 - `sms_deliveries`: one row per text sent, with ClickSend's message id, a status (`sent` or `failed`) and a short error code. The number appears only as a keyed digest and its last four digits; the code and text are never stored. Kept 90 days.
 - `sms_inbound_messages`: one row per reply received, with the keyword matched and the number's digest, so a retried webhook is applied once. Kept 30 days.
+- `sms_opt_outs`: one row per number that texted STOP and hasn't texted START since, by the number's digest. Kept until START.
 - Logs show the last four digits and a status word, never the number, the code or the text.
 
 **Follow-up (not built yet):** delivery receipts. Today a text is `sent` when ClickSend accepts it. Recording whether it reached the handset needs a ClickSend delivery-receipt webhook or a receipt sync job, as in the house ClickSend guide.

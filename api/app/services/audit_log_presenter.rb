@@ -268,8 +268,12 @@ class AuditLogPresenter
     },
     # SMS sign-in: someone texted STOP (or a word like it) to our number. The number isn't shown.
     "consumer.sms_keyword_opt_out" => lambda { |e|
-      "stopped offers by text to a number that texted #{e.meta["keyword"].to_s.match?(/\A[A-Z]{1,12}\z/) ? e.meta["keyword"] : "STOP"}" \
+      "stopped all texts to a number that texted #{e.meta["keyword"].to_s.match?(/\A[A-Z]{1,12}\z/) ? e.meta["keyword"] : "STOP"}" \
         "#{e.meta["had_account"] ? "" : " (no Rewards account uses it)"}"
+    },
+    # ...and texted START again: sign-in codes only, never offers.
+    "consumer.sms_keyword_resumed" => lambda { |_e|
+      "turned texted sign-in codes back on for a number that texted START (offers by text stay off)"
     },
     "member.suspended" => ->(e) { "paused a Rewards member’s account#{e.closure_pickup_words}" },
     "member.unsuspended" => ->(_e) { "unpaused a Rewards member’s account" },

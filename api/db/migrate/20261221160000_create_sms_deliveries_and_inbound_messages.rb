@@ -7,10 +7,13 @@
 #                          and stops). Also the count behind the SMS_DAILY_SEND_CAP cost guard.
 #   sms_inbound_messages   one row per reply a member texted us, by the provider's message id, so a
 #                          webhook the provider retries is applied (and answered) once.
+#   sms_opt_outs           one row per number that texted STOP and hasn't texted START since. No
+#                          text of any kind (sign-in codes included) goes to it while the row exists.
+#                          Kept until START: it is the record that the number asked us to stop.
 #
 # Numbers appear only as ConsumerPhone.digest (keyed HMAC) and the last four digits.
 #
-# Live-table safety: two new, empty tables.
+# Live-table safety: three new, empty tables.
 class CreateSmsDeliveriesAndInboundMessages < ActiveRecord::Migration[8.1]
   def change
     create_table :sms_deliveries do |t|
@@ -44,5 +47,13 @@ class CreateSmsDeliveriesAndInboundMessages < ActiveRecord::Migration[8.1]
     add_index :sms_inbound_messages, :received_at
     add_check_constraint :sms_inbound_messages, "keyword IN ('stop', 'help', 'start', 'other')",
                          name: "sms_inbound_messages_valid_keyword"
+
+    create_table :sms_opt_outs do |t|
+      t.string :phone_digest, null: false
+      t.string :inbound_keyword
+      t.datetime :opted_out_at, null: false
+      t.timestamps
+    end
+    add_index :sms_opt_outs, :phone_digest, unique: true
   end
 end

@@ -53,6 +53,43 @@ RSpec.describe SmsSender do
     expect(SmsDelivery.count).to eq(1)
   end
 
+  describe "a second run for the same key" do
+    it "reports an earlier send as delivered even when the cap is now reached or texting is off" do
+      capped = env.merge("SMS_DAILY_SEND_CAP" => "1")
+      deliver(env: capped)
+
+      expect(deliver(env: capped)).to include(delivered: true, status: "duplicate")
+      expect(deliver(env: {})).to include(delivered: true, status: "duplicate")
+      expect(SmsTestProvider.outbox.size).to eq(1)
+    end
+
+    it "reports an earlier recorded failure as not delivered, and sends nothing" do
+      SmsTestProvider.fail_next = "http_500"
+      deliver
+
+      expect(deliver).to include(delivered: false, status: "duplicate")
+      expect(SmsTestProvider.outbox).to be_empty
+    end
+
+    it "treats a claim still in progress as delivered (never a second send)" do
+      SmsDelivery.create!(purpose: "otp", idempotency_key: "otp:1", provider: "test", phone_digest: "d",
+                          phone_last_four: "0000", status: "sending")
+
+      expect(deliver).to include(delivered: true, status: "duplicate")
+      expect(SmsTestProvider.outbox).to be_empty
+    end
+  end
+
+  it "refuses a sign-in code to a number that texted STOP, but still sends keyword replies" do
+    SmsOptOut.record!(phone, keyword: "STOP", at: Time.current)
+
+    expect(deliver).to include(delivered: false, status: "opted_out")
+    reply = described_class.deliver(purpose: "keyword_reply", idempotency_key: "reply:1", phone_e164: phone,
+                                    body: "Unsubscribed.", env: env)
+    expect(reply).to include(delivered: true)
+    expect(SmsTestProvider.outbox.map(&:body)).to eq([ "Unsubscribed." ])
+  end
+
   it "records a provider refusal as failed" do
     SmsTestProvider.fail_next = "http_500"
 

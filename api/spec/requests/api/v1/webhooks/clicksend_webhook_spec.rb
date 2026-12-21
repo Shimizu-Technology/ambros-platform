@@ -43,6 +43,48 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       expect(SmsInboundMessage.count).to eq(0)
     end
 
+    it "reads the token from the query string only" do
+      post "/api/v1/webhooks/clicksend/inbound", params: { token: token, from: phone, body: "STOP", message_id: "m-1" }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(SmsInboundMessage.count).to eq(0)
+    end
+
+    context "with a fresh rate-limit store" do
+      around do |example|
+        original_store = Rack::Attack.cache.store
+        Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+        example.run
+      ensure
+        Rack::Attack.cache.store = original_store
+      end
+
+      it "answers 429 once one IP has sent too many wrong tokens" do
+        stub_const("Rack::Attack::CLICKSEND_WEBHOOK_FAILURE_LIMIT", 2)
+
+        2.times do
+          inbound!("STOP", token: "wrong-#{token}")
+          expect(response).to have_http_status(:unauthorized)
+        end
+        inbound!("STOP", token: "wrong-#{token}")
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"]).to eq(10.minutes.to_i.to_s)
+      end
+
+      it "caps calls per IP with CLICKSEND_WEBHOOK_RATE_LIMIT" do
+        stub_const("Rack::Attack::CLICKSEND_WEBHOOK_THROTTLE_LIMIT", 2)
+
+        2.times do |i|
+          inbound!("thanks", from: demo_phone(30 + i))
+          expect(response).to have_http_status(:ok)
+        end
+        inbound!("thanks", from: demo_phone(32))
+
+        expect(response).to have_http_status(:too_many_requests)
+      end
+    end
+
     it "refuses a wrong or missing token with 401 and changes nothing" do
       account = sms_member!
       inbound!("STOP", token: "#{token}x")
@@ -70,6 +112,8 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
                                        consumer_account_id: account.id,
                                        contact_hmac: ConsentEvent.contact_hmac("sms", phone))
       expect(MarketingEligibility.check(account, "sms").reason).to eq(:not_opted_in)
+      expect(SmsOptOut.opted_out?(phone)).to be(true)
+      expect(SmsOptOut.sole.phone_digest).to eq(ConsumerPhone.digest(phone))
       audit = AuditLog.find_by!(action: "consumer.sms_keyword_opt_out")
       expect(audit).to have_attributes(actor_role: "system", target_type: "ConsumerAccount", target_id: account.id.to_s)
       expect(audit.metadata_json.to_s).not_to include(phone)
@@ -109,16 +153,45 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       expect(MarketingEligibility.allowed?(account, "sms")).to be(false)
     end
 
-    it "still texts a sign-in code the member asks for afterwards (transactional, documented)" do
-      sms_member!
+    it "refuses texted codes to the number until it texts START, which never turns offers back on" do
+      account = sms_member!
       inbound!("STOP")
       SmsTestProvider.reset!
       TurnstileVerifier.custom_verifier = ->(token:, remote_ip:) { TurnstileVerifier::Result.new(success: true) }
 
       post "/api/v1/rewards/otp", params: { phone: phone }.to_json, headers: json_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["code"]).to eq("sms_opted_out")
+      expect(response.parsed_body["message"]).to include("Sign in with your email", "text START")
+      expect(ConsumerOtpChallenge.count).to eq(0)
+      expect(SmsTestProvider.outbox).to be_empty
 
+      inbound!("Start")
+      expect(SmsOptOut.opted_out?(phone)).to be(false)
+      expect(SmsTestProvider.outbox.sole.body).to eq(SmsInboundKeyword::START_REPLY)
+      expect(AuditLog.find_by!(action: "consumer.sms_keyword_resumed").metadata_json.to_s).not_to include(phone)
+      SmsTestProvider.reset!
+
+      post "/api/v1/rewards/otp", params: { phone: phone }.to_json, headers: json_headers
       expect(response).to have_http_status(:accepted)
       expect(SmsTestProvider.outbox.sole.body).to match(/sign-in code is \d{6}/)
+      expect(account.reload.sms_marketing_opt_in).to be(false)
+      expect(MarketingEligibility.allowed?(account, "sms")).to be(false)
+    end
+
+    it "fails a code that was already queued when STOP arrived, so it is never usable" do
+      create_active_member!(phone)
+      TurnstileVerifier.custom_verifier = ->(token:, remote_ip:) { TurnstileVerifier::Result.new(success: true) }
+      ConsumerOtpDeliveryJob.queue_adapter = :test
+      post "/api/v1/rewards/otp", params: { phone: phone }.to_json, headers: json_headers
+      job = ConsumerOtpDeliveryJob.queue_adapter.enqueued_jobs.sole
+
+      inbound!("STOP")
+      SmsTestProvider.reset!
+      ConsumerOtpDeliveryJob.perform_now(*ActiveJob::Arguments.deserialize(job[:args]))
+
+      expect(SmsTestProvider.outbox).to be_empty
+      expect(ConsumerOtpChallenge.sole.delivery_failed_at).to be_present
     end
 
     it "records the opt-out but sends no reply while texting is off" do
@@ -140,9 +213,17 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
 
       reply = SmsTestProvider.outbox.sole
       expect(reply.body).to eq(SmsInboundKeyword.help_reply)
-      expect(reply.body).to include(MemberSupportContact.reach, "Reply STOP", "Msg & data rates may apply")
+      expect(reply.body).to include(MemberSupportContact.reach, "Reply STOP", "Msg&data rates may apply")
       expect(reply.body).to be_ascii_only
+      expect(reply.body.length).to be <= 160
       expect(account.reload.sms_marketing_opt_in).to be(true)
+    end
+
+    it "keeps every reply to one text and plain GSM characters" do
+      [ SmsInboundKeyword::STOP_REPLY, SmsInboundKeyword::START_REPLY, SmsInboundKeyword.help_reply ].each do |text|
+        expect(text.length).to be <= 160
+        expect(text).to be_ascii_only
+      end
     end
 
     it "answers START without opting back in: the member turns offers on in the app" do
@@ -165,6 +246,16 @@ RSpec.describe "ClickSend inbound SMS webhook", type: :request do
       inbound!("HELP")
       expect(SmsTestProvider.outbox).to be_empty
     end
+  end
+
+  it "filters every ClickSend inbound field that can hold a number, a text or an account name" do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+    keys = %w[from to body sms originalbody original_body OriginalBody customstring custom_string
+              originalsenderid original_sender_id username token]
+    filtered = filter.filter(keys.index_with { |key| "value-of-#{key}" })
+
+    keys.each { |key| expect(filtered[key]).to eq("[FILTERED]"), "#{key} was logged" }
+    expect(filter.filter("timestamp" => "1", "keyword" => "STOP")).to eq("timestamp" => "1", "keyword" => "STOP")
   end
 
   it "keeps the number, the text and the token out of the logs and the stored rows" do

@@ -19,6 +19,7 @@ class ClicksendClient
   ENDPOINT = "https://rest.clicksend.com/v3/sms/send".freeze
   OPEN_TIMEOUT = 3
   READ_TIMEOUT = 8
+  WRITE_TIMEOUT = 5
   SOURCE = "ambros-platform".freeze
   SAFE_STATUS = /\A[A-Z0-9_]{1,40}\z/
   NETWORK_ERRORS = [
@@ -68,6 +69,7 @@ class ClicksendClient
     http.use_ssl = true
     http.open_timeout = OPEN_TIMEOUT
     http.read_timeout = READ_TIMEOUT
+    http.write_timeout = WRITE_TIMEOUT
     # One attempt: Net::HTTP retries idempotent verbs only, but say so explicitly.
     http.max_retries = 0
 

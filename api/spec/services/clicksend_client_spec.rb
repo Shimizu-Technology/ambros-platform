@@ -15,7 +15,8 @@ RSpec.describe ClicksendClient do
 
   def stub_http(result = nil, &block)
     allow(Net::HTTP).to receive(:new).with("rest.clicksend.com", 443).and_return(http)
-    allow(http).to receive_messages(:use_ssl= => true, :open_timeout= => 3, :read_timeout= => 8, :max_retries= => 0)
+    allow(http).to receive_messages(:use_ssl= => true, :open_timeout= => 3, :read_timeout= => 8, :write_timeout= => 5,
+                                    :max_retries= => 0)
     allow(http).to receive(:request) do |request|
       sent << request
       block ? block.call : result
@@ -42,6 +43,7 @@ RSpec.describe ClicksendClient do
                                "from" => "+1671555#{"0199"}", "source" => "ambros-platform")
     expect(http).to have_received(:open_timeout=).with(3)
     expect(http).to have_received(:read_timeout=).with(8)
+    expect(http).to have_received(:write_timeout=).with(5)
     expect(http).to have_received(:max_retries=).with(0)
   end
 

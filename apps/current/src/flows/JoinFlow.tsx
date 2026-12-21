@@ -82,6 +82,7 @@ const ABOUT_CODE: Partial<Record<RewardsErrorCode, JoinError["about"]>> = {
   invalid_phone: ["suPhone"],
   sandbox_number_not_allowed: ["suPhone"],
   phone_country_not_supported: ["suPhone"],
+  sms_opted_out: ["suPhone"],
   invalid_email: ["suSignInEmail", "suEmail"],
   invalid_sign_in_email: ["suSignInEmail", "suEmail"],
   sandbox_email_not_allowed: ["suSignInEmail", "suEmail"],
