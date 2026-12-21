@@ -1,3 +1,4 @@
+import { announcementsUrl, takeEarlyResponse } from "./earlyRequests";
 import { getPublicApiBaseUrl, type PublicMediaAsset } from "./siteSettings";
 
 export interface HoursRow {
@@ -285,10 +286,9 @@ export async function fetchPublicAnnouncements(options: {
     : "";
 
   try {
-    const response = await fetch(`${baseUrl}/api/v1/public/announcements${query}`, {
-      headers: { Accept: "application/json" },
-      signal: options.signal,
-    });
+    const url = `${announcementsUrl(baseUrl)}${query}`;
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, { headers: { Accept: "application/json" }, signal: options.signal }));
     if (!response.ok) {
       return [];
     }

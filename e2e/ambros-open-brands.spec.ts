@@ -442,3 +442,66 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
     });
   }
 });
+
+test.describe("Ambros mobile navigation and link targets", () => {
+  test.skip(IS_LIVE_ENV, "Hermetic navigation checks run against the local build only.");
+
+  test("the mobile menu keeps keyboard focus until closed on a brand detail page", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto(`/brands/${LAGER.slug}`);
+    await expect(page.getByTestId("brand-detail-content")).toBeVisible();
+
+    const toggle = page.getByRole("button", { name: "Open navigation menu" });
+    const menu = page.getByRole("dialog", { name: "Mobile navigation" });
+    const links = menu.getByRole("link");
+    const first = links.first();
+    const close = menu.getByRole("button", { name: "Close menu" });
+    await toggle.click();
+    await expect(first).toBeVisible();
+    for (const link of await links.all()) {
+      await expect(link).toBeFocused();
+      await page.keyboard.press("Tab");
+    }
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(links.last()).toBeFocused();
+    await saveScreenshot(page, "brand-menu-390");
+
+    await close.click();
+    await expect(menu).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.press("Enter");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(toggle).toBeFocused();
+  });
+
+  test("Terms and the careers privacy link have 44px targets on mobile", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto("/careers");
+    await waitForApp(page);
+    for (const link of [
+      page.getByRole("link", { name: "Terms", exact: true }),
+      page.getByRole("link", { name: /Read our full Privacy Policy/ }),
+    ]) {
+      await expect(link).toBeVisible();
+      const box = await link.boundingBox();
+      expect.soft(box!.width).toBeGreaterThanOrEqual(44);
+      expect.soft(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    if (SCREENSHOT_DIR) {
+      await saveScreenshot(page, "careers-390");
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await saveScreenshot(page, "careers-1280");
+    }
+  });
+});

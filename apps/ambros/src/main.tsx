@@ -1,5 +1,6 @@
 import "./index.css";
 import { recordEarlyInput } from "./lib/earlyInput";
+import { startEarlyRequests } from "./lib/earlyRequests";
 import { firstPaint } from "./lib/firstPaint";
 import { recoverFromFailedLoad, stylesheetFailed, watchForLeaving } from "./lib/recoverLoad";
 
@@ -8,6 +9,8 @@ import { recoverFromFailedLoad, stylesheetFailed, watchForLeaving } from "./lib/
 // its own chunk, so running it never holds up that first paint. The shells preload the chunk: it
 // downloads alongside this file, not after it.
 const prerendered = document.getElementById("prerender-data") !== null;
+// A brand page isn't prerendered: ask the API now instead of after the page's chunk and render.
+startEarlyRequests(window.location.pathname);
 const early = recordEarlyInput(document.getElementById("app")!);
 watchForLeaving();
 

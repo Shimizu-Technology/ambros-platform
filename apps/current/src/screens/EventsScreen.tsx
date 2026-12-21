@@ -63,7 +63,7 @@ export function EventsScreen() {
   useEffect(() => {
     if (!slug || data.eventsStatus !== "ready") return;
     const event = data.events.find((entry) => (entry.slug ?? entry.id) === slug);
-    if (event) open(<EventSheet event={event} />, event.title);
+    if (event) open(<EventSheet event={event} />, event.title, "/events/:slug");
     // The sheet sits over the list. Closing it or changing filters should stay there.
     navigate({ pathname: "/events", search: params.toString() }, { replace: true });
   }, [slug, data.eventsStatus, data.events, open, navigate, params]);

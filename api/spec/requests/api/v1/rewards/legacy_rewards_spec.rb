@@ -50,11 +50,14 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
   it "rejects syntax errors, wrong headers, empty input, reversed windows, out-of-range points and oversized imports" do
     bad_window = csv.sub(/,\d{4}-/, ",9999-")
     [ csv + '"', csv.sub("code,", "value,"), "", csv.lines.first, bad_window,
-      csv.sub(",35,", ",0,"), csv.sub(",35,", ",1001,"), csv.ljust(LegacyRewardImport::MAX_BYTES + 1) ].each do |bad|
+      csv.sub(",35,", ",0,"), csv.sub(",35,", ",1001,") ].each do |bad|
       upload(bad)
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).not_to include(raw)
     end
+    upload(csv.ljust(LegacyRewardImport::MAX_BYTES + 1))
+    expect(response).to have_http_status(:content_too_large)
+    expect(response.body).not_to include(raw)
     expect(LegacyRewardBatch.count).to eq(0)
   end
 

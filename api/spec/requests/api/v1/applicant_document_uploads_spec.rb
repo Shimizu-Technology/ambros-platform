@@ -236,7 +236,7 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       previous_store = Rack::Attack.cache.store
       Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
       allow(ENV).to receive(:fetch).and_call_original
-      allow(ENV).to receive(:fetch).with("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", 15).and_return("2")
+      allow(ENV).to receive(:fetch).with("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", "").and_return("2")
 
       2.times do
         post "/api/v1/public/jobs/#{guam_job.slug}/upload_tokens",

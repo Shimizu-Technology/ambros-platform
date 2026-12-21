@@ -1,3 +1,5 @@
+import { siteSettingsUrl, takeEarlyResponse } from "./earlyRequests";
+
 export interface PublicMediaAsset {
   id: number;
   object_key: string;
@@ -279,10 +281,9 @@ export async function fetchPublicSiteSettings(
   }
 
   try {
-    const response = await fetch(`${baseUrl}/api/v1/public/site_settings`, {
-      headers: { Accept: "application/json" },
-      signal,
-    });
+    const url = siteSettingsUrl(baseUrl);
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, { headers: { Accept: "application/json" }, signal }));
     if (!response.ok) {
       return null;
     }
@@ -300,6 +301,8 @@ export async function fetchPublicSiteSettings(
         target: null,
         tiles: [],
       },
+      hero_then_media: normalizeOpenPageMedia(payload.site_settings.hero_then_media),
+      hero_now_media: normalizeOpenPageMedia(payload.site_settings.hero_now_media),
       brands_door_media: normalizeOpenPageMedia(payload.site_settings.brands_door_media),
       team_media: normalizeOpenPageMedia(payload.site_settings.team_media),
       founder_media: normalizeOpenPageMedia(payload.site_settings.founder_media),
@@ -325,6 +328,19 @@ export function normalizeOpenPageMedia(value: unknown): PublicMediaAsset | null 
   if (!value || typeof value !== "object") return null;
   const media = value as PublicMediaAsset;
   return isHttpsUrl(media.url) ? media : null;
+}
+
+/** A photo the Then and now comparison can show: it always has its address. */
+export interface ComparisonPhoto {
+  url: string;
+  alt_text: string;
+}
+
+/** The comparison's photo from a media slot, or null when the slot has no usable photo. */
+export function comparisonPhoto(
+  media: PublicMediaAsset | null | undefined,
+): ComparisonPhoto | null {
+  return media?.url ? { url: media.url, alt_text: media.alt_text } : null;
 }
 
 function nonEmptyString(value: unknown): value is string {

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
-import { PUBLIC_PATHS, REWARDS_PATHS } from "./lib/routes";
+import { matchPath, Route, Routes, useLocation } from "react-router-dom";
+import { APP_PATHS, PUBLIC_PATHS, REWARDS_PATHS } from "./lib/routes";
 import { rewardsMode } from "./lib/rewardsMode";
 import { RewardsHandoff, RewardsLanding } from "./screens/RewardsLanding";
 import { ScrollManager } from "./components/ScrollManager";
-import { SheetProvider } from "./components/Sheet";
+import { SheetProvider, useSheet } from "./components/Sheet";
 import { Header, TabBar, tabFor } from "./components/Shell";
 import type { DataClients } from "./data/clients";
 import { readDemoParams } from "./lib/config";
@@ -20,6 +20,28 @@ import { ScanScreen, ShortLinkRedirect } from "./screens/ScanScreen";
 import { ShopScreen } from "./screens/ShopScreen";
 import { AppStateProvider, type Session } from "./state/AppState";
 
+// Only static labels belong in browser history. Never include codes, IDs or query strings.
+const TITLES: Record<(typeof APP_PATHS)[number], string> = {
+  "/": "Drop",
+  "/promos/:slug": "Promotion",
+  "/events": "Events",
+  "/events/:slug": "Event",
+  "/terms": "Terms",
+  "/privacy": "Privacy",
+  "/rules": "Official Rules",
+  "/join": "Join Rewards",
+  "/scan": "Scan",
+  "/s/:code": "Scan",
+  "/rewards": "Rewards",
+  "/rewards/preferences": "Preferences",
+  "/rewards/shop": "Shop",
+  "/rewards/shop/:category": "Shop",
+  "/rewards/items/:id": "Reward item",
+  "/items/:id": "Reward item",
+  "/member": "Rewards",
+  "/member/preferences": "Preferences",
+};
+
 const VIEW_BY_TAB: Record<string, string> = {
   "/": "drop",
   "/events": "events",
@@ -34,10 +56,13 @@ const VIEW_BY_TAB: Record<string, string> = {
  */
 function ViewMarker() {
   const { pathname } = useLocation();
+  const { titlePath } = useSheet();
   useLayoutEffect(() => {
+    const path = titlePath ?? APP_PATHS.find((pattern) => matchPath(pattern, pathname));
+    document.title = `${path ? TITLES[path] : "Page not found"} · Current Guam`;
     const tab = tabFor(pathname);
     document.body.dataset.view = (tab && VIEW_BY_TAB[tab]) || "page";
-  }, [pathname]);
+  }, [pathname, titlePath]);
   return null;
 }
 
@@ -109,7 +134,7 @@ function Shell() {
         Skip to content
       </a>
       <Header />
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         {rewardsMode() === "native" ? <MemberNotice /> : null}
         <ScreenFade>
           <Routes>

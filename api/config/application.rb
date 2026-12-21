@@ -1,6 +1,7 @@
 require_relative "boot"
 require_relative "solid_queue_settings"
 require_relative "../lib/middleware/reward_short_link"
+require_relative "../lib/middleware/capability_log_filter"
 
 require "rails"
 # Pick the frameworks you want:
@@ -48,6 +49,8 @@ module Api
     # GET /s/{code} (Rewards QR short link) answers before Rails::Rack::Logger, so the QR token never
     # appears in the request log. See lib/middleware/reward_short_link.rb.
     config.middleware.insert_before Rails::Rack::Logger, RewardShortLink
+    ActionDispatch::Request.prepend(CapabilityLogFilter::RequestPath)
+    config.middleware.insert_before Rails::Rack::Logger, CapabilityLogFilter
     config.active_record.schema_format = :sql
 
     # Durable Active Job backend: Solid Queue, with its tables in the primary Postgres database and

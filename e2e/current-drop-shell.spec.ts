@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -88,11 +88,12 @@ async function stubPage(page: Page) {
 
 test.describe("open browsing, no age gate", () => {
   for (const path of ROUTES) {
-    test(`${path} shows content with no gate, overlay or inert`, async ({ page }) => {
+    test(`${path} keeps browsing open with only the closed sheet inert`, async ({ page }) => {
       await page.goto(path);
       await expect(page.locator("main")).toBeVisible();
       await expect(page.locator("#age-gate")).toHaveCount(0);
-      await expect(page.locator("[inert]")).toHaveCount(0);
+      await expect(page.locator("[inert]")).toHaveCount(1);
+      await expect(page.getByTestId("sheet")).toHaveAttribute("inert", "");
       await expect(page.locator("[data-ag-reset]")).toHaveCount(0);
       expect(await page.textContent("body")).not.toMatch(
         /Verify age|Reset age gate|Enter your birth date to continue/i,
@@ -107,6 +108,7 @@ test.describe("open browsing, no age gate", () => {
     await page.getByTestId("event-row-201").click();
     const sheet = page.getByTestId("sheet");
     await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
+    await expect(page).toHaveTitle("Event · Current Guam");
   });
 });
 
@@ -660,4 +662,65 @@ test.describe("Turnstile across Join, Sign in and the code step", () => {
 
     expect(sentTokens).toEqual(["tok-2", "tok-3"]);
   });
+});
+
+test("Drop restores keyboard focus to Join Rewards after Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const opener = page.getByTestId("points-strip").getByRole("button", { name: "Join Rewards" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await sheetSettled(page);
+  await expect(page.locator("#suPhone")).toBeFocused();
+  await expect(page.getByTestId("sheet")).not.toHaveAttribute("inert");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("sheet")).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test("route titles use only public screen labels", async ({ page }) => {
+  for (const [route, title] of Object.entries({
+    "/": "Drop",
+    "/events": "Events",
+    "/scan": "Scan",
+    "/join": "Join Rewards",
+    "/rewards": "Rewards",
+    "/member": "Rewards",
+    "/rewards/preferences": "Preferences",
+    "/member/preferences": "Preferences",
+    "/rewards/shop": "Shop",
+    "/rewards/shop/hats": "Shop",
+    "/terms": "Terms",
+    "/privacy": "Privacy",
+    "/rules": "Official Rules",
+    "/missing": "Page not found",
+  })) {
+    await page.goto(route + "?ref=synthetic");
+    await expect(page).toHaveTitle(title + " · Current Guam");
+  }
+});
+
+test("event detail keeps its title after the URL returns to the list", async ({ page }) => {
+  await page.goto("/events/synthetic-201?ref=synthetic");
+  await expect(page).toHaveURL(/\/events\?ref=synthetic$/);
+  await expect(page.getByTestId("event-sheet")).toBeVisible();
+  await expect(page).toHaveTitle("Event · Current Guam");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveTitle("Events · Current Guam");
+
+  await page.goto("/events/missing");
+  await expect(page).toHaveURL(/\/events$/);
+  await expect(page).toHaveTitle("Events · Current Guam");
+});
+
+test("promotion and reward detail titles survive data loading", async ({ page }) => {
+  await page.goto("/promos/synthetic-promo-1");
+  await expect(page.getByTestId("promo-sheet")).toBeVisible();
+  await expect(page).toHaveTitle("Promotion · Current Guam");
+  const item = catalogItems()[0]!;
+  for (const prefix of ["/items", "/rewards/items"]) {
+    await page.goto(`${prefix}/${item.id}?ref=synthetic`);
+    await expect(page.getByTestId("item-detail")).toBeVisible();
+    await expect(page).toHaveTitle("Reward item · Current Guam");
+  }
 });

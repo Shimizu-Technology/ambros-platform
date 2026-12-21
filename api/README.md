@@ -41,7 +41,7 @@ Active Job uses Solid Queue in development and production (specs use the `:test`
 
 ## Monitoring
 
-Four pieces, each off or harmless until its account and env var exist. The accounts are created by Shimizu Technology (Leon), not by the code.
+Four pieces, each off or harmless until its account and env var exist. Shimizu Technology creates the accounts.
 
 ### Error tracking (Sentry, D-24)
 
@@ -121,7 +121,7 @@ Run `preview:demo_refresh` on the preview API as a Render one-off job (Dashboard
 bin/rails preview:demo_refresh
 ```
 
-It puts the preview data in demo shape and is safe to run again before every demo. Everything it leaves on the preview is either real or sample data made through the same models and services admin uses, tagged as sample in the data only (`is_sample`, or a row in `sample_records` for the sample member and its QR batch). No page says "sample" or "demo". `sample_data:clear` removes the tagged set at go-live (see below).
+It puts the preview data in demo shape and is safe to run again before every demo. Everything it leaves on the preview is either real or sample data made through the same models and services admin uses, tagged as sample in the data only (`is_sample`, or a row in `sample_records` for the sample member and its QR batch). Public pages carry no sample or demo labels. `sample_data:clear` removes the tagged set at go-live (see below).
 
 Real:
 
@@ -130,18 +130,25 @@ Real:
 
 Sample (tagged):
 
-- six events on This Week over the next 7 days, with slugs that match their titles (no "sample" in any public URL; a card under an older slug is renamed in place), at public places (Ypao Beach Park, Paseo de Susana, Skinner Plaza, Tumon Bay, Chamorro Village) and sensible times, with no local business named as a host. Real events come from HåfaPass curation: the log counts the HåfaPass events this week waiting in admin, and the task publishes none;
-- one running promotion, "Holiday Umbrella Giveaway" (`/promos/holiday-umbrella-giveaway`), which is the Drop tab's hero as the latest running promotion. The log notes it is sample data; it stays until Leon decides;
-- the sample shop items (`SampleRewardCatalog`, made again if a clear removed them);
-- one QR card batch, made like admin makes one (it queues the card file job). It needs `REWARD_QR_SHORT_LINK_BASE_URL`; without it the step is skipped and says so;
-- one sample member (`CGR-SAMPLE0001`) with points and a waiting pickup at a real store. The log ends with its member code and pickup code, for admin Members and the pickup desk.
+- Six events appear on This Week, starting at 7 AM or later in Guam. The schedule skips Jan 1, July 4, Liberation Day (July 21), Nov 11, Dec 8, Dec 24–25, Dec 31, Memorial Day, Labor Day and Thanksgiving. When Christmas or New Year’s Day falls on Sunday, it skips the following Monday too. Morning and later events can share a date to stay within the week. Event URLs use the titles. The refresh renames older slugs in place and uses public venues without naming a local business as host. It counts HåfaPass events waiting for staff review and leaves publication to staff.
+- The refresh turns off the sample umbrella giveaway and other running sample promotions. It leaves staff-owned promotions alone. Set `SHOW_SAMPLE_PROMOTION=1` to feature the first-come, first-served umbrella giveaway for one run. Other running samples still turn off when staff own the umbrella.
+- The shop gets merchandise only. The refresh hides any older sample drawings and their category.
+- In admin, **Sample QR cards** contains 12 single-use cards worth 10 points each. The first run replaces the tagged 25-point batch. Cards remain valid through the last day of February in Guam. Daily runs keep the batch and its claims intact until expiry. For example, a batch issued in December 2026 expires at the end of February 28, 2027. The next refresh in March issues cards valid through February 29, 2028.
+- The sample member (`CGR-SAMPLE0001`) finishes each run with 70 points, including after the task books a waiting pickup. The lowest-priced item is a 40-point towel. Scanning one unused card brings the balance to 80, enough for the hat.
+
+**Prepare the cards and sign-in**
+
+1. Set the public origin of the preview API, for example `API_PUBLIC_URL=https://api.example.test`. To override it, set `REWARD_QR_SHORT_LINK_BASE_URL=https://short.example.test`. Use an origin that serves `/s/{code}`. Without either value the refresh skips batch creation. Check that `CURRENT_GUAM_APP_URL` points to the preview member site.
+2. Use `OTP_DELIVERY_MODE=sandbox` and reserve an unused fictional phone in `SANDBOX_OTP_ALLOWLIST`. The refresh keeps the tagged member’s phone if still allowed, otherwise it uses the first free reserved number. Without one, it reports sign-in unavailable and skips creating a new member. Keep the number and sign-in code private.
+3. Run the refresh with an active Owner and an active eligible brand. In admin, open **QR codes → Sample QR cards**. When the file is ready, choose **Download card file** within 24 hours. Save the PDF privately and print it. The file downloads once. Reuse the saved PDF for reprints and use a fresh card for each scan.
+4. Sign in with the reserved phone and the code delivered to the sandbox inbox. Scan a card and redeem the hat in Shop. The next refresh restores the balance without resetting used cards.
 
 Hidden: the sample Ambros community events (the family runs those), the unconfirmed leadership card and the prize drawings. Any announcement saying "Preview site" is ended.
 
 - It refuses unless `PLATFORM_MODE` and the database marker are both `preview`, `development` or `test`.
 - It sends nothing: no OTP, receipt, email or staff alert.
 - `SKIP_<STEP>=1` skips a step (`ANNOUNCEMENTS`, `AMBROS_EVENTS`, `THIS_WEEK`, `LEADERS`, `SHOP`, `DRAWINGS`, `PROMOTION`, `RENAMES`, `STORES`, `DESKS`, `QR_BATCH`, `MEMBER`).
-- The hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0`, `SHOW_DRAWINGS=1`, `SHOW_SAMPLE_STORES=1` or `RESTORE_DESK_NUMBERS=1` (a desk or main line staff changed since is left as it is), for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Showing the sample stores again leaves moved pickups where they are. One limit: an undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
+- The hides can be undone: `HIDE_SAMPLE_AMBROS_EVENTS=0`, `HIDE_UNCONFIRMED_LEADERS=0`, `SHOW_SAMPLE_STORES=1` or `RESTORE_DESK_NUMBERS=1` (a desk or main line staff changed since is left as it is), for example `HIDE_UNCONFIRMED_LEADERS=0 bin/rails preview:demo_refresh`. Each hide writes a system entry to the activity log, and an undo shows again only the rows this task hid. A row that was already off stays off. "Sample Ambros events" means sample events on the Ambros site, including ones shared with Current Guam. Showing the sample stores again leaves moved pickups where they are. One limit: an undo can't tell a later hand-made hide from its own. If staff showed a row this task hid and then hid it again themselves, the undo still shows it.
 - The other changes have no undo flag. For each one the log prints what you'd need to put it back by hand in admin:
   - an ended announcement: its title and its old end time in full (Guam time), or that it had no end. One starting at the moment of the run is turned off instead, and a scheduled one is left alone;
   - a moved pickup: its code and its old store;

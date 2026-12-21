@@ -12,7 +12,11 @@ import type { PublicJobDetail, PublicJobSummary } from "./lib/careers";
 import type { PublicEventDetail, PublicEventDetailResponse } from "./lib/communityEvents";
 import type { PublicBranch } from "./lib/oceania";
 import { DEFAULT_SITE_SETTINGS, resolveCurrentGuamTarget } from "./lib/siteSettings";
-import { TURNSTILE_SCRIPT_URL, type TurnstileRenderOptions } from "./lib/turnstile";
+import {
+  forgetTurnstileScript,
+  TURNSTILE_SCRIPT_URL,
+  type TurnstileRenderOptions,
+} from "./lib/turnstile";
 import { ThenNowSplit } from "./components/ThenNowSplit";
 import ogMetaHandler, {
   injectOgMetaIntoHtml,
@@ -215,6 +219,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.sessionStorage.clear();
   delete window.turnstile;
+  // A test's script request, loaded or not, never carries over to the next test.
+  forgetTurnstileScript();
   document.head.querySelector('meta[property="og:description"]')?.remove();
   document.head.querySelector('meta[property="og:title"]')?.remove();
   document.head.querySelector('meta[property="og:image"]')?.remove();
@@ -336,8 +342,8 @@ describe("apps/ambros flagship shell & routes", () => {
       <ThenNowSplit
         thenLabel="Tamuning · 1960s"
         nowLabel="Harmon · Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={{ url: "https://media.example.test/then.jpg", alt_text: "Synthetic then" }}
+        nowMedia={{ url: "https://media.example.test/now.jpg", alt_text: "Synthetic now" }}
         reducedMotionOverride={false}
       />,
     );
@@ -364,8 +370,8 @@ describe("apps/ambros flagship shell & routes", () => {
       <ThenNowSplit
         thenLabel="Tamuning · 1960s"
         nowLabel="Harmon · Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={{ url: "https://media.example.test/then.jpg", alt_text: "Synthetic then" }}
+        nowMedia={{ url: "https://media.example.test/now.jpg", alt_text: "Synthetic now" }}
         reducedMotionOverride={true}
       />,
     );
@@ -479,6 +485,16 @@ describe("apps/ambros flagship shell & routes", () => {
       href: "https://current.shimizu-technology.com",
       isExternal: true,
     });
+  });
+
+  it("makes the main content and footer inert only while the mobile menu is open", () => {
+    renderAtRoute("/careers");
+    const background = [screen.getByRole("main"), screen.getByRole("contentinfo")];
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    for (const element of background) expect(element.hasAttribute("inert")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+    for (const element of background) expect(element.hasAttribute("inert")).toBe(false);
   });
 
   it("provides a single mobile menu toggle (UI-04) with drawer open/Escape close and resolves all route stubs cleanly", () => {
@@ -753,6 +769,102 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.queryByTestId("home-event-card-synthetic-gated-tasting")).toBeNull();
   });
 
+  it.each([
+    { feed: "empty", events: [] },
+    { feed: "adults-only", events: FIXTURE_EVENTS.filter((event) => event.age_gate_21) },
+  ])("hides both signature controls for an $feed feed", ({ events }) => {
+    const { unmount } = renderAtRoute("/community", { initialEvents: events });
+    expect(screen.queryByRole("link", { name: "Explore signature events" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Request sponsorship info" })).toBeTruthy();
+    unmount();
+
+    renderAtRoute("/events?filter=signature", { initialEvents: events });
+    expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
+  });
+
+  it("links Community to the signature filter when an all-ages event is published", async () => {
+    renderAtRoute("/community", { initialEvents: FIXTURE_EVENTS });
+    const link = screen.getByRole("link", { name: "Explore signature events" });
+    expect(link.getAttribute("href")).toBe("/events?filter=signature");
+    fireEvent.click(link);
+    const chip = await screen.findByRole("button", { name: "Signature events" });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("event-card-synthetic-open-derby")).toBeTruthy();
+    expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
+  });
+
+  it("keeps the Community buttons where they are while the events load, with or without a signature link", async () => {
+    let answer: (events: unknown[]) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) =>
+        url.includes("/events")
+          ? new Promise((resolve) => {
+              answer = (events) => resolve({ ok: true, json: async () => ({ events }) });
+            })
+          : { ok: true, json: async () => ({}) },
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/community"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("community-ctas");
+    // Loading: the sponsorship link first, then a hidden slot the size of the signature link.
+    expect(row.children).toHaveLength(2);
+    expect(row.children[0]!.textContent).toBe("Request sponsorship info");
+    const slot = screen.getByTestId("signature-cta-slot");
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    expect(slot.className).toContain("invisible");
+    expect(slot.textContent).toBe("Explore signature events");
+
+    await act(async () => answer(FIXTURE_EVENTS));
+    const link = screen.getByRole("link", { name: "Explore signature events" });
+    expect(row.children[1]).toBe(link);
+    expect(row.children[0]!.textContent).toBe("Request sponsorship info");
+    // Same box: only the visibility and the tag change.
+    expect(link.className).toBe(slot.className.replace(" invisible", ""));
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows All pressed when a signature link's events fail to load, and the filter again after Retry", async () => {
+    let fail = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (!url.includes("/events")) return { ok: true, json: async () => ({}) };
+        return fail
+          ? { ok: false, json: async () => ({}) }
+          : { ok: true, json: async () => ({ events: FIXTURE_EVENTS }) };
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/events?filter=signature"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+    const error = await screen.findByTestId("events-fetch-error");
+    const pressed = () =>
+      within(screen.getByRole("group", { name: "Filter community and events" }))
+        .getAllByRole("button")
+        .filter((chip) => chip.getAttribute("aria-pressed") === "true")
+        .map((chip) => chip.textContent);
+    expect(pressed()).toEqual(["All"]);
+    expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
+
+    fail = false;
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    await screen.findByTestId("event-card-synthetic-open-derby");
+    expect(pressed()).toEqual(["Signature events"]);
+    expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it("renders /events with aria-pressed filter buttons, open 21+ event cards (no gate, no badge), independent error retry, and empty state", async () => {
     const { unmount } = renderAtRoute("/events", { initialEvents: FIXTURE_EVENTS });
 
@@ -937,8 +1049,12 @@ describe("apps/ambros flagship shell & routes", () => {
         </MemoryRouter>,
       );
       await screen.findByText("Event not found.");
-      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
-        "noindex",
+      // The page sets noindex in an effect after it renders not found, and findByText can resolve
+      // between the two: wait for the tag itself.
+      await waitFor(() =>
+        expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+          "noindex",
+        ),
       );
       unmount();
       expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
@@ -1494,7 +1610,10 @@ describe("apps/ambros flagship shell & routes", () => {
       apiBaseUrl: "https://api.example.test",
     });
 
-    expect(screen.getByTestId("careers-preview-notice").textContent).toBe(lockedPreviewNotice);
+    expect(screen.getByTestId("careers-preview-notice").textContent).toBe(
+      "Preview applications go to a sandbox inbox. Ambros HR won’t receive them.",
+    );
+    expect(screen.queryByText(lockedPreviewNotice)).toBeNull();
     expect(screen.getByTestId("turnstile-container")).toBeTruthy();
     // Fields are visually grouped by section
     expect(screen.getByTestId("career-section-eligibility")).toBeTruthy();
@@ -1546,6 +1665,8 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("application-confirmation-notice").textContent).toBe(
       lockedPreviewNotice,
     );
+    expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
+    expect(screen.getAllByText(/sandbox inbox/i)).toHaveLength(1);
     // Draft is cleared on successful 201 submission
     expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
     remounted.unmount();
@@ -1615,6 +1736,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     await waitFor(() => {
       expect(renderSpy).toHaveBeenCalledTimes(1);
+      expect(renderSpy.mock.calls[0]?.[1].action).toBe("job_application");
     });
     expect(capturedCallback).toBeTruthy();
     capturedCallback!("single-use-turnstile-token");
@@ -1767,6 +1889,7 @@ describe("apps/ambros flagship shell & routes", () => {
         expect(turnstileMock.render).toHaveBeenCalledTimes(1);
       });
       const capturedOptions = capturedOptionsList[0];
+      expect(capturedOptions?.action).toBe("inquiry");
       expect(capturedOptions?.sitekey).toBe("synthetic-site-key-123");
 
       // Trigger token callback from Turnstile widget
@@ -1826,6 +1949,73 @@ describe("apps/ambros flagship shell & routes", () => {
     }
   });
 
+  it("asks for a blocked check script again when a send fails, then draws the check", async () => {
+    vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "synthetic-site-key-123");
+    const scripts = () => [
+      ...document.querySelectorAll<HTMLScriptElement>('script[src*="challenges.cloudflare.com"]'),
+    ];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        error: "turnstile_failed",
+        code: "turnstile_verification_failed",
+        message: "Verification check failed. Please retry.",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/contact?door=general&branch=guam-hq"]}>
+          <AmbrosAppRoutes
+            skipRemoteFetch
+            apiBaseUrl="https://api.example.test"
+            initialBranches={FIXTURE_BRANCHES}
+          />
+        </MemoryRouter>,
+      );
+      expect(scripts()).toHaveLength(1);
+      const blocked = scripts()[0]!;
+      // An ad blocker refuses it.
+      await act(async () => {
+        fireEvent.error(blocked);
+      });
+
+      fireEvent.change(screen.getByLabelText(/Your Name/i), {
+        target: { value: "Synthetic Blocked Caller" },
+      });
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
+        target: { value: "blocked@example.test" },
+      });
+      fireEvent.change(screen.getByLabelText(/How Can We Help/i), {
+        target: { value: "Testing a blocked check script." },
+      });
+      fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+      await screen.findByTestId("inquiry-form-error");
+
+      // Trying again asks for the script afresh instead of waiting on the refused one.
+      await waitFor(() => expect(scripts()).toHaveLength(1));
+      const again = scripts()[0]!;
+      expect(again).not.toBe(blocked);
+      expect(again.src).not.toBe(blocked.src);
+      const render2 = vi.fn<(el: HTMLElement, opts: TurnstileRenderOptions) => string>(
+        () => "widget-after-retry",
+      );
+      window.turnstile = { render: render2, reset: vi.fn(), remove: vi.fn() };
+      await act(async () => {
+        fireEvent.load(again);
+      });
+      expect(render2).toHaveBeenCalledTimes(1);
+      // The redrawn check is still the inquiry form's, so its token is scoped to it.
+      expect(render2.mock.calls[0]![1]).toMatchObject({
+        sitekey: "synthetic-site-key-123",
+        action: "inquiry",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("redirects /current-guam externally via window.location.replace and provides a manual fallback link", () => {
     const replaceSpy = vi.fn();
     const originalLocation = window.location;
@@ -1863,8 +2053,8 @@ describe("apps/ambros flagship shell & routes", () => {
       <ThenNowSplit
         thenLabel="1960s"
         nowLabel="Today"
-        thenMedia={null}
-        nowMedia={null}
+        thenMedia={{ url: "https://media.example.test/then.jpg", alt_text: "Synthetic then" }}
+        nowMedia={{ url: "https://media.example.test/now.jpg", alt_text: "Synthetic now" }}
         reducedMotionOverride={false}
       />,
     );

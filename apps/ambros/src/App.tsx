@@ -243,7 +243,13 @@ export function AmbrosAppRoutes({
           />
           <Route
             path="/community"
-            element={<CommunityPage apiBaseUrl={apiBaseUrl} skipRemoteFetch={skipRemoteFetch} />}
+            element={
+              <CommunityPage
+                apiBaseUrl={apiBaseUrl}
+                skipRemoteFetch={skipRemoteFetch}
+                initialEvents={initialEvents}
+              />
+            }
           />
           <Route
             path="/events"

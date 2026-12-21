@@ -339,6 +339,8 @@ class AuditLogPresenter
       "edited #{e.the("application form")}#{e.parenthetical(e.branch_name || "all islands")}#{e.fields_suffix(":")}"
     },
     "careers.template.deleted" => ->(e) { "deleted #{e.the("application form", deleted: true)}" },
+    "careers.applications_listed" => ->(e) { "opened the job application list (#{e.meta["count"]} shown)" },
+    "careers.application_viewed" => ->(_e) { "viewed a job application" },
     "careers.application.updated" => ->(e) { e.application_updated },
     "careers.application.paper_added" => ->(e) { e.paper_application_added },
     "careers.document_downloaded" => ->(e) { "downloaded a file from #{e.application_reference}" },
@@ -346,6 +348,8 @@ class AuditLogPresenter
     "inquiry.retention_purge" => ->(e) { e.inquiry_retention_purge },
 
     # Inquiries
+    "inquiry.listed" => ->(e) { "opened the inquiry list (#{e.meta["count"]} shown)" },
+    "inquiry.viewed" => ->(_e) { "viewed an inquiry" },
     "inquiry.updated" => ->(e) { e.inquiry_updated },
     "inquiry.note_added" => ->(e) { "added a note to #{e.inquiry_ref}" },
     "inquiry.handoff_printed" => ->(e) { "printed the handoff summary for #{e.inquiry_ref}" },
