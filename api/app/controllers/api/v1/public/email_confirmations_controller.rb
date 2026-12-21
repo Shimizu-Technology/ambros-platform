@@ -36,6 +36,10 @@ module Api
 
         private
 
+        def render_rewards_closed
+          render_page(:service_unavailable, "Rewards isn't open yet", "Please try your confirmation link again later.")
+        end
+
         def render_refused(status)
           if status == :expired
             render_page(:gone, "This link has expired",

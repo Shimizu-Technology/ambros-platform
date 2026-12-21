@@ -7,6 +7,7 @@ import {
   errorCopy,
   parseNotifyKey,
   REFRESH_RETRY_MS,
+  REWARDS_CLOSED_EVENT,
   RewardsApiError,
   tokenStore,
 } from "./rewardsApi";
@@ -40,6 +41,26 @@ const signup = {
 };
 
 describe("Rewards API client", () => {
+  it("reports closure once for a redemption sharing a passive restore's refresh", async () => {
+    tokenStore.writeHint(true);
+    const fetchImpl = reply(503, { code: "rewards_closed" });
+    const api = createRewardsApi(BASE, fetchImpl);
+    const onClosed = vi.fn();
+    window.addEventListener(REWARDS_CLOSED_EVENT, onClosed);
+    try {
+      const restore = api.restore();
+      await expect(api.redeem({ itemId: "hat", entries: 1 })).rejects.toMatchObject({
+        code: "rewards_closed",
+      });
+      expect(await restore).toBeNull();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(tokenStore.hinted()).toBe(true);
+    } finally {
+      window.removeEventListener(REWARDS_CLOSED_EVENT, onClosed);
+    }
+  });
+
   it("joins and signs in by email: the address in place of the phone, and no optional email", async () => {
     const fetchImpl = reply(202, {
       status: "otp_sent",

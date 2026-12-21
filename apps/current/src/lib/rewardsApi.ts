@@ -316,8 +316,19 @@ export function errorCopy(error: RewardsApiError): string {
   return API_WORDED_CODES.has(error.code) ? error.message : ERROR_COPY[error.code];
 }
 
-// Session restore and background requests may have no visible error field.
+// Only member actions open a sheet. Reads, session restore and scans handle errors locally.
 export const REWARDS_CLOSED_EVENT = "current:rewards-closed";
+
+function reportClosedAction(method: string, error: unknown) {
+  if (
+    method !== "GET" &&
+    error instanceof RewardsApiError &&
+    error.status === 503 &&
+    error.code === "rewards_closed"
+  ) {
+    window.dispatchEvent(new Event(REWARDS_CLOSED_EVENT));
+  }
+}
 
 const KNOWN = new Set(Object.keys(ERROR_COPY));
 
@@ -641,10 +652,14 @@ export function createRewardsApi(
     }
     if (!response.ok) {
       const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
-      if (response.status === 503 && code === "rewards_closed") {
-        window.dispatchEvent(new Event(REWARDS_CLOSED_EVENT));
-      }
-      throw new RewardsApiError(errorCodeFor(response.status, code), response.status, message);
+      const error = new RewardsApiError(
+        errorCodeFor(response.status, code),
+        response.status,
+        message,
+      );
+      // A single refresh can serve a restore, a scan and a submission. Let the caller decide.
+      if (path !== "/token/refresh") reportClosedAction(method, error);
+      throw error;
     }
     return payload as T;
   }
@@ -757,7 +772,10 @@ export function createRewardsApi(
     const changed = () => new RewardsApiError("session_changed", 0);
     const renew = async () => {
       // Never aborted: see restore().
-      const outcome = await refresh();
+      const outcome = await refresh().catch((error: unknown) => {
+        reportClosedAction(method, error);
+        throw error;
+      });
       // "ended": this session's own refresh was refused and cleared it (which also bumps the
       // session counter): that's an expired session, not someone else's sign-in.
       if (outcome === "ended") throw new RewardsApiError("invalid_consumer_token", 401);

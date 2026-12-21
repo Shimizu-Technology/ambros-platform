@@ -13,6 +13,10 @@ module RewardsAvailability
     return if enabled
 
     response.set_header("Cache-Control", "no-store")
+    render_rewards_closed
+  end
+
+  def render_rewards_closed
     render json: { error: "rewards_closed", code: "rewards_closed", message: "Rewards isn't open yet." },
            status: :service_unavailable
   end
