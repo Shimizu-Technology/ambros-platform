@@ -1,3 +1,4 @@
+import { legacyPayload, legacyScan } from "./legacyCode";
 import { getApiBaseUrl } from "./config";
 
 /**
@@ -39,7 +40,17 @@ export function acceptScannedValue(raw: string, apiBase: string = getApiBaseUrl(
   const value = raw.trim();
   if (!value) return null;
   if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return normalizePrintedCode(value);
-  if (!apiBase || hasUnsafeUrlChar(value)) return null;
+  if (hasUnsafeUrlChar(value)) return null;
+  if (/^https:\/\/[^/?#@\\]+\/[^#\\]*$/i.test(value)) {
+    try {
+      const url = new URL(value);
+      const legacy = legacyScan(url);
+      if (legacy && legacyPayload(legacy) && url.href === value) return legacy;
+    } catch {
+      return null;
+    }
+  }
+  if (!apiBase) return null;
   let base: URL;
   try {
     base = new URL(apiBase);

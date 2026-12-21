@@ -1,3 +1,5 @@
+import { legacyScan, type Landing } from "./legacyCode";
+
 /**
  * The printed QR's short link (`GET /s/{CODE}` on the API, PR #54) redirects to
  * `/scan#code={CODE}`. `captureScanCodeFromUrl` runs in main.tsx before React or anything else:
@@ -12,9 +14,11 @@ let pendingCode: string | null = null;
 
 const SHORT_LINK_PATH = /^\/s\/([^/?#]+)\/?$/;
 
-type ScanLocation = Pick<Location, "pathname" | "hash"> & { search?: string };
+type ScanLocation = Landing;
 
 export function scanCodeFromUrl(loc: ScanLocation): string | null {
+  const legacy = legacyScan(loc);
+  if (legacy !== null) return legacy;
   const scan = loc.pathname === "/scan" || loc.pathname === "/scan/";
   if (scan && !loc.hash.startsWith("#code="))
     return new URLSearchParams(loc.search).get("code")?.trim() ?? null;

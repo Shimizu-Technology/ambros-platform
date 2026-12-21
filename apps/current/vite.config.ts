@@ -65,7 +65,7 @@ function previewHeadersFromBuild(): Plugin {
       server.middlewares.use((req, res, next) => {
         // Mirrors netlify.toml: the printed-QR landings send no referrer, so a code in /s/{code}
         // never reaches another request's Referer. The e2e suite checks this.
-        if (/^\/(scan\/?|s\/[^/?#]+)(\?|$)/.test(req.url ?? "")) {
+        if (/^\/(scan\/?|s\/[^/?#]+)?(\?|$)/.test(req.url ?? "")) {
           res.setHeader("Referrer-Policy", "no-referrer");
         }
         try {

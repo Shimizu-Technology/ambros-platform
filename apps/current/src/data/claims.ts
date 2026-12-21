@@ -10,6 +10,7 @@
  * use any case, spaces, line breaks or hyphens. The demo shutter makes 9-character codes.
  * A code is never logged, sent to analytics or written to storage.
  */
+import { legacyPayload } from "../lib/legacyCode";
 import { getApiBaseUrl } from "../lib/config";
 import { createRewardsApi, tokenStore, type RewardsApi } from "../lib/rewardsApi";
 import type { ClaimFailure, ClaimResult, DataSource } from "./types";
@@ -72,6 +73,8 @@ export function claimResultFromResponse(status: number, body: unknown): ClaimRes
     }
     return { ok: true, points: b.points_earned, balance: b.balance, replayed: b.replayed === true };
   }
+  if (status === 404 && b?.code === "legacy_unavailable")
+    return { ok: false, reason: "legacy_unavailable" };
   if (status === 410 && b?.code === "qr_code_void") return { ok: false, reason: "void" };
   return { ok: false, reason: FAILURE_BY_STATUS[status] ?? "network" };
 }
@@ -127,6 +130,7 @@ export function createLiveScanClient({
   /** Posts the claim; `sentWith` is the access token it carried. */
   async function post(
     code: string,
+    legacy: boolean,
   ): Promise<{ status: number; body: unknown; sentWith: string | null }> {
     const sentWith = tokens.access;
     const response = await fetchImpl(url, {
@@ -136,7 +140,7 @@ export function createLiveScanClient({
         "Content-Type": "application/json",
         ...(sentWith ? { Authorization: `Bearer ${sentWith}` } : {}),
       },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify(legacy ? { code, source: "legacy" } : { code }),
       credentials: "omit",
       cache: "no-store",
     });
@@ -154,8 +158,10 @@ export function createLiveScanClient({
     label: "live-scan-client",
     accepts: isPrintedCode,
     async claim(raw) {
-      if (!isPrintedCode(raw)) return { ok: false, reason: "format" };
-      const code = normalizeClaimCode(raw);
+      const legacy = legacyPayload(raw);
+      if (legacy === "") return { ok: false, reason: "not_found" };
+      if (legacy === null && !isPrintedCode(raw)) return { ok: false, reason: "format" };
+      const code = legacy ?? normalizeClaimCode(raw);
       // The session this claim belongs to. Token rotations (refreshes) don't change it.
       const session = tokens.session;
       const ours = () => tokens.session === session;
@@ -180,7 +186,7 @@ export function createLiveScanClient({
       };
       // Every post checks the session first: `post` sends whatever access token is in memory,
       // which after a switch would be the next member's.
-      const postIfOurs = async () => (ours() ? post(code) : null);
+      const postIfOurs = async () => (ours() ? post(code, legacy !== null) : null);
       const attempt = async (): Promise<ClaimResult> => {
         if (!tokens.access) {
           const r = await renew();
