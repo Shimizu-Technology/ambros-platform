@@ -1,0 +1,21 @@
+source: legacy_vendor
+fractional_points: reject
+columns:
+  member_id: Member ID
+  first_name: First Name
+  last_name: Last Name
+  phone: Phone
+  email: Email
+  balance: Points
+  lifetime: Lifetime Points
+  joined: Joined
+  sms_consent: SMS Consent
+  sms_at: SMS Consent Time
+  sms_text: SMS Consent Wording
+  email_consent: Email Consent
+  email_at: Email Consent Time
+  email_text: Email Consent Wording
+  activity: Last Activity
+  status: Status
+  attested_at: Eligibility Attested At
+  expires_on: Expires On

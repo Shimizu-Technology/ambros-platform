@@ -2,7 +2,8 @@
 # The database refuses UPDATE always, and DELETE or TRUNCATE outside the preview purge
 # (protect_reward_ledger_entries); these model guards fail the same way, earlier.
 class RewardLedgerEntry < ApplicationRecord
-  ENTRY_KINDS = %w[qr_claim redemption redemption_refund staff_adjustment].freeze
+  ENTRY_KINDS = %w[qr_claim redemption redemption_refund staff_adjustment legacy_opening_balance legacy_adjustment legacy_reversal].freeze
+  encrypts :legacy_member_id
   # Slice M2: why staff changed a member's points. The database CHECK holds the same list.
   ADJUSTMENT_REASONS = {
     "lost_or_damaged_card" => "lost or damaged card",

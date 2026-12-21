@@ -237,6 +237,9 @@ These are optional. The notification migration can initialize work inboxes from 
 | `INQUIRY_ALERT_EMAIL_BRAND_PARTNERSHIPS`  | Family   | `brands@example.invalid`    | Partnerships inbox                                      |
 | `INQUIRY_ALERT_EMAIL_ISLAND_DESK`         | Family   | `islands@example.invalid`   | Island desk inbox                                       |
 | `CAREERS_HR_ALERT_EMAIL`                  | Family   | `hr@example.invalid`        | Application inbox                                       |
+| `REPORT`                                  | Owner    | `/private/reconcile.csv`    | Fresh private path for a Rewards import or rollback     |
+| `DRY_RUN`                                 | Owner    | `1`                         | Preview Rewards changes. Only 0 writes                  |
+| `APPLY_DELTAS`                            | Owner    | `unset`                     | Set to 1 for approved Rewards corrections only          |
 | `MODE`                                    | Shimizu  | `import`                    | Required for evergreen promotion task only              |
 | `CMS_PROMOTE_KEY`                         | Shimizu  | `promotions/approved.json`  | Private evergreen object key                            |
 | `CMS_PROMOTE_PATH`                        | Shimizu  | `/private/approved.json`    | Local evergreen file override                           |
