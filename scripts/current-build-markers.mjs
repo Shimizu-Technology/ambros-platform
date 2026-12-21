@@ -56,7 +56,7 @@ export const FIXTURE_MARKERS = [
 export const SANDBOX_MARKERS = ["sandbox-otp-banner", "Preview: no text is sent", "Fill it in"];
 
 /**
- * User-visible strings that say "demo" or "sample" and are allowed anyway, with why. Leon's rule:
+ * User-visible strings that say "demo" or "sample" and are allowed anyway, with why. The rule:
  * no on-page demo or sample labels; content is real or a tagged record from the API.
  */
 export const DEMO_WORD_ALLOWED = [

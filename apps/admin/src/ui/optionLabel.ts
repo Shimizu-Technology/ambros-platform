@@ -14,7 +14,7 @@ function graphemes(text: string): string[] {
 /**
  * Option text short enough not to widen its select. iOS Safari sizes a select from its longest
  * option and ignores the CSS that caps it, so a 120-character photo description laid the whole
- * page out twice as wide as the phone (Leon's Homepage report). The middle goes, not the end:
+ * page out twice as wide as the phone (a staff report about Homepage). The middle goes, not the end:
  * the start says what it is, and the end usually tells near-identical records apart
  * ("… (open_corporate)", "… 2019").
  */
