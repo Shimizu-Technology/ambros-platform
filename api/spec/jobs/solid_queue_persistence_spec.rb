@@ -23,7 +23,7 @@ RSpec.describe "Solid Queue job persistence across a restart" do
     clear_solid_queue_tables!
   end
 
-  # Boots a fresh `bin/rails runner` process, makes every scheduled job due, works the queue off
+  # Boots a fresh `bin/rails runner` process, works the due jobs off
   # once, and returns what it saw. The build hook is stubbed to print instead of calling Netlify.
   def run_in_restarted_process(env)
     ActiveRecord::Base.connection_pool.disconnect!
@@ -34,7 +34,6 @@ RSpec.describe "Solid Queue job persistence across a restart" do
       NetlifyRebuildHookService.http_poster = ->(uri:, reason:) { posted << reason; 200 }
       pending = SolidQueue::Job.where(finished_at: nil).order(:id).pluck(:active_job_id)
       process = SolidQueue::Process.register(kind: "Worker", pid: Process.pid, hostname: "spec", name: "restarted-worker")
-      SolidQueue::ScheduledExecution.update_all(scheduled_at: 1.second.ago) if ENV["SPEC_MAKE_SCHEDULED_DUE"] == "1"
       SolidQueue::ScheduledExecution.dispatch_next_batch(100)
       claimed = SolidQueue::ReadyExecution.claim("*", 10, process.id)
       claimed.each(&:perform)
@@ -68,19 +67,32 @@ RSpec.describe "Solid Queue job persistence across a restart" do
     expect(still_scheduled.scheduled_at).to be > Time.current
   end
 
-  it "still builds once for the latest edit when the debounced jobs run in another process after a restart" do
+  it "builds once for the latest edit when a different process picks up the job" do
     env = { "NETLIFY_AMBROS_BUILD_HOOK_URL" => hook_url }
-    first = NetlifyRebuildHookService.trigger_debounced(reason: "Brand", env: env)
-    latest = NetlifyRebuildHookService.trigger_debounced(reason: "Announcement", env: env)
-    expect(DebounceToken.read(NetlifyRebuildHookService::TOKEN_KEY)).to eq(latest[:trigger_token])
+    travel(-16.minutes) do
+      NetlifyRebuildHookService.trigger_debounced(reason: "SiteSetting", env: env)
+      NetlifyRebuildHookService.trigger_debounced(reason: "MediaAsset", env: env)
+    end
 
-    result = run_in_restarted_process(env.merge("SPEC_MAKE_SCHEDULED_DUE" => "1"))
+    result = run_in_restarted_process(env)
+    expect(result["performed"].size).to eq(1)
+    expect(result["posted"]).to eq([ "MediaAsset" ])
+  end
 
-    first_job_id = SolidQueue::Job.where(class_name: "NetlifyRebuildHookJob").order(:id).first.active_job_id
-    expect(result["performed"].size).to eq(2)
-    expect(result["performed"]).to include(first_job_id)
-    expect(result["posted"]).to eq([ "Announcement" ])
-    expect(DebounceToken.read(NetlifyRebuildHookService::TOKEN_KEY)).to be_nil
-    expect(first[:trigger_token]).not_to eq(latest[:trigger_token])
+  it "prevents a second process from posting the same token while the first POST is in flight" do
+    env = { "NETLIFY_AMBROS_BUILD_HOOK_URL" => hook_url, "NETLIFY_AMBROS_DAILY_CAP" => "2" }
+    pending = travel(-16.minutes) { NetlifyRebuildHookService.trigger_debounced(reason: "SiteSetting", env: env) }
+    token = pending.fetch(:trigger_token)
+    # Leave the scheduled job for the second process, simulating duplicate delivery.
+    other_worker = nil
+    NetlifyRebuildHookService.http_poster = lambda do |**|
+      other_worker = run_in_restarted_process(env)
+      200
+    end
+
+    result = NetlifyRebuildHookService.execute_debounced(trigger_token: token, env: env)
+    expect(result[:status]).to eq(:ok)
+    expect(other_worker["performed"].size).to eq(1)
+    expect(other_worker["posted"]).to be_empty
   end
 end

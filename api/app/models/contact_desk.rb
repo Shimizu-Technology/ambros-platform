@@ -4,9 +4,6 @@ require "uri"
 # default (a team, not a person); it names someone only when admin sets a display name. Every
 # channel is optional and is rendered only when set. Desks never carry images.
 class ContactDesk < ApplicationRecord
-  # Desks are hydrated live, but the static build re-runs too so prerendered pages never lag.
-  include TriggersNetlifyRebuild
-
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   # A dialable international number: a leading +, then digits with optional spaces, dots,
   # dashes or parentheses (for example "+1 (671) 477-1826").
