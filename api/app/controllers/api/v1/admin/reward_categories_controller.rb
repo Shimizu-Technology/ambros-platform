@@ -79,8 +79,7 @@ module Api
 
         # PATCH /admin/reward_categories/reorder { ids: [...], expected_ids: [...] }
         def reorder
-          result = perform_reorder(list: :reward_categories, relation: RewardCategory.all, column: :sort_order,
-                                   rebuild_site: false) do |changed|
+          result = perform_reorder(list: :reward_categories, relation: RewardCategory.all, column: :sort_order) do |changed|
             record_reorder_audit!(action: "reward_category.reordered", target_type: "RewardCategory",
                                   target_id: "list", result: changed)
           end

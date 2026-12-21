@@ -1,6 +1,5 @@
 class HeroMosaicTile < ApplicationRecord
   include MediaSlotAttachment
-  include TriggersNetlifyRebuild
 
   FOCAL_POINT_FORMAT = /\A(100|[1-9]?\d)% (100|[1-9]?\d)%\z/
   MAX_TILES = 60
@@ -26,17 +25,11 @@ class HeroMosaicTile < ApplicationRecord
       .select { |tile| tile.media_asset.open_page_safe?(mode: mode) }
   end
 
-  # Replaces the ordered list in one go. `delete_all` skips callbacks, so the static rebuild
-  # is triggered explicitly (also when the list is emptied). Every row is saved through the
-  # open-page validation, so one unsafe photo raises RecordInvalid and rolls back the caller.
+  # Tiles load live. Only the separate target photo is in the prerendered homepage.
   def self.replace_all!(rows)
     delete_all
     rows.each_with_index do |row, index|
       create!(media_asset: row.fetch(:media_asset), focal_point: row[:focal_point], sort_order: index)
-    end
-    # Enqueue only once the surrounding transaction commits (never for a rolled-back save).
-    ActiveRecord.after_all_transactions_commit do
-      NetlifyRebuildHookService.trigger_debounced(reason: "HeroMosaicTile")
     end
   end
 

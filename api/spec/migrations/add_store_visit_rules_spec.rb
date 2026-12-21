@@ -12,6 +12,9 @@ RSpec.describe AddStoreVisitRules do
       ActiveRecord::Base.transaction { described_class.new.migrate(direction) }
     end
     [ SiteSetting, PickupStore, RewardRedemption ].each(&:reset_column_information)
+    # The columns were dropped and added again outside a transaction: statements this connection
+    # prepared earlier would read the old row shape ("cached plan must not change result type").
+    connection.clear_cache!
   end
 
   def connection = ActiveRecord::Base.connection
