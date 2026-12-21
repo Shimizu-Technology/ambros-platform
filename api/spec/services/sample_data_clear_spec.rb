@@ -170,7 +170,7 @@ RSpec.describe SampleDataClear do
       refresh
       expect(sample_member).to be_active
       expect(SampleRecord.exists?(record_type: "ConsumerAccount", record_id: sample_member.id)).to be(true)
-      expect(RewardRedemption.pending_pickup.where(consumer_account_id: sample_member.id).count).to eq(1)
+      expect(RewardRedemption.pending_pickup.where(consumer_account_id: sample_member.id).count).to eq(PreviewDemoRefresh::MEMBER_VISITS)
       expect(RewardItem.where(is_sample: true).count).to eq(SampleRewardCatalog::ITEMS.size)
       expect(CuratedEvent.where(is_sample: true, active: true, site_scope: "current").count).to eq(6)
       expect(Promotion.where(is_sample: true, active: true).count).to eq(1)

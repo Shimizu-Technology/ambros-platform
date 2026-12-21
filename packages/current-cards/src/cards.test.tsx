@@ -8,6 +8,7 @@ import {
   LOW_STOCK_AT,
   LowStockLine,
   PICKUP_HOLD,
+  PICKUP_HOLD_MISSED,
   shopItemKicker,
   shopItemText,
 } from "./index";
@@ -115,6 +116,15 @@ describe("copy", () => {
     expect(shopItemText({ drawing: false, drawWhen: "", storeCount: null })).toBe(
       `Pick it up at a store. Bring a valid 21+ photo ID and your pickup code. ${PICKUP_HOLD}`,
     );
+  });
+
+  it("says missed visits keep their points only under the hold rule", () => {
+    const held = shopItemText({ drawing: false, drawWhen: "", storeCount: 2, holdMissed: true });
+    expect(held).toContain(PICKUP_HOLD_MISSED);
+    expect(held).not.toContain("7 days");
+    expect(
+      shopItemText({ drawing: false, drawWhen: "", storeCount: 2, holdMissed: false }),
+    ).toContain(PICKUP_HOLD);
   });
 
   it("formats a draw date in Guam time", () => {

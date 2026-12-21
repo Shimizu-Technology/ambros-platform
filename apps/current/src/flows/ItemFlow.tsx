@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { LowStockLine, PICKUP_HOLD, shopItemKicker, shopItemText } from "@ambros/current-cards";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LowStockLine, pickupHoldText, shopItemKicker, shopItemText } from "@ambros/current-cards";
 import { Link } from "react-router-dom";
 import { ItemSheetTop } from "../components/RewardCards";
 import { ChipRow } from "../components/ChipRow";
@@ -13,7 +13,9 @@ import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { PickupStore, RewardItem } from "../data/types";
 import { isRaffle } from "../lib/ladder";
 import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
-import { pickupDays, pickupWhereLine, storeDaysLabel } from "../lib/pickup";
+import { pickupWhereLine, storeDaysLabel } from "../lib/pickup";
+import { pickedDay, useVisitDays, visitDayLabels, windowStillOpen } from "../lib/visitDays";
+import { VisitDayOptions, VisitWindowOptions } from "../components/VisitPicker";
 import { dropWhenLong, dropWhenShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
@@ -32,6 +34,8 @@ const SHOP_ERRORS = new Set([
   "invalid_pickup_store",
   "invalid_pickup_day",
   "invalid_pickup_window",
+  "visit_too_soon",
+  "visit_window_full",
   "invalid_entries",
   "invalid_email",
   "price_changed",
@@ -77,7 +81,7 @@ function Mini({ item, size }: { item: RewardItem; size: string | null }) {
 /** Item detail and the redeem flows: pickup (store → day → time → review → code) or a raffle entry. */
 export function ItemFlow({ itemId }: { itemId: string }) {
   const app = useAppState();
-  const { hero, now } = useDrop();
+  const { hero } = useDrop();
   const sheet = useSheet();
   const item = app.itemById(itemId);
   const [step, setStep] = useState<Step>("detail");
@@ -124,6 +128,18 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     setStep("store");
   }, [storeGone]);
 
+  // Slice R4: the store's open days and times, from the server (the demo works them out).
+  const pickupClient = app.pickupClient;
+  const visitStore =
+    step === "day" || step === "window" || step === "review"
+      ? (app.data.stores.find((s) => s.id === storeId) ?? null)
+      : null;
+  const loadVisits = useCallback(
+    (s: PickupStore) => pickupClient.visitDays(s, Date.now()),
+    [pickupClient],
+  );
+  const visits = useVisitDays(loadVisits, visitStore);
+
   // At the limit by the app's own count (slice M6): re-read the member's pickups once when the
   // item opens, so one staff cancelled meanwhile doesn't keep Redeem off.
   const atLimitOnOpen =
@@ -168,6 +184,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const pickup = app.pickupClient;
   const windows = store?.windows ?? pickup.windows();
+  // The picked time's words, from the open times when loaded (else the store's own list).
+  const windowLabelOf = (id: string | null) =>
+    pickedDay(visits, day)?.windows.find((w) => w.id === id)?.label ??
+    windows.find((w) => w.id === id)?.label ??
+    "";
   const hasTimes = (s: PickupStore) => (s.windows ?? pickup.windows()).length > 0;
   // Only the sizes the item really has (no made-up standard run).
   const sizes = item.sizes ?? [];
@@ -189,6 +210,22 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       if (err.status === 401) {
         app.endSession();
         return ERROR_COPY.invalid_consumer_token;
+      }
+      if (err.code === "invalid_pickup_day") {
+        // The day itself is gone (closed, or out of the booking range): pick a day again.
+        visits.reload();
+        setDay(null);
+        setWindowId(null);
+        setNotice(errorCopy(err));
+        setStep("day");
+        return "";
+      }
+      if (err.code === "visit_window_full" || err.code === "visit_too_soon") {
+        // The time filled up or got too close: show the times as they are now.
+        visits.reload();
+        setWindowId(null);
+        setStep("window");
+        return errorCopy(err);
       }
       if (err.code === "invalid_pickup_window") {
         app.refreshCatalog();
@@ -274,11 +311,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         setError(replayedBookingMessage(res.status));
         return;
       }
-      const d = pickupDays(store, now).find((x) => x.iso === day);
+      const d = visitDayLabels(day);
       setBooked({
         storeName: store.name,
         dayLong: d?.long ?? day,
-        windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
+        windowLabel: windowLabelOf(windowId),
       });
       setReceiptAsked(Boolean(receiptEmail));
       app.addOrder({
@@ -287,10 +324,18 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         size,
         storeName: store.name,
         dayLabel: d ? `${d.dow} ${d.label}` : day,
-        windowLabel: windows.find((w) => w.id === windowId)?.label ?? "",
+        windowLabel: windowLabelOf(windowId),
         status: "pending_pickup",
-        cancellable: true,
+        // The server says whether it can still change (a replay can come back later); the demo
+        // client says nothing, and a new booking can always change.
+        cancellable: res.cancellable ?? true,
         expiresAt: res.expiresAt ?? null,
+        storeId: store.id,
+        storeAddress: store.address ?? null,
+        day,
+        windowId,
+        reschedulable: res.reschedulable ?? true,
+        visitMissed: false,
       });
       if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
       else app.addPoints(-item!.points);
@@ -582,6 +627,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             demo: demoRaffle,
             storeCount: app.data.stores.length,
             perMemberLimit: item.perMemberLimit,
+            holdMissed: app.data.catalog.holdMissed,
           });
     return (
       <div key="detail" data-testid="item-detail">
@@ -683,7 +729,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
       className="btn btn-ghost"
       aria-label="Back"
       onClick={() => {
-        if (step === "store") setNotice("");
+        // A notice belongs to the step it was shown on ("hours changed", "that day closed").
+        setNotice("");
         setStep(to);
       }}
     >
@@ -749,7 +796,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   }
 
   if (step === "day" && store) {
-    const days = pickupDays(store, now);
+    const dayOpen = Boolean(pickedDay(visits, day)?.windows.some((w) => w.open));
     return (
       <div key="day" data-testid="pickup-day">
         <Steps n={2} />
@@ -757,32 +804,28 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         <p className="lbl" tabIndex={-1} data-autofocus>
           Pick a day at {store.name}
         </p>
-        <div className="opts" role="group" aria-label="Pickup day">
-          {days.map((d) => (
-            <button
-              key={d.iso}
-              type="button"
-              className="opt"
-              aria-pressed={day === d.iso}
-              onClick={() => {
-                setDay(d.iso);
-                setWindowId(null);
-              }}
-            >
-              <span>
-                <b>{d.long}</b>
-                <span>{store.hours ?? "Pickup day"}</span>
-              </span>
-              <i className="rad" />
-            </button>
-          ))}
-        </div>
+        {notice ? (
+          <p className="msg pad" role="status" data-testid="pickup-day-notice">
+            {notice}
+          </p>
+        ) : null}
+        <VisitDayOptions
+          visits={visits}
+          selected={day}
+          hours={store.hours}
+          onPick={(iso) => {
+            setDay(iso);
+            setWindowId(null);
+            setError("");
+            setNotice("");
+          }}
+        />
         <div className="pfoot two">
           {back("store")}
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!day}
+            disabled={!dayOpen}
             onClick={() => setStep("window")}
           >
             Continue
@@ -793,7 +836,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   }
 
   if (step === "window" && store) {
-    const d = pickupDays(store, now).find((x) => x.iso === day);
+    const d = pickedDay(visits, day);
     return (
       <div key="window" data-testid="pickup-window">
         <Steps n={3} />
@@ -802,29 +845,26 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           Pick a time at {store.name}
           {d ? ` on ${d.dow} ${d.label}` : ""}
         </p>
-        <div className="opts" role="group" aria-label="Pickup time">
-          {windows.map((w) => (
-            <button
-              key={w.id}
-              type="button"
-              className="opt"
-              aria-pressed={windowId === w.id}
-              onClick={() => setWindowId(w.id)}
-            >
-              <span>
-                <b>{w.label}</b>
-                <span>Show your pickup code at the store counter</span>
-              </span>
-              <i className="rad" />
-            </button>
-          ))}
-        </div>
+        <VisitWindowOptions
+          visits={visits}
+          day={d}
+          selected={windowId}
+          onPick={(id) => {
+            setWindowId(id);
+            setError("");
+          }}
+        />
+        {error ? (
+          <p className="msg pad" role="alert" data-testid="pickup-window-error">
+            {error}
+          </p>
+        ) : null}
         <div className="pfoot two">
           {back("day")}
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!windows.some((w) => w.id === windowId)}
+            disabled={!windowStillOpen(d, windowId)}
             onClick={() => setStep("review")}
           >
             Continue
@@ -835,7 +875,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
   }
 
   if (step === "review" && store) {
-    const d = pickupDays(store, now).find((x) => x.iso === day);
+    const d = day ? visitDayLabels(day) : null;
     return (
       <div key="review" data-testid="pickup-review">
         <Steps n={4} />
@@ -862,7 +902,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           </div>
           <div>
             <dt>Time</dt>
-            <dd>{windows.find((w) => w.id === windowId)?.label}</dd>
+            <dd>{windowLabelOf(windowId)}</dd>
           </div>
           <div>
             <dt>Points</dt>
@@ -895,7 +935,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             data-testid="receipt-email"
           />
         </div>
-        <p className="fine pad">Bring a valid 21+ photo ID and your pickup code. {PICKUP_HOLD}</p>
+        <p className="fine pad">
+          Bring a valid 21+ photo ID and your pickup code.{" "}
+          {pickupHoldText(app.data.catalog.holdMissed)}
+        </p>
         <p className="msg pad" role="alert">
           {error}
         </p>

@@ -1,3 +1,5 @@
+import { legacyPaths } from "./legacyPatterns";
+
 /** Vite writes a Netlify rewrite for each of these SPA routes. Files still win. */
 export const PUBLIC_PATHS = [
   "/",
@@ -22,5 +24,5 @@ export const REWARDS_PATHS = [
   "/member/preferences",
 ] as const;
 
-export const APP_PATHS = [...PUBLIC_PATHS, ...REWARDS_PATHS];
+export const APP_PATHS = [...new Set([...PUBLIC_PATHS, ...REWARDS_PATHS, ...legacyPaths])];
 export const rewrites = APP_PATHS.map((path) => `${path} /index.html 200\n`).join("");

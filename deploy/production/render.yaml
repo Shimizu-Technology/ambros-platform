@@ -15,6 +15,9 @@ services:
     healthCheckPath: /up
     domains:
       - api.current.example.invalid
+    # One-off shell inputs only. Never persist these on the web service.
+    # Rewards tasks require REPORT (a new private CSV path). DRY_RUN defaults to
+    # preview and only 0 writes. APPLY_DELTAS=1 enables reviewed corrections.
     envVars:
       - key: RAILS_ENV
         value: production
@@ -24,6 +27,8 @@ services:
         value: "5"
       - key: WEB_CONCURRENCY
         value: "1"
+      - key: CURRENT_REWARDS_API_ENABLED
+        value: "false"
       - key: PLATFORM_MODE
         value: production
       - key: OTP_DELIVERY_MODE
@@ -77,6 +82,12 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_WEBHOOK_SECRET
+        sync: false
+      - key: CLICKSEND_USERNAME
+        sync: false
+      - key: CLICKSEND_API_KEY
+        sync: false
+      - key: CLICKSEND_INBOUND_TOKEN
         sync: false
       - key: RESEND_FROM_EMAIL
         sync: false

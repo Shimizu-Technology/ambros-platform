@@ -388,7 +388,7 @@ export function RewardsReportView({ api }: { api: AdminApiClient }) {
         {report.daily_points_cap
           ? `Daily limit: members can use up to ${formatPoints(report.daily_points_cap)} points a day.`
           : "Daily limit: none. Members can use any number of points in a day."}{" "}
-        The limit is set in Rewards shop, on the Daily limit tab.
+        The limit is set in Rewards shop, on the Rules tab.
       </p>
 
       {report.can_export_members && <MemberDownload api={api} />}

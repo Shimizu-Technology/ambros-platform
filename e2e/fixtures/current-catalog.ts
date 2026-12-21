@@ -203,7 +203,43 @@ export function catalogBody(items: CatalogItemRow[] = catalogItems()) {
   };
 }
 
-/** Serves the catalog (the live build reads it for the Rewards and Shop tabs). */
+interface StubStore {
+  id: string;
+  pickup_weekdays?: number[];
+  pickup_windows?: { id: string; label: string }[];
+}
+
+/**
+ * Slice R4: a store's open visit days, as `GET /api/v1/rewards/visit_days` answers them. Starts
+ * tomorrow in Guam (UTC+10) so every window is open whatever time the suite runs, and runs 14 days
+ * on the store's pickup weekdays.
+ */
+export function visitDaysBody(catalog: unknown, storeId: string, now = Date.now()) {
+  const body = catalog as {
+    stores?: StubStore[];
+    pickup_windows?: { id: string; label: string }[];
+  };
+  const store = body.stores?.find((s) => s.id === storeId);
+  const windows = store?.pickup_windows ?? body.pickup_windows ?? [];
+  const guamToday = new Date(now + 10 * 3600_000);
+  const days = [];
+  for (let i = 1; i <= 14 && store; i += 1) {
+    const d = new Date(
+      Date.UTC(guamToday.getUTCFullYear(), guamToday.getUTCMonth(), guamToday.getUTCDate() + i),
+    );
+    if (!(store.pickup_weekdays ?? []).includes(d.getUTCDay())) continue;
+    days.push({
+      date: d.toISOString().slice(0, 10),
+      windows: windows.map((w) => ({ id: w.id, label: w.label, open: true, reason: null })),
+    });
+  }
+  return { pickup_store_id: storeId, days };
+}
+
+/**
+ * Serves the catalog (the live build reads it for the Rewards and Shop tabs), and each store's
+ * visit days from the same body.
+ */
 export async function stubCatalog(page: Page, body: () => unknown = () => catalogBody()) {
   await page.route("**/api/v1/public/rewards_catalog", (route: Route) =>
     route.fulfill({
@@ -212,4 +248,12 @@ export async function stubCatalog(page: Page, body: () => unknown = () => catalo
       body: JSON.stringify(body()),
     }),
   );
+  await page.route("**/api/v1/rewards/visit_days*", (route: Route) => {
+    const storeId = new URL(route.request().url()).searchParams.get("pickup_store_id") ?? "";
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(visitDaysBody(body(), storeId)),
+    });
+  });
 }

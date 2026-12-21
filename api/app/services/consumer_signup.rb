@@ -53,6 +53,8 @@ class ConsumerSignup
 
     # `at` is read after the lock is held (the age check above already used the arrival time).
     pending = contact.lock(now: pinned_now) do |account, at, resolution|
+      # A STOP that arrived after the check above, under the same lock.
+      contact.ensure_not_opted_out!
       # Counted under the lock, so simultaneous requests cannot exceed the per-contact limit.
       contact.guard!.register_otp_request!(now: at)
       # Joining with an address several members verified: answered like any join, nothing is
@@ -67,6 +69,10 @@ class ConsumerSignup
         # Existing member: send a sign-in code and change nothing, so the response does not reveal
         # whether the number or address is already registered.
         purpose = "sign_in"
+      elsif account && RewardImportMember.exists?(consumer_account_id: account.id)
+        # Hold the proposed address and choices on this challenge. A resend supersedes
+        # them along with the code. Never persist the submitted birth date.
+        import_signup = JSON.generate(email: email, sms_version: sms_version, email_version: email_version)
       else
         account ||= contact.email? ? ConsumerAccount.new : ConsumerAccount.new(phone_e164: contact.value)
         account.assign_attributes(
@@ -88,7 +94,7 @@ class ConsumerSignup
       end
 
       ConsumerOtpIssuer.create_challenge!(account: account, contact: contact, purpose: purpose,
-                                          remote_ip: remote_ip, now: at)
+                                          remote_ip: remote_ip, now: at, import_signup: import_signup)
     end
     Outcome.new(issued: ConsumerOtpIssuer.dispatch(pending))
   rescue ActiveRecord::RecordNotUnique

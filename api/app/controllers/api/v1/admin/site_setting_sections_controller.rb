@@ -28,8 +28,12 @@ module Api
           responsible_drinking_notice age_gate_copy_version
         ].freeze
 
-        # The Rewards rules (`current.rewards_catalog`): the optional daily points limit.
-        REWARDS_FIELDS = %w[rewards_daily_points_cap].freeze
+        # The Rewards rules (`current.rewards_catalog`): the optional daily points limit and the
+        # store visit rules (slice R4, StoreVisitRules).
+        REWARDS_FIELDS = %w[
+          rewards_daily_points_cap rewards_visit_window_minutes rewards_visit_days_ahead
+          rewards_visit_same_day rewards_visit_lead_minutes rewards_missed_visit_policy
+        ].freeze
 
         PARAM_ROOTS = %w[site_settings homepage site_setting reward_rules].freeze
 

@@ -11,7 +11,14 @@ module Api
       #   GET  /api/v1/admin/pickup_desk?store_id=        stores you can pick, and that store's list
       #   POST /api/v1/admin/pickup_desk/lookup           { store_id, code } or { store_id, phone }
       #   POST /api/v1/admin/pickup_desk/pickups/:id/fulfill  { idempotency_key, id_checked: true }
-      #   POST /api/v1/admin/pickup_desk/pickups/:id/no_show  { idempotency_key, override_window }
+      #   POST /api/v1/admin/pickup_desk/pickups/:id/no_show  { idempotency_key, override_window, return_points }
+      #
+      # Slice R4, dated store visits:
+      #   GET  /api/v1/admin/pickup_desk/visits?store_id=&date=  one store's visits on one day, by
+      #        window (booked and capacity), plus each bookable day's count, so the store can prepare
+      #   POST /api/v1/admin/pickup_desk/pickups/:id/rebook    { pickup_date, pickup_window }
+      # Missed visits: while StoreVisitRules holds their points, no_show only marks the visit missed;
+      # return_points: true gives the points back (the pickup closes as a no-show).
       class PickupDeskController < BaseController
         PERMISSION = "pickup.fulfill".freeze
         LIST_LIMIT = 200
@@ -22,6 +29,8 @@ module Api
         CODE_FORMAT = /\A(?:CG-?)?([A-Z0-9]{6})\z/
         REFERENCE_FORMAT = /\ACGR-[A-Z0-9]{10}\z/
         GUAM = RewardRedemption::GUAM_TIMEZONE
+        # How far back the visit list goes (a store checking yesterday's missed visits).
+        VISIT_LOOKBACK_DAYS = 7
 
         # Prepended, so the base controller's sign-in, deactivation and two-step refusals send
         # no-store as well.
@@ -44,7 +53,55 @@ module Api
             payload[:done_today] = desk_json(done_today(store))
           end
           payload[:platform_mode] = PlatformMode.current.to_s
+          payload[:missed_visit_policy] = StoreVisitRules.current.missed_policy
           render json: payload
+        end
+
+        # One store's visits on one Guam day (today when no date is given), oldest window first:
+        # waiting and collected visits, and those marked missed. `windows` says how full each window
+        # is on the chosen day. `days` lists the bookable days (the rebook dialog's choices), each
+        # with its waiting count; `schedule_days` adds, for Visits by day, any day in the last
+        # VISIT_LOOKBACK_DAYS or now closed that still has visits, marked past or closed.
+        def visits
+          store = chosen_store(desk_stores, required: true)
+          rules = StoreVisitRules.current
+          schedule = StoreVisitSchedule.new(store, rules: rules)
+          date = params[:date].present? ? StoreVisitSchedule.parse_date(params[:date]) : schedule.today
+          from = schedule.today - VISIT_LOOKBACK_DAYS
+          unless date && date.between?(from, schedule.last_day)
+            raise RewardRedemptionError.new(:invalid_pickup_day, message: "Pick a day from the list.")
+          end
+
+          visits = desk_scope.where(pickup_store_id: store.id, pickup_date: date, status: StoreVisitSchedule::LIVE_STATUSES)
+                             .order(:pickup_window_ends_at, :id).limit(LIST_LIMIT).to_a
+          bookable = schedule.days(staff: true).map { |row| Date.iso8601(row[:date]) }
+          counts = RewardRedemption.where(kind: "pickup", pickup_store_id: store.id, pickup_date: from..schedule.last_day,
+                                          status: StoreVisitSchedule::LIVE_STATUSES)
+                                   .group(:pickup_date, :status).count
+          waiting = ->(day) { counts.fetch([ day, "pending_pickup" ], 0) }
+          live = ->(day) { waiting.(day) + counts.fetch([ day, "fulfilled" ], 0) }
+          listed = (bookable + counts.keys.map(&:first)).uniq.sort
+          render json: {
+            store_id: store.id, date: date.iso8601, today: schedule.today.iso8601,
+            closed: store.closed_on?(date), pickup_day: store.pickup_on?(date),
+            capacity: store.visit_window_capacity, rules: rules.as_json,
+            windows: schedule.day(date)[:windows],
+            days: bookable.map { |day| { date: day.iso8601, waiting: waiting.(day) } },
+            schedule_days: listed.map do |day|
+              { date: day.iso8601, waiting: waiting.(day), visits: live.(day), bookable: bookable.include?(day),
+                closed: store.closed_on?(day), past: day < schedule.today }
+            end,
+            visits: desk_json(visits)
+          }
+        end
+
+        def rebook
+          redemption = desk_redemption!
+          result = RewardVisitReschedule.call(redemption: redemption, pickup_date: params[:pickup_date],
+                                              pickup_window: params[:pickup_window], by: "staff",
+                                              staff_user: current_staff_user, request_id: request.request_id)
+          render json: { pickup: RewardShopPayload.desk_pickup(desk_scope.find(result.redemption.id)),
+                         changed: result.changed }
         end
 
         def lookup
@@ -72,6 +129,7 @@ module Api
           result = RewardPickupDesk.no_show!(redemption: redemption, staff_user: current_staff_user,
                                              action_key: params[:idempotency_key],
                                              override_window: params[:override_window] == true,
+                                             return_points: params[:return_points] == true,
                                              request_id: request.request_id)
           render_result(result)
         end

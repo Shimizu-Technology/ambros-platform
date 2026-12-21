@@ -98,7 +98,7 @@ module Api
                                    "WHERE l.consumer_account_id = consumer_accounts.id) AS points_balance",
                                    "(SELECT MAX(l.created_at) FROM reward_ledger_entries l " \
                                    "WHERE l.consumer_account_id = consumer_accounts.id " \
-                                   "AND l.entry_kind IN ('qr_claim', 'redemption')) AS last_activity_at").to_a
+                                   "AND l.entry_kind IN ('qr_claim', 'legacy_code_claim', 'redemption')) AS last_activity_at").to_a
             break if batch.empty?
 
             yield batch

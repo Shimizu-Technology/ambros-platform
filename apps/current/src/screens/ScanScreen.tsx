@@ -5,6 +5,8 @@ import { formatPoints } from "../lib/points";
 import { useSheet } from "../components/Sheet";
 import { Burst } from "../components/Burst";
 import { ItemPhoto } from "../components/Media";
+import { loadLegalPages } from "../data/legal";
+import { contactCurrentGuam, useMemberSupport } from "../lib/memberSupport";
 import { demoClaimCode, TYPED_CODE_MAX_LENGTH } from "../data/claims";
 import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
@@ -17,7 +19,13 @@ import {
   type QrCamera,
 } from "../lib/qrScan";
 import { crossedRung, goalCopy, nextRung, packsTo, progressTo } from "../lib/ladder";
-import { peekPendingScanCode, setPendingScanCode, takePendingScanCode } from "../lib/scanCode";
+import { bareLegacyCode, legacyPayload } from "../lib/legacyCode";
+import {
+  onPendingScanChange,
+  peekPendingScanCode,
+  setPendingScanCode,
+  takePendingScanCode,
+} from "../lib/scanCode";
 import { dropWhenLong } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
@@ -42,13 +50,23 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
     "Check the code",
     "It’s the letters and numbers printed on the code card inside your 12-pack.",
   ],
-  not_found: ["We couldn’t find that code", "Check it and try again."],
-  claimed_by_other: ["Already claimed", "Someone already used this code. Each code counts once."],
+  rewards_closed: ["Rewards isn't open yet.", "Keep your code and try again later."],
+  legacy_unavailable: ["We’re moving Rewards", "We couldn’t find this code yet. Try again soon."],
+  not_found: ["Code not recognized", "Check it and try again."],
+  claimed_by_other: ["Already claimed", "This code has already been used. Each code counts once."],
   expired: ["This code has expired", "Codes stop working after their end date."],
-  void: ["This code is no longer valid", "Check you scanned the right card, or try another."],
+  void: ["This code is no longer valid", "This batch has been withdrawn. Try a different card."],
   rate_limited: ["Too many tries", "Wait a few minutes, then try again."],
   network: ["We couldn’t reach Rewards", "Check your connection and try again."],
 };
+
+function MigrationHelp() {
+  const support = useMemberSupport();
+  useEffect(() => {
+    void loadLegalPages();
+  }, []);
+  return <p>{contactCurrentGuam(support)} if you need help.</p>;
+}
 
 type CameraState = "off" | "starting" | "on" | CameraFailure;
 
@@ -91,7 +109,6 @@ function CodeSheet({
   accepts,
 }: {
   onCode: (code: string) => void;
-  /** The claim client's rule: live claims take only the 28-character printed code. */
   accepts: (code: string) => boolean;
 }) {
   const sheet = useSheet();
@@ -100,10 +117,12 @@ function CodeSheet({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!accepts(value)) {
-      setMsg("Check the code: it’s the 28 letters and numbers printed on the code card.");
+      setMsg(
+        "Check the 28 letters and numbers on your card, or enter an older code exactly as printed.",
+      );
       return;
     }
-    const code = value;
+    const code = bareLegacyCode(value.trim()) ?? value;
     // Don't leave the code sitting in the closed sheet's field.
     setValue("");
     sheet.close();
@@ -115,8 +134,8 @@ function CodeSheet({
         <p className="k">Scan</p>
         <h2 className="p-title">Type the code</h2>
         <p className="p-text">
-          It’s the code printed on the code card inside your 12-pack: 28 letters and numbers, in
-          groups of four. Spaces and dashes are fine.
+          Enter the 28 letters and numbers printed on the code card inside your 12-pack. For older
+          codes, match the capital and lowercase letters on the card.
         </p>
         <label className="vh" htmlFor="codeIn">
           12-pack code
@@ -125,14 +144,15 @@ function CodeSheet({
           id="codeIn"
           className="codein"
           autoComplete="off"
-          autoCapitalize="characters"
+          autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
           rows={2}
           placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
           maxLength={TYPED_CODE_MAX_LENGTH}
           value={value}
           onChange={(e) => {
-            setValue(e.target.value.toUpperCase());
+            setValue(e.target.value);
             setMsg("");
           }}
           data-autofocus
@@ -174,7 +194,7 @@ export function ScanScreen() {
   const busyRef = useRef(false);
   // Codes kept while the stored session comes back: each one re-runs the claim effect below.
   const [codesKept, setCodesKept] = useState(0);
-  /** A visitor's code, kept in memory until they join or sign in (never in the URL or storage). */
+  /** A visitor can cancel a held scan before joining. */
   const [held, setHeld] = useState<string | null>(null);
   const prompted = useRef(false);
   const pointsRef = useRef(app.points);
@@ -266,12 +286,12 @@ export function ScanScreen() {
     if (result) stopCamera();
   }, [result, stopCamera]);
 
-  /** Keeps the code in memory and asks the visitor to Join or sign in; it's claimed after. */
+  /** A visitor can join or sign in before the pending scan expires. */
   function holdForJoin(code: string, sessionEnded = false) {
     setPendingScanCode(code);
     setHeld(code);
     prompted.current = true;
-    openJoin({ type: "scan", code, sessionEnded });
+    openJoin({ type: "scan", sessionEnded });
   }
 
   async function doScan(code: string) {
@@ -346,12 +366,17 @@ export function ScanScreen() {
   doScanRef.current = doScan;
 
   // A printed-QR code (captured from `#code=` or `/s/:code` before React started, or read by the
-  // in-app camera) or a code held for a visitor waits in memory until the stored session and the data are ready. A member's is
+  // in-app camera) or a code held for a visitor waits until the stored session and the data are ready. A member's is
   // claimed once; a visitor is asked to Join or sign in, and it's claimed as soon as they're in.
   useEffect(() => {
-    if (app.restoring || app.data.status !== "ready" || busyRef.current) return;
     const code = peekPendingScanCode();
     if (!code) return;
+    if (legacyPayload(code) === "") {
+      takePendingScanCode();
+      setResult({ kind: "fail", reason: "not_found" });
+      return;
+    }
+    if (app.restoring || app.data.status !== "ready" || busyRef.current) return;
     if (!app.isMember) {
       setHeld(code);
       if (!prompted.current) holdForJoin(code);
@@ -400,10 +425,17 @@ export function ScanScreen() {
     };
   }, [result]);
 
-  // When a sheet closes (Join dismissed, or under-21 dropped the code), show what's really held.
-  useEffect(() => {
-    if (!sheet.isOpen) setHeld(peekPendingScanCode());
-  }, [sheet.isOpen]);
+  // Also clear the reminder on expiry, cancellation or an under-21 refusal.
+  useEffect(
+    () =>
+      onPendingScanChange(() => {
+        if (!peekPendingScanCode()) {
+          setHeld(null);
+          prompted.current = false;
+        }
+      }),
+    [],
+  );
 
   const openCode = () => {
     stopCamera();
@@ -425,6 +457,7 @@ export function ScanScreen() {
       <div className="sr sr-used" data-testid="scan-failed">
         <p className="sr-h">{title}</p>
         <p>{text}</p>
+        {result.kind === "fail" && result.reason === "legacy_unavailable" && <MigrationHelp />}
         <div className="sr-act one">
           <button
             type="button"
@@ -582,9 +615,12 @@ export function ScanScreen() {
               <button
                 type="button"
                 className="btn btn-teal"
-                onClick={() => openJoin({ type: "scan", code: held })}
+                onClick={() => openJoin({ type: "scan" })}
               >
                 Join or sign in
+              </button>
+              <button type="button" className="linkbtn" onClick={() => setPendingScanCode(null)}>
+                Cancel scan
               </button>
             </div>
           ) : null}
@@ -665,7 +701,7 @@ function ScanCardArt() {
   );
 }
 
-/** In-app `/s/:code`: keep the code in memory, then show `/scan` without it in the URL. */
+/** In-app `/s/:code`: keep the code, then show `/scan` without it in the URL. */
 export function ShortLinkRedirect() {
   const { code } = useParams<{ code?: string }>();
   if (code) setPendingScanCode(code);

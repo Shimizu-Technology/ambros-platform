@@ -148,6 +148,12 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
     return { client, fetchImpl, refresh, tokens };
   }
 
+  it("distinguishes a closed Rewards program from an outage", async () => {
+    const { client } = setup([json(503, { code: "rewards_closed" }), json(503, {})]);
+    expect(await client.claim(PRINTED)).toEqual({ ok: false, reason: "rewards_closed" });
+    expect(await client.claim(PRINTED)).toEqual({ ok: false, reason: "network" });
+  });
+
   const earned = {
     status: "claimed",
     replayed: false,
@@ -156,6 +162,19 @@ describe("live scan client (POST /api/v1/rewards/claims)", () => {
     claimed_at: "2026-12-09T00:00:00Z",
     brand: { name: "Synthetic", slug: "synthetic" },
   };
+
+  it.each(["SYN-aBc123456789", "Test-aBc123"])(
+    "preserves typed legacy case for %s",
+    async (code) => {
+      const { client, fetchImpl } = setup([json(200, earned)]);
+      expect(client.accepts(code)).toBe(true);
+      expect(await client.claim(code)).toMatchObject({ ok: true });
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]![1].body))).toEqual({
+        code,
+        source: "legacy",
+      });
+    },
+  );
 
   it("sends the normalized code only in the body, with the Bearer token", async () => {
     const { client, fetchImpl } = setup([json(200, earned)]);

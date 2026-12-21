@@ -990,7 +990,7 @@ CREATE TABLE public.consent_events (
     CONSTRAINT consent_events_opt_in_wording_not_blank CHECK ((((action)::text <> 'opt_in'::text) OR ((char_length(btrim((consent_text_version)::text)) > 0) AND (char_length(btrim(consent_text)) > 0) AND ((consent_text_sha256)::text ~ '^[0-9a-f]{64}$'::text)))),
     CONSTRAINT consent_events_valid_action CHECK (((action)::text = ANY ((ARRAY['opt_in'::character varying, 'opt_out'::character varying])::text[]))),
     CONSTRAINT consent_events_valid_channel CHECK (((channel)::text = ANY ((ARRAY['email'::character varying, 'sms'::character varying])::text[]))),
-    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying, 'bounce'::character varying, 'complaint'::character varying])::text[])))
+    CONSTRAINT consent_events_valid_source CHECK (((source)::text = ANY ((ARRAY['signup'::character varying, 'preferences'::character varying, 'unsubscribe_link'::character varying, 'staff'::character varying, 'import'::character varying, 'keyword'::character varying, 'bounce'::character varying, 'complaint'::character varying, 'legacy_import'::character varying])::text[])))
 );
 
 
@@ -1136,6 +1136,7 @@ CREATE TABLE public.consumer_otp_challenges (
     updated_at timestamp(6) without time zone NOT NULL,
     channel character varying DEFAULT 'phone'::character varying NOT NULL,
     email_digest character varying,
+    import_signup text,
     CONSTRAINT consumer_otp_challenges_attempts_range CHECK (((attempts >= 0) AND (attempts <= 5))),
     CONSTRAINT consumer_otp_challenges_channel_contact CHECK (((((channel)::text = 'phone'::text) AND (phone_e164 IS NOT NULL) AND (email_digest IS NULL) AND ((delivery_mode)::text = ANY ((ARRAY['sandbox'::character varying, 'sms'::character varying])::text[]))) OR (((channel)::text = 'email'::text) AND (phone_e164 IS NULL) AND (email_digest IS NOT NULL) AND ((delivery_mode)::text = 'email'::text)))),
     CONSTRAINT consumer_otp_challenges_failed_delivery_is_unusable CHECK (((delivery_failed_at IS NULL) OR ((consumed_at IS NOT NULL) AND (verified_at IS NULL)))),
@@ -1177,7 +1178,7 @@ CREATE TABLE public.consumer_phone_guards (
     last_verified_at timestamp(6) without time zone,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 3) AND (cardinality(failed_attempt_times) <= 5)))
+    CONSTRAINT consumer_phone_guards_window_sizes CHECK (((cardinality(otp_request_times) <= 50) AND (cardinality(failed_attempt_times) <= 5)))
 );
 
 
@@ -1911,6 +1912,73 @@ ALTER SEQUENCE public.leadership_profiles_id_seq OWNED BY public.leadership_prof
 
 
 --
+-- Name: legacy_reward_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.legacy_reward_batches (
+    id bigint NOT NULL,
+    reference character varying NOT NULL,
+    points integer NOT NULL,
+    valid_from timestamp(6) without time zone NOT NULL,
+    valid_until timestamp(6) without time zone NOT NULL,
+    voided_at timestamp(6) without time zone,
+    use_policy character varying NOT NULL,
+    CONSTRAINT legacy_batch_policy CHECK (((use_policy)::text = ANY ((ARRAY['single_use'::character varying, 'per_member_once'::character varying])::text[]))),
+    CONSTRAINT legacy_batch_terms CHECK ((((points >= 1) AND (points <= 1000)) AND (valid_from < valid_until)))
+);
+
+
+--
+-- Name: legacy_reward_batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.legacy_reward_batches_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: legacy_reward_batches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.legacy_reward_batches_id_seq OWNED BY public.legacy_reward_batches.id;
+
+
+--
+-- Name: legacy_reward_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.legacy_reward_codes (
+    id bigint NOT NULL,
+    legacy_reward_batch_id bigint NOT NULL,
+    code_hmac_hash character varying NOT NULL,
+    CONSTRAINT legacy_code_hash_only CHECK (((code_hmac_hash)::text ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: legacy_reward_codes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.legacy_reward_codes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: legacy_reward_codes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.legacy_reward_codes_id_seq OWNED BY public.legacy_reward_codes.id;
+
+
+--
 -- Name: media_assets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2316,8 +2384,12 @@ CREATE TABLE public.pickup_stores (
     sort_order integer DEFAULT 0 NOT NULL,
     is_sample boolean DEFAULT false NOT NULL,
     pickup_slots jsonb DEFAULT '[{"end": "12:00", "start": "10:00"}, {"end": "15:00", "start": "13:00"}, {"end": "18:00", "start": "16:00"}]'::jsonb NOT NULL,
+    visit_window_capacity integer,
+    closed_dates date[] DEFAULT '{}'::date[] NOT NULL,
+    CONSTRAINT pickup_stores_closed_dates_size CHECK ((cardinality(closed_dates) <= 400)),
     CONSTRAINT pickup_stores_valid_slots CHECK (((jsonb_typeof(pickup_slots) = 'array'::text) AND ((jsonb_array_length(pickup_slots) >= 1) AND (jsonb_array_length(pickup_slots) <= 12)))),
-    CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
+    CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6]))),
+    CONSTRAINT pickup_stores_visit_window_capacity_range CHECK (((visit_window_capacity IS NULL) OR ((visit_window_capacity >= 1) AND (visit_window_capacity <= 1000))))
 );
 
 
@@ -2620,6 +2692,43 @@ ALTER SEQUENCE public.reward_item_categories_id_seq OWNED BY public.reward_item_
 
 
 --
+-- Name: reward_import_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reward_import_members (
+    id bigint NOT NULL,
+    consumer_account_id bigint NOT NULL,
+    source character varying NOT NULL,
+    legacy_member_id text NOT NULL,
+    batch_id uuid NOT NULL,
+    rolled_back_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    join_email_digest character varying,
+    expires_on date
+);
+
+
+--
+-- Name: reward_import_members_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.reward_import_members_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: reward_import_members_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.reward_import_members_id_seq OWNED BY public.reward_import_members.id;
+
+
+--
 -- Name: reward_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2708,6 +2817,13 @@ CREATE TABLE public.reward_ledger_entries (
     adjusted_by_staff_user_id bigint,
     adjustment_reason character varying,
     adjustment_note text,
+    import_batch_id uuid,
+    legacy_member_id text,
+    CONSTRAINT reward_ledger_entries_import_shape CHECK (
+CASE
+    WHEN ((entry_kind)::text = ANY ((ARRAY['legacy_opening_balance'::character varying, 'legacy_adjustment'::character varying, 'legacy_reversal'::character varying])::text[])) THEN ((import_batch_id IS NOT NULL) AND (legacy_member_id IS NOT NULL) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL) AND (((entry_kind)::text <> 'legacy_opening_balance'::text) OR (delta_points > 0)) AND (((entry_kind)::text <> 'legacy_reversal'::text) OR (delta_points < 0)))
+    ELSE ((import_batch_id IS NULL) AND (legacy_member_id IS NULL))
+END),
     CONSTRAINT reward_ledger_entries_nonzero_delta CHECK ((delta_points <> 0)),
     CONSTRAINT reward_ledger_entries_qr_claim_shape CHECK ((((entry_kind)::text <> 'qr_claim'::text) OR ((reward_qr_code_id IS NOT NULL) AND (delta_points > 0)))),
     CONSTRAINT reward_ledger_entries_redemption_refund_shape CHECK ((((entry_kind)::text <> 'redemption_refund'::text) OR ((reward_redemption_id IS NOT NULL) AND (delta_points > 0) AND (reward_qr_code_id IS NULL)))),
@@ -2717,7 +2833,7 @@ CASE
     WHEN ((entry_kind)::text = 'staff_adjustment'::text) THEN ((adjusted_by_staff_user_id IS NOT NULL) AND (adjustment_reason IS NOT NULL) AND ((adjustment_reason)::text = ANY ((ARRAY['lost_or_damaged_card'::character varying, 'scan_failed'::character varying, 'goodwill'::character varying, 'correction'::character varying, 'other'::character varying])::text[])) AND (adjustment_note IS NOT NULL) AND ((char_length(btrim(adjustment_note)) >= 1) AND (char_length(btrim(adjustment_note)) <= 500)) AND ((delta_points >= '-100000'::integer) AND (delta_points <= 100000)) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))
     ELSE ((adjusted_by_staff_user_id IS NULL) AND (adjustment_reason IS NULL) AND (adjustment_note IS NULL))
 END),
-    CONSTRAINT reward_ledger_entries_valid_kind CHECK (((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying])::text[])))
+    CONSTRAINT reward_ledger_entries_valid_kind CHECK ((((entry_kind)::text = ANY ((ARRAY['qr_claim'::character varying, 'redemption'::character varying, 'redemption_refund'::character varying, 'staff_adjustment'::character varying, 'legacy_opening_balance'::character varying, 'legacy_adjustment'::character varying, 'legacy_reversal'::character varying])::text[])) OR (((entry_kind)::text = 'legacy_code_claim'::text) AND (delta_points > 0) AND (reward_qr_code_id IS NULL) AND (reward_redemption_id IS NULL))))
 );
 
 
@@ -2872,6 +2988,7 @@ CREATE TABLE public.reward_redemptions (
     dispatched_at timestamp(6) without time zone,
     dispatched_by_id bigint,
     reward_drawing_winner_id bigint,
+    visit_missed_at timestamp(6) without time zone,
     CONSTRAINT reward_redemptions_cancelled_at_present CHECK ((((status)::text <> 'cancelled'::text) OR (cancelled_at IS NOT NULL))),
     CONSTRAINT reward_redemptions_confirmation_code_format CHECK (((confirmation_code)::text ~ '^CG-[A-Z0-9]{6}$'::text)),
     CONSTRAINT reward_redemptions_entries_range CHECK (((entries >= 1) AND (entries <= 10))),
@@ -3045,9 +3162,18 @@ CREATE TABLE public.site_settings (
     current_support_email character varying,
     current_support_phone character varying,
     current_support_label character varying,
+    rewards_visit_window_minutes integer DEFAULT 120 NOT NULL,
+    rewards_visit_days_ahead integer DEFAULT 21 NOT NULL,
+    rewards_visit_same_day boolean DEFAULT false NOT NULL,
+    rewards_visit_lead_minutes integer DEFAULT 0 NOT NULL,
+    rewards_missed_visit_policy character varying DEFAULT 'refund'::character varying NOT NULL,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
+    CONSTRAINT site_settings_missed_visit_policy_valid CHECK (((rewards_missed_visit_policy)::text = ANY ((ARRAY['hold'::character varying, 'refund'::character varying])::text[]))),
     CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
-    CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
+    CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true)),
+    CONSTRAINT site_settings_visit_days_ahead_range CHECK (((rewards_visit_days_ahead >= 1) AND (rewards_visit_days_ahead <= 60))),
+    CONSTRAINT site_settings_visit_lead_minutes_range CHECK (((rewards_visit_lead_minutes >= 0) AND (rewards_visit_lead_minutes <= 1440))),
+    CONSTRAINT site_settings_visit_window_minutes_range CHECK ((((rewards_visit_window_minutes >= 30) AND (rewards_visit_window_minutes <= 480)) AND ((rewards_visit_window_minutes % 15) = 0)))
 );
 
 
@@ -3068,6 +3194,117 @@ CREATE SEQUENCE public.site_settings_id_seq
 --
 
 ALTER SEQUENCE public.site_settings_id_seq OWNED BY public.site_settings.id;
+
+
+--
+-- Name: sms_deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_deliveries (
+    id bigint NOT NULL,
+    purpose character varying NOT NULL,
+    idempotency_key character varying NOT NULL,
+    provider character varying NOT NULL,
+    phone_digest character varying NOT NULL,
+    phone_last_four character varying NOT NULL,
+    consumer_otp_challenge_id bigint,
+    status character varying DEFAULT 'sending'::character varying NOT NULL,
+    provider_message_id character varying,
+    error_code character varying,
+    sent_at timestamp(6) without time zone,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT sms_deliveries_valid_purpose CHECK (((purpose)::text = ANY ((ARRAY['otp'::character varying, 'keyword_reply'::character varying])::text[]))),
+    CONSTRAINT sms_deliveries_valid_status CHECK (((status)::text = ANY ((ARRAY['sending'::character varying, 'sent'::character varying, 'failed'::character varying])::text[])))
+);
+
+
+--
+-- Name: sms_deliveries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_deliveries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_deliveries_id_seq OWNED BY public.sms_deliveries.id;
+
+
+--
+-- Name: sms_inbound_messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_inbound_messages (
+    id bigint NOT NULL,
+    provider character varying NOT NULL,
+    provider_message_id character varying NOT NULL,
+    keyword character varying NOT NULL,
+    phone_digest character varying,
+    received_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    CONSTRAINT sms_inbound_messages_valid_keyword CHECK (((keyword)::text = ANY ((ARRAY['stop'::character varying, 'help'::character varying, 'start'::character varying, 'other'::character varying])::text[])))
+);
+
+
+--
+-- Name: sms_inbound_messages_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_inbound_messages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_inbound_messages_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_inbound_messages_id_seq OWNED BY public.sms_inbound_messages.id;
+
+
+--
+-- Name: sms_opt_outs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_opt_outs (
+    id bigint NOT NULL,
+    phone_digest character varying NOT NULL,
+    inbound_keyword character varying,
+    opted_out_at timestamp(6) without time zone NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: sms_opt_outs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.sms_opt_outs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: sms_opt_outs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.sms_opt_outs_id_seq OWNED BY public.sms_opt_outs.id;
 
 
 --
@@ -3901,6 +4138,20 @@ ALTER TABLE ONLY public.leadership_profiles ALTER COLUMN id SET DEFAULT nextval(
 
 
 --
+-- Name: legacy_reward_batches id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_batches ALTER COLUMN id SET DEFAULT nextval('public.legacy_reward_batches_id_seq'::regclass);
+
+
+--
+-- Name: legacy_reward_codes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_codes ALTER COLUMN id SET DEFAULT nextval('public.legacy_reward_codes_id_seq'::regclass);
+
+
+--
 -- Name: media_assets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4020,6 +4271,13 @@ ALTER TABLE ONLY public.reward_item_categories ALTER COLUMN id SET DEFAULT nextv
 
 
 --
+-- Name: reward_import_members id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_import_members ALTER COLUMN id SET DEFAULT nextval('public.reward_import_members_id_seq'::regclass);
+
+
+--
 -- Name: reward_items id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4073,6 +4331,27 @@ ALTER TABLE ONLY public.service_markets ALTER COLUMN id SET DEFAULT nextval('pub
 --
 
 ALTER TABLE ONLY public.site_settings ALTER COLUMN id SET DEFAULT nextval('public.site_settings_id_seq'::regclass);
+
+
+--
+-- Name: sms_deliveries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries ALTER COLUMN id SET DEFAULT nextval('public.sms_deliveries_id_seq'::regclass);
+
+
+--
+-- Name: sms_inbound_messages id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_inbound_messages ALTER COLUMN id SET DEFAULT nextval('public.sms_inbound_messages_id_seq'::regclass);
+
+
+--
+-- Name: sms_opt_outs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_opt_outs ALTER COLUMN id SET DEFAULT nextval('public.sms_opt_outs_id_seq'::regclass);
 
 
 --
@@ -4434,6 +4713,22 @@ ALTER TABLE ONLY public.leadership_profiles
 
 
 --
+-- Name: legacy_reward_batches legacy_reward_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_batches
+    ADD CONSTRAINT legacy_reward_batches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: legacy_reward_codes legacy_reward_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_codes
+    ADD CONSTRAINT legacy_reward_codes_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: media_assets media_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4578,6 +4873,14 @@ ALTER TABLE ONLY public.reward_item_categories
 
 
 --
+-- Name: reward_import_members reward_import_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_import_members
+    ADD CONSTRAINT reward_import_members_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: reward_items reward_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4647,6 +4950,30 @@ ALTER TABLE ONLY public.service_markets
 
 ALTER TABLE ONLY public.site_settings
     ADD CONSTRAINT site_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_deliveries sms_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries
+    ADD CONSTRAINT sms_deliveries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_inbound_messages sms_inbound_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_inbound_messages
+    ADD CONSTRAINT sms_inbound_messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_opt_outs sms_opt_outs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_opt_outs
+    ADD CONSTRAINT sms_opt_outs_pkey PRIMARY KEY (id);
 
 
 --
@@ -5544,6 +5871,27 @@ CREATE UNIQUE INDEX index_leadership_profiles_on_slug ON public.leadership_profi
 
 
 --
+-- Name: index_legacy_reward_batches_on_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_legacy_reward_batches_on_reference ON public.legacy_reward_batches USING btree (reference);
+
+
+--
+-- Name: index_legacy_reward_codes_on_code_hmac_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_legacy_reward_codes_on_code_hmac_hash ON public.legacy_reward_codes USING btree (code_hmac_hash);
+
+
+--
+-- Name: index_legacy_reward_codes_on_legacy_reward_batch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_legacy_reward_codes_on_legacy_reward_batch_id ON public.legacy_reward_codes USING btree (legacy_reward_batch_id);
+
+
+--
 -- Name: index_media_assets_on_license_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5957,6 +6305,27 @@ CREATE INDEX index_reward_items_on_updated_by_staff_user_id ON public.reward_ite
 
 
 --
+-- Name: index_reward_import_members_on_batch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_reward_import_members_on_batch_id ON public.reward_import_members USING btree (batch_id);
+
+
+--
+-- Name: index_reward_import_members_on_consumer_account_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_import_members_on_consumer_account_id ON public.reward_import_members USING btree (consumer_account_id);
+
+
+--
+-- Name: index_reward_import_members_on_source_and_legacy_member_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_reward_import_members_on_source_and_legacy_member_id ON public.reward_import_members USING btree (source, legacy_member_id);
+
+
+--
 -- Name: index_reward_ledger_entries_on_adjusted_by_staff_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6255,6 +6624,48 @@ CREATE UNIQUE INDEX index_site_settings_on_singleton_guard ON public.site_settin
 --
 
 CREATE INDEX index_site_settings_on_team_media_id ON public.site_settings USING btree (team_media_id);
+
+
+--
+-- Name: index_sms_deliveries_on_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_sms_deliveries_on_created_at ON public.sms_deliveries USING btree (created_at);
+
+
+--
+-- Name: index_sms_deliveries_on_idempotency_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_deliveries_on_idempotency_key ON public.sms_deliveries USING btree (idempotency_key);
+
+
+--
+-- Name: index_sms_deliveries_on_provider_message_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_sms_deliveries_on_provider_message_id ON public.sms_deliveries USING btree (provider_message_id);
+
+
+--
+-- Name: index_sms_inbound_messages_on_provider_and_provider_message_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_inbound_messages_on_provider_and_provider_message_id ON public.sms_inbound_messages USING btree (provider, provider_message_id);
+
+
+--
+-- Name: index_sms_inbound_messages_on_received_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_sms_inbound_messages_on_received_at ON public.sms_inbound_messages USING btree (received_at);
+
+
+--
+-- Name: index_sms_opt_outs_on_phone_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_sms_opt_outs_on_phone_digest ON public.sms_opt_outs USING btree (phone_digest);
 
 
 --
@@ -6917,11 +7328,27 @@ ALTER TABLE ONLY public.external_event_snapshots
 
 
 --
+-- Name: legacy_reward_codes fk_rails_24ee9e41b5; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legacy_reward_codes
+    ADD CONSTRAINT fk_rails_24ee9e41b5 FOREIGN KEY (legacy_reward_batch_id) REFERENCES public.legacy_reward_batches(id);
+
+
+--
 -- Name: external_event_snapshots fk_rails_252618ece1; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.external_event_snapshots
     ADD CONSTRAINT fk_rails_252618ece1 FOREIGN KEY (decided_by_staff_user_id) REFERENCES public.staff_users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: reward_import_members fk_rails_b9d9cce512; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reward_import_members
+    ADD CONSTRAINT fk_rails_b9d9cce512 FOREIGN KEY (consumer_account_id) REFERENCES public.consumer_accounts(id) ON DELETE CASCADE;
 
 
 --
@@ -7723,7 +8150,15 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221170000'),
+('20261221160100'),
+('20261221160000'),
+('20261221150001'),
+('20261221150000'),
+('20261221133000'),
 ('20261221131000'),
+('20261221130001'),
+('20261221130000'),
 ('20261221120600'),
 ('20261221120500'),
 ('20261221090000'),

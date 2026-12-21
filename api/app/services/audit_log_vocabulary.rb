@@ -16,7 +16,7 @@ module AuditLogVocabulary
              prefixes: %w[event_candidate. promotion. email_campaign. member_list.]),
     Area.new(key: "careers", label: "HR & careers", phrase: "HR & careers", prefixes: %w[careers.]),
     Area.new(key: "inquiries", label: "Inquiries", phrase: "Inquiries", prefixes: %w[inquiry.]),
-    Area.new(key: "rewards", label: "Rewards", phrase: "Rewards", prefixes: %w[reward_ pickup_ consumer. member.]),
+    Area.new(key: "rewards", label: "Rewards", phrase: "Rewards", prefixes: %w[reward_ legacy_rewards. pickup_ consumer. member.]),
     Area.new(key: "system", label: "System", phrase: "the system", prefixes: %w[preview. cms.])
   ].freeze
 
@@ -70,6 +70,11 @@ module AuditLogVocabulary
     "village" => "village", "sizes_json" => "sizes", "kind" => "type",
     "on_ladder" => "points ladder", "is_new" => "\"New\" badge", "image_framed" => "photo frame",
     "also_in_categories" => "extra shop categories", "pickup_weekdays" => "pickup days", "pickup_slots" => "pickup times",
+    "closed_dates" => "closed dates", "visit_window_capacity" => "visits per pickup time",
+    "rewards_daily_points_cap" => "daily points limit", "rewards_visit_window_minutes" => "visit window length",
+    "rewards_visit_days_ahead" => "days ahead members can book", "rewards_visit_lead_minutes" => "booking lead time",
+    "rewards_visit_same_day" => "same-day booking",
+    "rewards_missed_visit_policy" => "missed visit rule",
     "prize_content_attested" => "prize check", "category_id" => "shop category", "category" => "shop category",
     # Careers
     "department" => "department", "employment_type" => "job type", "location_label" => "location",

@@ -193,6 +193,11 @@ export interface Catalog {
   ladderIds: string[];
   raffleIds: string[];
   categories: CatalogCategory[];
+  /**
+   * Slice R4: the optional "hold" visit rule is on, so a missed visit keeps its points (nothing
+   * expires 7 days later). Off by default, which is how pickups have always worked.
+   */
+  holdMissed?: boolean;
 }
 
 export interface PickupStore {
@@ -219,6 +224,8 @@ export interface PickupWindow {
  */
 export type ClaimFailure =
   | "format"
+  | "rewards_closed"
+  | "legacy_unavailable"
   | "not_found"
   | "claimed_by_other"
   | "expired"

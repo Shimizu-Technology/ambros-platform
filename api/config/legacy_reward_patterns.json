@@ -1,0 +1,15 @@
+[
+  {
+    "origins": ["https://current.shimizu-technology.com", "https://rewards.example.invalid"],
+    "path": "/",
+    "query": "qr",
+    "caseInsensitive": false,
+    "code": "SYN-[A-Za-z0-9]{12}"
+  },
+  {
+    "origins": ["https://rewards.example.invalid"],
+    "path": "/c/:code",
+    "caseInsensitive": true,
+    "code": "TEST-[A-Z0-9]{6}"
+  }
+]

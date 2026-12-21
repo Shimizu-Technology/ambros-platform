@@ -5,12 +5,23 @@ import { formatPoints } from "../lib/points";
 import { ConsentText } from "../components/ConsentText";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { EMAIL_WORDING, SMS_APP_WORDING } from "../lib/consentWording";
-import { ERROR_COPY, RewardsApiError, type ConsumerSummary } from "../lib/rewardsApi";
+import {
+  ERROR_COPY,
+  RewardsApiError,
+  SMS_OPTED_OUT_PREFERENCES_COPY,
+  type ConsumerSummary,
+} from "../lib/rewardsApi";
 import { useAppState } from "../state/AppState";
 
 const EMAIL_FORMAT = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 type Channel = "email" | "sms";
+
+/** Inline words for a refused save. A STOP on the number reads differently here than at sign-in. */
+function refusalText(err: unknown): string {
+  if (!(err instanceof RewardsApiError)) return ERROR_COPY.unknown;
+  return err.code === "sms_opted_out" ? SMS_OPTED_OUT_PREFERENCES_COPY : ERROR_COPY[err.code];
+}
 
 /**
  * Preferences (slice N2, legal-compliance LC-22): the member's email, marketing emails and texts
@@ -117,8 +128,7 @@ function LivePreferences({
       setAsking(null);
     } catch (err) {
       if (err instanceof RewardsApiError && err.status === 401) app.endSession();
-      const text = err instanceof RewardsApiError ? ERROR_COPY[err.code] : ERROR_COPY.unknown;
-      setNote({ key, text, error: true });
+      setNote({ key, text: refusalText(err), error: true });
     } finally {
       setBusy(null);
     }
@@ -167,8 +177,7 @@ function LivePreferences({
       });
     } catch (err) {
       if (err instanceof RewardsApiError && err.status === 401) app.endSession();
-      const text = err instanceof RewardsApiError ? ERROR_COPY[err.code] : ERROR_COPY.unknown;
-      setNote({ key: "confirm", text, error: true });
+      setNote({ key: "confirm", text: refusalText(err), error: true });
     } finally {
       setBusy(null);
     }
@@ -251,7 +260,9 @@ function LivePreferences({
         <h1 className="dh" id="h-prefs" tabIndex={-1}>
           Preferences
         </h1>
-        <p className="line">Choose what Current Guam sends you. Sign-in codes always come.</p>
+        <p className="line">
+          Choose what Current Guam sends you. Turning offers off here doesn’t stop sign-in codes.
+        </p>
       </header>
 
       <section className="rs" aria-labelledby="h-pe">

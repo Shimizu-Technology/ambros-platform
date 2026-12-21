@@ -16,6 +16,7 @@ RSpec.describe AddNoShowToRewardRedemptions do
   after { RewardRedemption.reset_column_information }
 
   it "turns a no-show into a staff cancel on the way down, and enforces the new checks on the way up" do
+    visit_rules!(missed_policy: "refund") # a no-show that refunds (slice R4's "refund" rule)
     store = shop_store!(slug: "spec-migration-store")
     item = shop_item!(slug: "spec-migration-hat", points: 30, stock: 3)
     member = create_active_member!(demo_phone(70))

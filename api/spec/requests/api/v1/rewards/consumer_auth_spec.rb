@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
+  before { stub_env("CURRENT_REWARDS_API_ENABLED" => "true") }
+
   let(:phone) { demo_phone(1) }
   let(:adult_dob) { "1990-06-15" }
 

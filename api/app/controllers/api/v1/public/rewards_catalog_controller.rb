@@ -10,6 +10,7 @@ module Api
         def show
           items = RewardItem.publicly_visible.includes(:media, :reward_category, :also_in_reward_categories).ordered.to_a
           stores = PickupStore.bookable.ordered.to_a
+          rules = StoreVisitRules.current
           publishable = RewardItem.publishable_media_ids(items.map(&:media_id))
 
           # Stock changes with every redemption, so keep shared caches short.
@@ -17,9 +18,11 @@ module Api
           render json: {
             items: items.map { |item| RewardShopPayload.item(item, publishable_media_ids: publishable) },
             categories: RewardCategory.catalog_rows,
-            stores: stores.map { |store| RewardShopPayload.store(store) },
+            stores: stores.map { |store| RewardShopPayload.store(store, window_minutes: rules.window_minutes) },
             pickup_windows: RewardShopPayload.pickup_windows,
-            booking_horizon_days: RewardRedemption::BOOKING_HORIZON_DAYS,
+            booking_horizon_days: rules.days_ahead,
+            # Slice R4: the visit rules, so the app can say them (the server still checks each one).
+            visit_rules: rules.as_json.except(:missed_policy).merge(hold_missed: rules.hold_missed?),
             hold_days: RewardRedemption::HOLD_AFTER_WINDOW.in_days.to_i,
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
             eligibility_note: RewardItem::ELIGIBILITY_NOTE
