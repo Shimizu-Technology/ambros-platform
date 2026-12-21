@@ -18,6 +18,7 @@ module RewardQrToken
   # Longest raw input worth normalizing (the grouped display form is 34 characters).
   MAX_INPUT_LENGTH = 64
   KEY_ENV = "REWARD_QR_HMAC_KEY".freeze
+  PREVIOUS_KEY_ENV = "REWARD_QR_HMAC_PREVIOUS_KEY".freeze
   MIN_KEY_LENGTH = 32
   # Development and test only. PlatformMode.verify! refuses to boot preview or production without a
   # real REWARD_QR_HMAC_KEY, and key refuses this fallback whenever PlatformMode is enforced.
@@ -39,6 +40,14 @@ module RewardQrToken
 
   def digest(token)
     OpenSSL::HMAC.hexdigest("SHA256", key, token)
+  end
+
+  # New cards use only the current key. Both generations share one indexed lookup.
+  def lookup_digests(token)
+    previous = ENV[PREVIOUS_KEY_ENV].to_s.strip
+    hashes = [ digest(token) ]
+    hashes << OpenSSL::HMAC.hexdigest("SHA256", previous, token) if previous.present?
+    hashes.uniq
   end
 
   # Printed under each QR so a member can type the code: groups of four.

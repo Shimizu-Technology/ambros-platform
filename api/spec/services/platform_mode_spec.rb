@@ -42,6 +42,12 @@ RSpec.describe PlatformMode do
     end
 
     context "when the Rewards QR HMAC key is missing or weak" do
+      it "refuses weak previous keys during rotation" do
+        expect {
+          described_class.verify!(env: valid_preview_env.merge("REWARD_QR_HMAC_PREVIOUS_KEY" => "short"), db_environment: "preview")
+        }.to raise_error(PlatformMode::ConfigurationError, /REWARD_QR_HMAC_PREVIOUS_KEY/)
+      end
+
       it "refuses a blank, short, or development-fallback REWARD_QR_HMAC_KEY in preview and production" do
         [ "", "   ", "too-short-key", RewardQrToken::DEV_TEST_KEY ].each do |value|
           [ [ valid_preview_env, "preview" ], [ valid_production_env, "production" ] ].each do |env, marker|

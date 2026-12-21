@@ -106,6 +106,7 @@ function sourceFiles(dir) {
 function expectedInputs(app, packages) {
   const appDir = `apps/${app}`;
   const inputs = new Set([appDir, ...ROOT_INPUTS, ...workspaceDeps(appDir, packages)]);
+  if (app === "current") inputs.add("api/config/legacy_reward_patterns.json");
   const reached = [...scriptImports(`${appDir}/vite.config.ts`)];
   for (const dir of [...inputs].filter((input) => input.startsWith("packages/"))) {
     for (const file of sourceFiles(dir)) reached.push(...scriptImports(file));

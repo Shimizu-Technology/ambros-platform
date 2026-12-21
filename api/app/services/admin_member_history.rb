@@ -78,7 +78,7 @@ class AdminMemberHistory
       status_label: STATUS_WORDS.fetch(@account.status, @account.status),
       joined_at: (@account.phone_verified_at || @account.created_at).iso8601,
       points_balance: sums.values.sum,
-      points_earned: sums.fetch("qr_claim", 0) + sums.fetch("legacy_opening_balance", 0),
+      points_earned: sums.values_at("qr_claim", "legacy_code_claim", "legacy_opening_balance").compact.sum,
       points_spent: -sums.fetch("redemption", 0),
       points_returned: sums.fetch("redemption_refund", 0),
       points_adjusted: sums.values_at("staff_adjustment", "legacy_adjustment", "legacy_reversal").compact.sum,

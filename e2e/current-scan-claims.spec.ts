@@ -127,21 +127,21 @@ function watchUrls(page: Page) {
  * `landing` is the printed link the test opened; its own request and first navigation (two
  * entries at most) are the only ones allowed to contain the code.
  */
-async function expectCodeNowhere(page: Page, seen: string[], landing?: string) {
+async function expectCodeNowhere(page: Page, seen: string[], landing?: string, code = CODE) {
   let allowance = landing ? 2 : 0;
   for (const url of seen) {
     if (allowance > 0 && landing && url.endsWith(landing)) {
       allowance -= 1;
       continue;
     }
-    expect(url, "a URL or Referer carried the code").not.toContain(CODE);
+    expect(url, "a URL or Referer carried the code").not.toContain(code);
   }
-  expect(page.url()).not.toContain(CODE);
+  expect(page.url()).not.toContain(code);
   expect(new URL(page.url()).hash).toBe("");
   const stored = await page.evaluate(
     () => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }),
   );
-  expect(stored).not.toContain(CODE);
+  expect(stored).not.toContain(code);
 }
 
 /** The header's points chip. Phones hide the header on the full-screen Scan tab, so read its text. */
@@ -158,6 +158,27 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("signed-in member", () => {
+  for (const width of [390, 1280]) {
+    test(`legacy landing offers support while batches move at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await signedIn(page, 40);
+      await page.route("**/api/v1/public/current_legal_pages", (route) =>
+        json(route, 200, { member_support: { email: "help@current-e2e.test" } }),
+      );
+      await stubClaims(page, [[404, { code: "legacy_unavailable" }]]);
+      await page.goto("/?qr=SYN-aBc123456789");
+      const failed = page.getByTestId("scan-failed");
+      await expect(failed.locator("..")).toHaveCSS("opacity", "1");
+      await expect(failed).toContainText("We’re moving Rewards");
+      await expect(failed).toContainText("Contact Current Guam at help@current-e2e.test");
+      await expect(headerPoints(page)).toHaveText("40");
+      expect(await failed.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (process.env.LEGACY_EVIDENCE) {
+        await page.screenshot({ path: `${process.env.LEGACY_EVIDENCE}/migration-${width}.png` });
+      }
+    });
+  }
+
   test("a printed-QR scan counts up the real points and sets the new balance", async ({ page }) => {
     await signedIn(page, 135);
     const claims = await stubClaims(page, [[200, claimed(25, 160)]]);
@@ -246,6 +267,22 @@ test.describe("signed-in member", () => {
     await expect(strip).toContainText(/\d+ (away from the drop|to the \w)/);
   });
 
+  test("typing an older code preserves printed case", async ({ page }) => {
+    const code = "SYN-aBc123456789";
+    await signedIn(page, 0);
+    const claims = await stubClaims(page, [[200, claimed(10, 10)]]);
+    const seen = watchUrls(page);
+    await page.goto("/scan");
+    await expect(headerPoints(page)).toHaveText("0");
+    await page.getByRole("button", { name: "Type the code instead" }).click();
+    await sheetSettled(page);
+    await page.getByLabel("12-pack code").fill(code);
+    await page.getByRole("button", { name: "Add my points" }).click();
+    await expect(page.getByTestId("scan-plus")).toHaveText("+10");
+    expect(claims[0]!.postDataJSON()).toEqual({ code, source: "legacy" });
+    await expectCodeNowhere(page, seen, undefined, code);
+  });
+
   test("the typed code posts the same way", async ({ page }) => {
     await signedIn(page, 0);
     const claims = await stubClaims(page, [[200, claimed(10, 10)]]);
@@ -266,15 +303,11 @@ test.describe("signed-in member", () => {
 });
 
 test.describe("signed-out visitor", () => {
-  test("/s/{code} → Join → the code is claimed automatically", async ({ page }) => {
-    await page.route("**/api/v1/rewards/signup", (route) =>
-      json(route, 202, {
-        status: "otp_sent",
-        message: "sent",
-        preview_mode: true,
-        expires_in_seconds: 600,
-        sandbox_otp: "246810",
-      }),
+  test("legacy landing signs in, then claims the exact code once", async ({ page }) => {
+    const code = "SYN-aBc123456789";
+    const landing = `/?qr=${code}`;
+    await page.route("**/api/v1/rewards/otp", (route) =>
+      json(route, 202, { status: "otp_sent", preview_mode: true, expires_in_seconds: 600 }),
     );
     await page.route("**/api/v1/rewards/otp/verify", (route) =>
       json(route, 200, { session: SESSION, consumer: CONSUMER, age_verified: true }),
@@ -282,38 +315,108 @@ test.describe("signed-out visitor", () => {
     await page.route("**/api/v1/rewards/me", (route) =>
       json(route, 200, { consumer: CONSUMER, age_verified: true, points_balance: 0 }),
     );
-    const claims = await stubClaims(page, [[200, claimed(10, 10)]]);
+    const claims = await stubClaims(page, [[200, claimed(35, 35)]]);
     const seen = watchUrls(page);
-
-    await page.goto(`/s/${CODE}`);
+    await page.goto(landing);
     await expect(page).toHaveURL(/\/scan$/);
-    const form = page.getByTestId("join-form");
-    await expect(form).toContainText("Join or sign in to keep the points from that scan.");
+    await sheetSettled(page);
     expect(claims).toHaveLength(0);
-
-    // Closing Join doesn't lose the code.
-    await sheetSettled(page);
-    await page.getByTestId("sheet").getByRole("button", { name: "Close" }).click();
-    await page.getByTestId("scan-held").getByRole("button", { name: "Join or sign in" }).click();
-
-    await sheetSettled(page);
+    await page.getByRole("button", { name: "Already a member? Sign in" }).click();
+    await page.getByTestId("join-method-phone").click();
     await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
-    await page.getByLabel("Month, 2 digits").fill("01");
-    await page.getByLabel("Day, 2 digits").fill("15");
-    await page.getByLabel("Year, 4 digits").fill("1990");
-    await page.getByText("I’m 21 or older and live in Guam.").click();
     await page.getByRole("button", { name: "Text me a code" }).click();
     await page.getByLabel("6-digit code").fill("246810");
     await page.getByRole("button", { name: "Verify" }).click();
-
-    // No extra tap: the claim fires as soon as the member is in.
-    await expect(page.getByTestId("scan-plus")).toHaveText("+10");
-    await expect(page.getByTestId("scan-balance")).toHaveText("10");
-    await expect(page.getByText("Your first points are in")).toBeVisible();
-    await expect(headerPoints(page)).toHaveText("10");
+    await expect(page.getByTestId("scan-plus")).toHaveText("+35");
+    await expect(page.getByTestId("scan-balance")).toHaveText("35");
     expect(claims).toHaveLength(1);
-    expect(claims[0]!.postDataJSON()).toEqual({ code: CODE });
+    expect(claims[0]!.postDataJSON()).toEqual({ code, source: "legacy" });
     expect(claims[0]!.headers().authorization).toBe(`Bearer ${SESSION.access_token}`);
-    await expectCodeNowhere(page, seen, `/s/${CODE}`);
+    await expectCodeNowhere(page, seen, landing, code);
   });
+
+  test("a malformed legacy landing is scrubbed without opening Join", async ({ page }) => {
+    const claims = await stubClaims(page, []);
+    await page.goto("/?qr=invalid");
+    await expect(page).toHaveURL(/\/scan$/);
+    await expect(page.getByTestId("scan-failed")).toContainText("Code not recognized");
+    await expect(page.getByTestId("join-form")).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("cg_pending_scan_v1"))).toBeNull();
+    expect(claims).toHaveLength(0);
+  });
+
+  for (const legacy of [false, true]) {
+    const title = legacy ? "legacy path → reload during OTP → Join" : "/s/{code} → Join";
+    test(title + " → the code is claimed automatically", async ({ page }) => {
+      const code = legacy ? "Test-aBc123" : CODE;
+      const landing = legacy ? "/c/" + code : "/s/" + code;
+      await page.route("**/api/v1/rewards/signup", (route) =>
+        json(route, 202, {
+          status: "otp_sent",
+          message: "sent",
+          preview_mode: true,
+          expires_in_seconds: 600,
+          sandbox_otp: "246810",
+        }),
+      );
+      await page.route("**/api/v1/rewards/otp/verify", (route) =>
+        json(route, 200, { session: SESSION, consumer: CONSUMER, age_verified: true }),
+      );
+      await page.route("**/api/v1/rewards/me", (route) =>
+        json(route, 200, { consumer: CONSUMER, age_verified: true, points_balance: 0 }),
+      );
+      const claims = await stubClaims(page, [[200, claimed(10, 10)]]);
+      const seen = watchUrls(page);
+
+      await page.goto(landing);
+      await expect(page).toHaveURL(/\/scan$/);
+      const form = page.getByTestId("join-form");
+      await expect(form).toContainText("Join or sign in to keep the points from that scan.");
+      expect(claims).toHaveLength(0);
+
+      if (!legacy) {
+        // Dismissing Join keeps the scan until the visitor taps Cancel scan.
+        await sheetSettled(page);
+        await page.getByTestId("sheet").getByRole("button", { name: "Close" }).click();
+        await page
+          .getByTestId("scan-held")
+          .getByRole("button", { name: "Join or sign in" })
+          .click();
+      }
+
+      async function requestJoinCode() {
+        await sheetSettled(page);
+        await page.getByLabel("Mobile number", { exact: true }).fill("6710000000");
+        await page.getByLabel("Month, 2 digits").fill("01");
+        await page.getByLabel("Day, 2 digits").fill("15");
+        await page.getByLabel("Year, 4 digits").fill("1990");
+        await page.getByText("I’m 21 or older and live in Guam.").click();
+        await page.getByRole("button", { name: "Text me a code" }).click();
+        await expect(page.getByLabel("6-digit code")).toBeVisible();
+      }
+      await requestJoinCode();
+      if (legacy) {
+        // Reload discards the OTP form and contact details, but keeps the pending scan.
+        expect(await page.evaluate(() => sessionStorage.getItem("cg_pending_scan_v1"))).toContain(
+          code,
+        );
+        await page.reload();
+        await expect(page).toHaveURL(/\/scan$/);
+        await requestJoinCode();
+        expect(claims).toHaveLength(0);
+      }
+      await page.getByLabel("6-digit code").fill("246810");
+      await page.getByRole("button", { name: "Verify" }).click();
+
+      // No extra tap: the claim fires as soon as the member is in.
+      await expect(page.getByTestId("scan-plus")).toHaveText("+10");
+      await expect(page.getByTestId("scan-balance")).toHaveText("10");
+      await expect(page.getByText("Your first points are in")).toBeVisible();
+      await expect(headerPoints(page)).toHaveText("10");
+      expect(claims).toHaveLength(1);
+      expect(claims[0]!.postDataJSON()).toEqual(legacy ? { code, source: "legacy" } : { code });
+      expect(claims[0]!.headers().authorization).toBe(`Bearer ${SESSION.access_token}`);
+      await expectCodeNowhere(page, seen, landing, code);
+    });
+  }
 });
