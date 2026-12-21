@@ -74,7 +74,14 @@ const selected = (t: Target) =>
   (!process.env.LH_ROUTE || t.route === process.env.LH_ROUTE);
 
 const TARGETS: Target[] = [
-  ...["/", "/brands", "/about", "/careers", "/events/synthetic-community-cleanup"].map((route) => ({
+  ...[
+    "/",
+    "/brands",
+    "/brands/synthetic-beer-1",
+    "/about",
+    "/careers",
+    "/events/synthetic-community-cleanup",
+  ].map((route) => ({
     app: "ambros" as const,
     route,
     state: "cold" as const,

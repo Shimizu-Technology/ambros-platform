@@ -322,7 +322,7 @@ export function BrandsDirectoryPage({
         </span>
         <span className="logo-name">
           <span>{brand.name}</span>
-          {brand.summary && !isPlaceholderBrandSummary(brand.summary) ? (
+          {brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name) ? (
             <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">
               {brand.summary}
             </span>

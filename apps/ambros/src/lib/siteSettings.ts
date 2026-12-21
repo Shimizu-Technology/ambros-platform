@@ -1,3 +1,5 @@
+import { siteSettingsUrl, takeEarlyResponse } from "./earlyRequests";
+
 export interface PublicMediaAsset {
   id: number;
   object_key: string;
@@ -279,10 +281,9 @@ export async function fetchPublicSiteSettings(
   }
 
   try {
-    const response = await fetch(`${baseUrl}/api/v1/public/site_settings`, {
-      headers: { Accept: "application/json" },
-      signal,
-    });
+    const url = siteSettingsUrl(baseUrl);
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, { headers: { Accept: "application/json" }, signal }));
     if (!response.ok) {
       return null;
     }
