@@ -1,3 +1,5 @@
+import { brandDetailUrl, takeEarlyResponse } from "./earlyRequests";
+import { formatPageTitle } from "./pageTitle";
 import { getPublicApiBaseUrl, type PublicMediaAsset } from "./siteSettings";
 
 export const BRAND_DIVISION_SLUGS = [
@@ -98,11 +100,34 @@ export interface PublicBrandServiceMarketRef {
   region_group: "fsm" | "marshall_islands";
 }
 
+/** The brand's division, as the detail endpoint sends it (older API builds leave it out). */
+export interface PublicBrandDivision {
+  slug: BrandDivisionSlug;
+  name: string;
+  description: string | null;
+  brand_count: number;
+}
+
+/** A few other brands from the same division, closest first (never tobacco). */
+export interface PublicRelatedBrand {
+  id: number;
+  slug: string;
+  name: string;
+  supplier_name?: string | null;
+  brand_family_id?: string | null;
+  category_slug: BrandDivisionSlug;
+  category_name: string;
+  logo_media?: PublicMediaAsset | null;
+  is_new_arrival: boolean;
+}
+
 export interface PublicBrandDetailResponse {
   brand: PublicBrandItem;
   og: PublicBrandOgMetadata;
   territories: PublicBrandTerritoryRef[];
   service_markets: PublicBrandServiceMarketRef[];
+  division?: PublicBrandDivision | null;
+  related_brands?: PublicRelatedBrand[];
 }
 
 export type FetchBrandCategoriesResult =
@@ -162,10 +187,26 @@ const PLACEHOLDER_BRAND_SUMMARY_PATTERNS = [
   /^[^.]{1,120} distributed by ambros inc\. (?:across guam and oceania|in guam, saipan, palau and american samoa)\.$/i,
 ];
 
-export function isPlaceholderBrandSummary(summary: string | null | undefined): boolean {
+const PLACEHOLDER_SECOND_SENTENCE =
+  " contact our island sales desk for trade availability and case pack options.";
+
+/**
+ * True when the summary is empty or one of the stand-in sentences. Given the brand's supplier,
+ * it also recognises the seed sentence for any supplier name, including ones the patterns above
+ * can't span (a name with ". " inside, such as "Island Tea Co. (Hawaii)").
+ */
+export function isPlaceholderBrandSummary(
+  summary: string | null | undefined,
+  supplierName?: string | null,
+): boolean {
   const text = (summary ?? "").trim();
   if (!text) return true;
-  return PLACEHOLDER_BRAND_SUMMARY_PATTERNS.some((pattern) => pattern.test(text));
+  if (PLACEHOLDER_BRAND_SUMMARY_PATTERNS.some((pattern) => pattern.test(text))) return true;
+  const supplier = (supplierName ?? "").trim();
+  if (!supplier) return false;
+  const normalized = text.replace(/’/g, "'").toLowerCase();
+  const seed = `distributed across ambros inc.'s pacific network by ${supplier.toLowerCase()}.`;
+  return normalized === seed || normalized === `${seed}${PLACEHOLDER_SECOND_SENTENCE}`;
 }
 
 export function isSafeExternalHttpsUrl(url: string | null | undefined): boolean {
@@ -265,13 +306,10 @@ export async function fetchPublicBrandDetail(
   }
 
   try {
-    const response = await fetch(
-      `${baseUrl}/api/v1/public/brands/${encodeURIComponent(normalized)}`,
-      {
-        signal,
-        headers: { Accept: "application/json" },
-      },
-    );
+    const url = brandDetailUrl(baseUrl, normalized);
+    // On a cold load the entry script has usually asked already (lib/earlyRequests.ts).
+    const response = await (takeEarlyResponse(url) ??
+      fetch(url, { signal, headers: { Accept: "application/json" } }));
     if (response.status === 404) {
       return { status: "not_found" };
     }
@@ -279,10 +317,32 @@ export async function fetchPublicBrandDetail(
       return { status: "error", message: BRANDS_UNAVAILABLE_MESSAGE };
     }
     const payload = (await response.json()) as PublicBrandDetailResponse;
-    if (!payload.brand) {
+    if (!payload?.brand) {
       return { status: "error", message: BRANDS_UNAVAILABLE_MESSAGE };
     }
-    return { status: "ok", data: payload };
+    // A thinner answer (an older API, a stub) still draws the page: missing lists are empty, and
+    // missing sharing tags fall back to the brand's own name and summary.
+    const title = formatPageTitle(payload.brand.name);
+    const { summary, supplier_name: supplier } = payload.brand;
+    const description = isPlaceholderBrandSummary(summary, supplier) ? "" : (summary ?? "").trim();
+    return {
+      status: "ok",
+      data: {
+        ...payload,
+        og: payload.og ?? {
+          title,
+          description,
+          image_url: null,
+          og_title: title,
+          og_description: description,
+          og_image: null,
+          age_restricted: false,
+        },
+        territories: Array.isArray(payload.territories) ? payload.territories : [],
+        service_markets: Array.isArray(payload.service_markets) ? payload.service_markets : [],
+        related_brands: Array.isArray(payload.related_brands) ? payload.related_brands : [],
+      },
+    };
   } catch {
     return { status: "error", message: BRANDS_UNAVAILABLE_MESSAGE };
   }

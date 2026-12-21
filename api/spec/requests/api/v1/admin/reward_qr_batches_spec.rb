@@ -107,6 +107,42 @@ RSpec.describe "Admin Rewards QR batches", type: :request do
       storage.objects.fetch(batch.reload.print_storage_key)[:body]
     end
 
+    it "downloads the sample cards as an Owner and accepts a printed code after another refresh" do
+      travel_to Time.iso8601("2027-01-12T12:00:00+10:00")
+      owner = staff_with_roles!("owner")
+      reward_brand
+      env = { "API_PUBLIC_URL" => "https://api.example.test/", "SANDBOX_OTP_ALLOWLIST" => demo_phone(41) }
+      allow(RewardQrCardPdfBuilder).to receive(:write).and_call_original
+      perform_enqueued_jobs(only: RewardQrPrintJob) { PreviewDemoRefresh.call(env: env, out: StringIO.new) }
+      batch = RewardQrBatch.find(SampleRecord.ids_for(RewardQrBatch).sole)
+      expect(RewardQrCardPdfBuilder).to have_received(:write) do |_io, cards:, **|
+        expect(cards.map(&:url)).to all(start_with("https://api.example.test/s/"))
+      end
+      post "/api/v1/admin/reward_qr_batches/#{batch.id}/download", headers: as(owner)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("content_type" => "application/pdf", "download_url" => storage.presigned_gets.sole[:url])
+      pdf = stored_file(batch)
+      expect(pdf).to start_with("%PDF")
+      expect(pdf_text(pdf)).to include("+10 points", "Feb 28, 2027", "Card 12 of 12")
+      tokens = tokens_in(pdf)
+      expect(tokens.uniq.size).to eq(12)
+
+      travel 2.days
+      RewardQrPrintFile.purge_due!
+      expect { PreviewDemoRefresh.call(env: env, out: StringIO.new) }.not_to have_enqueued_job(RewardQrPrintJob)
+      member = ConsumerAccount.find_by!(public_reference: PreviewDemoRefresh::MEMBER_CODE)
+      expect(RewardQrClaim.call(account: member, raw_code: tokens.first)).to have_attributes(points_earned: 10, balance: 80)
+      hat = RewardItem.publicly_visible.find_by!(kind: "merch", points_cost: 80, is_sample: true)
+      pickup = member.reward_redemptions.pending_pickup.where("pickup_window_ends_at > ?", Time.current).first!
+      RewardRedemptionCreator.call(account: member, item_ref: hat.id, pickup_store_ref: pickup.pickup_store_id,
+                                   pickup_date: pickup.pickup_date.iso8601, pickup_window: pickup.pickup_window,
+                                   request_key: SecureRandom.uuid)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(0)
+      PreviewDemoRefresh.call(env: env, out: StringIO.new)
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(70)
+      expect(RewardQrClaim.call(account: member, raw_code: tokens.first).replayed).to be(true)
+    end
+
     it "queues the batch (audited), then the job stores only HMAC digests and a private card file" do
       expect { create_batch(marketing) }.to have_enqueued_job(RewardQrPrintJob).on_queue("qr_print")
 

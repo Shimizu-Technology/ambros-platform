@@ -143,7 +143,7 @@ describe("scan celebration", () => {
   });
 });
 
-describe("prize drawing winner reveal (slice D1)", () => {
+describe("prize drawing result", () => {
   const ACCOUNT = {
     public_reference: "CGR-SYNTHETIC2",
     status: "active",
@@ -187,24 +187,23 @@ describe("prize drawing winner reveal (slice D1)", () => {
     return screen.findByTestId("prize-store");
   }
 
-  it("opens on a You won reveal with the store list ready to tap, once", async () => {
+  it("shows the result and pickup stores without a winner animation", async () => {
     window.localStorage.clear();
     setReducedMotion(false);
     renderWinner();
     const store = await openWin();
-    const reveal = within(store).getByTestId("win-reveal");
+    const reveal = within(store).getByTestId("prize-result");
     expect(reveal.textContent).toContain("You won");
     expect(reveal.textContent).toContain("Synthetic Cooler");
-    expect(within(reveal).getByTestId("burst")).toBeTruthy();
-    // The stores are there from the start: picking one doesn't wait on the reveal.
+    expect(within(reveal).queryByTestId("burst")).toBeNull();
     const stores = within(store).getByRole("group", { name: "Pickup store" });
     fireEvent.click(within(stores).getAllByRole("button")[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByTestId("prize-day");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    // Coming back to the store step doesn't replay it.
     const again = await screen.findByTestId("prize-store");
-    expect(within(again).queryByTestId("win-reveal")).toBeNull();
+    expect(within(again).getByTestId("prize-result").textContent).toContain("You won");
+    expect(within(again).queryByTestId("burst")).toBeNull();
   });
 
   it("says no pickup times are set, and can't continue, when admin has set none", async () => {
@@ -213,19 +212,13 @@ describe("prize drawing winner reveal (slice D1)", () => {
     renderWinner({ noWindows: true });
     const store = await openWin();
     const stores = within(store).getByRole("group", { name: "Pickup store" });
-    fireEvent.click(within(stores).getAllByRole("button")[0]!);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    const day = await screen.findByTestId("prize-day");
-    const days = within(day).getByRole("group", { name: "Pickup day" });
-    fireEvent.click(within(days).getAllByRole("button")[0]!);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    const win = await screen.findByTestId("prize-window");
-    expect(within(win).getByTestId("prize-no-windows").textContent).toContain(
+    expect(within(store).getByTestId("prize-no-windows").textContent).toContain(
       "No pickup times are set right now.",
     );
-    expect(within(win).queryAllByRole("button", { pressed: false })).toHaveLength(0);
+    const options = within(stores).getAllByRole("button");
+    expect(options.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
     expect(
-      (within(win).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
+      (within(store).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
@@ -234,7 +227,7 @@ describe("prize drawing winner reveal (slice D1)", () => {
     setReducedMotion(true);
     renderWinner();
     const store = await openWin();
-    const reveal = within(store).getByTestId("win-reveal");
+    const reveal = within(store).getByTestId("prize-result");
     expect(reveal.textContent).toContain("You won");
     expect(within(reveal).queryByTestId("burst")).toBeNull();
     expect(within(store).getByRole("group", { name: "Pickup store" })).toBeTruthy();

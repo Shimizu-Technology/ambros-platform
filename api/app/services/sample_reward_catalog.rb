@@ -1,17 +1,11 @@
-# p2.06 Rewards shop: the 18-item merch and raffle catalog, as sample data (is_sample, so
+# p2.06 Rewards shop: the merch catalog, as sample data (is_sample, so
 # production never shows it). Item names follow the Current Guam demo; photos live in the media
-# bucket under the Current Guam prefix, never in this repo. Drawing dates count from when it runs.
+# bucket under the Current Guam prefix, never in this repo.
 # Made once by slug through the model, like admin does; an admin's later edits (stock, price) are
 # never overwritten. db/seeds.rb and preview:demo_refresh both call it, so the shop comes back after
 # sample_data:clear.
 class SampleRewardCatalog
   ITEMS = [
-    { slug: "raffle-canopy", title: "Budweiser 10′ × 10′ Canopy", short_name: "canopy", kind: "raffle", category: "raffle",
-      points_cost: 20, stock_qty: 1, draw_in_days: 10, on_ladder: true, image_path: "merch/raffle-canopy.webp", image_alt: "Red Budweiser pop-up canopy" },
-    { slug: "raffle-cooler", title: "Budweiser CSR Rolling Cooler Cart", short_name: "cooler cart", kind: "raffle", category: "raffle",
-      points_cost: 20, stock_qty: 1, draw_in_days: 22, image_path: "merch/raffle-cooler.webp", image_alt: "Red rolling cooler cart" },
-    { slug: "raffle-speaker", title: "Bud Light Super Bowl LXI Speaker", short_name: "speaker", kind: "raffle", category: "raffle",
-      points_cost: 20, stock_qty: 1, draw_in_days: 52, image_path: "merch/raffle-speaker.webp", image_alt: "Blue Bud Light speaker" },
     { slug: "fokai-towel", title: "Budweiser × Fōkai Mini Towel", short_name: "Fōkai towel", category: "outdoor",
       points_cost: 40, stock_qty: 40, on_ladder: true, image_path: "merch/fokai-towel.jpg", image_alt: "Red camo Fōkai towel on the sand", image_framed: true },
     { slug: "bl-trucker", title: "Bud Light Trucker Hat", short_name: "trucker hat", category: "hats",
@@ -46,15 +40,14 @@ class SampleRewardCatalog
   ].freeze
 
   # The items it made this time.
-  def self.ensure!(now: Time.current)
+  def self.ensure!
     ITEMS.each_with_index.filter_map do |attrs, index|
       next if RewardItem.exists?(slug: attrs[:slug])
 
       RewardItem.create!(
-        slug: attrs[:slug], title: attrs[:title], short_name: attrs[:short_name], kind: attrs.fetch(:kind, "merch"),
+        slug: attrs[:slug], title: attrs[:title], short_name: attrs[:short_name], kind: "merch",
         category: attrs[:category], also_in_categories: attrs.fetch(:also_in, []), points_cost: attrs[:points_cost],
         stock_qty: attrs[:stock_qty], per_member_limit: attrs[:per_member_limit], sizes_json: attrs.fetch(:sizes, []),
-        draw_at: attrs[:draw_in_days] && (now + attrs[:draw_in_days].days).in_time_zone("Pacific/Guam").change(hour: 19),
         is_new: attrs.fetch(:is_new, false), on_ladder: attrs.fetch(:on_ladder, false), image_path: attrs[:image_path],
         image_alt: attrs[:image_alt], image_framed: attrs.fetch(:image_framed, false), position: (index + 1) * 10,
         active: true, is_sample: true

@@ -57,14 +57,15 @@ describe("MessagesView", () => {
     expect(await screen.findByText("Waiting for approval", { selector: "span" })).toBeTruthy();
   });
 
-  it("won't let someone approve an email they worked on unless they're an Owner", async () => {
+  it("requires a second approver even for an Owner when one is available", async () => {
     const base = createMessagesMock();
     const api = client({
       listCampaigns: async () => {
         const data = await base.listCampaigns();
         return {
           ...data,
-          is_owner: false,
+          is_owner: true,
+          can_self_approve: false,
           campaigns: data.campaigns.map((c) => ({ ...c, you_wrote_it: true })),
         };
       },

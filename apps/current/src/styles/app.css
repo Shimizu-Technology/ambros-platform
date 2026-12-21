@@ -18,6 +18,7 @@
   --sand: #f2ece2;
   --line: rgba(22, 22, 22, 0.12);
   --line-2: rgba(22, 22, 22, 0.3);
+  --input-border: #808080;
   --press: rgba(22, 22, 22, 0.045);
   --teal: #27ccc0;
   --teal-ink: #0a6a63;
@@ -75,10 +76,16 @@
   box-sizing: border-box;
 }
 html {
+  scroll-padding-top: calc(var(--head) + env(safe-area-inset-top) + 8px);
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   background: var(--bg);
   overflow-x: clip;
+}
+@media (width < 1024px) {
+  html {
+    scroll-padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 8px);
+  }
 }
 html.locked,
 html.confirm-open {
@@ -458,7 +465,6 @@ main {
 }
 .chip .num {
   font-size: 14px;
-  opacity: 0.7;
 }
 .chip:active {
   transform: scale(0.96);
@@ -631,7 +637,10 @@ main {
   font-weight: 600;
 }
 .foot a,
+.pagree .linkbtn,
 .foot .linkbtn {
+  min-width: 44px;
+  justify-content: center;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -643,6 +652,9 @@ main {
 .foot-acct,
 .foot-demo {
   margin-top: 6px !important;
+}
+.foot-support a {
+  overflow-wrap: anywhere;
 }
 .cat-rows {
   list-style: none;
@@ -1560,7 +1572,7 @@ main {
   width: 100%;
   min-height: 58px;
   border-radius: var(--r-btn);
-  border: 1.5px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   background: #fff;
   padding: 12px 14px;
   font: 500 20px/1.35 var(--fl);
@@ -1582,6 +1594,9 @@ main {
   font-weight: 600;
 }
 @media (max-width: 1023px) {
+  html:has(body[data-view="scan"]) {
+    scroll-padding-top: 0;
+  }
   body[data-view="scan"] .top {
     display: none;
   }
@@ -1602,7 +1617,8 @@ main {
 .tabbar .in {
   height: var(--tabbar);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   max-width: 560px;
   margin: 0 auto;
 }
@@ -1893,9 +1909,6 @@ body[data-view="scan"] .tab[aria-current="page"] {
   color: var(--muted);
   text-align: center;
 }
-.pagree .linkbtn {
-  vertical-align: middle;
-}
 /* Join, Sign in and the code step: what stays at the bottom of the sheet, as one block. */
 .pdock {
   position: sticky;
@@ -2138,6 +2151,10 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .su {
   padding: 6px var(--g) 8px;
 }
+/* Leave the sticky actions themselves in place when a button receives focus. */
+.su :focus-visible {
+  scroll-margin-bottom: calc(var(--dock-height, 0px) + 8px);
+}
 .su-lead {
   margin: 0 0 18px;
   color: var(--ink-2);
@@ -2169,7 +2186,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
   align-items: center;
   height: 54px;
   border-radius: var(--r-btn);
-  border: 1.5px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   overflow: hidden;
 }
 .phone span {
@@ -2209,7 +2226,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
   width: 64px;
   text-align: center;
   border-radius: var(--r-btn);
-  border: 1.5px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   font-size: 20px;
   font-weight: 600;
   background: #fff;
@@ -2273,7 +2290,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
   width: 100%;
   height: 64px;
   border-radius: var(--r-btn);
-  border: 1.5px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   text-align: center;
   font-size: 30px;
   letter-spacing: 0.35em;
@@ -2702,6 +2719,19 @@ input.receipt-input[aria-invalid="true"],
   .evp-side {
     position: sticky;
     top: calc(var(--head) + 40px);
+  }
+  .evp .chips {
+    margin-inline: 0;
+    padding-inline: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .evp .chip {
+    box-shadow: none;
   }
   .evp .foot {
     grid-column: 1/-1;
@@ -3172,46 +3202,6 @@ button.promo:active > .promo-m {
   --burst-2: #fff;
 }
 
-/* "You won": a teal mark springs in with a burst, then the title, then the store list. */
-.win-rv {
-  text-align: center;
-  padding-top: 26px;
-}
-.win-rv .lbl {
-  padding: 14px 0 2px;
-  font: 700 40px/0.95 var(--fl);
-  text-transform: uppercase;
-  animation: cg-rise-lg 420ms var(--ease-out) 180ms backwards;
-}
-.win-rv .p-title {
-  animation: cg-rise 420ms var(--ease-out) 300ms backwards;
-}
-.win-rv .fine {
-  animation: cg-fade 360ms var(--ease-out) 380ms backwards;
-}
-.win-rv-mark {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--teal);
-  color: var(--ink);
-  animation: cg-mark 520ms var(--spring) backwards;
-}
-.win-rv-mark svg {
-  width: 32px;
-  height: 32px;
-}
-.win-rv-mark .burst {
-  --burst-1: var(--teal);
-  --burst-2: var(--ink);
-}
-.win-rv-after > :not(.prize-head) {
-  animation: cg-rise 360ms var(--ease-out) 300ms backwards;
-}
-
 @keyframes cg-fade {
   from {
     opacity: 0;
@@ -3245,12 +3235,6 @@ button.promo:active > .promo-m {
   from {
     opacity: 0;
     transform: scale(1.3);
-  }
-}
-@keyframes cg-mark {
-  from {
-    opacity: 0;
-    transform: scale(0.6);
   }
 }
 @keyframes cg-pop {
@@ -3383,7 +3367,7 @@ p.rt-plain {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   border-radius: 6px;
   font: inherit;
   font-size: 16px;
@@ -3420,7 +3404,7 @@ p.rt-plain {
   height: 52px;
   padding: 0 14px;
   border-radius: var(--r-btn);
-  border: 1.5px solid var(--line-2);
+  border: 1.5px solid var(--input-border);
   font-size: 17px;
   background: #fff;
 }

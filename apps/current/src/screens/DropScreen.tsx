@@ -12,6 +12,7 @@ import { JoinFlow } from "../flows/JoinFlow";
 import { PromoNotRunningSheet, PromoSheet } from "../flows/PromoSheet";
 import { promotionLookupFrom, type PromotionLookup } from "../data/promotions";
 import type { Promotion } from "../data/types";
+import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
 import { filterEvents } from "../lib/events";
@@ -117,6 +118,7 @@ export function DropScreen() {
   const { hero, now, dropGoal } = useDrop();
   const sheet = useSheet();
   const openJoin = useOpenJoin();
+  const mode = rewardsMode();
   const { data } = app;
   const reduceMotion = useReducedMotion();
   const reveals = useGoLive(
@@ -296,7 +298,11 @@ export function DropScreen() {
               : "The next drop is on its way."}
           </p>
           <div className="cd-btn">
-            {app.restoringMember ? (
+            {mode === "off" ? null : mode === "external" ? (
+              <a className="btn btn-primary btn-block" href={rewardsUrl()}>
+                Join Rewards
+              </a>
+            ) : app.restoringMember ? (
               // A returning member's session is coming back: the member's button, held hidden.
               <span
                 className="btn btn-primary btn-block member-wait"
@@ -342,7 +348,11 @@ export function DropScreen() {
             <h1 className="dh hero-h" id="h-drop">
               The next drop <span>is on its way.</span>
             </h1>
-            <p className="line hero-l">Scan your 12-packs now and you’ll be ready when it lands.</p>
+            {mode === "native" ? (
+              <p className="line hero-l">
+                Scan your 12-packs now and you’ll be ready when it lands.
+              </p>
+            ) : null}
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
         </section>
@@ -376,6 +386,14 @@ export function DropScreen() {
               <IconScan /> Scan
             </span>
           </section>
+        ) : mode !== "native" ? (
+          mode === "external" && hero.kind === "none" ? (
+            <div className="pr">
+              <a className="btn btn-primary btn-sm" href={rewardsUrl()}>
+                Join Rewards
+              </a>
+            </div>
+          ) : null
         ) : (
           <section className="pr" aria-label="Your points" data-testid="points-strip">
             {app.isMember ? (

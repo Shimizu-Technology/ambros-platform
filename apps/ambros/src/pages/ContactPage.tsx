@@ -31,6 +31,7 @@ import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicBranch } from "../li
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { ContactDeskDirectory } from "../components/ContactDeskDirectory";
 import {
+  forgetTurnstileScript,
   removeTurnstileWidget,
   renderTurnstileWidget,
   resetTurnstileWidget,
@@ -233,6 +234,8 @@ export function ContactPage({
   const [turnstileToken, setTurnstileToken] = useState<string>("");
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  // Goes up to draw the check again when it never appeared (its script was blocked or hung).
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
 
   const formIdPrefix = useId();
   const turnstileSiteKey =
@@ -276,12 +279,17 @@ export function ContactPage({
     let cancelled = false;
     const container = turnstileRef.current;
 
-    void renderTurnstileWidget(container, {
-      sitekey: turnstileSiteKey,
-      callback: (token: string) => setTurnstileToken(token),
-      "expired-callback": () => setTurnstileToken(""),
-      "error-callback": () => setTurnstileToken(""),
-    })
+    void renderTurnstileWidget(
+      container,
+      {
+        sitekey: turnstileSiteKey,
+        action: "inquiry",
+        callback: (token: string) => setTurnstileToken(token),
+        "expired-callback": () => setTurnstileToken(""),
+        "error-callback": () => setTurnstileToken(""),
+      },
+      () => !cancelled,
+    )
       .then((widgetId) => {
         if (cancelled) {
           removeTurnstileWidget(widgetId);
@@ -303,7 +311,18 @@ export function ContactPage({
         removeTurnstileWidget(widgetId);
       }
     };
-  }, [turnstileSiteKey]);
+  }, [turnstileSiteKey, turnstileAttempt]);
+
+  /** A fresh check for the next send: the same widget reset, or drawn again if it never appeared. */
+  function renewTurnstile() {
+    setTurnstileToken("");
+    if (turnstileWidgetIdRef.current) {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+    } else if (turnstileSiteKey) {
+      forgetTurnstileScript();
+      setTurnstileAttempt((n) => n + 1);
+    }
+  }
 
   function updateSearchParam(nextDoor: InquiryKind, nextBranch: string) {
     const next = new URLSearchParams(searchParams);
@@ -483,8 +502,7 @@ export function ContactPage({
     setSubmitting(false);
 
     if (result.status === "error") {
-      setTurnstileToken("");
-      resetTurnstileWidget(turnstileWidgetIdRef.current);
+      renewTurnstile();
 
       const mappedErrors: FieldErrors = {};
       if (result.details) {
@@ -532,8 +550,7 @@ export function ContactPage({
     setDraft(INITIAL_DRAFT);
     setFieldErrors({});
     setFormBannerError(null);
-    setTurnstileToken("");
-    resetTurnstileWidget(turnstileWidgetIdRef.current);
+    renewTurnstile();
   }
 
   return (
@@ -772,7 +789,7 @@ export function ContactPage({
                     name="branch_slug"
                     value={selectedBranchSlug}
                     onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink"
+                    className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink"
                   >
                     {branchOptions.map((branch) => (
                       <option key={branch.slug} value={branch.slug}>
@@ -865,7 +882,7 @@ export function ContactPage({
                           value={draft.eventName}
                           onChange={(e) => updateField("eventName", e.target.value)}
                           placeholder="e.g., Summer softball league"
-                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
                       <div className="space-y-1">
@@ -880,7 +897,7 @@ export function ContactPage({
                           type="date"
                           value={draft.eventDate}
                           onChange={(e) => updateField("eventDate", e.target.value)}
-                          className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2 text-[16px] text-ink"
+                          className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2 text-[16px] text-ink"
                         />
                       </div>
                     </div>
@@ -912,7 +929,7 @@ export function ContactPage({
                           aria-describedby={
                             fieldErrors.eventDate ? `${formIdPrefix}-event-date-error` : undefined
                           }
-                          className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
+                          className="form-input block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.eventDate && (
                           <p
@@ -945,7 +962,7 @@ export function ContactPage({
                               ? `${formIdPrefix}-headcount-error`
                               : undefined
                           }
-                          className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
+                          className="form-input block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedHeadcount && (
                           <p
@@ -975,7 +992,7 @@ export function ContactPage({
                           aria-describedby={
                             fieldErrors.estimatedCases ? `${formIdPrefix}-cases-error` : undefined
                           }
-                          className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3 py-2 text-[16px] text-ink"
+                          className="form-input block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                         />
                         {fieldErrors.estimatedCases && (
                           <p id={`${formIdPrefix}-cases-error`} className="field-error">
@@ -1044,7 +1061,7 @@ export function ContactPage({
                       value={draft.businessType}
                       onChange={(e) => updateField("businessType", e.target.value)}
                       placeholder="e.g., Restaurant, store or hotel"
-                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
                 )}
@@ -1065,7 +1082,7 @@ export function ContactPage({
                         value={draft.brandPortfolio}
                         onChange={(e) => updateField("brandPortfolio", e.target.value)}
                         placeholder="e.g., Beverages or household"
-                        className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                        className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -1081,7 +1098,7 @@ export function ContactPage({
                         value={draft.territoryInterest}
                         onChange={(e) => updateField("territoryInterest", e.target.value)}
                         placeholder="e.g., Guam and Saipan"
-                        className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                        className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                       />
                     </div>
                   </div>
@@ -1108,7 +1125,7 @@ export function ContactPage({
                       aria-describedby={
                         fieldErrors.contactName ? `${formIdPrefix}-name-error` : undefined
                       }
-                      className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="form-input block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactName && (
                       <p id={`${formIdPrefix}-name-error`} className="field-error">
@@ -1136,7 +1153,7 @@ export function ContactPage({
                       aria-describedby={
                         fieldErrors.contactEmail ? `${formIdPrefix}-email-error` : undefined
                       }
-                      className="form-input block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="form-input block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                     {fieldErrors.contactEmail && (
                       <p id={`${formIdPrefix}-email-error`} className="field-error">
@@ -1159,7 +1176,7 @@ export function ContactPage({
                       autoComplete="tel"
                       value={draft.contactPhone}
                       onChange={(e) => updateField("contactPhone", e.target.value)}
-                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
 
@@ -1177,7 +1194,7 @@ export function ContactPage({
                       autoComplete="organization"
                       value={draft.organizationName}
                       onChange={(e) => updateField("organizationName", e.target.value)}
-                      className="block w-full min-h-11 rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] text-ink"
+                      className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink"
                     />
                   </div>
                 </div>
@@ -1202,7 +1219,7 @@ export function ContactPage({
                     aria-describedby={
                       fieldErrors.message ? `${formIdPrefix}-message-error` : undefined
                     }
-                    className="form-input block w-full rounded-[10px] border border-ink/30 bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
+                    className="form-input block w-full rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
                   />
                   {fieldErrors.message && (
                     <p id={`${formIdPrefix}-message-error`} className="field-error">

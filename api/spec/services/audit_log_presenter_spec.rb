@@ -76,6 +76,10 @@ RSpec.describe AuditLogPresenter do
                                 "Sam Example changed what “HR” can do: can now edit Job postings; can no longer see Applicants and résumé downloads (affects 3 people)" ],
       "staff_role.reset_to_default" => [ "StaffRole", hr.id, { role_slug: "hr", role_label: "HR" }, :staff,
                                          "Sam Example reset “HR” to its original settings" ],
+      "staff_role.review_access_granted" => [ "StaffRole", island_manager.id, { role_slug: island_manager.slug, grant_ids: [ 101 ] }, :system,
+                                              "Automatic: granted default review access on “Island manager”" ],
+      "staff_role.review_access_removed" => [ "StaffRole", island_manager.id, { role_slug: island_manager.slug, grant_ids: [ 101 ] }, :system,
+                                              "Automatic: removed backfilled review access from “Island manager”" ],
       "staff_role.deleted" => [ "StaffRole", 999_003, { role_slug: "saipan-marketing", role_label: "Saipan marketing" }, :staff,
                                 "Sam Example deleted the role “Saipan marketing”" ],
       "homepage.updated" => [ "SiteSetting", 1, { updated_fields: %w[hero_headline hero_mosaic_tiles] }, :staff,
@@ -83,6 +87,11 @@ RSpec.describe AuditLogPresenter do
       "site_settings.updated" => [ "SiteSetting", 1,
                                    { updated_fields: %w[age_gate_copy_version privacy_markdown terms_markdown], age_gate_copy_version_changed: true }, :staff,
                                    "Sam Example updated the Privacy Policy and Terms of Use and asked Current Guam visitors to confirm their age again" ],
+      "site_settings.legal_defaults_refreshed" => [ "SiteSetting", 1,
+                                                    { updated_fields: %w[privacy_markdown current_official_rules_markdown] }, :system,
+                                                    "Automatic: replaced the outdated starting wording of the Privacy Policy and Current Guam Official Rules" ],
+      "site_settings.legal_defaults_restored" => [ "SiteSetting", 1, { updated_fields: %w[current_terms_markdown] }, :system,
+                                                   "Automatic: put back the earlier starting wording of the Current Guam Terms" ],
       "branch.updated" => [ "Branch", saipan.id, { branch_slug: saipan.slug, updated_fields: %w[hours_json phone] }, :staff,
                             "Sam Example updated the Saipan Branch page (hours, phone)" ],
       "announcement.created" => [ "Announcement", announcement.id, { branch_id: saipan.id, scope: "branch", active: true }, :staff,
@@ -293,6 +302,9 @@ RSpec.describe AuditLogPresenter do
                                       "Sam Example edited the application form “Driver Questions” (all islands): questions" ],
       "careers.template.deleted" => [ "ApplicationFormTemplate", 999_020, { slug: "driver-questions" }, :staff,
                                       "Sam Example deleted the application form “Driver Questions”" ],
+      "careers.applications_listed" => [ "JobApplication", "list", { count: 2 }, :staff,
+                                           "Sam Example opened the job application list (2 shown)" ],
+      "careers.application_viewed" => [ "JobApplication", 999_021, {}, :staff, "Sam Example viewed a job application" ],
       "careers.application.updated" => [ "JobApplication", 999_021, { public_reference: "APP-7Q2", status: "interview", legal_hold: false, updated_fields: [ "status" ] }, :staff,
                                          "Sam Example moved application APP-7Q2 to Interview" ],
       "careers.application.paper_added" => [ "JobApplication", 999_024, { public_reference: "APP-8P1", privacy_notice_version: "2026-12-v1", scans_attached: 1, answers_typed: 0 }, :staff,
@@ -303,6 +315,8 @@ RSpec.describe AuditLogPresenter do
                                      "Automatic: deleted 12 job applications past their keep-until date (2 kept on legal hold)" ],
       "inquiry.retention_purge" => [ "Inquiry", "batch", { anonymized_count: 3, removed_notes_count: 5, skipped_legal_hold_count: 1, retention_months: 24 }, :system,
                                      "Automatic: removed the contact details and messages from 3 inquiries closed over 24 months ago (1 kept on legal hold)" ],
+      "inquiry.listed" => [ "Inquiry", "list", { count: 1 }, :staff, "Sam Example opened the inquiry list (1 shown)" ],
+      "inquiry.viewed" => [ "Inquiry", 999_023, {}, :staff, "Sam Example viewed an inquiry" ],
       "inquiry.updated" => [ "Inquiry", 999_023,
                              { public_reference: "INQ-88", status_from: "new", status_to: "assigned", assigned_to_staff_user_id: assignee.id,
                                updated_fields: %w[assigned_to_staff_user_id status] }, :staff,
@@ -327,17 +341,18 @@ RSpec.describe AuditLogPresenter do
   end
 
   # Every action string the app passes to AuditLog.record!, directly or through a helper
-  # (audit!, record_audit!, audit_role!, audit_action).
+  # (audit!, record_audit!, audit_role!, audit_review_access!, audit_action).
   def recorded_actions
-    pattern = /(?:action:\s*|audit!\(\s*|record_audit!\(\s*|audit_role!\(\s*\w+,\s*|def audit_action\s*=\s*)"([a-z_]+(?:\.[a-z_]+)+)"/
+    pattern = /(?:action:\s*|audit!\(\s*|record_audit!\(\s*|audit_(?:role|review_access)!\(\s*\w+,\s*|def audit_action\s*=\s*)"([a-z_]+(?:\.[a-z_]+)+)"/
     Dir[Rails.root.join("app/**/*.rb")].flat_map { |file| File.read(file).scan(pattern).flatten }.uniq.sort
   end
 
   describe "coverage" do
     # The audit counted 60; the call sites hold 59, plus 8 from the Rewards shop (#64), 3 from the
     # pickup desk (p2.07) and 8 from photo uploads (4 in slice M1a, 4 in M1c).
-    it "finds every recorded action (78 today)" do
+    it "finds actions recorded directly and through audit helpers" do
       expect(recorded_actions.size).to be >= 78
+      expect(recorded_actions).to include("staff_role.review_access_granted", "staff_role.review_access_removed")
       expect(recorded_actions).to include("staff.invited", "cms.seed_bundle_loaded", "careers.retention_purge", "homepage.updated")
     end
 

@@ -39,6 +39,7 @@ export type EventSource = "hafapass" | "hafagolf" | "curated";
 
 export interface CurrentEvent {
   id: string;
+  slug?: string;
   title: string;
   startsAt: string;
   /** When it ends, if known. A finished event drops off the list. */
@@ -200,6 +201,8 @@ export interface PickupStore {
   area?: string;
   address?: string | null;
   hours?: string | null;
+  /** Omitted only by older catalogs and offline fixtures. */
+  windows?: PickupWindow[];
   /** Weekdays with pickup (0 = Sunday). */
   weekdays: number[];
 }

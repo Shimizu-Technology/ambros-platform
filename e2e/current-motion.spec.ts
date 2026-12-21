@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { stubCatalog } from "./fixtures/current-catalog";
 
-// Slice CG-Motion: the drop go-live reveal, the scan burst, the "You won" reveal, sheets and list
+// Slice CG-Motion: the drop go-live reveal, the scan burst, the static prize result, sheets and list
 // entrances. Every CSS animation may move only transform and opacity, and under reduced motion no
 // animation runs and each screen shows its end state. Hermetic: API and media hosts are `.invalid`
 // and every call is stubbed. Runs at 390px (Chromium, and WebKit with E2E_WEBKIT=1).
@@ -137,17 +137,19 @@ test.describe("with motion", () => {
     await expect(page.getByTestId("scan-balance")).toHaveText("95");
   });
 
-  test("opening a win shows the You won reveal, with the stores ready", async ({ page }) => {
+  test("opening a win shows a static result, with the stores ready", async ({ page }) => {
     await winner(page);
     await page.goto("/rewards");
     await page.getByTestId("win-5").getByRole("button", { name: "Choose a pickup" }).click();
-    const reveal = page.getByTestId("win-reveal");
+    const reveal = page.getByTestId("prize-result");
     await expect(reveal).toContainText("You won");
     await expect(reveal).toContainText("Synthetic Island Cooler");
-    const { names, props } = await cssAnimations(page);
-    expect(names).toEqual(expect.arrayContaining(["cg-mark", "cg-ring"]));
-    for (const p of props) expect(p).toMatch(COMPOSITE_ONLY);
-    // A tap during the reveal still lands.
+    await expect(page.getByTestId("burst")).toHaveCount(0);
+    expect(
+      await page
+        .getByTestId("prize-store")
+        .evaluate((el) => el.getAnimations({ subtree: true }).length),
+    ).toBe(0);
     await page.getByRole("group", { name: "Pickup store" }).getByRole("button").first().click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByTestId("prize-day")).toBeVisible();
@@ -245,7 +247,7 @@ test.describe("reduced motion", () => {
     await winner(page);
     await page.goto("/rewards");
     await page.getByTestId("win-5").getByRole("button", { name: "Choose a pickup" }).click();
-    await expect(page.getByTestId("win-reveal")).toContainText("You won");
+    await expect(page.getByTestId("prize-result")).toContainText("You won");
     expect((await cssAnimations(page)).names).toEqual([]);
     await expect(page.getByTestId("burst")).toHaveCount(0);
     const store = page.getByRole("group", { name: "Pickup store" });

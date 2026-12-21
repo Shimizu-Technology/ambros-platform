@@ -480,9 +480,10 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     });
     const content = screen.getByTestId("brand-detail-content");
     const srcs = Array.from(content.querySelectorAll("img")).map((img) => img.getAttribute("src"));
+    // The logo leads the header band; the hero photo opens the body below it.
     expect(srcs).toEqual([
-      "https://media.shimizu-technology.com/brands/new-lager-hero.jpg",
       "https://media.shimizu-technology.com/brands/new-lager-logo.jpg",
+      "https://media.shimizu-technology.com/brands/new-lager-hero.jpg",
     ]);
     expect(content.textContent).toContain("Lager detail copy.");
     expect(content.textContent).not.toMatch(/21\+|All ages/);

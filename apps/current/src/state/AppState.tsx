@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { rewardsMode } from "../lib/rewardsMode";
 import { createFixtureScanClient, type ScanClient } from "../data/claims";
 import { afterFirstScreen } from "../lib/afterFirstScreen";
 import type { ClaimResult } from "../data/types";
@@ -333,6 +334,10 @@ export function AppStateProvider({
   const catalogShown = useRef(0);
 
   useEffect(() => {
+    if (rewardsMode() !== "native") {
+      setData((prev) => ({ ...prev, status: "ready" }));
+      return;
+    }
     let cancelled = false;
     const read = ++catalogRead.current;
     Promise.all([clients.catalog.getCatalog(), clients.pickup.listStores()])
@@ -362,7 +367,9 @@ export function AppStateProvider({
             ...prev,
             promotionsStatus: "ready",
             promotionsAskingAgain: false,
-            promotions,
+            // A merch drop requires a native catalog. Public promotions stand alone.
+            promotions:
+              rewardsMode() === "native" ? promotions : { ...promotions, drops: [], pastDrops: [] },
           }));
       },
       () => {

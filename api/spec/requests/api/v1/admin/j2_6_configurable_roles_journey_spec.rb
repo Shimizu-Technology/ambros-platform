@@ -1,7 +1,7 @@
 require "rails_helper"
 
 # Journey J2.6 (spec Phase 2) as a request spec: an Owner copies "Current Guam marketing" into a
-# custom role without the Rewards side (shop catalog, QR batches, redemptions), invites a test
+# custom role without the Rewards side (shop catalog, QR batches, redemptions, member emails), invites a test
 # staff member with it, and that person sees only Current Guam events and promotions plus the
 # shared media library. Ambros, HR, Rewards and staff endpoints answer 403; the Person screen
 # describes the access in plain words; the audit log shows the role and assignment changes.
@@ -25,7 +25,8 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
     post "/api/v1/admin/staff_roles", params: { copy_from_role_id: source.id, name: "CG events team" }.to_json, headers: owner_headers
     expect(response).to have_http_status(:created)
     role = response.parsed_body["staff_role"]
-    trimmed = role["permissions"].except("current.rewards_catalog", "current.qr_batches", "current.redemptions")
+    removed = %w[current.rewards_catalog current.qr_batches current.redemptions current.campaigns current.campaign_approvals]
+    trimmed = role["permissions"].except(*removed)
     patch "/api/v1/admin/staff_roles/#{role['id']}", params: { permissions: trimmed }.to_json, headers: owner_headers
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.dig("staff_role", "permissions"))
@@ -64,7 +65,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
       /api/v1/admin/announcements /api/v1/admin/branches /api/v1/admin/inquiries /api/v1/admin/job_postings
       /api/v1/admin/job_applications /api/v1/admin/application_form_templates /api/v1/admin/reward_qr_batches
       /api/v1/admin/site_settings /api/v1/admin/audit_logs /api/v1/admin/staff_users /api/v1/admin/staff_roles
-      /api/v1/admin/staff_security_settings
+      /api/v1/admin/staff_security_settings /api/v1/admin/email_campaigns
     ].each do |path|
       get path, headers: member_headers
       expect(response).to have_http_status(:forbidden), "#{path} answered #{response.status}"
@@ -88,7 +89,7 @@ RSpec.describe "J2.6 configurable roles journey", type: :request do
     expect(actions).to include("staff_role.created", "staff_role.updated", "staff.invited")
     role_update = response.parsed_body["audit_logs"].find { |l| l["action"] == "staff_role.updated" }
     expect(role_update.dig("metadata_json", "permissions_removed").keys)
-      .to contain_exactly("current.rewards_catalog", "current.qr_batches", "current.redemptions")
+      .to match_array(removed)
 
     # 6. Changing your own Owner assignment is refused.
     patch "/api/v1/admin/staff_users/#{owner.id}", params: { role_assignments: [ { role_id: role["id"] } ] }.to_json, headers: owner_headers

@@ -138,6 +138,9 @@ RSpec.describe "Admin media rights and approval", type: :request do
       end
 
       it "doesn't let editors without media.rights take it back or reclassify the photo" do
+        # Other target types can share this ID, even in a clean test database.
+        AuditLog.record!(actor: site_editor, action: "brand.updated", target_type: "Brand", target_id: approved.id)
+
         [ { supplier_approved: false }, { license_status: "ambros_official" }, { needs_supplier_clearance: true },
           { supplier_approved: true, supplier_approval_note: "Changed" } ].each do |change|
           patch "/api/v1/admin/media_assets/#{approved.id}", params: { media_asset: change }, as: :json,

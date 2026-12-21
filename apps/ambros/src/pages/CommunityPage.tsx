@@ -42,13 +42,9 @@ export function CommunityPage({
             From i*recycle Guam&rsquo;s school recycling network to rapid typhoon water relief and
             veteran community partnerships, Ambros Inc. invests in the islands we call home.
           </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            {hasSignatureEvents && (
-              <Link to="/events?filter=signature" className="ambros-btn ambros-btn--red">
-                <span>Explore signature events</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            )}
+          {/* The signature link loads after first paint, so it goes last, into a slot that holds its
+              place until then (and stays empty without one): nothing before it moves. */}
+          <div className="mt-7 flex flex-wrap gap-3" data-testid="community-ctas">
             <Link
               to="/contact?door=sponsorship#inquiry-form"
               className={
@@ -57,6 +53,21 @@ export function CommunityPage({
             >
               Request sponsorship info
             </Link>
+            {hasSignatureEvents ? (
+              <Link to="/events?filter=signature" className="ambros-btn ambros-btn--red">
+                <span>Explore signature events</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            ) : (
+              <span
+                className="ambros-btn ambros-btn--red invisible"
+                aria-hidden="true"
+                data-testid="signature-cta-slot"
+              >
+                <span>Explore signature events</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </span>
+            )}
           </div>
         </div>
       </section>

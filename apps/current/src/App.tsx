@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { matchPath, Route, Routes, useLocation } from "react-router-dom";
+import { APP_PATHS, PUBLIC_PATHS, REWARDS_PATHS } from "./lib/routes";
+import { rewardsMode } from "./lib/rewardsMode";
+import { RewardsHandoff, RewardsLanding } from "./screens/RewardsLanding";
 import { ScrollManager } from "./components/ScrollManager";
-import { SheetProvider } from "./components/Sheet";
+import { SheetProvider, useSheet } from "./components/Sheet";
 import { Header, TabBar, tabFor } from "./components/Shell";
 import type { DataClients } from "./data/clients";
 import { readDemoParams } from "./lib/config";
@@ -17,6 +20,28 @@ import { ScanScreen, ShortLinkRedirect } from "./screens/ScanScreen";
 import { ShopScreen } from "./screens/ShopScreen";
 import { AppStateProvider, type Session } from "./state/AppState";
 
+// Only static labels belong in browser history. Never include codes, IDs or query strings.
+const TITLES: Record<(typeof APP_PATHS)[number], string> = {
+  "/": "Drop",
+  "/promos/:slug": "Promotion",
+  "/events": "Events",
+  "/events/:slug": "Event",
+  "/terms": "Terms",
+  "/privacy": "Privacy",
+  "/rules": "Official Rules",
+  "/join": "Join Rewards",
+  "/scan": "Scan",
+  "/s/:code": "Scan",
+  "/rewards": "Rewards",
+  "/rewards/preferences": "Preferences",
+  "/rewards/shop": "Shop",
+  "/rewards/shop/:category": "Shop",
+  "/rewards/items/:id": "Reward item",
+  "/items/:id": "Reward item",
+  "/member": "Rewards",
+  "/member/preferences": "Preferences",
+};
+
 const VIEW_BY_TAB: Record<string, string> = {
   "/": "drop",
   "/events": "events",
@@ -31,10 +56,13 @@ const VIEW_BY_TAB: Record<string, string> = {
  */
 function ViewMarker() {
   const { pathname } = useLocation();
+  const { titlePath } = useSheet();
   useLayoutEffect(() => {
+    const path = titlePath ?? APP_PATHS.find((pattern) => matchPath(pattern, pathname));
+    document.title = `${path ? TITLES[path] : "Page not found"} · Current Guam`;
     const tab = tabFor(pathname);
     document.body.dataset.view = (tab && VIEW_BY_TAB[tab]) || "page";
-  }, [pathname]);
+  }, [pathname, titlePath]);
   return null;
 }
 
@@ -44,6 +72,9 @@ function ViewMarker() {
  */
 function screenKey(pathname: string): string {
   if (pathname.startsWith("/promos/")) return "/";
+  if (pathname.startsWith("/events/")) return "/events";
+  if (pathname.startsWith("/items/") || pathname.startsWith("/rewards/items/"))
+    return "/rewards/items";
   if (pathname.startsWith("/rewards/shop")) return "/rewards/shop";
   return pathname;
 }
@@ -70,6 +101,30 @@ function ScreenFade({ children }: { children: ReactNode }) {
   );
 }
 
+const publicScreens: Record<(typeof PUBLIC_PATHS)[number], ReactNode> = {
+  "/": <DropScreen />,
+  "/promos/:slug": <PromoLanding />,
+  "/events": <EventsScreen />,
+  "/events/:slug": <EventsScreen />,
+  "/terms": <TermsPage />,
+  "/privacy": <PrivacyPage />,
+  "/rules": <RulesPage />,
+};
+
+const memberScreens: Record<(typeof REWARDS_PATHS)[number], ReactNode> = {
+  "/join": <RewardsLanding />,
+  "/scan": <ScanScreen />,
+  "/s/:code": <ShortLinkRedirect />,
+  "/rewards": <RewardsScreen />,
+  "/rewards/preferences": <PreferencesScreen />,
+  "/rewards/shop": <ShopScreen />,
+  "/rewards/shop/:category": <ShopScreen />,
+  "/rewards/items/:id": <RewardsLanding />,
+  "/items/:id": <RewardsLanding />,
+  "/member": <RewardsScreen />,
+  "/member/preferences": <PreferencesScreen />,
+};
+
 function Shell() {
   return (
     <>
@@ -79,22 +134,20 @@ function Shell() {
         Skip to content
       </a>
       <Header />
-      <main id="main">
-        <MemberNotice />
+      <main id="main" tabIndex={-1}>
+        {rewardsMode() === "native" ? <MemberNotice /> : null}
         <ScreenFade>
           <Routes>
-            <Route path="/" element={<DropScreen />} />
-            <Route path="/promos/:slug" element={<PromoLanding />} />
-            <Route path="/events" element={<EventsScreen />} />
-            <Route path="/scan" element={<ScanScreen />} />
-            <Route path="/s/:code" element={<ShortLinkRedirect />} />
-            <Route path="/rewards" element={<RewardsScreen />} />
-            <Route path="/rewards/preferences" element={<PreferencesScreen />} />
-            <Route path="/rewards/shop" element={<ShopScreen />} />
-            <Route path="/rewards/shop/:category" element={<ShopScreen />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
-            <Route path="/rules" element={<RulesPage />} />
+            {PUBLIC_PATHS.map((path) => (
+              <Route key={path} path={path} element={publicScreens[path]} />
+            ))}
+            {REWARDS_PATHS.map((path) => (
+              <Route
+                key={path}
+                path={path}
+                element={rewardsMode() === "native" ? memberScreens[path] : <RewardsHandoff />}
+              />
+            ))}
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </ScreenFade>
@@ -124,7 +177,9 @@ export function App({
       clients={clients}
       rewardsApi={rewardsApi}
       initialSession={
-        initialSession ?? (demo.member ? { status: "member", kind: "demo" } : undefined)
+        rewardsMode() !== "native"
+          ? { status: "visitor" }
+          : (initialSession ?? (demo.member ? { status: "member", kind: "demo" } : undefined))
       }
       initialDropOverride={initialDropOverride ?? demo.drop}
     >

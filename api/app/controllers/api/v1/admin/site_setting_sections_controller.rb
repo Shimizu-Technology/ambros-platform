@@ -24,6 +24,7 @@ module Api
         LEGAL_FIELDS = %w[
           terms_markdown privacy_markdown applicant_privacy_notice eeo_statement accommodation_contact
           current_terms_markdown current_privacy_markdown current_official_rules_markdown
+          current_support_email current_support_phone current_support_label
           responsible_drinking_notice age_gate_copy_version
         ].freeze
 

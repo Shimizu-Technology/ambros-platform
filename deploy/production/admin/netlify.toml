@@ -1,0 +1,32 @@
+# Production template. Replace hosts before connecting this package directory.
+[build]
+  base = "."
+  command = "pnpm --filter @ambros/admin... build"
+  ignore = "bash scripts/netlify-ignore.sh apps/admin packages/contact-links packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh scripts/netlify-lockfile-scope.mjs deploy/production/admin/netlify.toml"
+  publish = "apps/admin/dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PLATFORM_MODE = "production"
+  SITE_INDEXABLE = "false"
+  SITE_URL = "https://admin.example.invalid"
+  VITE_API_BASE_URL = "https://api.current.example.invalid"
+  # Optional VITE_SENTRY_DSN goes in this site's build settings.
+  # Set VITE_CLERK_PUBLISHABLE_KEY in this site's build settings.
+  VITE_AMBROS_SITE_URL = "https://ambros.example.invalid"
+  VITE_CURRENT_SITE_URL = "https://current.example.invalid"
+  VITE_CURRENT_MEDIA_BASE_URL = "https://media.example.invalid"
+  MEDIA_CDN_BASE_URL = "https://media.example.invalid"
+  ADMIN_UPLOAD_ORIGIN = "https://private-bucket.s3.region.amazonaws.com"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow, noarchive"
+    Permissions-Policy = "camera=()"
+    X-Content-Type-Options = "nosniff"

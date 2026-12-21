@@ -21,8 +21,8 @@ RSpec.describe ClerkStaffJwtVerifier do
 
   after { described_class.reset_cache! }
 
-  def verify(token)
-    described_class.verify(token, issuer: ClerkJwtHelper::TEST_ISSUER, audience: nil, jwks_url: jwks_url, allowed_origins: nil)
+  def verify(token, audience: nil)
+    described_class.verify(token, issuer: ClerkJwtHelper::TEST_ISSUER, audience: audience, jwks_url: jwks_url, admin_app_url: nil)
   end
 
   def unknown_kid_token
@@ -32,6 +32,35 @@ RSpec.describe ClerkStaffJwtVerifier do
   it "verifies a real token with one fetch of the key set" do
     expect(verify(build_staff_jwt(sub: "user_synthetic")).subject).to eq("user_synthetic")
     expect(fetches.size).to eq(1)
+  end
+
+  it "checks the configured audience on a signed staff token" do
+    token = build_staff_jwt(sub: "user_synthetic", extra: { "aud" => "staff" })
+    expect(verify(token, audience: "staff").subject).to eq("user_synthetic")
+    expect { verify(token, audience: "other") }.to raise_error(described_class::VerificationError, /audience/)
+  end
+
+  it "rejects a staff token before its validity window" do
+    token = build_staff_jwt(sub: "user_synthetic", extra: { "nbf" => 1.minute.from_now.to_i })
+    expect { verify(token) }.to raise_error(described_class::VerificationError, /Signature nbf has not been reached/)
+  end
+
+  it "rejects a signed string nbf even when it represents a past time (GHSA-gp6v-qjfx-hrxc)" do
+    # JWT.encode rejects non-numeric dates before the verifier can see them.
+    header = { alg: "RS256", kid: ClerkJwtHelper::TEST_KID }
+    claims = { sub: "user_synthetic", iss: ClerkJwtHelper::TEST_ISSUER, iat: Time.current.to_i, exp: 1.hour.from_now.to_i, nbf: "0" }
+    input = [ header, claims ].map { |part| Base64.urlsafe_encode64(part.to_json, padding: false) }.join(".")
+    signature = ClerkJwtHelper.rsa_key.sign("SHA256", input)
+    token = "#{input}.#{Base64.urlsafe_encode64(signature, padding: false)}"
+
+    expect { verify(token) }.to raise_error(described_class::VerificationError, /nbf claim must be a finite Numeric value/)
+  end
+
+  it "rejects an unsigned staff token with a known key id" do
+    claims = JWT.decode(build_staff_jwt(sub: "user_synthetic"), nil, false).first
+    token = JWT.encode(claims, nil, "none", { kid: ClerkJwtHelper::TEST_KID })
+    expect { verify(token) }.to raise_error(described_class::VerificationError, /Expected a different algorithm/)
+    expect(fetches).to be_empty
   end
 
   it "doesn't fetch again for made-up key ids within a minute of the last fetch" do

@@ -2315,6 +2315,8 @@ CREATE TABLE public.pickup_stores (
     pickup_weekdays integer[] DEFAULT '{1,2,3,4,5,6}'::integer[] NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     is_sample boolean DEFAULT false NOT NULL,
+    pickup_slots jsonb DEFAULT '[{"end": "12:00", "start": "10:00"}, {"end": "15:00", "start": "13:00"}, {"end": "18:00", "start": "16:00"}]'::jsonb NOT NULL,
+    CONSTRAINT pickup_stores_valid_slots CHECK (((jsonb_typeof(pickup_slots) = 'array'::text) AND ((jsonb_array_length(pickup_slots) >= 1) AND (jsonb_array_length(pickup_slots) <= 12)))),
     CONSTRAINT pickup_stores_valid_weekdays CHECK ((((cardinality(pickup_weekdays) >= 1) AND (cardinality(pickup_weekdays) <= 7)) AND (pickup_weekdays <@ ARRAY[0, 1, 2, 3, 4, 5, 6])))
 );
 
@@ -2888,7 +2890,7 @@ END),
     CONSTRAINT reward_redemptions_valid_cancel_source CHECK (((cancel_source IS NULL) OR ((cancel_source)::text = ANY ((ARRAY['consumer'::character varying, 'staff'::character varying])::text[])))),
     CONSTRAINT reward_redemptions_valid_kind CHECK (((kind)::text = ANY ((ARRAY['pickup'::character varying, 'raffle_entry'::character varying])::text[]))),
     CONSTRAINT reward_redemptions_valid_status CHECK (((status)::text = ANY ((ARRAY['pending_pickup'::character varying, 'fulfilled'::character varying, 'cancelled'::character varying, 'expired'::character varying, 'entered'::character varying, 'no_show'::character varying])::text[]))),
-    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[]))))
+    CONSTRAINT reward_redemptions_valid_window CHECK (((pickup_window IS NULL) OR ((pickup_window)::text = ANY ((ARRAY['am'::character varying, 'mid'::character varying, 'pm'::character varying])::text[])) OR (((pickup_window)::text ~ '^([01][0-9]|2[0-3])[0-5][0-9]-([01][0-9]|2[0-3])[0-5][0-9]$'::text) AND ("left"((pickup_window)::text, 4) < "right"((pickup_window)::text, 4)))))
 );
 
 
@@ -3040,6 +3042,9 @@ CREATE TABLE public.site_settings (
     rewards_daily_points_cap integer,
     eeo_statement text,
     accommodation_contact character varying,
+    current_support_email character varying,
+    current_support_phone character varying,
+    current_support_label character varying,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true))
@@ -3686,6 +3691,17 @@ CREATE SEQUENCE public.staff_users_id_seq
 --
 
 ALTER SEQUENCE public.staff_users_id_seq OWNED BY public.staff_users.id;
+
+
+--
+-- Name: throttle_counters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.throttle_counters (
+    id character varying(64) NOT NULL,
+    hits bigint NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL
+);
 
 
 --
@@ -4775,6 +4791,14 @@ ALTER TABLE ONLY public.staff_security_settings
 
 ALTER TABLE ONLY public.staff_users
     ADD CONSTRAINT staff_users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: throttle_counters throttle_counters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.throttle_counters
+    ADD CONSTRAINT throttle_counters_pkey PRIMARY KEY (id);
 
 
 --
@@ -6563,6 +6587,13 @@ CREATE INDEX index_staff_users_on_invited_by_staff_user_id ON public.staff_users
 
 
 --
+-- Name: index_throttle_counters_on_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_throttle_counters_on_expires_at ON public.throttle_counters USING btree (expires_at);
+
+
+--
 -- Name: audit_logs audit_logs_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -7692,6 +7723,10 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221131000'),
+('20261221120600'),
+('20261221120500'),
+('20261221090000'),
 ('20261212390200'),
 ('20261212390100'),
 ('20261212390000'),

@@ -30,7 +30,12 @@ import {
 } from "../lib/careers";
 import { EqualOpportunityNotice } from "../components/EqualOpportunityNotice";
 import type { PublicSiteSettings } from "../lib/siteSettings";
-import { loadTurnstileScript, removeTurnstileWidget, resetTurnstileWidget } from "../lib/turnstile";
+import {
+  forgetTurnstileScript,
+  loadTurnstileScript,
+  removeTurnstileWidget,
+  resetTurnstileWidget,
+} from "../lib/turnstile";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary, type FormErrorField } from "../components/FormErrorSummary";
 
@@ -227,6 +232,8 @@ export function JobApplyPage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  // Goes up to draw the check again when it never appeared (its script was blocked or hung).
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
   const hydratedSlugRef = useRef<string>(normalizedSlug);
 
   // Restore saved draft when navigating directly between two different job apply pages
@@ -335,6 +342,7 @@ export function JobApplyPage({
       if (!active || !turnstile || !turnstileRef.current) return;
       const widgetId = turnstile.render(turnstileRef.current, {
         sitekey: effectiveSiteKey,
+        action: "job_application",
         callback: (token: string) => setTurnstileToken(token),
         "expired-callback": () => setTurnstileToken(""),
         "error-callback": () => setTurnstileToken(""),
@@ -347,7 +355,18 @@ export function JobApplyPage({
       removeTurnstileWidget(turnstileWidgetIdRef.current);
       turnstileWidgetIdRef.current = null;
     };
-  }, [effectiveSiteKey, state.status, receipt]);
+  }, [effectiveSiteKey, state.status, receipt, turnstileAttempt]);
+
+  /** A fresh check for the next send: the same widget reset, or drawn again if it never appeared. */
+  function renewTurnstile() {
+    setTurnstileToken("");
+    if (turnstileWidgetIdRef.current) {
+      resetTurnstileWidget(turnstileWidgetIdRef.current);
+    } else if (effectiveSiteKey) {
+      forgetTurnstileScript();
+      setTurnstileAttempt((n) => n + 1);
+    }
+  }
 
   function clearFieldError(key: string) {
     setFieldErrors((prev) => {
@@ -549,8 +568,7 @@ export function JobApplyPage({
     );
 
     if (result.status === "notice_changed") {
-      resetTurnstileWidget(turnstileWidgetIdRef.current);
-      setTurnstileToken("");
+      renewTurnstile();
       // Show the new notice and ask for consent again; every answer stays as typed.
       setState({
         ...state,
@@ -564,8 +582,7 @@ export function JobApplyPage({
     }
 
     if (result.status === "form_changed") {
-      resetTurnstileWidget(turnstileWidgetIdRef.current);
-      setTurnstileToken("");
+      renewTurnstile();
       // Submit stays off until the new questions are in, so a second tap can't resend the old form.
       try {
         await reloadChangedForm(state.job, state.privacyNoticeVersion, result.message);
@@ -585,8 +602,7 @@ export function JobApplyPage({
     }
 
     // Turnstile tokens are single-use: reset widget & clear token state on any non-201 response
-    resetTurnstileWidget(turnstileWidgetIdRef.current);
-    setTurnstileToken("");
+    renewTurnstile();
 
     if (result.status === "validation_error") {
       if (result.details.upload_token) {
@@ -699,7 +715,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           >
             <option value="">Select an option</option>
             {(field.options ?? []).map((opt) => (
@@ -718,7 +734,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full rounded-[10px] border border-ink/25 bg-mat px-3 py-2.5 text-[16px] text-ink"
+            className="form-input w-full rounded-[10px] border border-form-boundary bg-mat px-3 py-2.5 text-[16px] text-ink"
           />
         )}
 
@@ -731,7 +747,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -744,7 +760,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -756,7 +772,7 @@ export function JobApplyPage({
             value={typeof currentValue === "string" ? currentValue : ""}
             required={field.required}
             onChange={(e) => setAnswer(field.key, e.target.value)}
-            className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+            className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
           />
         )}
 
@@ -852,7 +868,7 @@ export function JobApplyPage({
     <div>
       {/* Job Header Band */}
       <section className="page-band text-ink">
-        <div className="ambros-wrap max-w-4xl space-y-5">
+        <div className="ambros-wrap min-w-0 max-w-4xl space-y-5">
           <Link to="/careers" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All open positions</span>
@@ -871,7 +887,7 @@ export function JobApplyPage({
             {job.department && <span className="text-[13.5px] text-ink-2">{job.department}</span>}
           </div>
 
-          <h1 className="ambros-display m-0 text-[clamp(2rem,5vw,3.4rem)] font-bold uppercase leading-[0.95] text-ink">
+          <h1 className="ambros-display m-0 text-[clamp(2rem,5vw,3.4rem)] font-bold uppercase leading-[0.95] text-ink [overflow-wrap:anywhere]">
             {job.title}.
           </h1>
 
@@ -888,7 +904,7 @@ export function JobApplyPage({
               download={`ambros-application-${job.slug}.pdf`}
               // Wraps instead of running off a phone screen when the system font is wide (the
               // button style keeps text on one line).
-              className="ambros-btn ambros-btn--line h-auto min-h-[42px] max-w-full whitespace-normal px-4 py-2 text-left text-[13.5px] leading-snug"
+              className="ambros-btn ambros-btn--line h-auto min-h-[44px] max-w-full whitespace-normal px-4 py-2 text-left text-[13.5px] leading-snug"
             >
               <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 [overflow-wrap:anywhere]">
@@ -1043,7 +1059,7 @@ export function JobApplyPage({
                       aria-describedby={
                         fieldErrors.applicant_full_name ? "applicant-full-name-error" : undefined
                       }
-                      className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                      className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                     {fieldErrors.applicant_full_name && (
                       <p id="applicant-full-name-error" className="field-error">
@@ -1074,7 +1090,7 @@ export function JobApplyPage({
                         aria-describedby={
                           fieldErrors.applicant_email ? "applicant-email-error" : undefined
                         }
-                        className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                        className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_email && (
                         <p id="applicant-email-error" className="field-error">
@@ -1104,7 +1120,7 @@ export function JobApplyPage({
                         aria-describedby={
                           fieldErrors.applicant_phone ? "applicant-phone-error" : undefined
                         }
-                        className="form-input w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                        className="form-input w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                       />
                       {fieldErrors.applicant_phone && (
                         <p id="applicant-phone-error" className="field-error">
@@ -1128,7 +1144,7 @@ export function JobApplyPage({
                       autoComplete="street-address"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      className="w-full min-h-[44px] rounded-[10px] border border-ink/25 bg-mat px-3 py-2 text-[16px] text-ink"
+                      className="w-full min-h-[44px] rounded-[10px] border border-form-boundary bg-mat px-3 py-2 text-[16px] text-ink"
                     />
                   </div>
                 </div>

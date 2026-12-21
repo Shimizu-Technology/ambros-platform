@@ -37,6 +37,22 @@ RSpec.describe "Staff and consumer token lane isolation", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
+  it "refuses signed member tokens with invalid issuer, audience or timestamps" do
+    claims = JWT.decode(consumer_session["access_token"], nil, false).first
+    key = ConsumerTokens.send(:signing_key)
+    invalid_claims = {
+      "iss" => "other-issuer", "aud" => "other-audience", "exp" => 1.minute.ago.to_i,
+      "nbf" => 1.minute.from_now.to_i, "iat" => 1.minute.from_now.to_i
+    }
+
+    invalid_claims.each do |claim, value|
+      token = JWT.encode(claims.merge(claim => value), key, ConsumerTokens::ALGORITHM)
+      get "/api/v1/rewards/me", headers: bearer(token)
+      expect(response).to have_http_status(:unauthorized), "expected 401 for invalid #{claim}"
+      expect(response.parsed_body["code"]).to eq("invalid_consumer_token")
+    end
+  end
+
   describe "staff JWTs on /rewards/*" do
     it "refuses a valid super_admin and a valid rewards_ops Clerk token with 401" do
       [ staff_token, rewards_ops_token ].each do |token|

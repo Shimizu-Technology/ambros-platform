@@ -214,7 +214,12 @@ export function ScrollManager() {
     if (location.hash) return scrollToHash(location.hash);
     // Same page, new query string (filters, search): stay put, and record where this entry
     // sits so Back from a later page returns here even if the visitor never scrolls again.
-    if (prev.pathname === location.pathname) {
+    // Opening an event sheet replaces its deep link with the same list underneath.
+    const openedEvent =
+      navigationType === "REPLACE" &&
+      prev.pathname.startsWith("/events/") &&
+      location.pathname === "/events";
+    if (prev.pathname === location.pathname || openedEvent) {
       savePosition(location.key, Math.round(window.scrollY));
       return;
     }

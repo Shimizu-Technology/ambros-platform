@@ -89,7 +89,7 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
                                                        "email_campaign.sent")
     end
 
-    it "refuses an approval by the person who wrote or submitted it, unless they're an Owner" do
+    it "requires a second approver for authors including Owners" do
       campaign = create_campaign!(as: writer_approver)
       act!(campaign, :submit, as: writer_approver)
       act!(campaign, :approve, as: writer_approver, lock_version: campaign.reload.lock_version)
@@ -97,6 +97,22 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
       expect(body["code"]).to eq("own_campaign")
       expect(campaign.reload.status).to eq("awaiting_approval")
 
+      marketing = staff_with_roles!("current-guam-marketing")
+      [ approver, writer_approver ].each(&:deactivate!)
+      own = create_campaign!(as: owner)
+      act!(own, :submit, as: owner)
+      act!(own, :approve, as: owner, lock_version: own.reload.lock_version)
+      expect(body["code"]).to eq("own_campaign")
+      act!(own, :approve, as: marketing, lock_version: own.reload.lock_version)
+      expect(response).to have_http_status(:ok)
+      expect(own.reload.approved_by_staff_user_id).to eq(marketing.id)
+    end
+
+    it "allows an Owner to approve only when no other active, signed-in approver exists" do
+      StaffUser.where.not(id: owner.id).update_all(deactivated_at: Time.current)
+      staff_with_roles!("current-guam-marketing", bound: false)
+      branch = Branch.create!(slug: "spec-campaign", name: "Spec Guam", territory_code: "GU", timezone: "Pacific/Guam")
+      staff_with_roles!([ "current-guam-marketing", { branch: branch } ])
       own = create_campaign!(as: owner)
       act!(own, :submit, as: owner)
       act!(own, :approve, as: owner, lock_version: own.reload.lock_version)
@@ -210,6 +226,16 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
   end
 
   describe "member lists" do
+    it "accepts a full-size multipart CSV including the extra request framing" do
+      email_member!(demo_phone(603), email: "fan603@example.test")
+      csv = "email,consent_source\nfan603@example.test,Sample".ljust(MemberListImport::MAX_BYTES)
+      upload = Rack::Test::UploadedFile.new(StringIO.new(csv), "text/csv", original_filename: "members.csv")
+
+      post "/api/v1/admin/member_lists", headers: staff_headers(writer), params: { name: "Spec upload", file: upload }
+      expect(response).to have_http_status(:created)
+      expect(body.dig("list", "matched_count")).to eq(1)
+    end
+
     it "imports a CSV, keeping only matched members and their consent source" do
       fan = email_member!(demo_phone(603), email: "Fan603@Example.test")
       other = create_active_member!(demo_phone(604))

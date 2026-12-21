@@ -114,7 +114,7 @@ function PointsHeader() {
         ) : null}
         {app.points === 0 ? (
           <p className="zero-note" data-testid="rewards-zero">
-            No points yet. Scan the code inside a 12-pack to get your first 10.
+            No points yet. Open Scan and tap “Scan with camera” to get your first 10.
           </p>
         ) : null}
         {memberCode ? (

@@ -18,7 +18,7 @@ module Api
             Rails.logger.error("[ResendWebhook] RESEND_WEBHOOK_SECRET is not set; message refused")
             return head :service_unavailable
           when :invalid
-            if Rack::Attack.resend_webhook_failure!(request.ip) > Rack::Attack::RESEND_WEBHOOK_FAILURE_LIMIT
+            if Rack::Attack.resend_webhook_failure!(request.remote_ip) > Rack::Attack::RESEND_WEBHOOK_FAILURE_LIMIT
               response.set_header("Retry-After", Rack::Attack::RESEND_WEBHOOK_FAILURE_PERIOD.to_i.to_s)
               return head :too_many_requests
             end

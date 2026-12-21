@@ -1,8 +1,6 @@
 require "uri"
 
 class JobPosting < ApplicationRecord
-  include TriggersNetlifyRebuild
-
   SLUG_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
   EMPLOYMENT_TYPES = %w[full_time part_time seasonal temporary].freeze
   STATUSES = %w[draft open closed].freeze
@@ -109,6 +107,21 @@ class JobPosting < ApplicationRecord
     "/api/v1/public/jobs/#{slug}/application.pdf"
   end
 
+  # Check again at redirect time for older rows and changes to the site's configured origins.
+  def trusted_printable_pdf_url
+    return if printable_pdf_url.blank? || printable_pdf_url.match?(UNSAFE_URL_CHARS)
+
+    uri = URI.parse(printable_pdf_url)
+    return unless uri.is_a?(URI::HTTPS) && uri.host.present? && !uri.userinfo && uri.port == 443
+
+    hosts = [ ENV["MEDIA_CDN_BASE_URL"], ENV["AMBROS_SITE_URL"] ].filter_map do |base|
+      URI.parse(base.to_s.strip).host&.downcase
+    end
+    printable_pdf_url if hosts.include?(uri.host.downcase)
+  rescue URI::InvalidURIError
+    nil
+  end
+
   private
 
   def normalize_fields
@@ -189,19 +202,9 @@ class JobPosting < ApplicationRecord
   end
 
   def validate_printable_pdf_url
-    return if printable_pdf_url.blank?
+    return if printable_pdf_url.blank? || trusted_printable_pdf_url
 
-    if printable_pdf_url.match?(UNSAFE_URL_CHARS)
-      errors.add(:printable_pdf_url, "must be a valid https:// URL")
-      return
-    end
-
-    uri = URI.parse(printable_pdf_url)
-    return if uri.is_a?(URI::HTTPS) && uri.host.present?
-
-    errors.add(:printable_pdf_url, "must be a valid https:// URL")
-  rescue URI::InvalidURIError
-    errors.add(:printable_pdf_url, "must be a valid https:// URL")
+    errors.add(:printable_pdf_url, "must be an HTTPS URL on the Ambros site or media CDN")
   end
 
   def validate_template_branch_scope

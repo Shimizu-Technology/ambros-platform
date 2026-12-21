@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
 import { Footer } from "../components/Shell";
@@ -47,12 +48,6 @@ function useLegalPage(key: LegalPageKey) {
 function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
   const { title } = PAGES[pageKey];
   const { state, retry } = useLegalPage(pageKey);
-  useEffect(() => {
-    document.title = `${title} · Current Guam`;
-    return () => {
-      document.title = "Current Guam";
-    };
-  }, [title]);
   const others = (Object.keys(PAGES) as LegalPageKey[]).filter((key) => key !== pageKey);
   return (
     <div className="wrap legal">
@@ -60,7 +55,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
         <IconBack />
         Drop
       </Link>
-      <p className="k">Current Guam · Rewards</p>
+      <p className="k">Current Guam{rewardsMode() === "off" ? "" : " · Rewards"}</p>
       <h1 className="dh">{title}</h1>
       {state.status === "loading" ? (
         <p className="line" aria-busy="true" data-testid="legal-loading">
@@ -89,8 +84,10 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
         </>
       )}
       <p className="legal-x">
-        Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official Rules
-        for prize drawings. See also{" "}
+        {rewardsMode() === "off"
+          ? null
+          : "Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official Rules for prize drawings. "}
+        See also{" "}
         {others.map((key, index) => (
           <span key={key}>
             {index > 0 ? " and " : ""}
@@ -122,7 +119,10 @@ export function NotFoundPage() {
       <p className="k">Current Guam</p>
       <h1 className="dh">Not here</h1>
       <p className="line">
-        That page doesn’t exist. The drop, events and your points are a tap away.
+        That page doesn’t exist.{" "}
+        {rewardsMode() === "native"
+          ? "The drop, events and your points are a tap away."
+          : "Check the latest drop or browse events."}
       </p>
       <p>
         <Link className="btn btn-primary" to="/">

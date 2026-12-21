@@ -1,10 +1,13 @@
 import fs from "node:fs";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { matchPath } from "react-router-dom";
+import { APP_PATHS, rewrites } from "./src/lib/routes";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { LOGO_BLACK, LOGO_WHITE, mediaUrl, PREVIEW_MEDIA_BASE_URL } from "./src/lib/config";
-import { STARTUP_FEEDS } from "./src/lib/startupFeeds";
+import { checkRewardsSettings, rewardsMode } from "./src/lib/rewardsMode";
+import { CATALOG_FEED, STARTUP_FEEDS } from "./src/lib/startupFeeds";
 import { createIndexabilityPlugin } from "../../scripts/vite-indexability-plugin.mjs";
 import { createCspPlugin, sentryIngestOrigin } from "../../scripts/vite-csp-plugin.mjs";
 import { createFontPreloadPlugin } from "../../scripts/vite-font-preload-plugin.mjs";
@@ -26,8 +29,8 @@ function originOf(value: string | undefined): string | null {
  * Current Guam's CSP. No inline script by keyword (script-src is 'self', Turnstile and the exact
  * hashes of any inline <script>), images only from the media origin, and fetches only to the API
  * and Turnstile (and Sentry's ingest origin when the build has VITE_SENTRY_DSN). The Rewards refresh
- * token sits in sessionStorage, so this is the XSS backstop. `pnpm check:current-csp` asserts the
- * emitted header.
+ * token lives in an HttpOnly cookie. The access token stays in memory.
+ * `pnpm check:current-csp` asserts the emitted header.
  */
 export function currentCspSources(env: Record<string, string | undefined>) {
   const apiOrigin = originOf(env.VITE_API_BASE_URL);
@@ -75,6 +78,17 @@ function previewHeadersFromBuild(): Plugin {
         } catch {
           // No build yet: serve without a CSP.
         }
+        // Mirror the Netlify fallback for document requests in the built-app tests.
+        const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+        if (
+          req.headers.accept?.includes("text/html") &&
+          !APP_PATHS.some((pattern) => matchPath(pattern, pathname)) &&
+          !fs.existsSync(path.join(outDir, pathname))
+        ) {
+          res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(fs.readFileSync(path.join(outDir, "index.html")));
+          return;
+        }
         next();
       });
     },
@@ -93,6 +107,10 @@ function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
   const media = originOf(env.VITE_MEDIA_BASE_URL) ?? originOf(PREVIEW_MEDIA_BASE_URL);
   const mediaBase = (env.VITE_MEDIA_BASE_URL ?? "").trim() || PREVIEW_MEDIA_BASE_URL;
   const api = originOf(env.VITE_API_BASE_URL);
+  const feeds =
+    rewardsMode(env.VITE_CURRENT_REWARDS_MODE ?? "") === "native"
+      ? STARTUP_FEEDS
+      : STARTUP_FEEDS.filter((feed) => feed !== CATALOG_FEED);
   const apiBase = (env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
   return {
     name: "current-origin-hints",
@@ -114,7 +132,7 @@ function originHintsPlugin(env: Record<string, string | undefined>): Plugin {
               attrs: { rel: "preconnect", href: api, crossorigin: "" },
               injectTo: "head" as const,
             },
-            ...STARTUP_FEEDS.map((feed) => ({
+            ...feeds.map((feed) => ({
               tag: "link",
               attrs: { rel: "preload", href: `${apiBase}${feed}`, as: "fetch", crossorigin: "" },
               injectTo: "head" as const,
@@ -159,6 +177,8 @@ export default defineConfig(({ command, mode }) => {
   const siteUrl = (env.SITE_URL || "https://current.shimizu-technology.com")
     .trim()
     .replace(/\/+$/, "");
+
+  checkRewardsSettings(env, siteUrl);
 
   // PLATFORM_MODE is the single source of truth, compiled in as __PLATFORM_MODE__. A stray
   // VITE_PLATFORM_MODE that disagrees fails the build instead of silently winning.
@@ -232,6 +252,12 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       react(),
+      {
+        name: "current-netlify-routes",
+        generateBundle() {
+          this.emitFile({ type: "asset", fileName: "_redirects", source: rewrites });
+        },
+      },
       // The Scan tab's in-app QR camera, only after a tap (camera=(self); every other app keeps camera=()).
       createIndexabilityPlugin({ appName: "apps/current", permissionsPolicy: "camera=(self)" }),
       // After the indexability plugin, whose closeBundle writes dist/_headers first.
