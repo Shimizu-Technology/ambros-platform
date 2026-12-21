@@ -90,6 +90,46 @@ describe("Join: DOB input", () => {
   });
 });
 
+describe("Join: Enter on a form that isn't filled in", () => {
+  it("points to the first thing left, in order, and sends nothing", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    const enter = () => fireEvent.submit(form);
+    const error = () => within(form).getByTestId("join-error");
+    const phone = within(form).getByLabelText("Mobile number");
+
+    enter();
+    expect(error().textContent).toBe("Enter a 10-digit mobile number.");
+    expect(phone.getAttribute("aria-invalid")).toBe("true");
+    // Focus was in the field already, so it's announced instead.
+    phone.focus();
+    enter();
+    expect(error().getAttribute("role")).toBe("alert");
+    expect(document.activeElement).toBe(phone);
+
+    fireEvent.change(phone, { target: { value: "6710000000" } });
+    fireEvent.change(within(form).getByLabelText("Month, 2 digits"), { target: { value: "01" } });
+    enter();
+    expect(error().textContent).toBe("Enter your birth date as MM / DD / YYYY.");
+    expect(document.activeElement).toBe(within(form).getByLabelText("Day, 2 digits"));
+
+    fireEvent.change(within(form).getByLabelText("Day, 2 digits"), { target: { value: "15" } });
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "1990" } });
+    enter();
+    expect(error().textContent).toBe(
+      "Check the box to confirm you’re 21+, live in Guam and aren’t excluded.",
+    );
+    expect(document.activeElement?.id).toBe("suAttest");
+
+    fireEvent.click(within(form).getAllByRole("checkbox")[0]!);
+    fireEvent.click(within(form).getByTestId("join-email-opt-in"));
+    enter();
+    expect(error().textContent).toBe("Add your email above to get Current Guam emails.");
+    expect(document.activeElement).toBe(within(form).getByLabelText("Email (optional)"));
+    expect(api.signup).not.toHaveBeenCalled();
+  });
+});
+
 describe("Join: error states", () => {
   it("catches an impossible date (Feb 30) without calling the API", async () => {
     const api = fakeApi();

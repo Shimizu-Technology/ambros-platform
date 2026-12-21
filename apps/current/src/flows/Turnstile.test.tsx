@@ -299,7 +299,7 @@ describe("while the human check runs", () => {
     }
   });
 
-  it("a late pass on a half-filled form keeps focus on the button, which sends nothing", async () => {
+  it("a late pass on a half-filled form keeps focus on the button, which sends nothing but says what's left", async () => {
     const api = fakeApi();
     const form = await openJoin(api);
     await waitFor(() => expect(widgets).toHaveLength(1));
@@ -315,7 +315,30 @@ describe("while the human check runs", () => {
     fireEvent.submit(form);
     await act(async () => {});
     expect(api.signup).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("join-error")).toBeNull();
+    // Pressed anyway (Enter in a field): the first empty field says what it needs.
+    expect(screen.getByTestId("join-error").textContent).toBe("Enter a 10-digit mobile number.");
+    expect(document.activeElement).toBe(within(form).getByLabelText("Mobile number"));
+  });
+
+  it("a late 'after-interactive' doesn't hide a failure behind Checking", async () => {
+    await openJoin(fakeApi());
+    const signin = await toSignin();
+    await waitFor(() => expect(widgets).toHaveLength(2));
+    fillSignin(signin);
+    act(() => last()!.opts["before-interactive-callback"]!());
+    act(() => last()!.opts["timeout-callback"]!());
+    expect(footButton(signin).textContent).toBe("Check didn’t work. Try again");
+    act(() => last()!.opts["after-interactive-callback"]!());
+    expect(footButton(signin).textContent).toBe("Check didn’t work. Try again");
+    expect(isOff(footButton(signin))).toBe(false);
+
+    // While it's waiting for the person, it's news: the check carries on.
+    fireEvent.click(footButton(signin));
+    await waitFor(() => expect(widgets).toHaveLength(3));
+    act(() => last()!.opts["before-interactive-callback"]!());
+    expect(footButton(signin).textContent).toBe("Verify you’re human first");
+    act(() => last()!.opts["after-interactive-callback"]!());
+    expect(footButton(signin).textContent).toBe("Checking you’re human…");
   });
 
   it("never asks for a code without a token, even when everything else is filled in", async () => {
