@@ -57,7 +57,7 @@ module Api
         # A token that doesn't verify, counted per IP (slice M-Q1). Past the limit, only requests that
         # also fail are answered 429: a valid token from the same office IP always goes through.
         def render_failed_sign_in(message)
-          if Rack::Attack.admin_auth_failure!(request.ip) > Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT
+          if Rack::Attack.admin_auth_failure!(request.remote_ip) > Rack::Attack::ADMIN_AUTH_FAILURE_LIMIT
             retry_after = Rack::Attack::ADMIN_AUTH_FAILURE_PERIOD.to_i
             response.set_header("Retry-After", retry_after.to_s)
             render json: { error: "rate_limited", code: "rate_limited",

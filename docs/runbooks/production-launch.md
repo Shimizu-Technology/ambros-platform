@@ -211,6 +211,7 @@ Shimizu owns these optional per-IP settings. Examples show the defaults in [Rack
 | `CAREERS_APPLY_RATE_PERIOD_SECONDS`         | 600     | Application window                              |
 | `CAREERS_UPLOAD_TOKEN_RATE_LIMIT`           | 15      | Upload tokens per window                        |
 | `CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS`  | 600     | Upload window                                   |
+| `CAREERS_UPLOAD_TOKENS_PER_IP_PER_DAY`      | 60      | Daily upload token requests across all jobs     |
 | `NOTIFICATION_TEST_RATE_LIMIT`              | 5       | Test alerts per ten minutes                     |
 | `INQUIRY_SEARCH_RATE_LIMIT`                 | 30      | Inquiry searches per minute                     |
 | `APPLICATION_SEARCH_RATE_LIMIT`             | 30      | Application searches per minute                 |
