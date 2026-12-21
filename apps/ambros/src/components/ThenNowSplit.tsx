@@ -8,13 +8,12 @@ import {
 } from "react";
 import { useHydrated } from "../lib/hydration";
 import type { PublicMediaAsset } from "../lib/siteSettings";
-import { ArchivalWarehousePlate, HarmonHqPlate } from "./BrandMarks";
 
 interface ThenNowSplitProps {
   thenLabel: string;
   nowLabel: string;
-  thenMedia: PublicMediaAsset | null;
-  nowMedia: PublicMediaAsset | null;
+  thenMedia: Pick<PublicMediaAsset, "url" | "alt_text">;
+  nowMedia: Pick<PublicMediaAsset, "url" | "alt_text">;
   reducedMotionOverride?: boolean;
   className?: string;
 }
@@ -207,37 +206,26 @@ export function ThenNowSplit({
     setPercent(Math.round(nextValue));
   };
 
-  const renderThen = (className: string) =>
-    thenMedia?.url ? (
-      <img
-        className={className}
-        src={thenMedia.url}
-        alt={thenMedia.alt_text}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-      />
-    ) : (
-      <div className={`tn-plate ${className}`}>
-        <ArchivalWarehousePlate />
-      </div>
-    );
-
-  const renderNow = (className: string) =>
-    nowMedia?.url ? (
-      <img
-        className={className}
-        src={nowMedia.url}
-        alt={nowMedia.alt_text}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-      />
-    ) : (
-      <div className={`tn-plate ${className}`}>
-        <HarmonHqPlate />
-      </div>
-    );
+  const thenPhoto = (
+    <img
+      className="tn-then"
+      src={thenMedia.url ?? undefined}
+      alt={thenMedia.alt_text}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+    />
+  );
+  const nowPhoto = (
+    <img
+      className="tn-now"
+      src={nowMedia.url ?? undefined}
+      alt={nowMedia.alt_text}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+    />
+  );
 
   // Reduced-motion fallback: static side-by-side comparison
   if (prefersReduced) {
@@ -249,11 +237,11 @@ export function ThenNowSplit({
           aria-label={`Side-by-side comparison of ${thenLabel} and ${nowLabel}`}
         >
           <figure>
-            {renderThen("tn-then")}
+            {thenPhoto}
             <figcaption className="tn-tag l">{thenLabel}</figcaption>
           </figure>
           <figure>
-            {renderNow("tn-now")}
+            {nowPhoto}
             <figcaption className="tn-tag r">{nowLabel}</figcaption>
           </figure>
         </div>
@@ -273,14 +261,13 @@ export function ThenNowSplit({
         onPointerCancel={handlePointerCancel}
         className={`tn ambros-compare${isDragging ? " dragging is-dragging" : ""}`}
         data-testid="then-now"
-        data-drag-area=""
       >
-        {renderNow("tn-now")}
+        {nowPhoto}
         <div
           className="tn-then-layer"
           style={{ clipPath: `inset(0 ${(100 - percent).toFixed(2)}% 0 0)` }}
         >
-          {renderThen("tn-then")}
+          {thenPhoto}
         </div>
         <span className="tn-tag l" style={{ opacity: percent >= 18 ? 1 : 0 }}>
           {thenLabel}
