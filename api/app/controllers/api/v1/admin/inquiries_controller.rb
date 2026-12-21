@@ -56,7 +56,8 @@ module Api
             filtered = filtered.where(kind: kind_filter)
           end
 
-          if ActiveModel::Type::Boolean.new.cast(params[:individual_team_only])
+          team_only = ActiveModel::Type::Boolean.new.cast(params[:individual_team_only])
+          if team_only
             filtered = filtered.where(is_individual_team_request: true)
           end
 
@@ -113,6 +114,15 @@ module Api
           staff_branch_ids = filtered_branch_id.present? ? [ filtered_branch_id ] : viewable_branch_ids
           assignable_staff = scoped_assignable_staff(branch_ids: staff_branch_ids)
 
+          AuditLog.record!(
+            actor: current_staff_user, action: "inquiry.listed", target_type: "Inquiry",
+            target_id: "list", request_id: request.request_id,
+            metadata: {
+              count: inquiries.length, page: page, branch_id: filtered_branch_id, kind: kind_filter,
+              status: status_filter, assigned_to: assigned_filter, individual_team_only: team_only,
+              searched: query.present?
+            }
+          )
           render json: {
             inquiries: inquiries.map { |inquiry| serialize_admin_inquiry(inquiry) },
             branches: branches.map { |branch| serialize_branch_ref(branch) },
@@ -145,6 +155,10 @@ module Api
           return render_inquiry_not_found if inquiry.nil?
           return render_inquiry_forbidden unless current_ability.can?("inquiries", :view, branch_id: inquiry.branch_id)
 
+          AuditLog.record!(
+            actor: current_staff_user, action: "inquiry.viewed", target_type: "Inquiry",
+            target_id: inquiry.id, request_id: request.request_id
+          )
           render json: { inquiry: serialize_admin_inquiry(inquiry) }
         end
 

@@ -125,6 +125,47 @@ function brands(origin: string) {
   );
 }
 
+/** /brands/:slug: the brand, its division and the rest of its division as related brands. */
+function brandDetail(origin: string, slug: string) {
+  const all = brands(origin);
+  const brand = all.find((b) => b.slug === slug);
+  if (!brand) return null;
+  const division = CATEGORIES.find((c) => c.slug === brand.category_slug)!;
+  const title = `${brand.name} · Ambros Inc.`;
+  return {
+    brand,
+    og: {
+      title,
+      description: brand.summary,
+      image_url: null,
+      og_title: title,
+      og_description: brand.summary,
+      og_image: null,
+      age_restricted: false,
+    },
+    territories: [{ id: GUAM_HQ.id, slug: GUAM_HQ.slug, name: GUAM_HQ.name, territory_code: "GU" }],
+    service_markets: [],
+    division: {
+      slug: division.slug,
+      name: division.name,
+      description: division.description,
+      brand_count: division.brand_count,
+    },
+    related_brands: all
+      .filter((b) => b.category_slug === brand.category_slug && b.slug !== slug)
+      .map(({ id, slug: s, name, supplier_name, category_slug, category_name, logo_media }) => ({
+        id,
+        slug: s,
+        name,
+        supplier_name,
+        category_slug,
+        category_name,
+        logo_media,
+        is_new_arrival: false,
+      })),
+  };
+}
+
 const EVENT = {
   id: 90,
   slug: "synthetic-community-cleanup",
@@ -231,6 +272,11 @@ function route(
   const now = Date.now();
   const hero = withDropPhoto ? dropPhoto(`${origin}/media`) : null;
   if (method === "GET") {
+    const brandSlug = /^\/api\/v1\/public\/brands\/([^/]+)$/.exec(p)?.[1];
+    if (brandSlug) {
+      const found = brandDetail(origin, brandSlug);
+      return found ? [200, found] : [404, { error: "not_found" }];
+    }
     switch (p) {
       case "/api/v1/public/site_settings":
         return [200, { site_settings: siteSettings(origin) }];

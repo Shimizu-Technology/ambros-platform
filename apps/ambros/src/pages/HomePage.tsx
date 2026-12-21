@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { telHref } from "@ambros/contact-links";
-import type { PublicSiteSettings } from "../lib/siteSettings";
+import { comparisonPhoto, type PublicSiteSettings } from "../lib/siteSettings";
 import type { PublicEventItem } from "../lib/communityEvents";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { fetchPublicBranches, type PublicBranch } from "../lib/oceania";
@@ -76,6 +76,9 @@ export function HomePage({
   const [branches, setBranches] = useState<PublicBranch[]>(initialBranches ?? []);
   const [jobs, setJobs] = useState<PublicJobSummary[]>(initialJobs ?? []);
   usePageTitle(undefined);
+  // The comparison and its drag instructions need both photos.
+  const thenPhoto = comparisonPhoto(siteSettings.hero_then_media);
+  const nowPhoto = comparisonPhoto(siteSettings.hero_now_media);
 
   // The founder portrait and the family photo are picked by staff on the Homepage screen.
   const founderMedia = siteSettings.founder_media ?? null;
@@ -142,37 +145,38 @@ export function HomePage({
         />
       </FounderStorySection>
 
-      {/* 3. Full-width then/now split */}
-      <section className="section band" id="then-now" aria-labelledby="tn-title">
-        <div className="wrap">
-          <Reveal className="sec-head">
-            <p className="kicker">Then and now</p>
-            <h2 className="h2" id="tn-title" data-testid="then-now-heading">
-              {siteSettings.then_now_heading}
-            </h2>
-            <p className="lede">{siteSettings.then_now_lede}</p>
-          </Reveal>
-        </div>
-        <div className="tn-wrap">
-          <ThenNowSplit
-            thenLabel={siteSettings.hero_then_label}
-            nowLabel={siteSettings.hero_now_label}
-            thenMedia={siteSettings.hero_then_media}
-            nowMedia={siteSettings.hero_now_media}
-            reducedMotionOverride={reducedMotionOverride}
-          />
-          <div className="wrap tn-caps" data-testid="then-now-captions">
-            <p>
-              <b>{siteSettings.then_caption_title}</b>
-              {siteSettings.then_caption_text}
-            </p>
-            <p>
-              <b>{siteSettings.now_caption_title}</b>
-              {siteSettings.now_caption_text}
-            </p>
+      {thenPhoto && nowPhoto && (
+        <section className="section band" id="then-now" aria-labelledby="tn-title">
+          <div className="wrap">
+            <Reveal className="sec-head">
+              <p className="kicker">Then and now</p>
+              <h2 className="h2" id="tn-title" data-testid="then-now-heading">
+                {siteSettings.then_now_heading}
+              </h2>
+              <p className="lede">{siteSettings.then_now_lede}</p>
+            </Reveal>
           </div>
-        </div>
-      </section>
+          <div className="tn-wrap">
+            <ThenNowSplit
+              thenLabel={siteSettings.hero_then_label}
+              nowLabel={siteSettings.hero_now_label}
+              thenMedia={thenPhoto}
+              nowMedia={nowPhoto}
+              reducedMotionOverride={reducedMotionOverride}
+            />
+            <div className="wrap tn-caps" data-testid="then-now-captions">
+              <p>
+                <b>{siteSettings.then_caption_title}</b>
+                {siteSettings.then_caption_text}
+              </p>
+              <p>
+                <b>{siteSettings.now_caption_title}</b>
+                {siteSettings.now_caption_text}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 4. Heritage road */}
       <section className="section" id="road" aria-labelledby="heritage-road-heading">

@@ -18,6 +18,9 @@
 # - job_health_check: every 15 minutes; emails OPS_ALERT_EMAIL about failed jobs, recurring tasks that
 #   stopped running and missing required purges, at most once per problem per 6 hours (D-26).
 production:
+  prune_throttle_counters:
+    command: "ThrottleCounter.prune_expired"
+    schedule: every hour at minute 22
   careers_retention_purge:
     class: CareersRetentionPurgeJob
     queue: default

@@ -224,6 +224,7 @@ export interface PickupWindow {
  */
 export type ClaimFailure =
   | "format"
+  | "rewards_closed"
   | "legacy_unavailable"
   | "not_found"
   | "claimed_by_other"

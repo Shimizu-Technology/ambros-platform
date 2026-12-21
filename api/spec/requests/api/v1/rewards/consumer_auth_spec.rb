@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
+  before { stub_env("CURRENT_REWARDS_API_ENABLED" => "true") }
+
   let(:phone) { demo_phone(1) }
   let(:adult_dob) { "1990-06-15" }
 
@@ -854,6 +856,23 @@ RSpec.describe "Rewards consumer auth (Lane 2)", type: :request do
 
       verify(sent.last)
       expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
+  describe "each Rewards form asks the bot check for its own action" do
+    it "uses signup for Join and signin for a sign-in code" do
+      actions = []
+      TurnstileVerifier.custom_verifier = lambda do |action:, **|
+        actions << action
+        TurnstileVerifier::Result.new(success: false, code: "turnstile_verification_failed")
+      end
+
+      post_json "/api/v1/rewards/signup", signup_payload(birth_date: adult_dob)
+      expect(response).to have_http_status(:unprocessable_content)
+      post_json "/api/v1/rewards/otp", { phone: phone }
+      expect(response).to have_http_status(:unprocessable_content)
+
+      expect(actions).to eq(%w[signup signin])
     end
   end
 

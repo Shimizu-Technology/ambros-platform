@@ -69,16 +69,19 @@ const submit = (form: HTMLElement) =>
   fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
 
 describe("Join: DOB input", () => {
-  it("is three numeric text fields, never type=date or bday autofill", async () => {
+  it("identifies the three numeric birth date parts", async () => {
     const form = await openJoin(fakeApi());
     const fields = within(form).getByTestId("dob-input").querySelectorAll("input");
     expect(fields).toHaveLength(3);
     for (const input of fields) {
       expect(input.getAttribute("type")).toBe("text");
       expect(input.getAttribute("inputmode")).toBe("numeric");
-      expect(input.getAttribute("autocomplete")).toBe("off");
     }
-    expect(form.querySelector('input[type="date"], [autocomplete*="bday"]')).toBeNull();
+    expect(Array.from(fields, (input) => input.autocomplete)).toEqual([
+      "bday-month",
+      "bday-day",
+      "bday-year",
+    ]);
   });
 
   it("keeps the submit disabled until phone, full DOB and the attestation are in", async () => {
@@ -87,6 +90,80 @@ describe("Join: DOB input", () => {
     expect(button.getAttribute("aria-disabled")).toBe("true");
     fill(form, ["01", "15", "1990"]);
     expect(button.getAttribute("aria-disabled")).toBeNull();
+  });
+});
+
+describe("Join: Enter on a form that isn't filled in", () => {
+  it("points to the first thing left, in order, and sends nothing", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    const enter = () => fireEvent.submit(form);
+    const error = () => within(form).getByTestId("join-error");
+    const phone = within(form).getByLabelText("Mobile number");
+
+    enter();
+    expect(error().textContent).toBe("Enter a 10-digit mobile number.");
+    expect(phone.getAttribute("aria-invalid")).toBe("true");
+    // Focus was in the field already, so it's announced instead.
+    phone.focus();
+    enter();
+    expect(error().getAttribute("role")).toBe("alert");
+    expect(document.activeElement).toBe(phone);
+
+    fireEvent.change(phone, { target: { value: "6710000000" } });
+    fireEvent.change(within(form).getByLabelText("Month, 2 digits"), { target: { value: "01" } });
+    enter();
+    expect(error().textContent).toBe("Enter your birth date as MM / DD / YYYY.");
+    expect(document.activeElement).toBe(within(form).getByLabelText("Day, 2 digits"));
+
+    fireEvent.change(within(form).getByLabelText("Day, 2 digits"), { target: { value: "15" } });
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "1990" } });
+    enter();
+    expect(error().textContent).toBe(
+      "Check the box to confirm you’re 21+, live in Guam and aren’t excluded.",
+    );
+    expect(document.activeElement?.id).toBe("suAttest");
+
+    fireEvent.click(within(form).getAllByRole("checkbox")[0]!);
+    fireEvent.click(within(form).getByTestId("join-email-opt-in"));
+    enter();
+    expect(error().textContent).toBe("Add your email above to get Current Guam emails.");
+    expect(document.activeElement).toBe(within(form).getByLabelText("Email (optional)"));
+    expect(api.signup).not.toHaveBeenCalled();
+  });
+});
+
+describe("Join: the email opt-in", () => {
+  it("unticking it clears the error asking for an email", async () => {
+    const form = await openJoin(fakeApi());
+    fill(form, ["01", "15", "1990"]);
+    const optional = within(form).getByLabelText("Email (optional)");
+    const box = within(form).getByTestId("join-email-opt-in");
+    fireEvent.click(box);
+    fireEvent.submit(form);
+    expect(within(form).getByTestId("join-error").textContent).toBe(
+      "Add your email above to get Current Guam emails.",
+    );
+    expect(optional.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.click(box);
+    expect(within(form).queryByTestId("join-error")).toBeNull();
+    expect(optional.hasAttribute("aria-invalid")).toBe(false);
+    expect(optional.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("ticking it keeps an error that's about something else", async () => {
+    const form = await openJoin(fakeApi());
+    fireEvent.submit(form);
+    expect(within(form).getByTestId("join-error").textContent).toBe(
+      "Enter a 10-digit mobile number.",
+    );
+    const box = within(form).getByTestId("join-email-opt-in");
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(within(form).getByTestId("join-error").textContent).toBe(
+      "Enter a 10-digit mobile number.",
+    );
   });
 });
 

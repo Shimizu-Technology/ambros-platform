@@ -121,7 +121,9 @@ export function ChipRow({
 
   // A scroll button disappears once its edge is reached; if it had focus, hand focus to the other
   // button (or, with none left, to the row's first or last item) so keyboard users keep their place.
-  useEffect(() => {
+  // A layout effect, so focus moves in the same commit that removes the button: never a painted
+  // frame with focus on <body>, and nothing else can take focus in between.
+  useLayoutEffect(() => {
     const edge = focusedEdge.current;
     if (!edge) return;
     const items = ref.current

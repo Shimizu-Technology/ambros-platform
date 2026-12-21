@@ -81,6 +81,7 @@ export function buildCspHeaderValue(scriptHashes, extraSources = {}, baseSources
     "font-src": ["'self'", "data:"],
     "connect-src": ["'self'", "https:"],
     "object-src": ["'none'"],
+    "form-action": ["'self'"],
     "base-uri": ["'self'"],
     "frame-ancestors": ["'none'"],
   };

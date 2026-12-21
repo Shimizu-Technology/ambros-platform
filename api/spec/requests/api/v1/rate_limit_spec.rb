@@ -13,6 +13,40 @@ RSpec.describe "Rack::Attack per-IP scoping", type: :request do
 
   let(:office_ip) { { "REMOTE_ADDR" => "203.0.113.77" } }
 
+  %w[applications upload_tokens].each do |endpoint|
+    it "rejects suffixed #{endpoint} routes and counts them across jobs" do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("CAREERS_APPLY_RATE_LIMIT", "").and_return("2")
+      allow(ENV).to receive(:fetch).with("CAREERS_UPLOAD_TOKEN_RATE_LIMIT", "").and_return("2")
+      freeze_time do
+        %w[.xml/ .json].each do |suffix|
+          post "/api/v1/public/jobs/first/#{endpoint}#{suffix}", as: :json
+          expect(response).to have_http_status(:not_found)
+        end
+        post "/api/v1/public/jobs/second/#{endpoint}", as: :json
+        expect(response).to have_http_status(:too_many_requests)
+      end
+    end
+  end
+
+  it "counts upload token requests per Rails client IP across short windows until the next UTC day" do
+    stub_const("Rack::Attack::UPLOAD_TOKEN_DAILY_LIMIT", 1)
+    path = "/api/v1/public/jobs/missing/upload_tokens"
+    headers = office_ip.merge("HTTP_X_FORWARDED_FOR" => "192.0.2.10")
+    travel_to(Time.utc(2026, 12, 1, 12))
+    post path, headers: headers, as: :json
+    expect(response).to have_http_status(:not_found)
+    travel 11.minutes
+    post path, headers: headers, as: :json
+    expect(response).to have_http_status(:too_many_requests)
+    expect(response.headers["Retry-After"]).to eq("86400")
+    post path, headers: office_ip.merge("HTTP_X_FORWARDED_FOR" => "192.0.2.11"), as: :json
+    expect(response).to have_http_status(:not_found)
+    travel 1.day
+    post path, headers: headers, as: :json
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "lets one IP make more public reads than the baseline allows (a shared office)" do
     stub_const("Rack::Attack::BASELINE_THROTTLE_LIMIT", 3)
 

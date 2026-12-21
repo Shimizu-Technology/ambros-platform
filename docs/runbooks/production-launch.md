@@ -2,7 +2,7 @@
 
 Leave the preview sites, root `render.yaml` and `apps/*/netlify.toml` alone. The [production templates](../../deploy/production/) take effect only when the family connects **new** services to them. Replace every `.invalid` hostname and `private-bucket.s3.region.amazonaws.com` in the production files before use. Keep account identifiers, credentials, hook URLs and private addresses in the provider settings or the team's vault.
 
-**Phone sign-in texts are off until the sender is registered.** Production requires `OTP_DELIVERY_MODE=sms`. [ConsumerOtpDelivery](../../api/app/services/consumer_otp_delivery.rb) texts codes through ClickSend, but only once `SMS_SIGN_IN_ENABLED=1` and the ClickSend credentials are set; until then phone codes return 503 and the app points members to email sign-in. Register the sender and turn texting on with [SMS sender registration](sms-sender-registration.md). The Current Guam template starts with Events only. Keep native Rewards closed until phone delivery, email sign-in, consent, refresh and QR claims pass end to end. Hiding links leaves the API routes available.
+**Phone sign-in texts are off until the sender is registered.** Production requires `OTP_DELIVERY_MODE=sms`. [ConsumerOtpDelivery](../../api/app/services/consumer_otp_delivery.rb) texts codes through ClickSend, but only once `SMS_SIGN_IN_ENABLED=1` and the ClickSend credentials are set; until then phone codes return 503 and the app points members to email sign-in. Register the sender and turn texting on with [SMS sender registration](sms-sender-registration.md). The Current Guam template starts with Events only. Keep native Rewards closed until phone delivery, email sign-in, consent, refresh and QR claims pass end to end. Keep the API switch off independently of the app mode. Follow the [Rewards cutover runbook](rewards-cutover.md) to rehearse, open or roll back.
 
 ## Permanent secrets
 
@@ -79,10 +79,9 @@ Required means needed for this launch, including working integrations. Optional 
 
 | Variable                                       | Need      | Provider       | Example                                                                                        | Purpose                                                                                                     |
 | ---------------------------------------------- | --------- | -------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Variable                                       | Need      | Provider       | Example                                                                                        | Purpose                                                                                                     |
-| ---------------------------------------------- | --------- | -------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------                     |
 | `RAILS_ENV`                                    | Required  | Shimizu        | `production`                                                                                   | Rails runtime                                                                                               |
 | `PLATFORM_MODE`                                | Required  | Shimizu        | `production`                                                                                   | Match the database marker and enforce delivery rules                                                        |
+| `CURRENT_REWARDS_API_ENABLED`                  | Optional  | Shimizu        | `false`                                                                                        | Only exact `true` opens production. Other modes default open unless exactly `false`.                        |
 | `OTP_DELIVERY_MODE`                            | Required  | Shimizu        | `sms`                                                                                          | Production phone delivery mode, even with Rewards hidden                                                    |
 | `EMAIL_DELIVERY_MODE`                          | Required  | Shimizu        | `live`                                                                                         | Send to real recipients                                                                                     |
 | `DATABASE_URL`                                 | Required  | Neon           | `postgresql://USER:PASSWORD@POOLER/DB?sslmode=require`                                         | Dedicated pooled production database                                                                        |
@@ -91,12 +90,11 @@ Required means needed for this launch, including working integrations. Optional 
 | `ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY`   | Required  | Shimizu        | `<deterministic>`                                                                              | Deterministic encrypted columns                                                                             |
 | `ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT` | Required  | Shimizu        | `<derivation-salt>`                                                                            | Derive column encryption keys                                                                               |
 | `REWARD_QR_HMAC_KEY`                           | Required  | Shimizu        | `<random-32-plus-characters>`                                                                  | **Permanent, owner vault.** Preserve across handovers for printed codes                                     |
-| `REWARD_QR_HMAC_PREVIOUS_KEY`                  | Optional  | Shimizu        | `unset`                                                                                        | Only during a key rotation: the old key, so printed codes made under it still match. Remove after re-keying |
 | `MARKETING_CONSENT_KEY`                        | Required  | Shimizu        | `<different-random-32-plus-characters>`                                                        | **Permanent, owner vault.** Preserve across handovers for consent and unsubscribe links                     |
 | `INQUIRY_IP_HASH_SALT`                         | Optional  | Shimizu        | `<inquiry-salt>`                                                                               | Override the encryption salt for inquiry IP hashing                                                         |
 | `APPLICANT_IP_HASH_SALT`                       | Optional  | Shimizu        | `<applicant-salt>`                                                                             | Override the Rails secret for applicant IP hashing                                                          |
-| `ALLOWED_API_HOSTS`                            | Required  | Family         | `api.current.example.invalid`                                                                  | Rails host allowlist additions, comma-separated hostnames without scheme                                    |
-| `ALLOWED_ORIGINS`                              | Required  | Shimizu        | `https://ambros.example.invalid,https://current.example.invalid,https://admin.example.invalid` | Exact browser origins for CORS and staff token checks                                                       |
+| `ALLOWED_API_HOSTS`                            | Required  | Family         | `api.current.example.invalid`                                                                  | Sole production host allowlist, comma-separated hostnames without scheme; boot fails if empty               |
+| `ALLOWED_ORIGINS`                              | Required  | Shimizu        | `https://ambros.example.invalid,https://current.example.invalid,https://admin.example.invalid` | Exact browser origins for CORS; staff tokens are checked against `ADMIN_APP_URL`                            |
 | `API_PUBLIC_URL`                               | Required  | Family         | `https://api.current.example.invalid`                                                          | API domain and member mail links                                                                            |
 | `CURRENT_GUAM_APP_URL`                         | Required  | Family         | `https://current.example.invalid`                                                              | QR landings, member links and sole credentialed Rewards origin                                              |
 | `AMBROS_SITE_URL`                              | Required  | Family         | `https://ambros.example.invalid`                                                               | Printed careers links                                                                                       |
@@ -116,16 +114,6 @@ Required means needed for this launch, including working integrations. Optional 
 | `AWS_S3_MEDIA_BUCKET`                          | Required  | AWS            | `<media-bucket>`                                                                               | Separate processed public images                                                                            |
 | `AWS_S3_MEDIA_REGION`                          | Optional  | AWS            | `<media-region>`                                                                               | Override media region if different                                                                          |
 | `MEDIA_CDN_BASE_URL`                           | Required  | AWS            | `https://media.example.invalid`                                                                | Resolve processed photo keys. Match site image origins                                                      |
-| `SMS_SIGN_IN_ENABLED`                          | Optional  | Shimizu        | `1`                                                                                            | Turn on texted sign-in codes once the sender is approved. Unset: phone codes return 503                     |
-| `SMS_PROVIDER`                                 | Optional  | Shimizu        | `clicksend`                                                                                    | SMS provider, default `clicksend`. `test` works only in development and specs                               |
-| `CLICKSEND_USERNAME`                           | Optional  | ClickSend      | `<api-username>`                                                                               | ClickSend API username. Required with `SMS_SIGN_IN_ENABLED`                                                 |
-| `CLICKSEND_API_KEY`                            | Optional  | ClickSend      | `<api-key>`                                                                                    | ClickSend API key. Required with `SMS_SIGN_IN_ENABLED`                                                      |
-| `CLICKSEND_SENDER_ID`                          | Optional  | Family         | `+10000000000`                                                                                 | Registered number to send from. Blank uses the account's dedicated number                                   |
-| `CLICKSEND_INBOUND_TOKEN`                      | Optional  | Shimizu        | `<random-32-plus-characters>`                                                                  | Secret in the inbound webhook URL for STOP, HELP and START. Unset refuses the webhook                       |
-| `SMS_DAILY_SEND_CAP`                           | Optional  | Shimizu        | `300`                                                                                          | Most texts (codes and replies) in any 24 hours. Past it, phone codes return 503                             |
-| `SMS_KEYWORD_REPLIES_ENABLED`                  | Optional  | Shimizu        | `1`                                                                                            | Default on. `0` stops our STOP, HELP and START replies when ClickSend sends its own                         |
-| `OTP_PHONE_COUNTRY_CODES`                      | Optional  | Shimizu        | `1`                                                                                            | Calling codes that may get codes, default `1` (US and Guam). `1671` allows only Guam                        |
-| `OTP_PHONE_DAILY_SEND_LIMIT`                   | Optional  | Shimizu        | `10`                                                                                           | Codes one number may ask for in 24 hours while texting, 1–50                                                |
 | `RESEND_API_KEY`                               | Required  | Resend         | `<sending-key>`                                                                                | Deliver transactional and campaign email                                                                    |
 | `RESEND_WEBHOOK_SECRET`                        | Required  | Resend         | `<signing-secret>`                                                                             | Authenticate delivery and suppression events                                                                |
 | `RESEND_FROM_EMAIL`                            | Required  | Family         | `alerts@example.invalid`                                                                       | Verified staff and ops alert sender                                                                         |
@@ -142,22 +130,31 @@ Required means needed for this launch, including working integrations. Optional 
 | `SENTRY_ENVIRONMENT`                           | Optional  | Shimizu        | `production`                                                                                   | Error environment, defaults to platform mode                                                                |
 | `SENTRY_RELEASE`                               | Optional  | Shimizu        | `<revision>`                                                                                   | Override release identifier                                                                                 |
 | `RENDER_GIT_COMMIT`                            | Automatic | Render         | `<commit>`                                                                                     | Default release identifier                                                                                  |
+| `REWARD_QR_HMAC_PREVIOUS_KEY`                  | Optional  | Shimizu        | `unset`                                                                                        | Only during a key rotation: the old key, so printed codes made under it still match. Remove after re-keying |
+| `SMS_SIGN_IN_ENABLED`                          | Optional  | Shimizu        | `1`                                                                                            | Turn on texted sign-in codes once the sender is approved. Unset: phone codes return 503                     |
+| `SMS_PROVIDER`                                 | Optional  | Shimizu        | `clicksend`                                                                                    | SMS provider, default `clicksend`. `test` works only in development and specs                               |
+| `CLICKSEND_USERNAME`                           | Optional  | ClickSend      | `<api-username>`                                                                               | ClickSend API username. Required with `SMS_SIGN_IN_ENABLED`                                                 |
+| `CLICKSEND_API_KEY`                            | Optional  | ClickSend      | `<api-key>`                                                                                    | ClickSend API key. Required with `SMS_SIGN_IN_ENABLED`                                                      |
+| `CLICKSEND_SENDER_ID`                          | Optional  | Family         | `+10000000000`                                                                                 | Registered number to send from. Blank uses the account's dedicated number                                   |
+| `CLICKSEND_INBOUND_TOKEN`                      | Optional  | Shimizu        | `<random-32-plus-characters>`                                                                  | Secret in the inbound webhook URL for STOP, HELP and START. Unset refuses the webhook                       |
+| `SMS_DAILY_SEND_CAP`                           | Optional  | Shimizu        | `300`                                                                                          | Most texts (codes and replies) in any 24 hours. Past it, phone codes return 503                             |
+| `SMS_KEYWORD_REPLIES_ENABLED`                  | Optional  | Shimizu        | `1`                                                                                            | Default on. `0` stops our STOP, HELP and START replies when ClickSend sends its own                         |
+| `OTP_PHONE_COUNTRY_CODES`                      | Optional  | Shimizu        | `1`                                                                                            | Calling codes that may get codes, default `1` (US and Guam). `1671` allows only Guam                        |
+| `OTP_PHONE_DAILY_SEND_LIMIT`                   | Optional  | Shimizu        | `10`                                                                                           | Codes one number may ask for in 24 hours while texting, 1–50                                                |
 
 ### Netlify build variables
 
-Use the host values from the same release as the API. For both upload origins, copy only the scheme and hostname of the production private bucket's presigned POST URL. A CDN origin here would block uploads.
+Set `PLATFORM_MODE=production` on every production build. Also copy the API’s `MEDIA_CDN_BASE_URL` for Ambros and admin CSP if the API photo origin differs from their media base. Use the host values from the same release as the API. For both upload origins, copy only the scheme and hostname of the production private bucket's presigned POST URL. A CDN origin here would block uploads.
 
 | Variable                            | Need        | Provider   | Example                                          | Sites and purpose                                                                            |
 | ----------------------------------- | ----------- | ---------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `NODE_VERSION`                      | Required    | Shimizu    | `22`                                             | All builds                                                                                   |
-| `PLATFORM_MODE`                     | Required    | Shimizu    | `production`                                     | All production guards                                                                        |
 | `VITE_PLATFORM_MODE`                | Optional    | Shimizu    | `production`                                     | Ambros mirrors platform mode. Leave unset on Current and admin, which reject conflicts       |
 | `SITE_INDEXABLE`                    | Required    | Shimizu    | `false`                                          | All start hidden. Only Ambros switches at cutover                                            |
 | `SITE_URL`                          | Required    | Family     | `https://current.example.invalid`                | Each site's own HTTPS origin, no trailing slash. Canonicals, sharing and route checks        |
 | `VITE_API_BASE_URL`                 | Required    | Shimizu    | `https://api.current.example.invalid`            | All sites, API origin without `/api/v1`                                                      |
 | `VITE_SENTRY_DSN`                   | Optional    | Sentry     | `<public-browser-dsn>`                           | Per-site error tracking and CSP                                                              |
 | `VITE_MEDIA_BASE_URL`               | Required    | AWS        | `https://media.example.invalid`                  | Ambros and Current public photos, including Current's `poc-v1/current-guam/` assets          |
-| `MEDIA_CDN_BASE_URL`                | Optional    | AWS        | `https://media.example.invalid`                  | Ambros and admin CSP. Required when API photo origin differs from their media base           |
 | `VITE_TURNSTILE_SITE_KEY`           | Required    | Cloudflare | `<public-widget-key>`                            | Ambros forms and Current Rewards. Pair with API secret                                       |
 | `VITE_CURRENT_GUAM_URL`             | Required    | Family     | `https://current.example.invalid`                | Ambros link, match the 302                                                                   |
 | `VITE_ADMIN_URL`                    | Required    | Family     | `https://admin.example.invalid`                  | Ambros staff link                                                                            |
@@ -224,6 +221,7 @@ Shimizu owns these optional per-IP settings. Examples show the defaults in [Rack
 | `CAREERS_APPLY_RATE_PERIOD_SECONDS`         | 600     | Application window                              |
 | `CAREERS_UPLOAD_TOKEN_RATE_LIMIT`           | 15      | Upload tokens per window                        |
 | `CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS`  | 600     | Upload window                                   |
+| `CAREERS_UPLOAD_TOKENS_PER_IP_PER_DAY`      | 60      | Daily upload token requests across all jobs     |
 | `NOTIFICATION_TEST_RATE_LIMIT`              | 5       | Test alerts per ten minutes                     |
 | `INQUIRY_SEARCH_RATE_LIMIT`                 | 30      | Inquiry searches per minute                     |
 | `APPLICATION_SEARCH_RATE_LIMIT`             | 30      | Application searches per minute                 |
@@ -243,42 +241,43 @@ Shimizu owns these optional per-IP settings. Examples show the defaults in [Rack
 
 These are optional. The notification migration can initialize work inboxes from family-provided addresses. After migration, manage them in admin. Pass CMS options only to the relevant one-off task and keep preview and test switches out of production.
 
-| Variable                                  | Provider | Example                     | Purpose                                                 |
-| ----------------------------------------- | -------- | --------------------------- | ------------------------------------------------------- |
-| `INQUIRY_DEFAULT_ALERT_EMAIL`             | Family   | `desk@example.invalid`      | Default inquiry recipient                               |
-| `INQUIRY_ALERT_EMAIL_SALES_ACCOUNTS`      | Family   | `sales@example.invalid`     | Sales inbox                                             |
-| `INQUIRY_ALERT_EMAIL_EVENTS_ORDERS`       | Family   | `orders@example.invalid`    | Events and orders inbox                                 |
-| `INQUIRY_ALERT_EMAIL_MARKETING_COMMUNITY` | Family   | `community@example.invalid` | Marketing inbox                                         |
-| `INQUIRY_ALERT_EMAIL_BRAND_PARTNERSHIPS`  | Family   | `brands@example.invalid`    | Partnerships inbox                                      |
-| `INQUIRY_ALERT_EMAIL_ISLAND_DESK`         | Family   | `islands@example.invalid`   | Island desk inbox                                       |
-| `CAREERS_HR_ALERT_EMAIL`                  | Family   | `hr@example.invalid`        | Application inbox                                       |
-| `REPORT`                                  | Owner    | `/private/reconcile.csv`    | Fresh private path for a Rewards import or rollback     |
-| `DRY_RUN`                                 | Owner    | `1`                         | Preview Rewards changes. Only 0 writes                  |
-| `APPLY_DELTAS`                            | Owner    | `unset`                     | Set to 1 for approved Rewards corrections only          |
-| `MODE`                                    | Shimizu  | `import`                    | Required for evergreen promotion task only              |
-| `CMS_PROMOTE_KEY`                         | Shimizu  | `promotions/approved.json`  | Private evergreen object key                            |
-| `CMS_PROMOTE_PATH`                        | Shimizu  | `/private/approved.json`    | Local evergreen file override                           |
-| `CMS_SEED_BUNDLE_KEY`                     | Shimizu  | `bundles/content.json`      | Private CMS bundle key                                  |
-| `CMS_SEED_BUNDLE_PATH`                    | Shimizu  | `/private/content.json`     | Local CMS bundle override                               |
-| `CMS_SEED_MEDIA_DIR`                      | Shimizu  | `/private/media`            | Source directory for media upload task                  |
-| `CMS_SEED_MEDIA_PREFIX`                   | Shimizu  | `media/`                    | Upload object prefix                                    |
-| `CONFIRM`                                 | Shimizu  | `unset`                     | Sample clearance confirmation, leave in dry run         |
-| `GRANT_IDS`                               | Shimizu  | `unset`                     | Rollback ids for the staff review-access backfill       |
-| `PLATFORM_MODE_ENFORCE`                   | Shimizu  | `unset`                     | Force production checks locally                         |
-| `TURNSTILE_ENFORCE`                       | Shimizu  | `unset`                     | Force local verification. Production always enforces it |
-| `EMAIL_SANDBOX_TO`                        | Shimizu  | `unset`                     | Preview sink                                            |
-| `PREVIEW_SANDBOX_EMAIL`                   | Shimizu  | `unset`                     | Preview sink override                                   |
-| `SANDBOX_OTP_ALLOWLIST`                   | Shimizu  | `unset`                     | Preview demo phones                                     |
-| `MEMBER_EMAIL_SIGNIN_ALLOWLIST`           | Shimizu  | `unset`                     | Sandbox member email recipients                         |
-| `AMBROS_DEV_DATABASE`                     | Shimizu  | `unset`                     | Local development database name                         |
-| `AMBROS_TEST_DATABASE`                    | Shimizu  | `unset`                     | Local test database name                                |
-| `PATTERN`                                 | Shimizu  | `unset`                     | Preview QA account filter                               |
-| `DAYS`                                    | Shimizu  | `unset`                     | Preview purge window                                    |
-| `PURGE_ALL`                               | Shimizu  | `unset`                     | Preview purge override                                  |
-| `AMBROS_PRERENDER_SITE_SETTINGS_FILE`     | Shimizu  | `unset`                     | Ambros test fixture override                            |
-| `AMBROS_SITEMAP_SKIP_API`                 | Shimizu  | `unset`                     | Ambros offline sitemap test                             |
-| `DEV`                                     | Vite     | `false`                     | Automatic development flag in Current                   |
-| `VITE_SHOW_SANDBOX_OTP`                   | Shimizu  | `unset`                     | Local Current demo only                                 |
+| Variable                                  | Provider | Example                     | Purpose                                                                             |
+| ----------------------------------------- | -------- | --------------------------- | ----------------------------------------------------------------------------------- |
+| `INQUIRY_DEFAULT_ALERT_EMAIL`             | Family   | `desk@example.invalid`      | Default inquiry recipient                                                           |
+| `INQUIRY_ALERT_EMAIL_SALES_ACCOUNTS`      | Family   | `sales@example.invalid`     | Sales inbox                                                                         |
+| `INQUIRY_ALERT_EMAIL_EVENTS_ORDERS`       | Family   | `orders@example.invalid`    | Events and orders inbox                                                             |
+| `INQUIRY_ALERT_EMAIL_MARKETING_COMMUNITY` | Family   | `community@example.invalid` | Marketing inbox                                                                     |
+| `INQUIRY_ALERT_EMAIL_BRAND_PARTNERSHIPS`  | Family   | `brands@example.invalid`    | Partnerships inbox                                                                  |
+| `INQUIRY_ALERT_EMAIL_ISLAND_DESK`         | Family   | `islands@example.invalid`   | Island desk inbox                                                                   |
+| `CAREERS_HR_ALERT_EMAIL`                  | Family   | `hr@example.invalid`        | Application inbox                                                                   |
+| `MODE`                                    | Shimizu  | `import`                    | Required for evergreen promotion task only                                          |
+| `CMS_PROMOTE_KEY`                         | Shimizu  | `promotions/approved.json`  | Private evergreen object key                                                        |
+| `CMS_PROMOTE_PATH`                        | Shimizu  | `/private/approved.json`    | Local evergreen file override                                                       |
+| `CMS_SEED_BUNDLE_KEY`                     | Shimizu  | `bundles/content.json`      | Private CMS bundle key                                                              |
+| `CMS_SEED_BUNDLE_PATH`                    | Shimizu  | `/private/content.json`     | Local CMS bundle override                                                           |
+| `CMS_SEED_MEDIA_DIR`                      | Shimizu  | `/private/media`            | Source directory for media upload task                                              |
+| `CMS_SEED_MEDIA_PREFIX`                   | Shimizu  | `media/`                    | Upload object prefix                                                                |
+| `CONFIRM`                                 | Shimizu  | `unset`                     | Sample clearance confirmation, leave in dry run                                     |
+| `GRANT_IDS`                               | Shimizu  | `unset`                     | Rollback ids for the staff review-access backfill                                   |
+| `PLATFORM_MODE_ENFORCE`                   | Shimizu  | `unset`                     | Force production checks locally                                                     |
+| `TURNSTILE_ENFORCE`                       | Shimizu  | `unset`                     | Force local verification. Production always enforces it                             |
+| `TURNSTILE_ALLOW_MISSING_ACTION_UNTIL`    | Shimizu  | `unset`                     | Preview rollout only: ISO 8601 cutoff for action-less tokens; production ignores it |
+| `EMAIL_SANDBOX_TO`                        | Shimizu  | `unset`                     | Preview sink                                                                        |
+| `PREVIEW_SANDBOX_EMAIL`                   | Shimizu  | `unset`                     | Preview sink override                                                               |
+| `SANDBOX_OTP_ALLOWLIST`                   | Shimizu  | `unset`                     | Preview demo phones                                                                 |
+| `MEMBER_EMAIL_SIGNIN_ALLOWLIST`           | Shimizu  | `unset`                     | Sandbox member email recipients                                                     |
+| `AMBROS_DEV_DATABASE`                     | Shimizu  | `unset`                     | Local development database name                                                     |
+| `AMBROS_TEST_DATABASE`                    | Shimizu  | `unset`                     | Local test database name                                                            |
+| `PATTERN`                                 | Shimizu  | `unset`                     | Preview QA account filter                                                           |
+| `DAYS`                                    | Shimizu  | `unset`                     | Preview purge window                                                                |
+| `PURGE_ALL`                               | Shimizu  | `unset`                     | Preview purge override                                                              |
+| `AMBROS_PRERENDER_SITE_SETTINGS_FILE`     | Shimizu  | `unset`                     | Ambros test fixture override                                                        |
+| `AMBROS_SITEMAP_SKIP_API`                 | Shimizu  | `unset`                     | Ambros offline sitemap test                                                         |
+| `DEV`                                     | Vite     | `false`                     | Automatic development flag in Current                                               |
+| `VITE_SHOW_SANDBOX_OTP`                   | Shimizu  | `unset`                     | Local Current demo only                                                             |
+| `REPORT`                                  | Owner    | `/private/reconcile.csv`    | Fresh private path for a Rewards import or rollback                                 |
+| `DRY_RUN`                                 | Owner    | `1`                         | Preview Rewards changes. Only 0 writes                                              |
+| `APPLY_DELTAS`                            | Owner    | `unset`                     | Set to 1 for approved Rewards corrections only                                      |
 
 ## Check a change locally
 

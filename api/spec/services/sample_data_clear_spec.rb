@@ -12,7 +12,7 @@ RSpec.describe SampleDataClear do
   let!(:brand) { reward_brand }
 
   def refresh
-    PreviewDemoRefresh.call(env: {}, now: now, out: StringIO.new)
+    PreviewDemoRefresh.call(env: { "SHOW_SAMPLE_PROMOTION" => "1", "SANDBOX_OTP_ALLOWLIST" => demo_phone(41) }, now: now, out: StringIO.new)
   end
 
   let(:confirm) { { "CONFIRM" => "clear-sample-data" } }
@@ -111,7 +111,7 @@ RSpec.describe SampleDataClear do
       expect(staff_item.reload.stock_qty).to eq(stock + 1)
       expect(counts).to include("consumer_accounts" => 1, "reward_qr_batches" => 1, "items_restocked" => 1)
       expect(out.string).to include("deleting", "reward_items: #{SampleRewardCatalog::ITEMS.size}", "Done.")
-      expect(out.string).not_to include(demo_phone(7), PreviewDemoRefresh.member_phone)
+      expect(out.string).not_to include(demo_phone(7), demo_phone(41))
     end
 
     it "is idempotent: a second run finds nothing" do

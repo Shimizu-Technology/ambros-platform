@@ -4,6 +4,8 @@ require "rails_helper"
 # per-address and per-IP limits, TTL, wrong-code lockout, no account enumeration, 21+ at join), the
 # sandbox allowlist, and what an email-only account can and can't do. Synthetic addresses only.
 RSpec.describe "Rewards email sign-in", type: :request do
+  before { stub_env("CURRENT_REWARDS_API_ENABLED" => "true") }
+
   let(:address) { "member@example.test" }
   let(:adult_dob) { "1990-06-15" }
 

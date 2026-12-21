@@ -6,7 +6,7 @@
  * Drops (`kind: drop`, a promotion with reward items attached) have no API record yet. Only
  * demo-content builds (dev, e2e: `__DEMO_CONTENT__`) add the fixture drop and past drops; the
  * preview and production builds have none, so the Drop hero shows the latest live promotion, or
- * "Next drop soon" when there is none.
+ * "The next drop is on its way." when there is none.
  *
  * The promotions feed never holds up the Drop tab: if it is slow or fails, the tab shows no
  * promo rows (UX-02) instead of an error, as with the events feed.

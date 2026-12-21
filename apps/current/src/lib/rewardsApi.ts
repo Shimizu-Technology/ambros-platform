@@ -113,6 +113,7 @@ export interface PreferencesInput {
 
 /** Codes the UI reacts to. `network` and `unavailable` are client-side. */
 export type RewardsErrorCode =
+  | "rewards_closed"
   | "under_21"
   | "invalid_birth_date"
   | "invalid_phone"
@@ -192,6 +193,7 @@ export const SMS_UNAVAILABLE_COPY =
  * member support contact (lib/memberSupport), read each time they're shown.
  */
 export const ERROR_COPY: Record<RewardsErrorCode, string> = {
+  rewards_closed: "Rewards isn't open yet.",
   under_21: "Rewards are for adults 21 and older.",
   invalid_birth_date: "That date doesn’t exist. Check the month and day.",
   invalid_phone: "Enter a 10-digit mobile number.",
@@ -312,6 +314,20 @@ export class RewardsApiError extends Error {
 /** What to tell the member about a refusal: the API's words for API_WORDED_CODES, else ERROR_COPY. */
 export function errorCopy(error: RewardsApiError): string {
   return API_WORDED_CODES.has(error.code) ? error.message : ERROR_COPY[error.code];
+}
+
+// Only member actions open a sheet. Reads, session restore and scans handle errors locally.
+export const REWARDS_CLOSED_EVENT = "current:rewards-closed";
+
+function reportClosedAction(method: string, error: unknown) {
+  if (
+    method !== "GET" &&
+    error instanceof RewardsApiError &&
+    error.status === 503 &&
+    error.code === "rewards_closed"
+  ) {
+    window.dispatchEvent(new Event(REWARDS_CLOSED_EVENT));
+  }
 }
 
 const KNOWN = new Set(Object.keys(ERROR_COPY));
@@ -636,7 +652,14 @@ export function createRewardsApi(
     }
     if (!response.ok) {
       const { code, message } = (payload ?? {}) as { code?: unknown; message?: unknown };
-      throw new RewardsApiError(errorCodeFor(response.status, code), response.status, message);
+      const error = new RewardsApiError(
+        errorCodeFor(response.status, code),
+        response.status,
+        message,
+      );
+      // A single refresh can serve a restore, a scan and a submission. Let the caller decide.
+      if (path !== "/token/refresh") reportClosedAction(method, error);
+      throw error;
     }
     return payload as T;
   }
@@ -749,7 +772,10 @@ export function createRewardsApi(
     const changed = () => new RewardsApiError("session_changed", 0);
     const renew = async () => {
       // Never aborted: see restore().
-      const outcome = await refresh();
+      const outcome = await refresh().catch((error: unknown) => {
+        reportClosedAction(method, error);
+        throw error;
+      });
       // "ended": this session's own refresh was refused and cleared it (which also bumps the
       // session counter): that's an expired session, not someone else's sign-in.
       if (outcome === "ended") throw new RewardsApiError("invalid_consumer_token", 401);

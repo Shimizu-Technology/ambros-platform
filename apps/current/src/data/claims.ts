@@ -12,7 +12,7 @@
  */
 import { bareLegacyCode, legacyPayload } from "../lib/legacyCode";
 import { getApiBaseUrl } from "../lib/config";
-import { createRewardsApi, tokenStore, type RewardsApi } from "../lib/rewardsApi";
+import { createRewardsApi, RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
 import type { ClaimFailure, ClaimResult, DataSource } from "./types";
 
 export interface ScanClient {
@@ -74,6 +74,8 @@ export function claimResultFromResponse(status: number, body: unknown): ClaimRes
     }
     return { ok: true, points: b.points_earned, balance: b.balance, replayed: b.replayed === true };
   }
+  if (status === 503 && b?.code === "rewards_closed")
+    return { ok: false, reason: "rewards_closed" };
   if (status === 404 && b?.code === "legacy_unavailable")
     return { ok: false, reason: "legacy_unavailable" };
   if (status === 410 && b?.code === "qr_code_void") return { ok: false, reason: "void" };
@@ -223,7 +225,9 @@ export function createLiveScanClient({
           return { ok: false, reason: "network" };
         }
         return result;
-      } catch {
+      } catch (error) {
+        if (error instanceof RewardsApiError && error.code === "rewards_closed")
+          return { ok: false, reason: "rewards_closed" };
         // A failed fetch or an unreachable refresh: the session may still be good.
         return { ok: false, reason: "network" };
       }

@@ -3931,6 +3931,17 @@ ALTER SEQUENCE public.staff_users_id_seq OWNED BY public.staff_users.id;
 
 
 --
+-- Name: throttle_counters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.throttle_counters (
+    id character varying(64) NOT NULL,
+    hits bigint NOT NULL,
+    expires_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
 -- Name: announcements id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5107,6 +5118,14 @@ ALTER TABLE ONLY public.staff_security_settings
 
 ALTER TABLE ONLY public.staff_users
     ADD CONSTRAINT staff_users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: throttle_counters throttle_counters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.throttle_counters
+    ADD CONSTRAINT throttle_counters_pkey PRIMARY KEY (id);
 
 
 --
@@ -6979,6 +6998,13 @@ CREATE INDEX index_staff_users_on_invited_by_staff_user_id ON public.staff_users
 
 
 --
+-- Name: index_throttle_counters_on_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_throttle_counters_on_expires_at ON public.throttle_counters USING btree (expires_at);
+
+
+--
 -- Name: audit_logs audit_logs_immutable_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8130,6 +8156,7 @@ INSERT INTO "schema_migrations" (version) VALUES
 ('20261221150001'),
 ('20261221150000'),
 ('20261221133000'),
+('20261221131000'),
 ('20261221130001'),
 ('20261221130000'),
 ('20261221120600'),

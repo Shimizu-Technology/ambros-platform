@@ -1,4 +1,5 @@
 require "active_support/core_ext/integer/time"
+require_relative "../api_hosts"
 
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
@@ -72,8 +73,7 @@ Rails.application.configure do
   config.active_record.attributes_for_inspect = [ :id ]
 
   # Enable DNS rebinding protection and other `Host` header attacks.
-  extra_hosts = ENV.fetch("ALLOWED_API_HOSTS", "").split(",").map(&:strip).reject(&:empty?)
-  config.hosts = ([ "ambros-api.shimizu-technology.com" ] + extra_hosts).uniq
+  config.hosts = ApiHosts.allowed
 
   # Skip DNS rebinding protection for health check endpoints.
   config.host_authorization = {

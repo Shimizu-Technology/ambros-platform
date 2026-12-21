@@ -182,14 +182,9 @@ export function AuthStateScreen({
                 style={{ color: "var(--ambros-crimson)" }}
                 aria-hidden="true"
               />
-              <div className="space-y-1">
-                {/* Not a heading: the Clerk step below carries the page title (Sign in, Verify,
-                    Reset password), so the title is never shown twice. */}
-                <p className="m-0 text-base font-semibold">Staff sign in</p>
-                <p className="text-sm text-neutral-600">
-                  For Ambros and Current Guam staff. Use the email address your invite was sent to.
-                </p>
-              </div>
+              <p className="text-sm text-neutral-600">
+                For Ambros and Current Guam staff. Use the email address your invite was sent to.
+              </p>
             </div>
           ) : (
             <div className="flex items-start gap-3">

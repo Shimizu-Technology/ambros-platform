@@ -9,8 +9,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { APP_PATHS } from "../lib/routes";
 import { IconClose } from "./Icons";
-import { revealInSheet, withItsError } from "./sheetScroll";
+import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
 
 /**
  * One sheet at a time: a bottom sheet on phones (swipe down on the grab bar to dismiss, with a
@@ -19,8 +20,12 @@ import { revealInSheet, withItsError } from "./sheetScroll";
  * It is a dialog over the page, never an age gate, and it never marks the page `inert`.
  */
 
+type TitlePath = (typeof APP_PATHS)[number];
+
 interface SheetApi {
-  open: (content: ReactNode, label: string) => void;
+  open: (content: ReactNode, label: string, titlePath?: TitlePath) => void;
+  /** A detail sheet can outlive its route. Never use the dialog label as a page title. */
+  titlePath?: TitlePath;
   /** Replace the content of the open sheet (next step of a flow). */
   replace: (content: ReactNode, label?: string) => void;
   close: () => void;
@@ -45,24 +50,27 @@ const KEYPAD_MIN_PX = 120;
 /** Inputs a tap toggles or presses: scrolling on their focus would move them under the finger. */
 const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "file"]);
 
-/**
- * Scrolls the sheet so the field being typed in (with its error message, if it has one) isn't
- * above its top or behind its sticky footer.
- */
+/** Keep typed fields and keyboard navigation clear of the sticky actions. */
 function showFocusedField(body: HTMLElement | null) {
   const field = document.activeElement;
+  if (!body || !(field instanceof HTMLElement) || !body.contains(field)) return;
+  const dockPart = field.closest(".pfoot, .pagree, .pmsg");
+  if (dockPart && getComputedStyle(dockPart).position === "sticky") return;
   const typed =
     (field instanceof HTMLInputElement && !NOT_TYPED.has(field.type)) ||
     field instanceof HTMLTextAreaElement ||
     field instanceof HTMLSelectElement;
-  if (!body || !typed || !body.contains(field) || field.closest(".pfoot")) return;
+  if (!typed && !field.matches(":focus-visible")) return;
   revealInSheet(body, withItsError(field));
 }
 
 export function SheetProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{ content: ReactNode; label: string; key: number } | null>(
-    null,
-  );
+  const [state, setState] = useState<{
+    content: ReactNode;
+    label: string;
+    titlePath?: TitlePath;
+    key: number;
+  } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const lastFocus = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -76,16 +84,21 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     if (panel) panel.style.transform = "";
     const back = lastFocus.current;
     lastFocus.current = null;
-    if (back && back.isConnected) back.focus({ preventScroll: true });
+    // Completing Join replaces its opener with the signed-in view.
+    if (back?.isConnected && back !== document.body) {
+      back.focus({ preventScroll: true });
+      if (document.activeElement === back) return;
+    }
+    document.getElementById("main")?.focus({ preventScroll: true });
   }, []);
 
-  const open = useCallback((content: ReactNode, label: string) => {
+  const open = useCallback((content: ReactNode, label: string, titlePath?: TitlePath) => {
     if (!panelRef.current?.classList.contains("open")) {
       lastFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     keyRef.current += 1;
-    setState({ content, label, key: keyRef.current });
+    setState({ content, label, titlePath, key: keyRef.current });
     setIsOpen(true);
   }, []);
 
@@ -178,6 +191,30 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     };
   }, [isOpen]);
 
+  // Follow wrapping, step changes and the keypad switching the dock to display: contents.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!isOpen || !body || typeof ResizeObserver === "undefined") return;
+    const measureDock = () => body.style.setProperty("--dock-height", `${pinnedHeight(body)}px`);
+    const observer = new ResizeObserver(() => {
+      measureDock();
+      showFocusedField(body);
+    });
+    observer.observe(body);
+    const observeDock = () => {
+      // Removing a message can leave every surviving dock part the same size.
+      measureDock();
+      body.querySelectorAll(".pdock, .pagree, .pmsg, .pfoot").forEach((el) => observer.observe(el));
+    };
+    observeDock();
+    const changes = new MutationObserver(observeDock);
+    changes.observe(body, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      observer.disconnect();
+    };
+  }, [isOpen, state?.key]);
+
   // Moving between fields with the keypad already up resizes nothing, so check then too. A frame
   // later, after any scrolling the browser does itself; a field already in view stays put.
   useEffect(() => {
@@ -256,9 +293,10 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     else e.currentTarget.style.transform = "";
   };
 
+  const titlePath = isOpen ? state?.titlePath : undefined;
   const api = useMemo<SheetApi>(
-    () => ({ open, replace, close, isOpen }),
-    [open, replace, close, isOpen],
+    () => ({ open, replace, close, isOpen, titlePath }),
+    [open, replace, close, isOpen, titlePath],
   );
 
   return (
@@ -276,6 +314,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         className={`panel${isOpen ? " open" : ""}`}
         role="dialog"
         aria-modal="true"
+        inert={!isOpen}
         aria-hidden={!isOpen}
         aria-label={state?.label ?? "Details"}
         data-testid="sheet"
