@@ -153,7 +153,7 @@ function brandToFormState(brand: AdminBrand): BrandFormState {
 }
 
 const brandField =
-  "min-h-11 w-full rounded-lg border border-field-boundary bg-white px-3 py-2 text-sm text-neutral-950 focus:border-neutral-950 invalid:border-red-700 aria-invalid:border-red-700 disabled:border-field-boundary disabled:bg-neutral-100";
+  "min-h-11 w-full rounded-lg border border-field-boundary bg-white px-3 py-2 text-sm text-neutral-950 focus:border-neutral-950 user-invalid:border-red-700 aria-invalid:border-red-700 disabled:border-field-boundary disabled:bg-neutral-100";
 
 interface BrandEditorFormProps {
   api: AdminApiClient;
