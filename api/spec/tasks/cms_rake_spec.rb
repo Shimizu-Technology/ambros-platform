@@ -26,10 +26,22 @@ RSpec.describe "cms rake tasks rebuild the prerendered site" do
 
   before do
     NetlifyRebuildHookService.http_poster = ->(uri:, reason:) { posts << { uri: uri.to_s, reason: reason } }
+    allow(CmsSeedBundleLoader).to receive(:load!) do
+      SiteSetting.current.update!(hero_headline: "Imported hero")
+      { source: "local", counts: { site_settings: 1 } }
+    end
+    allow(CmsContentPromoter).to receive(:import!) do
+      SiteSetting.current.update!(footer_greeting: "Imported footer")
+      { source: "local", counts: { site_settings: 1 }, flagged_unpromoted_media_count: 0 }
+    end
+  end
+
+  it "does not flush another edit when the bundle only changes live content" do
+    ENV["NETLIFY_AMBROS_BUILD_HOOK_URL"] = hook_url
+    SiteSetting.current.update!(hero_headline: "Pending admin edit")
     allow(CmsSeedBundleLoader).to receive(:load!).and_return({ source: "local", counts: { brands: 1 } })
-    allow(CmsContentPromoter).to receive(:import!).and_return(
-      { source: "local", counts: { brands: 1 }, flagged_unpromoted_media_count: 0 }
-    )
+    run_task("cms:load_seed_bundle")
+    expect(posts).to be_empty
   end
 
   def run_task(name)

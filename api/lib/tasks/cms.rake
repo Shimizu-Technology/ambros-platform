@@ -1,15 +1,9 @@
 namespace :cms do
-  # Rake tasks run as one-off jobs with no Solid Queue worker. Rebuild the prerendered site
-  # synchronously when the task finishes, only when the build hook is configured. A successful
-  # rebuild clears the debounce token, so the jobs the model callbacks queued no-op when the web
-  # service's worker runs them; if this rebuild fails, those jobs still rebuild later.
-  # A failed rebuild never fails the load (the data is already committed): the task still
-  # exits 0, but warns with the status, error class and HTTP status so the operator can
-  # trigger the build by hand.
-  rebuild_prerendered_site = lambda do |reason|
-    rebuild = NetlifyRebuildHookService.execute_now(reason: reason)
+  # Only a committed edit to prerendered content can flush a build from a one-off job.
+  rebuild_prerendered_site = lambda do |reason, &load_content|
+    rebuild = NetlifyRebuildHookService.rebuild_after_import(reason: reason, &load_content)
     case rebuild[:status]
-    when :ok, :unconfigured
+    when :ok, :unconfigured, :unchanged, :capped
       puts "Netlify prerender rebuild: #{rebuild[:status]}"
     else
       details = { status: rebuild[:status], error_class: rebuild[:error_class],
@@ -22,11 +16,12 @@ namespace :cms do
 
   desc "Idempotently load a private CMS seed bundle from S3 (CMS_SEED_BUNDLE_KEY) or local CMS_SEED_BUNDLE_PATH"
   task load_seed_bundle: :environment do
-    result = CmsSeedBundleLoader.load!
-    summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
+    rebuild_prerendered_site.call("cms:load_seed_bundle") do
+      result = CmsSeedBundleLoader.load!
+      summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
       Array(result[:warnings]).each { |warning| warn "WARNING: #{warning}" }
-    puts "CMS seed bundle loaded (#{result[:source]}): #{summary}"
-    rebuild_prerendered_site.call("cms:load_seed_bundle")
+      puts "CMS seed bundle loaded (#{result[:source]}): #{summary}"
+    end
   end
 
   desc "Upload a local directory of media files to AWS_S3_MEDIA_BUCKET under CMS_SEED_MEDIA_PREFIX"
@@ -64,12 +59,13 @@ namespace :cms do
            "#{counts.map { |k, v| "#{k}=#{v}" }.join(' ')} " \
            "flagged_unpromoted_media=#{flagged.size}"
     when "import"
-      result = CmsContentPromoter.import!(bundle_path: path, s3_key: s3_key)
-      summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
-      Array(result[:warnings]).each { |warning| warn "WARNING: #{warning}" }
-      puts "CMS evergreen import complete (#{result[:source]}): #{summary} " \
-           "flagged_unpromoted_media=#{result[:flagged_unpromoted_media_count]}"
-      rebuild_prerendered_site.call("cms:promote_content import")
+      rebuild_prerendered_site.call("cms:promote_content import") do
+        result = CmsContentPromoter.import!(bundle_path: path, s3_key: s3_key)
+        summary = result[:counts].map { |table, count| "#{table}=#{count}" }.join(" ")
+        Array(result[:warnings]).each { |warning| warn "WARNING: #{warning}" }
+        puts "CMS evergreen import complete (#{result[:source]}): #{summary} " \
+             "flagged_unpromoted_media=#{result[:flagged_unpromoted_media_count]}"
+      end
     else
       abort("MODE must be 'export' or 'import' (got #{mode.inspect}).")
     end

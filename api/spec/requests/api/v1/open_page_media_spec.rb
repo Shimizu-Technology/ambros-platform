@@ -2,7 +2,7 @@ require "rails_helper"
 
 # p1.13 rework: every photo or crest the homepage owns (mosaic tiles, hero photo, brands door,
 # team band, company crests) goes through MediaAsset#open_page_safe?. Writes are refused, the
-# public payloads filter at read time, and flag changes re-run the static (prerender) build.
+# public payloads filter at read time, and only the hero target enters the static build.
 RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
   let!(:super_admin) do
     user = StaffUser.create!(
@@ -220,19 +220,29 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
   describe "static rebuild (prerendered hero) on open-page changes" do
     before { allow(NetlifyRebuildHookService).to receive(:trigger_debounced) }
 
-    it "enqueues a rebuild when a media flag, scope, license or URL changes" do
-      { shows_minors: true, usage_scope: "archival_corporate", license_status: "ambros_official",
-        public_url: "https://media.shimizu-technology.com/poc-v1/open-page-spec/racks-2.jpg" }.each do |attr, value|
-        racks.update!(attr => value)
-        expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").at_least(:once)
-        RSpec::Mocks.space.proxy_for(NetlifyRebuildHookService).reset
-        allow(NetlifyRebuildHookService).to receive(:trigger_debounced)
-      end
+    it "rebuilds for hero selection, URL, alt text and removal, including a foreign-key clear" do
+      SiteSetting.current.update!(hero_mosaic_target_media: racks)
+      expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "SiteSetting").once
+      racks.update!(alt_text: "New synthetic hero")
+      racks.update!(public_url: racks.public_url.sub("racks.jpg", "racks-2.jpg"))
+      racks.destroy!
+      expect(SiteSetting.current.hero_mosaic_target_media_id).to be_nil
+      expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").exactly(3).times
     end
 
-    it "does not rebuild for an alt-text-only edit" do
-      racks.update!(alt_text: "Synthetic racks, new alt text")
+    it "ignores unrelated photos and edits that leave the selected photo unchanged" do
+      SiteSetting.current.update!(hero_mosaic_target_media: racks)
+      team.update!(shows_minors: true, alt_text: "New team photo")
+      team.destroy!
+      racks.update!(credit: "Synthetic credit", usage_scope: "archival_corporate", license_status: "ambros_official")
       expect(NetlifyRebuildHookService).not_to have_received(:trigger_debounced).with(reason: "MediaAsset")
+    end
+
+    it "rebuilds when the target becomes eligible after its public payload was withheld" do
+      SiteSetting.current.update!(hero_mosaic_target_media: racks)
+      racks.update_column(:shows_minors, true)
+      racks.update!(shows_minors: false)
+      expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "MediaAsset").once
     end
 
     it "never enqueues a mosaic rebuild for a save that rolls back" do
@@ -244,14 +254,11 @@ RSpec.describe "Open-page media slots (open-safe rule)", type: :request do
       expect(NetlifyRebuildHookService).not_to have_received(:trigger_debounced).with(reason: "HeroMosaicTile")
     end
 
-    it "enqueues a rebuild when the mosaic list is emptied (delete_all skips callbacks)" do
+    it "does not rebuild for adding or clearing live mosaic tiles" do
       HeroMosaicTile.replace_all!([ { media_asset: founder } ])
-      RSpec::Mocks.space.proxy_for(NetlifyRebuildHookService).reset
-      allow(NetlifyRebuildHookService).to receive(:trigger_debounced)
-
       patch "/api/v1/admin/homepage", params: { hero_mosaic_tiles: [] }, as: :json, headers: sa_headers
       expect(response).to have_http_status(:ok)
-      expect(NetlifyRebuildHookService).to have_received(:trigger_debounced).with(reason: "HeroMosaicTile")
+      expect(NetlifyRebuildHookService).not_to have_received(:trigger_debounced)
     end
   end
 end

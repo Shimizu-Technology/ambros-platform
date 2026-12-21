@@ -32,7 +32,6 @@ RSpec.configure do |config|
     CmsBundleStorage.adapter = nil
     CmsMediaUploader.client_factory = nil
     NetlifyRebuildHookService.http_poster = nil
-    NetlifyRebuildHookService.clock = nil
     NetlifyRebuildHookService.reset_debounce_state!
   end
 end

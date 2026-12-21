@@ -1,20 +1,12 @@
 require "uri"
 
 class MediaAsset < ApplicationRecord
-  # Changing what an open page may show (flags, scope, license, URL) re-runs the static
-  # build, so the prerendered hero never keeps a photo that was flagged after the build.
-  REBUILD_ATTRIBUTES = %w[
-    depicts_alcohol_or_tobacco
-    needs_supplier_clearance
-    shows_minors
-    usage_scope
-    license_status
-    public_url
-    object_key
-    status
-  ].freeze
+  include TriggersNetlifyRebuild
+
   # The ones a slot rule reads (MediaSlots), so a change re-runs the attachment guard.
-  SLOT_RULE_ATTRIBUTES = (REBUILD_ATTRIBUTES - %w[public_url object_key]).freeze
+  SLOT_RULE_ATTRIBUTES = %w[
+    depicts_alcohol_or_tobacco needs_supplier_clearance shows_minors usage_scope license_status status
+  ].freeze
   LICENSE_STATUSES = %w[placeholder needs_rights licensed ambros_official].freeze
   UNSERVEABLE_PRODUCTION_LICENSE_STATUSES = %w[placeholder needs_rights].freeze
   USAGE_SCOPES = %w[open_corporate gated_alcohol archival_corporate current_guam].freeze
@@ -68,7 +60,8 @@ class MediaAsset < ApplicationRecord
   validate :refuse_alcohol_or_tobacco_in_open_corporate
   validate :refuse_invalidating_attached_slots, on: :update, unless: :defer_attached_slot_guard
 
-  after_commit :trigger_open_page_rebuild, on: %i[create update destroy]
+  # The foreign key clears the target before after_commit can see it.
+  before_destroy { @was_hero_target = hero_target? }
 
   # Issue #52: CmsSeedBundleLoader saves every photo before the records that use it, so a bundle that
   # flags a photo and takes it off a record would trip the guard halfway. The loader sets this, then
@@ -458,11 +451,22 @@ class MediaAsset < ApplicationRecord
 
   private
 
-  def trigger_open_page_rebuild
-    changed = saved_changes.keys & REBUILD_ATTRIBUTES
-    return if changed.empty? && !destroyed? && !previously_new_record?
+  def hero_target?
+    SiteSetting.exists?(hero_mosaic_target_media_id: id)
+  end
 
-    NetlifyRebuildHookService.trigger_debounced(reason: "MediaAsset")
+  def prerendered_hero_changed?
+    return @was_hero_target if destroyed?
+    return false if previously_new_record? # Selecting a new photo changes SiteSetting itself.
+
+    changes = saved_changes.slice(*SLOT_RULE_ATTRIBUTES, "alt_text", "public_url", "object_key")
+    return false if changes.empty? || !hero_target?
+
+    # The build keeps only URL and alt text. Reuse the public eligibility rules on both
+    # versions so changing between two equally eligible licenses doesn't cost a build.
+    previous = dup
+    previous.assign_attributes(changes.transform_values(&:first))
+    previous.open_page_payload&.slice(:url, :alt_text) != open_page_payload&.slice(:url, :alt_text)
   end
 
   def normalize_fields
