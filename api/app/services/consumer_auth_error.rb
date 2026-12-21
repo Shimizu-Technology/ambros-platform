@@ -11,6 +11,14 @@ class ConsumerAuthError < StandardError
                      "Enter a valid mobile number." ],
     sandbox_number_not_allowed: [ :unprocessable_content, "sandbox_number_not_allowed",
                                   "Preview mode only accepts reserved demo numbers." ],
+    # SMS sign-in: the number is outside OTP_PHONE_COUNTRY_CODES (default +1, Guam included).
+    phone_country_not_supported: [ :unprocessable_content, "phone_country_not_supported",
+                                   "We can only text codes to US and Guam mobile numbers. Use your email instead." ],
+    # The number texted STOP (SmsOptOut), so no text can reach it: no sign-in code, and no turning
+    # offers by text back on in the app, until it texts START.
+    sms_opted_out: [ :unprocessable_content, "sms_opted_out",
+                     "This number replied STOP to our texts, so we can’t text it. Text START to our number first, " \
+                     "or use your email instead." ],
     attestation_required: [ :unprocessable_content, "validation_failed",
                             "Confirm the eligibility and Guam residency statements to join." ],
     invalid_email: [ :unprocessable_content, "validation_failed",

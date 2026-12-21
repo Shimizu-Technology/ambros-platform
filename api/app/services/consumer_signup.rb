@@ -53,6 +53,8 @@ class ConsumerSignup
 
     # `at` is read after the lock is held (the age check above already used the arrival time).
     pending = contact.lock(now: pinned_now) do |account, at, resolution|
+      # A STOP that arrived after the check above, under the same lock.
+      contact.ensure_not_opted_out!
       # Counted under the lock, so simultaneous requests cannot exceed the per-contact limit.
       contact.guard!.register_otp_request!(now: at)
       # Joining with an address several members verified: answered like any join, nothing is

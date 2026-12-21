@@ -74,6 +74,8 @@ Rails.application.routes.draw do
       # Resend's delivery webhook (slice N4): Svix-signed, no sign-in.
       namespace :webhooks do
         post "resend", to: "resend#create"
+        # Members' replies to our SMS number (STOP, HELP, START): a secret token in the URL.
+        post "clicksend/inbound", to: "clicksend#inbound"
       end
 
       namespace :admin do
