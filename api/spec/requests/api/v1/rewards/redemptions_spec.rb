@@ -143,7 +143,7 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
       redeem(pickup_params(hat, store, date: today - 1))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
-      redeem(pickup_params(hat, store, date: today + 15))
+      redeem(pickup_params(hat, store, date: today + StoreVisitRules::DEFAULTS[:days_ahead] + 1))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
       redeem(pickup_params(hat, store, window: "midnight"))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_window")
@@ -232,6 +232,7 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
     end
 
     it "checks the visit time against the clock read after the store lock (a wait past the cutoff)" do
+      visit_rules!(same_day: true, lead_minutes: 60)
       guam = ActiveSupport::TimeZone["Pacific/Guam"]
       today = guam.now.to_date
       # 10 AM starts 1 hour and 1 second away: bookable. The lock wait takes it past the 1-hour cutoff.

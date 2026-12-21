@@ -11,12 +11,15 @@ export function VisitDayOptions({
   selected,
   onPick,
   hours,
+  emptyText = "No open pickup times at this store right now. Try another store.",
 }: {
   visits: VisitDaysState;
   selected: string | null;
   onPick: (iso: string) => void;
   /** The store's hours, under each day. */
   hours?: string | null;
+  /** What to say when no day has an open time (Change time can't offer another store). */
+  emptyText?: string;
 }) {
   if (visits.status === "loading" || visits.status === "idle") {
     return (
@@ -39,7 +42,7 @@ export function VisitDayOptions({
   if (days.length === 0) {
     return (
       <p className="hint" role="status" data-testid="visit-days-none">
-        No open pickup times at this store right now. Try another store.
+        {emptyText}
       </p>
     );
   }
@@ -64,18 +67,48 @@ export function VisitDayOptions({
   );
 }
 
+/**
+ * The picked day's windows. While the days are read again (after a refusal) it says so; if that
+ * read fails it offers Try again; and a day with no open window left says to go back.
+ */
 export function VisitWindowOptions({
+  visits,
   day,
   selected,
   onPick,
 }: {
+  visits: VisitDaysState;
   day: VisitDay | null;
   selected: string | null;
   onPick: (id: string) => void;
 }) {
+  if (visits.status === "loading" || visits.status === "idle") {
+    return (
+      <p className="hint" role="status" data-testid="visit-windows-loading">
+        Finding open times…
+      </p>
+    );
+  }
+  if (visits.status === "error") {
+    return (
+      <div className="hint" role="alert" data-testid="visit-windows-error">
+        <p>We couldn’t load the open times.</p>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={visits.reload}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (!day || !day.windows.some((w) => w.open)) {
+    return (
+      <p className="hint" role="status" data-testid="visit-windows-none">
+        No open times left that day. Go back and pick another day.
+      </p>
+    );
+  }
   return (
     <div className="opts" role="group" aria-label="Pickup time" data-testid="visit-windows">
-      {(day?.windows ?? []).map((w) => (
+      {day.windows.map((w) => (
         <button
           key={w.id}
           type="button"

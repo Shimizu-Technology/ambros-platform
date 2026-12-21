@@ -32,7 +32,7 @@ module Api
         # store visit rules (slice R4, StoreVisitRules).
         REWARDS_FIELDS = %w[
           rewards_daily_points_cap rewards_visit_window_minutes rewards_visit_days_ahead
-          rewards_visit_lead_minutes rewards_missed_visit_policy
+          rewards_visit_same_day rewards_visit_lead_minutes rewards_missed_visit_policy
         ].freeze
 
         PARAM_ROOTS = %w[site_settings homepage site_setting reward_rules].freeze

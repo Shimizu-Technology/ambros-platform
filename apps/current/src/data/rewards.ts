@@ -57,6 +57,9 @@ export interface RedeemResult {
   receiptQueued?: boolean | null;
   /** A pickup's hold end (ISO), when the server sent it. */
   expiresAt?: string | null;
+  /** Slice R4: whether the member can still cancel or move the visit (the server's answer). */
+  cancellable?: boolean;
+  reschedulable?: boolean;
 }
 
 /**
@@ -212,6 +215,8 @@ export interface ApiCatalog {
     pickup_windows?: PickupWindow[];
   }[];
   pickup_windows: { id: string; label: string }[];
+  /** Slice R4: the store visit rules (older APIs leave it out). */
+  visit_rules?: { hold_missed?: boolean } | null;
 }
 
 export const CATALOG_DEADLINE_MS = 8000;
@@ -320,6 +325,7 @@ export function catalogFromApi(
       ladderIds: byPoints.filter((i) => onLadder.has(i.id)).map((i) => i.id),
       raffleIds: byPoints.filter((i) => i.category === "raffle").map((i) => i.id),
       categories,
+      holdMissed: body.visit_rules?.hold_missed === true,
     },
     stores,
     windows,
@@ -545,6 +551,8 @@ export function createShopClients(
           status: res.redemption.status,
           replayed: res.replayed === true,
           expiresAt: res.redemption.expires_at,
+          cancellable: res.redemption.cancellable,
+          reschedulable: res.redemption.reschedulable === true,
         };
       },
       async enterRaffle(itemId, entries, options = {}) {

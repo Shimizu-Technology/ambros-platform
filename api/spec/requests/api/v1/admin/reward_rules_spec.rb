@@ -74,21 +74,24 @@ RSpec.describe "Admin Rewards rules", type: :request do
     it "starts at today's defaults and saves a change with the old and new values in the log" do
       get "/api/v1/admin/reward_rules", headers: staff_headers(read_only, mfa: true)
       expect(response.parsed_body["reward_rules"]).to include(
-        "rewards_visit_window_minutes" => 120, "rewards_visit_days_ahead" => 14,
-        "rewards_visit_lead_minutes" => 60, "rewards_missed_visit_policy" => "hold"
+        "rewards_visit_window_minutes" => 120, "rewards_visit_days_ahead" => 21, "rewards_visit_same_day" => false,
+        "rewards_visit_lead_minutes" => 0, "rewards_missed_visit_policy" => "refund"
       )
 
-      save_rules(marketing, rewards_visit_window_minutes: 90, rewards_visit_days_ahead: 21, rewards_missed_visit_policy: "refund")
+      save_rules(marketing, rewards_visit_window_minutes: 90, rewards_visit_days_ahead: 14, rewards_visit_same_day: true,
+                            rewards_missed_visit_policy: "hold")
       expect(response).to have_http_status(:ok)
       rules = StoreVisitRules.current
-      expect([ rules.window_minutes, rules.days_ahead, rules.lead_minutes, rules.missed_policy ]).to eq([ 90, 21, 60, "refund" ])
+      expect([ rules.window_minutes, rules.days_ahead, rules.same_day, rules.lead_minutes, rules.missed_policy ])
+        .to eq([ 90, 14, true, 0, "hold" ])
       log = AuditLog.where(action: "reward_rules.updated").last
       expect(log.metadata_json["visit_rules"]).to eq(
-        "visit_window_minutes" => { "from" => 120, "to" => 90 }, "visit_days_ahead" => { "from" => 14, "to" => 21 },
-        "missed_visit_policy" => { "from" => "hold", "to" => "refund" }
+        "visit_window_minutes" => { "from" => 120, "to" => 90 }, "visit_days_ahead" => { "from" => 21, "to" => 14 },
+        "visit_same_day" => { "from" => false, "to" => true }, "missed_visit_policy" => { "from" => "refund", "to" => "hold" }
       )
       expect(AuditLogPresenter.present([ log ]).first[:summary]).to end_with(
-        "changed the Rewards store visit rules: visit windows 2 h → 90 min, days ahead 14 → 21, missed visits points held → points back"
+        "changed the Rewards store visit rules: visit windows 2 h → 90 min, days ahead 21 → 14, " \
+        "same-day booking off → on, missed visits points back → points held"
       )
     end
 
@@ -97,11 +100,12 @@ RSpec.describe "Admin Rewards rules", type: :request do
       expect(response).to have_http_status(:forbidden)
       [ { rewards_visit_window_minutes: 20 }, { rewards_visit_window_minutes: 100 }, { rewards_visit_window_minutes: 600 },
         { rewards_visit_days_ahead: 0 }, { rewards_visit_days_ahead: 61 }, { rewards_visit_lead_minutes: -1 },
-        { rewards_visit_lead_minutes: 2000 }, { rewards_missed_visit_policy: "forget" } ].each do |bad|
+        { rewards_visit_lead_minutes: 2000 }, { rewards_missed_visit_policy: "forget" },
+        { rewards_visit_same_day: "maybe" } ].each do |bad|
         save_rules(owner, **bad)
         expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect}"
       end
-      expect(StoreVisitRules.current.as_json).to eq(window_minutes: 120, days_ahead: 14, lead_minutes: 60, missed_policy: "hold")
+      expect(StoreVisitRules.current.as_json).to eq(StoreVisitRules::DEFAULTS)
     end
 
     it "doesn't rebuild the Ambros website for a visit rule change" do

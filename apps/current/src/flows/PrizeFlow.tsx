@@ -137,6 +137,13 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         if (err.status === 401) {
           app.endSession();
           setError(ERROR_COPY.invalid_consumer_token);
+        } else if (err.code === "invalid_pickup_day") {
+          // The day itself is gone (closed, or out of the booking range): pick a day again.
+          visits.reload();
+          setDay(null);
+          setWindowId(null);
+          setNotice(errorCopy(err));
+          setStep("day");
         } else if (err.code === "visit_window_full" || err.code === "visit_too_soon") {
           visits.reload();
           setWindowId(null);
@@ -253,6 +260,11 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         <p className="lbl" tabIndex={-1} data-autofocus>
           Pick a day at {store.name}
         </p>
+        {notice ? (
+          <p className="msg pad" role="status" data-testid="prize-day-notice">
+            {notice}
+          </p>
+        ) : null}
         <VisitDayOptions
           visits={visits}
           selected={day}
@@ -261,6 +273,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
             setDay(iso);
             setWindowId(null);
             setError("");
+            setNotice("");
           }}
         />
         <div className="pfoot two">
@@ -287,6 +300,7 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         </p>
         {windows.length === 0 ? noTimes : null}
         <VisitWindowOptions
+          visits={visits}
           day={chosenDay}
           selected={windowId}
           onPick={(id) => {

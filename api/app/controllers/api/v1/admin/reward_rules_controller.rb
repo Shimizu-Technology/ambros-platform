@@ -9,7 +9,7 @@ module Api
       #   PATCH /api/v1/admin/reward_rules  { reward_rules: { rewards_daily_points_cap: 1200 | null } }
       #
       # Slice R4 adds the store visit rules (StoreVisitRules): rewards_visit_window_minutes,
-      # rewards_visit_days_ahead, rewards_visit_lead_minutes and rewards_missed_visit_policy
+      # rewards_visit_days_ahead, rewards_visit_same_day, rewards_visit_lead_minutes and rewards_missed_visit_policy
       # ("hold" | "refund"). Each change is logged with its old and new value.
       class RewardRulesController < SiteSettingSectionsController
         private
@@ -37,7 +37,7 @@ module Api
           metadata
         end
 
-        VISIT_FIELDS = %w[rewards_visit_window_minutes rewards_visit_days_ahead rewards_visit_lead_minutes
+        VISIT_FIELDS = %w[rewards_visit_window_minutes rewards_visit_days_ahead rewards_visit_same_day rewards_visit_lead_minutes
                           rewards_missed_visit_policy].freeze
 
         def serialize(setting)

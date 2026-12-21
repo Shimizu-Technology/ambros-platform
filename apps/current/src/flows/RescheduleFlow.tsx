@@ -11,7 +11,7 @@ import { useAppState, type PickupOrder } from "../state/AppState";
 type Step = "day" | "window" | "done";
 
 /** Refusals that mean "pick another time": the times are read again. */
-const RETRY_TIME = new Set(["visit_window_full", "visit_too_soon", "invalid_pickup_day"]);
+const RETRY_TIME = new Set(["visit_window_full", "visit_too_soon"]);
 
 /**
  * Slice R4: move a booked store visit to another day or time at the same store, before the
@@ -64,6 +64,13 @@ export function RescheduleFlow({ order }: { order: PickupOrder }) {
       if (err instanceof RewardsApiError && err.status === 401) {
         app.endSession();
         setError(ERROR_COPY.invalid_consumer_token);
+      } else if (err instanceof RewardsApiError && err.code === "invalid_pickup_day") {
+        // The day itself is gone (closed, or past the booking range): back to the days.
+        visits.reload();
+        setDay(null);
+        setWindowId(null);
+        setError(errorCopy(err));
+        setStep("day");
       } else if (err instanceof RewardsApiError && RETRY_TIME.has(err.code)) {
         visits.reload();
         setWindowId(null);
@@ -96,12 +103,18 @@ export function RescheduleFlow({ order }: { order: PickupOrder }) {
           visits={visits}
           selected={day}
           hours={store.hours}
+          emptyText="No open pickup times at this store right now. Your pickup stays booked."
           onPick={(iso) => {
             setDay(iso);
             setWindowId(null);
             setError("");
           }}
         />
+        {error ? (
+          <p className="msg pad" role="alert" data-testid="reschedule-day-error">
+            {error}
+          </p>
+        ) : null}
         <div className="pfoot">
           <button
             type="button"
@@ -124,6 +137,7 @@ export function RescheduleFlow({ order }: { order: PickupOrder }) {
           Pick a new time{d ? ` on ${d.dow} ${d.label}` : ""}
         </p>
         <VisitWindowOptions
+          visits={visits}
           day={d}
           selected={windowId}
           onPick={(id) => {

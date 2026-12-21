@@ -2,8 +2,8 @@ require "rails_helper"
 
 # p2.06: a pickup still pending 7 days after its window ended expires: one refund ledger entry, the
 # item back in stock (+1). Idempotent; never touches cancelled, fulfilled or not-yet-due pickups.
-# Slice R4: that is the "refund" rule for missed visits; under the default "hold" rule nothing
-# expires on its own (staff rebook the visit or give the points back).
+# Slice R4: that is the default "refund" rule for missed visits (today's behavior); under the
+# optional "hold" rule nothing expires on its own (staff rebook the visit or close it).
 RSpec.describe RewardRedemptionExpiryJob do
   let!(:store) { shop_store!(slug: "spec-expiry-store") }
   let!(:item) { shop_item!(slug: "spec-expiry-hat", points: 30, stock: 5) }
@@ -17,7 +17,18 @@ RSpec.describe RewardRedemptionExpiryJob do
                                  pickup_date: date.iso8601, pickup_window: "pm", now: now).redemption
   end
 
-  it "holds a missed visit's points under the default rule: nothing expires, nothing is refunded" do
+  it "expires and refunds by default, with no visit rules configured (today's behavior)" do
+    expect(StoreVisitRules.current.missed_policy).to eq("refund")
+    redemption = book(now: 12.days.ago)
+
+    expect(described_class.perform_now).to eq(expired: 1)
+    expect(redemption.reload.status).to eq("expired")
+    expect(balance_of(member)).to eq(100)
+    expect(item.reload.stock_qty).to eq(5)
+  end
+
+  it "holds a missed visit's points under the hold rule: nothing expires, nothing is refunded" do
+    visit_rules!(missed_policy: "hold")
     redemption = book(now: 12.days.ago)
     expect(redemption.expires_at).to be < Time.current
 

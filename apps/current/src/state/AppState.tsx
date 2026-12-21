@@ -738,6 +738,15 @@ export function AppStateProvider({
               );
               setOrdersAttempt((n) => n + 1);
               if (liveMember.current) loadBalance();
+            } else if (error instanceof RewardsApiError && error.code === "visit_started") {
+              // Slice R4: the visit's window has started, so it can no longer be changed or
+              // cancelled here. The pickup stays; its buttons go, and the list reloads.
+              const closed = { cancellable: false, reschedulable: false };
+              setOrders((prev) => prev.map((o) => (o.code === code ? { ...o, ...closed } : o)));
+              setServerRedemptions((prev) =>
+                prev ? prev.map((r) => (r.code === code ? { ...r, ...closed } : r)) : prev,
+              );
+              setOrdersAttempt((n) => n + 1);
             }
             throw error;
           }
@@ -1085,7 +1094,8 @@ function mergeOrders(
               cancellable: r.cancellable,
             }
           : {};
-        return { ...o, expiresAt: o.expiresAt || r.expiresAt, ...visit };
+        // The server's hold date wins: a store rebook or a rule change moves it.
+        return { ...o, expiresAt: r.expiresAt ?? o.expiresAt, ...visit };
       }),
     ...fromServer,
   ];

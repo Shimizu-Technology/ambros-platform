@@ -198,8 +198,15 @@ test.describe("Rewards pickup desk at 390px", () => {
     await pickStoreA(page);
     await page.getByRole("button", { name: "Visits by day" }).click();
     const schedule = page.getByTestId("visit-schedule");
-    const tomorrow = schedule.getByLabel("Day").locator("option").nth(1);
-    await schedule.getByLabel("Day").selectOption(await tomorrow.getAttribute("value"));
+    // Yesterday's waiting pickup keeps its day on the list, marked past; tomorrow follows today.
+    await expect(schedule.getByLabel("Day").locator("option").first()).toContainText(
+      "(past) · 1 waiting",
+    );
+    const tomorrow = await schedule
+      .getByLabel("Day")
+      .locator("option:has-text('(today)') + option")
+      .getAttribute("value");
+    await schedule.getByLabel("Day").selectOption(tomorrow);
     const evening = schedule.getByTestId("visit-window").filter({ hasText: "4 – 6 PM" });
     await expect(evening).toContainText("1 booked");
     await evening.getByRole("button", { name: /Open CG-HAT234/ }).click();
@@ -208,7 +215,7 @@ test.describe("Rewards pickup desk at 390px", () => {
     await expect(card).toContainText("CG-HAT234");
     await card.getByRole("button", { name: "Rebook" }).click();
     const dialog = page.getByTestId("rebook-dialog");
-    await dialog.getByLabel("Day").selectOption(await tomorrow.getAttribute("value"));
+    await dialog.getByLabel("Day").selectOption(tomorrow);
     await expect(dialog.getByRole("radio", { name: /4 – 6 PM/ })).toBeDisabled();
     await dialog.getByRole("radio", { name: /1 – 3 PM/ }).check();
     await page.getByTestId("rebook-save").click();

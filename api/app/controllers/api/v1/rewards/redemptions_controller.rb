@@ -110,7 +110,8 @@ module Api
           rules = StoreVisitRules.current
           schedule = StoreVisitSchedule.new(store, rules: rules)
           render json: { pickup_store_id: store.slug, today: schedule.today.iso8601,
-                         rules: rules.as_json.except(:missed_policy), days: schedule.days }
+                         rules: rules.as_json.except(:missed_policy).merge(hold_missed: rules.hold_missed?),
+                         days: schedule.days }
         end
 
         def reschedule

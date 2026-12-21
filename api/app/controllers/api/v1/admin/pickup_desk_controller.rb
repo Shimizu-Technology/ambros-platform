@@ -58,29 +58,39 @@ module Api
         end
 
         # One store's visits on one Guam day (today when no date is given), oldest window first:
-        # waiting and collected visits, and those marked missed. `days` counts the live visits on each
-        # bookable day, and `windows` says how full each window is on the chosen day.
+        # waiting and collected visits, and those marked missed. `windows` says how full each window
+        # is on the chosen day. `days` lists the bookable days (the rebook dialog's choices), each
+        # with its waiting count; `schedule_days` adds, for Visits by day, any day in the last
+        # VISIT_LOOKBACK_DAYS or now closed that still has visits, marked past or closed.
         def visits
           store = chosen_store(desk_stores, required: true)
           rules = StoreVisitRules.current
           schedule = StoreVisitSchedule.new(store, rules: rules)
           date = params[:date].present? ? StoreVisitSchedule.parse_date(params[:date]) : schedule.today
-          unless date && date.between?(schedule.today - VISIT_LOOKBACK_DAYS, schedule.last_day)
+          from = schedule.today - VISIT_LOOKBACK_DAYS
+          unless date && date.between?(from, schedule.last_day)
             raise RewardRedemptionError.new(:invalid_pickup_day, message: "Pick a day from the list.")
           end
 
           visits = desk_scope.where(pickup_store_id: store.id, pickup_date: date, status: StoreVisitSchedule::LIVE_STATUSES)
                              .order(:pickup_window_ends_at, :id).limit(LIST_LIMIT).to_a
-          day_rows = schedule.days(staff: true)
-          counts = RewardRedemption.where(kind: "pickup", pickup_store_id: store.id, status: "pending_pickup",
-                                          pickup_date: schedule.today..schedule.last_day)
-                                   .group(:pickup_date).count
+          bookable = schedule.days(staff: true).map { |row| Date.iso8601(row[:date]) }
+          counts = RewardRedemption.where(kind: "pickup", pickup_store_id: store.id, pickup_date: from..schedule.last_day,
+                                          status: StoreVisitSchedule::LIVE_STATUSES)
+                                   .group(:pickup_date, :status).count
+          waiting = ->(day) { counts.fetch([ day, "pending_pickup" ], 0) }
+          live = ->(day) { waiting.(day) + counts.fetch([ day, "fulfilled" ], 0) }
+          listed = (bookable + counts.keys.map(&:first)).uniq.sort
           render json: {
             store_id: store.id, date: date.iso8601, today: schedule.today.iso8601,
             closed: store.closed_on?(date), pickup_day: store.pickup_on?(date),
             capacity: store.visit_window_capacity, rules: rules.as_json,
-            windows: day_rows.find { |row| row[:date] == date.iso8601 }&.fetch(:windows) || [],
-            days: day_rows.map { |row| { date: row[:date], waiting: counts.fetch(Date.iso8601(row[:date]), 0) } },
+            windows: schedule.day(date)[:windows],
+            days: bookable.map { |day| { date: day.iso8601, waiting: waiting.(day) } },
+            schedule_days: listed.map do |day|
+              { date: day.iso8601, waiting: waiting.(day), visits: live.(day), bookable: bookable.include?(day),
+                closed: store.closed_on?(day), past: day < schedule.today }
+            end,
             visits: desk_json(visits)
           }
         end

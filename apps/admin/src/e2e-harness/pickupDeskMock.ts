@@ -442,9 +442,23 @@ export function createPickupDeskMock(options: {
       if (!canWork(storeId)) throw fail(403, "wrong_store", "This pickup is for another store.");
       const day = date ?? today;
       const here = pickups.filter((p) => p.pickup_store?.id === storeId && live(p));
-      const days = Array.from({ length: 15 }, (_, i) => guamDay(i)).map((d) => ({
+      const waitingOn = (d: string) =>
+        here.filter((p) => p.pickup_date === d && p.status === "pending_pickup").length;
+      const days = Array.from({ length: 22 }, (_, i) => guamDay(i)).map((d) => ({
         date: d,
-        waiting: here.filter((p) => p.pickup_date === d && p.status === "pending_pickup").length,
+        waiting: waitingOn(d),
+      }));
+      // Visits by day also keeps the last week's days that still have visits, marked past.
+      const pastDays = Array.from({ length: 7 }, (_, i) => guamDay(i - 7))
+        .filter((d) => here.some((p) => p.pickup_date === d))
+        .map((d) => ({ date: d, waiting: waitingOn(d), bookable: false, past: true }));
+      const scheduleDays = [
+        ...pastDays,
+        ...days.map((d) => ({ ...d, bookable: true, past: false })),
+      ].map((d) => ({
+        ...d,
+        visits: here.filter((p) => p.pickup_date === d.date).length,
+        closed: false,
       }));
       return {
         store_id: storeId,
@@ -453,7 +467,13 @@ export function createPickupDeskMock(options: {
         closed: false,
         pickup_day: true,
         capacity: null,
-        rules: { window_minutes: 120, days_ahead: 14, lead_minutes: 60, missed_policy: "refund" },
+        rules: {
+          window_minutes: 120,
+          days_ahead: 21,
+          same_day: false,
+          lead_minutes: 0,
+          missed_policy: "refund",
+        },
         windows: WINDOWS.map((w) => {
           const over = Date.parse(windowEnd(day, w.endHour)) <= Date.now();
           return {
@@ -466,6 +486,7 @@ export function createPickupDeskMock(options: {
           };
         }),
         days,
+        schedule_days: scheduleDays,
         visits: here.filter((p) => p.pickup_date === day),
       };
     },

@@ -38,8 +38,11 @@ export interface VisitDay {
   windows: VisitWindow[];
 }
 
-/** The rules members book under today (the API sends the ones staff set). */
-export const DEFAULT_VISIT_RULES = { daysAhead: 14, leadMinutes: 60 };
+/**
+ * The rules members book under until staff change them (the API applies the ones set): from
+ * tomorrow up to 21 days ahead, any window that hasn't started. The demo client uses these.
+ */
+export const DEFAULT_VISIT_RULES = { daysAhead: 21, leadMinutes: 0, sameDay: false };
 
 /** Noon in Guam on a Guam calendar date, for the day's labels; NaN for a malformed date. */
 function guamNoon(iso: string): number {
@@ -64,8 +67,9 @@ export function windowStartMinutes(id: string): number | null {
 }
 
 /**
- * The demo client's days: today through `daysAhead` (Guam), the store's pickup weekdays, each
- * window open unless it starts within the cutoff. Nothing is ever full in the demo.
+ * The demo client's days: tomorrow (today with `sameDay`) through `daysAhead` (Guam), the store's
+ * pickup weekdays, each window open unless it starts within the cutoff. Nothing is ever full in
+ * the demo.
  */
 export function demoVisitDays(
   store: PickupStore,
@@ -75,7 +79,7 @@ export function demoVisitDays(
 ): VisitDay[] {
   const today = startOfGuamDay(now);
   const out: VisitDay[] = [];
-  for (let i = 0; i <= rules.daysAhead; i += 1) {
+  for (let i = rules.sameDay ? 0 : 1; i <= rules.daysAhead; i += 1) {
     const d = guamDay(today + i * DAY_MS + 12 * 3600 * 1000);
     if (!store.weekdays.includes(d.weekday)) continue;
     const iso = `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;

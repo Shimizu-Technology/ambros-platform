@@ -90,9 +90,10 @@ function DeskPhoto({ pickup, platformMode }: { pickup: PickupDeskPickup; platfor
 /**
  * Rewards pickup (p2.07): the store counter, on a phone or tablet. Staff find a pickup by its code,
  * the member's phone number (typed, never shown) or member reference, tick the 21+ ID check, and
- * mark it collected. A pickup nobody came for is marked no-show, which gives the points back.
- * Slice R4: under the "hold" rule (the default) a missed visit keeps its points instead: the card
- * says Missed, and staff rebook it (another day and time) or return the points. Visits by day
+ * mark it collected. A pickup nobody came for is marked no-show, which gives the points back (the
+ * default, as it has always worked). Slice R4: under the optional "hold" rule a missed visit keeps
+ * its points instead: the card says Missed, and staff rebook it (another day and time) or return
+ * the points (a prize: close it as a no-show). Visits by day
  * lists one store's visits on one day, time by time.
  *
  * Every action sends a key that stays the same until the server answers, so a retry on weak store
@@ -238,7 +239,8 @@ function PickupCard({
         </dd>
         <dt className="text-neutral-600">Store</dt>
         <dd className="text-neutral-900">{pickup.pickup_store?.name}</dd>
-        {pickup.status === "pending_pickup" && pickup.expires_at ? (
+        {/* Under the hold rule nothing expires on its own, so there's no date to show. */}
+        {!holdMissed && pickup.status === "pending_pickup" && pickup.expires_at ? (
           <>
             <dt className="text-neutral-600">Expires</dt>
             <dd className="text-neutral-900">{shortDay(pickup.expires_at)}</dd>
@@ -258,7 +260,7 @@ function PickupCard({
       {missed ? (
         <InlineStatus tone="warning">
           {pickup.prize
-            ? "They missed this visit. Rebook a new time, or hand it over if they're here now."
+            ? "They missed this visit. Rebook a new time, close it as a no-show, or hand it over if they're here now."
             : "They missed this visit. Their points are held: rebook a new time, return the points, or hand it over if they're here now."}
         </InlineStatus>
       ) : null}
@@ -322,7 +324,8 @@ function PickupCard({
             >
               Rebook
             </Button>
-            {missed && !pickup.prize ? (
+            {missed ? (
+              // A prize has no points: closing it is how staff end a missed prize visit.
               <Button
                 variant="secondary"
                 className="w-full sm:w-auto"
@@ -332,7 +335,7 @@ function PickupCard({
                 loadingLabel="Saving…"
                 onClick={() => onReturnPoints(pickup)}
               >
-                Return points
+                {pickup.prize ? "Close as no-show" : "Return points"}
               </Button>
             ) : null}
           </div>
@@ -695,8 +698,10 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
     holdMissed && !confirm?.prize
       ? "Their points stay held. Afterwards you can rebook a new time or return the points."
       : holdMissed
-        ? "The prize stays theirs. Afterwards you can rebook a new time."
-        : "The member gets their points back and the item goes back on the shelf. This can't be undone.";
+        ? "The prize stays theirs. Afterwards you can rebook a new time or close it as a no-show."
+        : confirm?.prize
+          ? "The prize pickup closes as a no-show. This can't be undone."
+          : "The member gets their points back and the item goes back on the shelf. This can't be undone.";
 
   return (
     <section className="mx-auto max-w-3xl space-y-6" data-testid="rewards-pickup-view">
@@ -940,9 +945,17 @@ export function RewardsPickupView({ api, refreshMs = 60_000 }: RewardsPickupView
       />
       <ConfirmDialog
         open={returning !== null}
-        title={`Return the points for ${returning?.confirmation_code ?? "this pickup"}?`}
-        message="The member gets their points back, the item goes back on the shelf and the pickup closes as a no-show. This can't be undone."
-        confirmLabel="Return points"
+        title={
+          returning?.prize
+            ? `Close ${returning.confirmation_code} as a no-show?`
+            : `Return the points for ${returning?.confirmation_code ?? "this pickup"}?`
+        }
+        message={
+          returning?.prize
+            ? "The prize pickup closes as a no-show and won't be rebooked. This can't be undone."
+            : "The member gets their points back, the item goes back on the shelf and the pickup closes as a no-show. This can't be undone."
+        }
+        confirmLabel={returning?.prize ? "Close as no-show" : "Return points"}
         cancelLabel="Keep it held"
         busy={busy?.action === "return_points"}
         busyLabel="Saving…"

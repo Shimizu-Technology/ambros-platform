@@ -3,14 +3,16 @@ import { CalendarDays, RefreshCw } from "lucide-react";
 import { AdminApiError, type AdminApiClient } from "../lib/api";
 import { dayWords } from "../lib/pickupDesk";
 import type { PickupDeskPickup } from "../types/admin";
-import type { StoreVisitDays } from "../types/visits";
+import type { StoreVisitDays, StoreVisitScheduleDay } from "../types/visits";
 import { Badge, Button, EmptyState, Field, InlineStatus, ListRow, Select } from "../ui";
 import { windowLoadWords } from "../lib/storeVisits";
 
 /**
  * Slice R4: the visits booked at one store on one Guam day, time by time, with how many each time
  * holds. Staff open a visit to hand it over, mark it missed, rebook it or give the points back on
- * the Pickup desk. Island and store limits are the desk's: staff see only stores they work.
+ * the Pickup desk. Island and store limits are the desk's: staff see only stores they work. The day
+ * list also keeps the last week and any closed day that still has visits, marked past or closed,
+ * so a visit left on one is never out of sight.
  */
 
 const STATUS: Record<
@@ -87,7 +89,17 @@ export function VisitSchedulePanel({
     );
   }
 
-  const days = data?.days ?? [];
+  // Older APIs send only the bookable days.
+  const days: StoreVisitScheduleDay[] =
+    data?.schedule_days ??
+    (data?.days ?? []).map((d) => ({
+      ...d,
+      visits: d.waiting,
+      bookable: true,
+      closed: false,
+      past: false,
+    }));
+  const shown = days.find((d) => d.date === date);
   const visits = data?.visits ?? [];
   const byWindow = (data?.windows ?? []).map((w) => ({
     window: w,
@@ -114,6 +126,7 @@ export function VisitSchedulePanel({
                 <option key={d.date} value={d.date}>
                   {dayWords(d.date)}
                   {d.date === data?.today ? " (today)" : ""}
+                  {d.past ? " (past)" : d.closed ? " (closed)" : ""}
                   {d.waiting ? ` · ${d.waiting} waiting` : ""}
                 </option>
               ))}
@@ -145,6 +158,10 @@ export function VisitSchedulePanel({
       {data?.closed ? (
         <InlineStatus tone="warning">
           The store is closed this day. Visits still booked on it need a new time.
+        </InlineStatus>
+      ) : shown?.past && shown.waiting > 0 ? (
+        <InlineStatus tone="warning">
+          This day has passed. Visits still waiting from it need a new time or a no-show.
         </InlineStatus>
       ) : null}
       {!data ? (
@@ -211,7 +228,10 @@ function VisitList({
             badges={
               <>
                 <Badge tone={status.tone}>{status.label}</Badge>
-                {v.visit_missed_at ? <Badge tone="danger">Missed</Badge> : null}
+                {/* A missed visit later collected says Collected, not Missed. */}
+                {v.status === "pending_pickup" && v.visit_missed_at ? (
+                  <Badge tone="danger">Missed</Badge>
+                ) : null}
               </>
             }
             meta={

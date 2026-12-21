@@ -842,7 +842,8 @@ class AuditLogPresenter
     VISIT_RULE_WORDS = {
       "visit_window_minutes" => [ "visit windows", ->(v) { v.to_i % 60 == 0 ? "#{v.to_i / 60} h" : "#{v.to_i} min" } ],
       "visit_days_ahead" => [ "days ahead", ->(v) { v.to_i.to_s } ],
-      "visit_lead_minutes" => [ "same-day cutoff", ->(v) { "#{v.to_i} min" } ],
+      "visit_same_day" => [ "same-day booking", ->(v) { ActiveModel::Type::Boolean.new.cast(v) ? "on" : "off" } ],
+      "visit_lead_minutes" => [ "lead time", ->(v) { "#{v.to_i} min" } ],
       "missed_visit_policy" => [ "missed visits", ->(v) { v.to_s == "refund" ? "points back" : "points held" } ]
     }.freeze
 

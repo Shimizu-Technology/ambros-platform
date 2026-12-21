@@ -2684,6 +2684,7 @@ export interface AdminRewardRules {
   /** Slice R4: the store visit rules (see StoreVisitRulesPanel). */
   rewards_visit_window_minutes?: number;
   rewards_visit_days_ahead?: number;
+  rewards_visit_same_day?: boolean;
   rewards_visit_lead_minutes?: number;
   rewards_missed_visit_policy?: "hold" | "refund";
   updated_at: string;

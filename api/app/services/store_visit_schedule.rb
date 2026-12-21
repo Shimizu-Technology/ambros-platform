@@ -8,12 +8,13 @@
 # before, with the same ids (am, mid, pm).
 #
 # A window is open to a member when:
-#   * its day is one of the store's pickup days, not one of its closed dates, and between today
-#     and today + days_ahead (Guam);
-#   * it starts at least lead_minutes from now (same-day visits are allowed);
+#   * its day is one of the store's pickup days, not one of its closed dates, and between the first
+#     bookable day (tomorrow, or today when same_day is on) and today + days_ahead (Guam);
+#   * it starts at least lead_minutes from now;
 #   * the store's per-window capacity (visit_window_capacity, NULL = no limit) isn't used up by
 #     waiting or collected visits whose time overlaps it.
-# Staff rebooking a visit (the pickup desk) skip the lead time: any window that hasn't ended.
+# Staff rebooking a visit (the pickup desk) may use today and skip the lead time: any window that
+# hasn't ended.
 #
 # Capacity is enforced under a transaction-scoped advisory lock on (store, day), taken after the
 # member's lock and the store row's FOR KEY SHARE (the booking and reschedule paths' last lock), so
@@ -87,13 +88,19 @@ class StoreVisitSchedule
     at.in_time_zone(GUAM).to_date
   end
 
+  # Tomorrow, unless members may book the same day. The desk may always use today.
+  def first_day(staff: false)
+    staff || rules.same_day ? today : today + 1
+  end
+
   def last_day
     today + rules.days_ahead
   end
 
   # A pickup day at this store, inside the booking range, and not a closed date.
-  def day_open?(date)
-    date.is_a?(Date) && date.between?(today, last_day) && store.pickup_on?(date) && !store.closed_on?(date)
+  def day_open?(date, staff: false)
+    date.is_a?(Date) && date.between?(first_day(staff: staff), last_day) && store.pickup_on?(date) &&
+      !store.closed_on?(date)
   end
 
   # The window for an id, or nil when the store has no such window now.
@@ -114,7 +121,7 @@ class StoreVisitSchedule
   def check!(date, window_id, staff: false)
     slot = window(window_id)
     raise RewardRedemptionError.new(:invalid_pickup_window) if slot.nil?
-    raise RewardRedemptionError.new(:invalid_pickup_day) unless day_open?(date)
+    raise RewardRedemptionError.new(:invalid_pickup_day) unless day_open?(date, staff: staff)
     raise RewardRedemptionError.new(:visit_too_soon, message: too_soon_words(staff)) unless timely?(date, slot, staff: staff)
 
     slot
@@ -140,28 +147,36 @@ class StoreVisitSchedule
   # pickup days that aren't closed. Each window says whether it can be booked now and, if not,
   # why ("too_soon", "ended" or "full"). Staff also see how many are booked and the capacity.
   def days(staff: false)
-    dates = (today..last_day).select { |date| day_open?(date) }
+    dates = (today..last_day).select { |date| day_open?(date, staff: staff) }
     booked = booked_windows(dates)
-    capacity = store.visit_window_capacity
-    dates.map do |date|
-      taken = booked.fetch(date, [])
-      {
-        date: date.iso8601,
-        windows: windows.map do |slot|
-          count = taken.count { |from, to| slot.overlaps?(from, to) }
-          reason =
-            if !timely?(date, slot, staff: staff) then ends_at(date, slot) <= at ? "ended" : "too_soon"
-            elsif capacity && count >= capacity then "full"
-            end
-          row = { id: slot.id, label: slot.label, open: reason.nil?, reason: reason }
-          row.merge!(booked: count, capacity: capacity) if staff
-          row
-        end
-      }
-    end
+    dates.map { |date| day_row(date, booked.fetch(date, []), staff: staff) }
+  end
+
+  # One day's windows for the desk's Visits by day, also on a closed or past day (its windows
+  # then show as closed or ended, with what was booked).
+  def day(date)
+    day_row(date, booked_windows([ date ]).fetch(date, []), staff: true, open_day: day_open?(date, staff: true))
   end
 
   private
+
+  def day_row(date, taken, staff:, open_day: true)
+    capacity = store.visit_window_capacity
+    {
+      date: date.iso8601,
+      windows: windows.map do |slot|
+        count = taken.count { |from, to| slot.overlaps?(from, to) }
+        reason =
+          if !timely?(date, slot, staff: staff) then ends_at(date, slot) <= at ? "ended" : "too_soon"
+          elsif !open_day then "closed"
+          elsif capacity && count >= capacity then "full"
+          end
+        row = { id: slot.id, label: slot.label, open: reason.nil?, reason: reason }
+        row.merge!(booked: count, capacity: capacity) if staff
+        row
+      end
+    }
+  end
 
   def timely?(date, slot, staff:)
     return ends_at(date, slot) > at if staff

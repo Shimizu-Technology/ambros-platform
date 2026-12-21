@@ -7,6 +7,7 @@ import type { StoreVisitDays } from "../types/visits";
 import { PickupStoresPanel } from "./PickupStoresPanel";
 import { RewardsPickupView } from "./RewardsPickupView";
 import { StoreVisitRulesPanel } from "./StoreVisitRulesPanel";
+import { visitRulesFrom } from "../lib/storeVisits";
 
 // Slice R4: dated store visits on the staff side. Stores, codes and members are synthetic.
 
@@ -62,7 +63,13 @@ function visitDays(date: string, extra: Partial<StoreVisitDays> = {}): StoreVisi
     closed: false,
     pickup_day: true,
     capacity: 2,
-    rules: { window_minutes: 120, days_ahead: 14, lead_minutes: 60, missed_policy: "hold" },
+    rules: {
+      window_minutes: 120,
+      days_ahead: 14,
+      same_day: true,
+      lead_minutes: 60,
+      missed_policy: "hold",
+    },
     windows: [
       {
         id: "1000-1200",
@@ -152,11 +159,35 @@ describe("missed visits at the desk (hold)", () => {
     expect(await screen.findByText("No-show")).toBeTruthy();
   });
 
-  it("keeps the old no-show wording when missed visits give the points back", async () => {
+  it("shows no expiry date under the hold rule (nothing expires on its own)", async () => {
+    const card = await openCard(makeApi());
+    expect(within(card).queryByText("Expires")).toBeNull();
+  });
+
+  it("closes a missed prize visit as a no-show, in prize words", async () => {
+    const prize = pickup({ prize: true, visit_missed_at: "2026-12-10T06:00:00Z" });
+    const api = makeApi({}, prize);
+    const card = await openCard(api);
+    expect(within(card).queryByRole("button", { name: "Return points" })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Close as no-show" }));
+    const ask = await screen.findByRole("alertdialog", { name: "Close CG-ABC234 as a no-show?" });
+    expect(ask.textContent).not.toContain("points");
+    fireEvent.click(within(ask).getByRole("button", { name: "Close as no-show" }));
+    await waitFor(() =>
+      expect(api.markPickupNoShow).toHaveBeenLastCalledWith(9, {
+        idempotencyKey: expect.any(String),
+        overrideWindow: false,
+        returnPoints: true,
+      }),
+    );
+  });
+
+  it("keeps the old no-show wording and expiry date when missed visits give the points back", async () => {
     const api = makeApi({
       getPickupDesk: vi.fn().mockResolvedValue(desk({ missed_visit_policy: "refund" })),
     });
     const card = await openCard(api);
+    expect(within(card).getByText("Expires")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "No-show" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Mark CG-ABC234 as a no-show?",
@@ -205,6 +236,63 @@ describe("visits by day", () => {
     );
     expect(await screen.findByTestId("pickup-card")).toBeTruthy();
   });
+
+  it("keeps past and closed days that still have visits, and says Missed only while waiting", async () => {
+    const api = makeApi({
+      getPickupVisits: vi.fn(async (_store: number, date?: string | null) =>
+        visitDays(date ?? "2026-12-10", {
+          schedule_days: [
+            {
+              date: "2026-12-08",
+              waiting: 1,
+              visits: 1,
+              bookable: false,
+              closed: false,
+              past: true,
+            },
+            {
+              date: "2026-12-10",
+              waiting: 1,
+              visits: 2,
+              bookable: true,
+              closed: false,
+              past: false,
+            },
+            {
+              date: "2026-12-12",
+              waiting: 1,
+              visits: 1,
+              bookable: false,
+              closed: true,
+              past: false,
+            },
+          ],
+          visits: [
+            pickup({ pickup_date: date ?? "2026-12-10", window_over: false }),
+            pickup({
+              id: 10,
+              confirmation_code: "CG-DEF567",
+              status: "fulfilled",
+              visit_missed_at: "2026-12-10T06:00:00Z",
+              pickup_date: date ?? "2026-12-10",
+            }),
+          ],
+        }),
+      ),
+    });
+    render(<RewardsPickupView api={api} refreshMs={0} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Visits by day" }));
+    const schedule = await screen.findByTestId("visit-schedule");
+    await within(schedule).findByText("2 of 2 booked");
+    const options = within(within(schedule).getByLabelText("Day")).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("(past) · 1 waiting"),
+      expect.stringContaining("(today) · 1 waiting"),
+      expect.stringContaining("(closed) · 1 waiting"),
+    ]);
+    expect(within(schedule).queryByText("Missed")).toBeNull();
+    expect(within(schedule).getByText("Collected")).toBeTruthy();
+  });
 });
 
 describe("store visit rules", () => {
@@ -212,28 +300,38 @@ describe("store visit rules", () => {
     rewards_daily_points_cap: null,
     rewards_visit_window_minutes: 120,
     rewards_visit_days_ahead: 14,
+    rewards_visit_same_day: false,
     rewards_visit_lead_minutes: 60,
     rewards_missed_visit_policy: "hold" as const,
     updated_at: "2026-12-10T00:00:00Z",
   };
-  const initial = { window: 120, daysAhead: 14, lead: 60, missed: "hold" as const };
+  const initial = {
+    window: 120,
+    daysAhead: 14,
+    sameDay: false,
+    lead: 60,
+    missed: "hold" as const,
+  };
 
   it("sends only the rules that changed", async () => {
     const updateVisitRules = vi.fn(async () => ({
       reward_rules: {
         ...rules,
         rewards_visit_days_ahead: 21,
+        rewards_visit_same_day: true,
         rewards_missed_visit_policy: "refund" as const,
       },
     }));
     const api = { updateVisitRules } as unknown as AdminApiClient;
     render(<StoreVisitRulesPanel api={api} canManage initial={initial} />);
     fireEvent.change(screen.getByLabelText("Days ahead"), { target: { value: "21" } });
+    fireEvent.change(screen.getByLabelText("Same-day booking"), { target: { value: "on" } });
     fireEvent.change(screen.getByLabelText("Missed visits"), { target: { value: "refund" } });
     fireEvent.click(screen.getByRole("button", { name: "Save visit rules" }));
     await screen.findByText(/New bookings follow these rules now/);
     expect(updateVisitRules).toHaveBeenCalledWith({
       rewards_visit_days_ahead: 21,
+      rewards_visit_same_day: true,
       rewards_missed_visit_policy: "refund",
     });
   });
@@ -257,7 +355,20 @@ describe("store visit rules", () => {
       />,
     );
     expect(screen.getByTestId("visit-rules-summary").textContent).toContain(
-      "Visit times are 90 minutes long; members book up to 14 days ahead; a time starting within 1 hour can't be booked; a missed visit keeps its points",
+      "Visit times are 90 minutes long; members book from tomorrow up to 14 days ahead; a time starting within 1 hour can't be booked; a missed visit keeps its points",
+    );
+  });
+
+  it("starts from today's behavior when nothing is set", () => {
+    render(
+      <StoreVisitRulesPanel
+        api={{} as AdminApiClient}
+        canManage={false}
+        initial={visitRulesFrom({ rewards_daily_points_cap: null, updated_at: null } as never)}
+      />,
+    );
+    expect(screen.getByTestId("visit-rules-summary").textContent).toContain(
+      "Visit times are 2 hours long; members book from tomorrow up to 21 days ahead; any time that hasn't started can be booked; a missed visit's points go back (at a no-show, or 7 days after the time)",
     );
   });
 });

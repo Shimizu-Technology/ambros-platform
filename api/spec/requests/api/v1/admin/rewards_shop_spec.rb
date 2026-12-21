@@ -197,6 +197,17 @@ RSpec.describe "Admin Rewards shop", type: :request do
         expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect}"
       end
 
+      # Not a list of dates: a clear 422 naming the field, never a 500 or a silent drop.
+      [ "2027-01-01", { "day" => "2027-01-01" }, [ [ "2027-01-01" ] ], [ { "date" => "2027-01-01" } ] ].each do |bad|
+        patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { closed_dates: bad } }.to_json, headers: h(marketer)
+        expect(response).to have_http_status(:unprocessable_content), "accepted #{bad.inspect}"
+        expect(response.parsed_body["details"]).to include("closed_dates")
+      end
+      post "/api/v1/admin/pickup_stores", params: store_payload(slug: "spec-bad-closed", closed_dates: "2027-01-01").to_json,
+                                          headers: h(marketer)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(PickupStore.find(saved["id"]).closed_dates).to eq(%w[2026-12-25 2027-01-01].map { |d| Date.iso8601(d) })
+
       patch "/api/v1/admin/pickup_stores/#{saved['id']}", params: { pickup_store: { closed_dates: [], visit_window_capacity: nil } }.to_json,
                                                           headers: h(marketer)
       expect(response).to have_http_status(:ok)

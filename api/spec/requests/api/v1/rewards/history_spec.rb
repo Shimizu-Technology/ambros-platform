@@ -120,7 +120,8 @@ RSpec.describe "GET /api/v1/rewards/history", type: :request do
     expect(response.parsed_body["history"].pluck("id") & others).to be_empty
   end
 
-  it "shows a missed visit whose points are held (the default rule), with its store and window" do
+  it "shows a missed visit whose points are held (the optional hold rule), with its store and window" do
+    visit_rules!(missed_policy: "hold")
     grant_points!(member, 100)
     missed = book(member)
     RewardPickupDesk.no_show!(redemption: missed, staff_user: staff, action_key: "spec-history-held", override_window: true)

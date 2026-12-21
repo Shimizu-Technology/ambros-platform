@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ItemSheetTop,
   LowStockLine,
-  PICKUP_HOLD,
+  pickupHoldText,
   shopItemKicker,
   shopItemText,
 } from "@ambros/current-cards";
@@ -215,11 +215,16 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         app.endSession();
         return ERROR_COPY.invalid_consumer_token;
       }
-      if (
-        err.code === "visit_window_full" ||
-        err.code === "visit_too_soon" ||
-        err.code === "invalid_pickup_day"
-      ) {
+      if (err.code === "invalid_pickup_day") {
+        // The day itself is gone (closed, or out of the booking range): pick a day again.
+        visits.reload();
+        setDay(null);
+        setWindowId(null);
+        setNotice(errorCopy(err));
+        setStep("day");
+        return "";
+      }
+      if (err.code === "visit_window_full" || err.code === "visit_too_soon") {
         // The time filled up or got too close: show the times as they are now.
         visits.reload();
         setWindowId(null);
@@ -325,13 +330,15 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         dayLabel: d ? `${d.dow} ${d.label}` : day,
         windowLabel: windowLabelOf(windowId),
         status: "pending_pickup",
-        cancellable: true,
+        // The server says whether it can still change (a replay can come back later); the demo
+        // client says nothing, and a new booking can always change.
+        cancellable: res.cancellable ?? true,
         expiresAt: res.expiresAt ?? null,
         storeId: store.id,
         storeAddress: store.address ?? null,
         day,
         windowId,
-        reschedulable: true,
+        reschedulable: res.reschedulable ?? true,
         visitMissed: false,
       });
       if (res.balance !== null) app.setClaimBalance(ticket, res.balance);
@@ -619,6 +626,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             demo: demoRaffle,
             storeCount: app.data.stores.length,
             perMemberLimit: item.perMemberLimit,
+            holdMissed: app.data.catalog.holdMissed,
           });
     return (
       <div key="detail" data-testid="item-detail">
@@ -794,6 +802,11 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         <p className="lbl" tabIndex={-1} data-autofocus>
           Pick a day at {store.name}
         </p>
+        {notice ? (
+          <p className="msg pad" role="status" data-testid="pickup-day-notice">
+            {notice}
+          </p>
+        ) : null}
         <VisitDayOptions
           visits={visits}
           selected={day}
@@ -802,6 +815,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             setDay(iso);
             setWindowId(null);
             setError("");
+            setNotice("");
           }}
         />
         <div className="pfoot two">
@@ -830,6 +844,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           {d ? ` on ${d.dow} ${d.label}` : ""}
         </p>
         <VisitWindowOptions
+          visits={visits}
           day={d}
           selected={windowId}
           onPick={(id) => {
@@ -918,7 +933,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             data-testid="receipt-email"
           />
         </div>
-        <p className="fine pad">Bring a valid 21+ photo ID and your pickup code. {PICKUP_HOLD}</p>
+        <p className="fine pad">
+          Bring a valid 21+ photo ID and your pickup code.{" "}
+          {pickupHoldText(app.data.catalog.holdMissed)}
+        </p>
         <p className="msg pad" role="alert">
           {error}
         </p>

@@ -11,8 +11,9 @@ class RewardRedemptionExpiryJob < ApplicationJob
 
   BATCH_SIZE = 500
 
-  # Slice R4: while missed visits keep their points (StoreVisitRules "hold", the default), nothing
-  # expires on its own: staff rebook the visit or give the points back at the pickup desk.
+  # Slice R4: under the default "refund" rule (today's behavior) pickups expire as above. Under the
+  # optional "hold" rule missed visits keep their points and nothing expires on its own: staff
+  # rebook the visit or give the points back at the pickup desk.
   def perform(now: Time.current)
     rules = StoreVisitRules.current
     if rules.hold_missed?

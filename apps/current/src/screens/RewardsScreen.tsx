@@ -173,7 +173,9 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
       setError(
         err instanceof RewardsApiError && err.code === "not_pending"
           ? ERROR_COPY.not_pending
-          : "We couldn’t cancel that pickup. Try again.",
+          : err instanceof RewardsApiError && err.code === "visit_started"
+            ? ERROR_COPY.visit_started
+            : "We couldn’t cancel that pickup. Try again.",
       );
       setBusy(false);
       // Back on this row's Cancel (enabled again), next to the message.
@@ -198,9 +200,17 @@ function PickupRow({ order }: { order: ReturnType<typeof useAppState>["orders"][
             </span>
           ) : null}
           {order.visitMissed ? (
-            // Slice R4: a missed visit keeps its points; the store books a new time or returns them.
+            // Slice R4, the "hold" rule: a missed visit keeps its points (a prize, its place); the
+            // store books a new time or closes it.
             <span className="order-hold" data-testid={`order-missed-${order.code}`}>
-              You missed this time. Your points are held: ask the store to book a new time.
+              {order.prize
+                ? "You missed this time. Ask the store to book a new time for your prize."
+                : "You missed this time. Your points are held: ask the store to book a new time."}
+            </span>
+          ) : app.data.catalog.holdMissed ? (
+            // Under the hold rule nothing expires on its own, so there's no "held until" date.
+            <span className="order-hold" data-testid={`order-hold-${order.code}`}>
+              Bring a photo ID.
             </span>
           ) : order.expiresAt && !Number.isNaN(Date.parse(order.expiresAt)) ? (
             <span className="order-hold" data-testid={`order-hold-${order.code}`}>

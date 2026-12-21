@@ -35,9 +35,21 @@ describe("visit days", () => {
     expect(windowStartMinutes("bad")).toBeNull();
   });
 
+  // Same-day booking with an hour's cutoff, a rule staff can turn on.
+  const SAME_DAY = { daysAhead: 14, leadMinutes: 60, sameDay: true };
+
+  it("starts tomorrow by default, with no cutoff, up to 21 days ahead (today's behavior)", () => {
+    const now = guamTime(2026, 12, 21, 9, 30);
+    const days = demoVisitDays(STORE, WINDOWS, now);
+    expect(days[0]?.iso).toBe("2026-12-22");
+    expect(days[0]?.windows.every((w) => w.open)).toBe(true);
+    expect(days).toHaveLength(21);
+    expect(days.at(-1)?.iso).toBe("2027-01-11");
+  });
+
   it("closes windows that start within the cutoff", () => {
     const now = guamTime(2026, 12, 21, 9, 30);
-    const [today] = demoVisitDays(STORE, WINDOWS, now);
+    const [today] = demoVisitDays(STORE, WINDOWS, now, SAME_DAY);
     expect(today?.iso).toBe("2026-12-21");
     expect(today?.windows.map((w) => [w.id, w.open, w.reason])).toEqual([
       ["am", false, "too_soon"],
@@ -48,7 +60,7 @@ describe("visit days", () => {
 
   it("late in the Guam evening, today has nothing left and tomorrow is open", () => {
     const now = guamTime(2026, 12, 21, 22, 30);
-    const days = demoVisitDays(STORE, WINDOWS, now);
+    const days = demoVisitDays(STORE, WINDOWS, now, SAME_DAY);
     expect(days[0]?.iso).toBe("2026-12-21");
     expect(days[0]?.windows.every((w) => !w.open)).toBe(true);
     const open = bookableDays(days);
@@ -58,18 +70,19 @@ describe("visit days", () => {
 
   it("offers today through the days-ahead limit, on the store's weekdays only", () => {
     const now = guamTime(2026, 12, 21, 8);
-    const all = demoVisitDays(STORE, WINDOWS, now);
+    const all = demoVisitDays(STORE, WINDOWS, now, SAME_DAY);
     expect(all).toHaveLength(15);
     expect(all.at(-1)?.iso).toBe("2027-01-04");
     const weekends = demoVisitDays({ ...STORE, weekdays: [0, 6] }, WINDOWS, now, {
       daysAhead: 7,
       leadMinutes: 60,
+      sameDay: true,
     });
     expect(weekends.map((d) => d.iso)).toEqual(["2026-12-26", "2026-12-27"]);
   });
 
   it("knows when a picked window is still open", () => {
-    const days = demoVisitDays(STORE, WINDOWS, guamTime(2026, 12, 21, 9, 30));
+    const days = demoVisitDays(STORE, WINDOWS, guamTime(2026, 12, 21, 9, 30), SAME_DAY);
     const today = pickedDay({ days }, "2026-12-21");
     expect(windowStillOpen(today, "mid")).toBe(true);
     expect(windowStillOpen(today, "am")).toBe(false);

@@ -47,6 +47,7 @@ export function StoreVisitRulesPanel({
   const daysValue = /^\d+$/.test(daysText.trim()) ? Number(daysText.trim()) : NaN;
   const dirty =
     form.window !== saved.window ||
+    form.sameDay !== saved.sameDay ||
     form.lead !== saved.lead ||
     form.missed !== saved.missed ||
     daysValue !== saved.daysAhead;
@@ -66,6 +67,7 @@ export function StoreVisitRulesPanel({
       const res = await api.updateVisitRules({
         ...(form.window !== saved.window ? { rewards_visit_window_minutes: form.window } : {}),
         ...(daysValue !== saved.daysAhead ? { rewards_visit_days_ahead: daysValue } : {}),
+        ...(form.sameDay !== saved.sameDay ? { rewards_visit_same_day: form.sameDay } : {}),
         ...(form.lead !== saved.lead ? { rewards_visit_lead_minutes: form.lead } : {}),
         ...(form.missed !== saved.missed ? { rewards_missed_visit_policy: form.missed } : {}),
       });
@@ -85,13 +87,13 @@ export function StoreVisitRulesPanel({
 
   const summary = [
     `Visit times are ${minutesWords(saved.window)} long`,
-    `members book up to ${saved.daysAhead} days ahead`,
+    `members book ${saved.sameDay ? "from today" : "from tomorrow"} up to ${saved.daysAhead} days ahead`,
     saved.lead === 0
       ? "any time that hasn't started can be booked"
       : `a time starting within ${minutesWords(saved.lead)} can't be booked`,
     saved.missed === "hold"
       ? "a missed visit keeps its points until the store rebooks it or returns them"
-      : "a missed visit's points go back to the member",
+      : "a missed visit's points go back (at a no-show, or 7 days after the time)",
   ];
 
   return (
@@ -149,7 +151,19 @@ export function StoreVisitRulesPanel({
               />
             </Field>
             <Field
-              label="Same-day cutoff"
+              label="Same-day booking"
+              help="Whether members can book a visit for today. Staff can always rebook into today."
+            >
+              <Select
+                value={form.sameDay ? "on" : "off"}
+                onChange={(e) => setForm((prev) => ({ ...prev, sameDay: e.target.value === "on" }))}
+              >
+                <option value="off">Off: members book from tomorrow</option>
+                <option value="on">On: members can book today</option>
+              </Select>
+            </Field>
+            <Field
+              label="Booking cutoff"
               help="A time that starts sooner than this can't be booked or moved into."
             >
               <Select
@@ -173,8 +187,10 @@ export function StoreVisitRulesPanel({
                   setForm((prev) => ({ ...prev, missed: e.target.value as VisitRules["missed"] }))
                 }
               >
+                <option value="refund">
+                  Give the points back (at a no-show, or 7 days after the time)
+                </option>
                 <option value="hold">Keep the points until staff rebook or return them</option>
-                <option value="refund">Give the points back</option>
               </Select>
             </Field>
           </div>

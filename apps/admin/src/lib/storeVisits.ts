@@ -5,15 +5,22 @@ import type { StoreVisitWindow } from "../types/visits";
 export interface VisitRules {
   window: number;
   daysAhead: number;
+  /** Members may book a visit for today (staff always can). */
+  sameDay: boolean;
   lead: number;
   missed: "hold" | "refund";
 }
 
+/**
+ * Today's behavior, until staff change a rule: two-hour windows, from tomorrow up to 21 days
+ * ahead, no extra cutoff, and a missed pickup expires 7 days after its window with its points back.
+ */
 export const VISIT_RULE_DEFAULTS: VisitRules = {
   window: 120,
-  daysAhead: 14,
-  lead: 60,
-  missed: "hold",
+  daysAhead: 21,
+  sameDay: false,
+  lead: 0,
+  missed: "refund",
 };
 
 export const WINDOW_CHOICES = [60, 90, 120, 150, 180, 240];
@@ -31,6 +38,7 @@ export function visitRulesFrom(rules: AdminRewardRules): VisitRules {
   return {
     window: rules.rewards_visit_window_minutes ?? VISIT_RULE_DEFAULTS.window,
     daysAhead: rules.rewards_visit_days_ahead ?? VISIT_RULE_DEFAULTS.daysAhead,
+    sameDay: rules.rewards_visit_same_day ?? VISIT_RULE_DEFAULTS.sameDay,
     lead: rules.rewards_visit_lead_minutes ?? VISIT_RULE_DEFAULTS.lead,
     missed: rules.rewards_missed_visit_policy ?? VISIT_RULE_DEFAULTS.missed,
   };

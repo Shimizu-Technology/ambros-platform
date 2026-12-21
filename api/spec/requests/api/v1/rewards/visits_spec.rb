@@ -33,8 +33,21 @@ RSpec.describe "Rewards store visits (member)", type: :request do
 
   def code = response.parsed_body.dig("redemption", "confirmation_code")
 
+  # The owner's same-day option: book today, a window at least an hour out, 14 days ahead.
+  def same_day! = visit_rules!(same_day: true, lead_minutes: 60, days_ahead: 14)
+
   describe "GET /api/v1/rewards/visit_days" do
+    it "by default lists today's booking range: tomorrow through 21 days, missed visits refunded" do
+      get "/api/v1/rewards/visit_days", params: { pickup_store_id: store.slug }, headers: headers
+      body = response.parsed_body
+      expect(body["rules"]).to eq("window_minutes" => 120, "days_ahead" => 21, "same_day" => false,
+                                  "lead_minutes" => 0, "hold_missed" => false)
+      expect(body["days"].pluck("date").values_at(0, -1)).to eq([ today + 1, today + 21 ].map(&:iso8601))
+      expect(body["days"].first["windows"].pluck("open")).to eq([ true, true, true ])
+    end
+
     it "lists the store's bookable days and windows under the rules, never anyone's booking" do
+      same_day!
       store.update!(closed_dates: [ (today + 2).iso8601 ], visit_window_capacity: 1)
       book(date: today + 3, window: "mid", as: other_headers)
       travel_to(guam.local(today.year, today.month, today.day, 9, 30))
@@ -43,7 +56,8 @@ RSpec.describe "Rewards store visits (member)", type: :request do
       expect(response).to have_http_status(:ok)
       body = response.parsed_body
       expect(body).to include("pickup_store_id" => store.slug, "today" => today.iso8601)
-      expect(body["rules"]).to eq("window_minutes" => 120, "days_ahead" => 14, "lead_minutes" => 60)
+      expect(body["rules"]).to eq("window_minutes" => 120, "days_ahead" => 14, "same_day" => true,
+                                  "lead_minutes" => 60, "hold_missed" => false)
       dates = body["days"].pluck("date")
       expect(dates.first).to eq(today.iso8601)
       expect(dates.last).to eq((today + 14).iso8601)
@@ -65,7 +79,13 @@ RSpec.describe "Rewards store visits (member)", type: :request do
   end
 
   describe "booking" do
-    it "books a same-day visit an hour out, shows the store's address, and refuses one sooner" do
+    it "refuses today by default, as before" do
+      book(date: today, window: "pm")
+      expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
+    end
+
+    it "with same-day booking on, books a visit an hour out, shows the store's address, and refuses one sooner" do
+      same_day!
       book(date: today, window: "am")
       expect(response).to have_http_status(:created)
       redemption = response.parsed_body["redemption"]
@@ -83,7 +103,7 @@ RSpec.describe "Rewards store visits (member)", type: :request do
     end
 
     it "uses the rules staff set: a shorter window, fewer days ahead and no same-day cutoff" do
-      visit_rules!(window_minutes: 60, days_ahead: 3, lead_minutes: 0)
+      visit_rules!(window_minutes: 60, days_ahead: 3, same_day: true, lead_minutes: 0)
       book(date: today + 4, window: "1000-1100")
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
       book(date: today, window: "am")
@@ -139,6 +159,7 @@ RSpec.describe "Rewards store visits (member)", type: :request do
     end
 
     it "keeps the rules: a full window (not counting itself), the cutoff, and a closed date" do
+      same_day!
       store.update!(visit_window_capacity: 1, closed_dates: [ (today + 4).iso8601 ])
       book(date: today + 1, window: "am")
       mine = code
@@ -156,6 +177,7 @@ RSpec.describe "Rewards store visits (member)", type: :request do
     end
 
     it "refuses once the window has started, and so does Cancel; another member's code is a 404" do
+      same_day!
       book(date: today, window: "mid")
       mine = code
       reschedule(mine, date: today + 1, window: "am", as: other_headers)
@@ -176,6 +198,7 @@ RSpec.describe "Rewards store visits (member)", type: :request do
     end
 
     it "lets the member cancel right up to the start" do
+      same_day!
       book(date: today, window: "mid")
       mine = code
       travel_to(guam.local(today.year, today.month, today.day, 12, 59))

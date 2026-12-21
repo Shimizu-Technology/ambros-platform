@@ -14,7 +14,7 @@ import {
 } from "../data/clients";
 import { EventMarker } from "../flows/EventSheet";
 import type { CurrentEvent } from "../data/types";
-import { RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
+import { ERROR_COPY, RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
 import { peekPendingScanCode, setPendingScanCode } from "../lib/scanCode";
 import type { Session } from "../state/AppState";
 
@@ -1942,6 +1942,122 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     );
     expect(screen.queryByTestId("order-reschedule-CG-MIS234")).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel pickup CG-MIS234" })).toBeNull();
+  });
+
+  it("drops the held-until date under the hold rule, and words a missed prize (slice R4)", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-HLR234", "retired-cap", { expiresAt: "2026-12-18T08:00:00Z" }),
+          pickupRow("CG-PRZ234", "retired-cap", {
+            prize: true,
+            visitMissed: true,
+            reschedulable: false,
+            cancellable: false,
+          }),
+        ],
+        balance: 200,
+      })),
+    });
+    const fixtureCatalog = clients.catalog.getCatalog;
+    clients.catalog = {
+      ...clients.catalog,
+      getCatalog: async () => ({ ...(await fixtureCatalog()), holdMissed: true }),
+    };
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    await waitFor(() =>
+      expect(screen.getByTestId("order-hold-CG-HLR234").textContent).toBe("Bring a photo ID."),
+    );
+    const prize = screen.getByTestId("order-missed-CG-PRZ234").textContent ?? "";
+    expect(prize).toContain("new time for your prize");
+    expect(prize).not.toContain("points");
+  });
+
+  it("keeps a pickup whose time has started, says why, and drops its buttons (slice R4)", async () => {
+    // The reload stays in flight: the buttons go on the refusal itself, not on the new list.
+    const listRedemptions = vi
+      .fn()
+      .mockResolvedValueOnce({
+        redemptions: [
+          pickupRow("CG-STR234", "bl-trucker", { reschedulable: true, storeId: "day-buy-day" }),
+        ],
+        balance: 200,
+      })
+      .mockReturnValue(new Promise(() => {}));
+    const clients = liveClients({
+      listRedemptions,
+      cancelPickup: vi.fn(async () => Promise.reject(new RewardsApiError("visit_started", 409))),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-STR234" }));
+    confirmCancel();
+    const order = await screen.findByTestId("order-CG-STR234");
+    expect((await within(order).findByRole("alert")).textContent).toBe(ERROR_COPY.visit_started);
+    await waitFor(() => expect(listRedemptions).toHaveBeenCalledTimes(2));
+    expect(within(order).queryByRole("button", { name: "Cancel pickup CG-STR234" })).toBeNull();
+    expect(screen.queryByTestId("order-reschedule-CG-STR234")).toBeNull();
+  });
+
+  it("sends Change time back to the days when the picked day closes, and reads them again (slice R4)", async () => {
+    const day = (iso: string, long: string) => ({
+      iso,
+      dow: "Wed",
+      label: iso,
+      long,
+      windows: [{ id: "pm", label: "4 – 6 PM", open: true, reason: null }],
+    });
+    const visitDays = vi
+      .fn()
+      .mockResolvedValueOnce([day("2027-01-06", "Wednesday, Jan 6")])
+      .mockResolvedValue([day("2027-01-07", "Thursday, Jan 7")]);
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-CLS234", "retired-cap", {
+            storeId: "day-buy-day",
+            windowId: "mid",
+            reschedulable: true,
+          }),
+        ],
+        balance: 200,
+      })),
+      visitDays,
+      reschedulePickup: vi.fn(async () =>
+        Promise.reject(new RewardsApiError("invalid_pickup_day", 422)),
+      ),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByTestId("order-reschedule-CG-CLS234"));
+    const dayStep = await screen.findByTestId("reschedule-day");
+    fireEvent.click(await within(dayStep).findByRole("button", { name: /Jan 6/ }));
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("reschedule-window");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /4 – 6 PM/ }));
+    fireEvent.click(within(windowStep).getByTestId("reschedule-save"));
+    const back = await screen.findByTestId("reschedule-day");
+    expect(within(back).getByTestId("reschedule-day-error").textContent).toBe(
+      ERROR_COPY.invalid_pickup_day,
+    );
+    await within(back).findByRole("button", { name: /Jan 7/ });
+    expect(within(back).queryByRole("button", { name: /Jan 6/ })).toBeNull();
+    expect(visitDays).toHaveBeenCalledTimes(2);
+  });
+
+  it("says no open times without offering another store in Change time (slice R4)", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-NON234", "retired-cap", { storeId: "day-buy-day", reschedulable: true }),
+        ],
+        balance: 200,
+      })),
+      visitDays: vi.fn(async () => []),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByTestId("order-reschedule-CG-NON234"));
+    const none = await screen.findByTestId("visit-days-none");
+    expect(none.textContent).toContain("Your pickup stays booked");
+    expect(none.textContent).not.toContain("another store");
   });
 
   it("shows a pending pickup whose item left the catalog, with its code and Cancel", async () => {

@@ -1,8 +1,8 @@
 require "rails_helper"
 
 # Slice R4 at the pickup desk (`pickup.fulfill`, store-scoped): the visit list per store and day,
-# a missed visit whose points are held (the default rule), giving the points back, and rebooking.
-# Synthetic stores, items, members and staff only.
+# a missed visit whose points are held (the optional "hold" rule), giving the points back, and
+# rebooking. Members book same-day here, so a visit can sit on today's list. Synthetic stores, items, members and staff only.
 RSpec.describe "Admin pickup desk: store visits", type: :request do
   let(:guam) { ActiveSupport::TimeZone["Pacific/Guam"] }
   let(:today) { Date.new(2027, 1, 12) }
@@ -15,6 +15,7 @@ RSpec.describe "Admin pickup desk: store visits", type: :request do
 
   before do
     configure_test_clerk_jwks!
+    visit_rules!(same_day: true)
     travel_to(guam.local(today.year, today.month, today.day, 8, 0))
   end
 
@@ -62,6 +63,8 @@ RSpec.describe "Admin pickup desk: store visits", type: :request do
                                               "visit_missed_at" => nil, "member_reference" => start_with("CGR-"))
       expect(body["windows"].map { |w| w.values_at("id", "booked", "capacity") }).to eq([ [ "am", 1, 2 ], [ "mid", 0, 2 ], [ "pm", 1, 2 ] ])
       expect(body["days"].first(2)).to eq([ { "date" => today.iso8601, "waiting" => 2 }, { "date" => (today + 1).iso8601, "waiting" => 1 } ])
+      expect(body["schedule_days"].first).to eq("date" => today.iso8601, "waiting" => 2, "visits" => 2, "bookable" => true,
+                                                "closed" => false, "past" => false)
       expect(response.body).not_to include("phone", "email")
 
       visits(clerk_a, date: (today + 1).iso8601)
@@ -77,6 +80,26 @@ RSpec.describe "Admin pickup desk: store visits", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    it "keeps past and newly closed days that still have visits on the schedule, but not on the rebook list" do
+      past = visit!(store: store_a, suffix: 95)
+      closing = visit!(store: store_a, suffix: 96, date: today + 3)
+      store_a.update!(closed_dates: [ today + 3 ])
+      travel_to(guam.local(today.year, today.month, today.day + 2, 8, 0))
+
+      visits(clerk_a)
+      body = response.parsed_body
+      rows = body["schedule_days"].index_by { |row| row["date"] }
+      expect(rows[today.iso8601]).to include("past" => true, "bookable" => false, "waiting" => 1)
+      expect(rows[(today + 3).iso8601]).to include("closed" => true, "bookable" => false, "waiting" => 1)
+      expect(body["days"].pluck("date")).not_to include(today.iso8601, (today + 3).iso8601)
+
+      visits(clerk_a, date: (today + 3).iso8601)
+      expect(response.parsed_body).to include("closed" => true)
+      expect(response.parsed_body["visits"].pluck("id")).to eq([ closing.id ])
+      visits(clerk_a, date: today.iso8601)
+      expect(response.parsed_body["visits"].pluck("id")).to eq([ past.id ])
+    end
+
     it "refuses a day outside the list and people without desk access" do
       visits(clerk_a, date: (today + 30).iso8601)
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
@@ -87,7 +110,9 @@ RSpec.describe "Admin pickup desk: store visits", type: :request do
     end
   end
 
-  describe "a missed visit (points held by default)" do
+  describe "a missed visit under the hold rule" do
+    before { visit_rules!(missed_policy: "hold") }
+
     it "marks the visit missed without a refund, then gives the points back on request" do
       redemption = visit!(store: store_a, suffix: 87)
       member = redemption.consumer_account
@@ -129,7 +154,20 @@ RSpec.describe "Admin pickup desk: store visits", type: :request do
       expect(response.parsed_body["pickup"]["status"]).to eq("fulfilled")
     end
 
-    it "refunds at once under the refund rule" do
+    it "does not keep the device's key, so the same key can still hand the item over" do
+      redemption = visit!(store: store_a, suffix: 94)
+      travel_to(guam.local(today.year, today.month, today.day, 12, 30))
+      no_show(redemption, clerk_a, key: "desk-key-shared")
+      expect(redemption.reload.staff_action_key).to be_nil
+
+      post "/api/v1/admin/pickup_desk/pickups/#{redemption.id}/fulfill",
+           params: { idempotency_key: "desk-key-shared", id_checked: true }.to_json, headers: h(clerk_a)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("replayed" => false)
+      expect(response.parsed_body["pickup"]["status"]).to eq("fulfilled")
+    end
+
+    it "refunds at once under the refund rule (today's behavior)" do
       visit_rules!(missed_policy: "refund")
       redemption = visit!(store: store_a, suffix: 89)
       travel_to(guam.local(today.year, today.month, today.day, 12, 30))
@@ -141,6 +179,7 @@ RSpec.describe "Admin pickup desk: store visits", type: :request do
 
   describe "POST /api/v1/admin/pickup_desk/pickups/:id/rebook" do
     it "rebooks a missed visit at the same store, clears the miss, and logs who did it" do
+      visit_rules!(missed_policy: "hold")
       redemption = visit!(store: store_a, suffix: 90)
       travel_to(guam.local(today.year, today.month, today.day, 12, 30))
       no_show(redemption, clerk_a, key: "desk-key-missed-2")

@@ -151,6 +151,8 @@ class SiteSetting < ApplicationRecord
   validates :rewards_visit_window_minutes, numericality: { only_integer: true, in: StoreVisitRules::WINDOW_MINUTES_RANGE }
   validate { errors.add(:rewards_visit_window_minutes, "must be in steps of 15 minutes") if rewards_visit_window_minutes.to_i % 15 != 0 }
   validates :rewards_visit_days_ahead, numericality: { only_integer: true, in: StoreVisitRules::DAYS_AHEAD_RANGE }
+  validates :rewards_visit_same_day, inclusion: { in: [ true, false ] }
+  validate :rewards_visit_same_day_given_as_boolean
   validates :rewards_visit_lead_minutes, numericality: { only_integer: true, in: StoreVisitRules::LEAD_MINUTES_RANGE }
   validates :rewards_missed_visit_policy, inclusion: { in: StoreVisitRules::MISSED_POLICIES }
 
@@ -352,5 +354,14 @@ class SiteSetting < ApplicationRecord
   def validate_hero_media_compliance
     validate_media_slot(:hero_then_media_id, slot: "homepage")
     validate_media_slot(:hero_now_media_id, slot: "homepage")
+  end
+
+  # A boolean column casts any other word ("maybe") to true: refuse it instead of guessing.
+  BOOLEAN_INPUTS = [ true, false, "true", "false", "1", "0", 1, 0 ].freeze
+  def rewards_visit_same_day_given_as_boolean
+    return unless will_save_change_to_rewards_visit_same_day?
+    return if BOOLEAN_INPUTS.include?(rewards_visit_same_day_before_type_cast)
+
+    errors.add(:rewards_visit_same_day, "must be on or off")
   end
 end

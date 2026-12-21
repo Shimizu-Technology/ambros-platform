@@ -41,9 +41,10 @@ module RewardShopHelper
 
   # Slice R4: sets the store visit rules (StoreVisitRules) on the settings row, e.g.
   # visit_rules!(missed_policy: "refund") for the older no-show and expiry refunds.
-  def visit_rules!(window_minutes: nil, days_ahead: nil, lead_minutes: nil, missed_policy: nil)
+  def visit_rules!(window_minutes: nil, days_ahead: nil, same_day: nil, lead_minutes: nil, missed_policy: nil)
     changes = { rewards_visit_window_minutes: window_minutes, rewards_visit_days_ahead: days_ahead,
-                rewards_visit_lead_minutes: lead_minutes, rewards_missed_visit_policy: missed_policy }.compact
+                rewards_visit_same_day: same_day, rewards_visit_lead_minutes: lead_minutes,
+                rewards_missed_visit_policy: missed_policy }.compact
     SiteSetting.current.update_columns(changes)
   end
 

@@ -12,6 +12,8 @@ module Api
         # A pickup_weekdays value that isn't a flat list of scalars (e.g. [[1]]) would otherwise be
         # dropped by strong params and leave the old schedule in place with a 200.
         class MalformedWeekdays < StandardError; end
+        # Slice R4: the same for closed_dates (a string, an object or a nested list).
+        class MalformedClosedDates < StandardError; end
 
         before_action :require_catalog_access!
         before_action :set_store, only: %i[update destroy]
@@ -38,6 +40,9 @@ module Api
         rescue MalformedWeekdays
           render_validation_error(nil, message: "Pickup days must be a list of weekdays 0 (Sunday) to 6 (Saturday).",
                                        details: { pickup_weekdays: [ "must be a list of weekdays" ] })
+        rescue MalformedClosedDates
+          render_validation_error(nil, message: "Closed dates must be a list of dates like 2026-12-25.",
+                                       details: { closed_dates: [ "must be a list of dates" ] })
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -56,6 +61,9 @@ module Api
         rescue MalformedWeekdays
           render_validation_error(nil, message: "Pickup days must be a list of weekdays 0 (Sunday) to 6 (Saturday).",
                                        details: { pickup_weekdays: [ "must be a list of weekdays" ] })
+        rescue MalformedClosedDates
+          render_validation_error(nil, message: "Closed dates must be a list of dates like 2026-12-25.",
+                                       details: { closed_dates: [ "must be a list of dates" ] })
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -97,7 +105,14 @@ module Api
           attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active,
                                 :visit_window_capacity, pickup_weekdays: [], closed_dates: []).to_h
           # Slice R4: an empty list clears the closed dates (strong params drop an empty array).
-          attrs[:closed_dates] = [] if source.key?(:closed_dates) && source[:closed_dates].blank?
+          if source.key?(:closed_dates)
+            raw = source[:closed_dates]
+            if raw.blank?
+              attrs[:closed_dates] = []
+            elsif !raw.is_a?(Array) || !raw.all? { |date| date.is_a?(String) }
+              raise MalformedClosedDates
+            end
+          end
           if source.key?(:pickup_slots)
             # Never let strong params silently drop malformed entries or turn a
             # single object into an array of one window.
