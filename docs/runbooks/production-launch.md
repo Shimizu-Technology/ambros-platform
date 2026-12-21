@@ -89,6 +89,7 @@ Required means needed for this launch, including working integrations. Optional 
 | `EMAIL_CAMPAIGN_CAP_DAYS`                      | Optional  | Family         | `3`                                                                                            | Minimum days between campaigns per member, 1–30                                         |
 | `INQUIRY_RETENTION_MONTHS`                     | Optional  | Family         | `24`                                                                                           | Closed inquiry retention, minimum 24 months                                             |
 | `NETLIFY_AMBROS_BUILD_HOOK_URL`                | Optional  | Netlify        | `<private-production-hook-url>`                                                                | Trigger debounced Ambros CMS rebuilds                                                   |
+| `NETLIFY_AMBROS_DAILY_CAP`                     | Optional  | Shimizu        | `2`                                                                                            | Build attempts per Guam day, including timeouts. Zero blocks attempts.                  |
 | `HAFAPASS_API_BASE_URL`                        | Optional  | Event provider | `https://feed.example.invalid`                                                                 | Enable event polling                                                                    |
 | `HAFAPASS_WEB_BASE_URL`                        | Optional  | Event provider | `https://events.example.invalid`                                                               | Required for event distribution links                                                   |
 | `SENTRY_DSN`                                   | Optional  | Sentry         | `<api-dsn>`                                                                                    | API error reporting                                                                     |
@@ -177,6 +178,7 @@ Shimizu owns these optional per-IP settings. Examples show the defaults in [Rack
 | `CAREERS_APPLY_RATE_PERIOD_SECONDS`         | 600     | Application window                              |
 | `CAREERS_UPLOAD_TOKEN_RATE_LIMIT`           | 15      | Upload tokens per window                        |
 | `CAREERS_UPLOAD_TOKEN_RATE_PERIOD_SECONDS`  | 600     | Upload window                                   |
+| `CAREERS_UPLOAD_TOKENS_PER_IP_PER_DAY`      | 60      | Daily upload token requests across all jobs     |
 | `NOTIFICATION_TEST_RATE_LIMIT`              | 5       | Test alerts per ten minutes                     |
 | `INQUIRY_SEARCH_RATE_LIMIT`                 | 30      | Inquiry searches per minute                     |
 | `APPLICATION_SEARCH_RATE_LIMIT`             | 30      | Application searches per minute                 |
@@ -203,6 +205,7 @@ These are optional. The notification migration can initialize work inboxes from 
 | `INQUIRY_ALERT_EMAIL_BRAND_PARTNERSHIPS`  | Family   | `brands@example.invalid`    | Partnerships inbox                                      |
 | `INQUIRY_ALERT_EMAIL_ISLAND_DESK`         | Family   | `islands@example.invalid`   | Island desk inbox                                       |
 | `CAREERS_HR_ALERT_EMAIL`                  | Family   | `hr@example.invalid`        | Application inbox                                       |
+| `GRANT_IDS`                               | Shimizu  | `12,13`                     | IDs from the review backfill for its rollback task only |
 | `MODE`                                    | Shimizu  | `import`                    | Required for evergreen promotion task only              |
 | `CMS_PROMOTE_KEY`                         | Shimizu  | `promotions/approved.json`  | Private evergreen object key                            |
 | `CMS_PROMOTE_PATH`                        | Shimizu  | `/private/approved.json`    | Local evergreen file override                           |

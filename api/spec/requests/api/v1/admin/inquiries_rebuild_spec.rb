@@ -47,6 +47,29 @@ RSpec.describe "Admin inquiries rebuilt (slice I1)", type: :request do
 
   def ids(body) = body["inquiries"].map { |i| i["id"] }
 
+  it "audits each authorized list and detail read once without storing search text or personal details" do
+    record = inquiry!(guam)
+    inquiry!(guam)
+    path = "/api/v1/admin/inquiries"
+    headers = staff_headers(guam_desk)
+    expect { get "#{path}?q=Synthetic&kind=general", headers: headers }.to change(AuditLog, :count).by(1)
+    expect(response).to have_http_status(:ok)
+    entry = AuditLog.find_by!(request_id: request.request_id)
+    expect(entry).to have_attributes(action: "inquiry.listed", actor_staff_user_id: guam_desk.id,
+                                    target_type: "Inquiry", target_id: "list")
+    expect(entry.metadata_json).to eq("count" => 2, "page" => 1, "searched" => true, "kind" => "general")
+
+    expect { get "#{path}/#{record.id}", headers: headers }.to change(AuditLog, :count).by(1)
+    expect(response).to have_http_status(:ok)
+    expect(AuditLog.find_by!(request_id: request.request_id)).to have_attributes(
+      action: "inquiry.viewed", actor_staff_user_id: guam_desk.id,
+      target_type: "Inquiry", target_id: record.id.to_s, metadata_json: {}
+    )
+
+    expect { get "#{path}/#{record.id}", headers: staff_headers(saipan_manager) }.not_to change(AuditLog, :count)
+    expect(response).to have_http_status(:forbidden)
+  end
+
   describe "search" do
     let!(:old_one) do
       inquiry!(guam, name: "Zephyrine Quintanilla", email: "z.quint@example.test", phone: "+1 (671) 000-0457",

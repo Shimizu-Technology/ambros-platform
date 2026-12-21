@@ -226,6 +226,16 @@ RSpec.describe "Admin email campaigns and member lists", type: :request do
   end
 
   describe "member lists" do
+    it "accepts a full-size multipart CSV including the extra request framing" do
+      email_member!(demo_phone(603), email: "fan603@example.test")
+      csv = "email,consent_source\nfan603@example.test,Sample".ljust(MemberListImport::MAX_BYTES)
+      upload = Rack::Test::UploadedFile.new(StringIO.new(csv), "text/csv", original_filename: "members.csv")
+
+      post "/api/v1/admin/member_lists", headers: staff_headers(writer), params: { name: "Spec upload", file: upload }
+      expect(response).to have_http_status(:created)
+      expect(body.dig("list", "matched_count")).to eq(1)
+    end
+
     it "imports a CSV, keeping only matched members and their consent source" do
       fan = email_member!(demo_phone(603), email: "Fan603@Example.test")
       other = create_active_member!(demo_phone(604))
