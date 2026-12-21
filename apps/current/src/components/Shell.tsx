@@ -205,7 +205,8 @@ function SignOutLine() {
 /**
  * How to reach Current Guam (the member support contact). It starts as the island's public inbox
  * and becomes the saved contact once the legal pages load: on a legal page, or here when the footer
- * first scrolls into view, so it never competes with the first screen.
+ * first scrolls into view, so it never competes with the first screen. With Rewards off there are
+ * no members, so it reads "Contact Current Guam" whatever label staff saved (no loyalty words).
  */
 function SupportLine() {
   const support = useMemberSupport();
@@ -223,7 +224,7 @@ function SupportLine() {
   }, []);
   return (
     <p ref={ref} className="foot-support" data-testid="footer-member-support">
-      {support.label ?? "Member support"}:{" "}
+      {rewardsMode() === "off" ? "Contact Current Guam" : (support.label ?? "Member support")}:{" "}
       <a href={`mailto:${support.email}`} data-testid="footer-support-email">
         {support.email}
       </a>
