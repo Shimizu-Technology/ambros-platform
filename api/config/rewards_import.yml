@@ -1,4 +1,5 @@
 source: legacy_vendor
+fractional_points: reject
 columns:
   member_id: Member ID
   first_name: First Name
@@ -17,3 +18,4 @@ columns:
   activity: Last Activity
   status: Status
   attested_at: Eligibility Attested At
+  expires_on: Expires On

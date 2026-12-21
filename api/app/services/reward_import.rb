@@ -6,7 +6,16 @@ class RewardImport
     "legacy_reversal" => "Opening balance reversed"
   }.freeze
 
-  def initialize(token:, output:, dry_run: true)
+  # Defer opening the file until the same authorization used for in-memory reports succeeds.
+  def self.with_report(token:, path:, dry_run: true)
+    file = nil
+    service = new(token: token, dry_run: dry_run) { file = Report.open(path) }
+    yield service
+  ensure
+    file&.close
+  end
+
+  def initialize(token:, output: nil, dry_run: true)
     verified = ClerkStaffJwtVerifier.verify(token)
     @owner = StaffUser.with_access.active_owners.find_by(clerk_user_id: verified.subject)
     raise Forbidden, "Active Owner required" unless @owner&.ability&.owner?
@@ -14,11 +23,12 @@ class RewardImport
 
     @dry_run = dry_run
     @run_id = SecureRandom.uuid
-    @report = Report.new(output, @run_id, dry_run)
+    @report = Report.new(output || yield, @run_id, dry_run)
   end
 
   def import(path:, mapping: Export::MAPPING, apply_deltas: false)
     export = Export.new(path, mapping)
+    export.validate_headers!
     @source = export.source
     @apply_deltas = apply_deltas
     audit("import") do
@@ -27,13 +37,12 @@ class RewardImport
         matches = Matches.new(valid, @source) if @dry_run && valid.any?
         chunk.each do |row|
           if row[:error]
-            @report.add(row, :rejected, reason: row[:error])
+            @report.add(row, result: :rejected, reason: row[:error])
           elsif row[:conflict]
-            @report.add(row, :conflicts, reason: row[:conflict])
-          elsif @dry_run
-            process(row, matches)
+            @report.add(row, result: :conflicts, reason: row[:conflict])
           else
-            apply(row)
+            result = @dry_run ? process(row, matches) : apply(row)
+            @report.add(row, **result)
           end
         end
       end
@@ -48,11 +57,12 @@ class RewardImport
 
     audit("rollback", batch_id) do
       members.find_each do |member|
-        if @dry_run
+        result = if @dry_run
           reverse(member, member.consumer_account)
         else
           ConsumerAuthLock.for_account(member.consumer_account) { |account| reverse(member.reload, account) }
         end
+        @report.add({ member_id: member.legacy_member_id, input_points: 0 }, **result)
       end
     end
   end
@@ -67,12 +77,16 @@ class RewardImport
       AuditLog.record!(actor: @owner, action: "#{action}.started", target_type: "RewardImport", target_id: target,
                        metadata: { run_id: @run_id, source: @source, apply_deltas: @apply_deltas })
     end
-    ActiveRecord::Base.uncached { yield }
-    unless @dry_run
-      AuditLog.record!(actor: @owner, action: action, target_type: "RewardImport", target_id: target,
-                       metadata: @report.totals)
+    begin
+      ActiveRecord::Base.uncached { yield }
+      completed = true
+      @report.totals
+    ensure
+      unless @dry_run
+        AuditLog.record!(actor: @owner, action: completed ? action : "#{action}.failed",
+                         target_type: "RewardImport", target_id: target, metadata: @report.totals)
+      end
     end
-    @report.totals
   end
 
   def apply(row)
@@ -82,13 +96,13 @@ class RewardImport
       process(row, Matches.new([ row ], @source, lock: true))
     end
   rescue ActiveRecord::RecordNotUnique
-    @report.add(row, :conflicts, reason: "concurrent identity change")
+    { result: :conflicts, reason: "concurrent identity change" }
   end
 
   def process(row, matches)
     account, member, conflict = matches.resolve(row)
-    return @report.add(row, :conflicts, reason: conflict) if conflict
-    return @report.add(row, :rejected, reason: "missing eligibility evidence") unless account || row[:attested_at]
+    return { result: :conflicts, reason: conflict } if conflict
+    return { result: :rejected, reason: "missing eligibility evidence" } unless account || row[:attested_at]
 
     result = account ? :matched : :new_members
     before, ledger = matches.balances(account, member)
@@ -108,8 +122,8 @@ class RewardImport
       imported = member.entries.sum(:delta_points)
       ledger = RewardLedgerEntry.balance_for(member.consumer_account_id)
     end
-    @report.add(row, result, reason: reason, batch: member&.batch_id || @run_id,
-                before: before, credit: credit, imported: imported, ledger: ledger)
+    { result: result, reason: reason, batch: member&.batch_id || @run_id,
+      before: before, credit: credit, imported: imported, ledger: ledger }
   end
 
   def enroll(row, account)
@@ -172,9 +186,8 @@ class RewardImport
       post(member, "legacy_reversal", credit)
       member.update!(rolled_back_at: Time.current)
     end
-    @report.add({ member_id: member.legacy_member_id, input_points: 0 }, conflict ? :conflicts : :matched,
-                batch: member.batch_id, reason: conflict ? "insufficient balance" : nil,
-                before: before, credit: credit, imported: member.entries.sum(:delta_points),
-                ledger: RewardLedgerEntry.balance_for(account.id), active: active)
+    { result: conflict ? :conflicts : :matched, batch: member.batch_id,
+      reason: conflict ? "insufficient balance" : nil, before: before, credit: credit,
+      imported: member.entries.sum(:delta_points), ledger: RewardLedgerEntry.balance_for(account.id), active: active }
   end
 end

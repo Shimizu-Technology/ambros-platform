@@ -8,9 +8,7 @@ namespace :rewards do
 
   def run_rewards_import
     token = $stdin.tty? ? $stdin.getpass("Owner staff token: ") : $stdin.gets
-    path = ENV.fetch("REPORT")
-    File.open(path, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |output|
-      service = RewardImport.new(token: token.to_s.strip, output: output, dry_run: ENV["DRY_RUN"] != "0")
+    RewardImport.with_report(token: token.to_s.strip, path: ENV.fetch("REPORT"), dry_run: ENV["DRY_RUN"] != "0") do |service|
       puts JSON.generate(yield(service))
     end
   rescue ClerkStaffJwtVerifier::VerificationError, RewardImport::Forbidden

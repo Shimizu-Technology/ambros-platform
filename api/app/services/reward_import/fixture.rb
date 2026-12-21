@@ -12,7 +12,7 @@ class RewardImport
       count.times do |i|
         phone = format("+1%03d55501%02d", 200 + i / 100, i % 100)
         csv << [ "demo-#{i}", "Demo", "Member #{i}", phone, "member#{i}@example.test", i % 500, 500,
-                 "2024-01-01", "yes", at, "Send me demo offers by text.", "no", at, nil, at, "active", at ]
+                 "2024-01-01", "yes", at, "Send me demo offers by text.", "no", at, nil, at, "active", at, nil ]
       end
     end
   end

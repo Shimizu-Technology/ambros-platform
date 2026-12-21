@@ -47,8 +47,10 @@ RSpec.describe AuditLogPresenter do
   # Targets that no longer exist use the ids 999_001 and up.
   def examples
     {
+      "reward_import.import.failed" => [ "RewardImport", "batch", {}, :staff, "Sam Example stopped a Rewards import before it finished" ],
       "reward_import.import.started" => [ "RewardImport", "batch", {}, :staff, "Sam Example started a Rewards import" ],
       "reward_import.import" => [ "RewardImport", "batch", {}, :staff, "Sam Example finished a Rewards import" ],
+      "reward_import.rollback.failed" => [ "RewardImport", "batch", {}, :staff, "Sam Example stopped a Rewards import reversal before it finished" ],
       "reward_import.rollback.started" => [ "RewardImport", "batch", {}, :staff, "Sam Example started reversing a Rewards import" ],
       "reward_import.rollback" => [ "RewardImport", "batch", {}, :staff, "Sam Example finished a Rewards import reversal" ],
       "staff.invited" => [ "StaffUser", person.id, { assignments: [ assignment(island_manager, branch: saipan) ], clerk_invitation_dispatched: true }, :staff,
