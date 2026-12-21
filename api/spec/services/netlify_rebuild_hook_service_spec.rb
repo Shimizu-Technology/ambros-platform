@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe NetlifyRebuildHookService do
+RSpec.describe NetlifyRebuildHookService, :netlify_rebuild do
   include ActiveJob::TestHelper
 
   let(:valid_hook_url) { "https://api.netlify.com/build_hooks/synthetic123456" }

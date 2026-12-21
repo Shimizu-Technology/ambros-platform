@@ -2,7 +2,7 @@ require "rails_helper"
 
 # The trailing debounce, end to end on the Solid Queue adapter: real CMS saves enqueue persisted,
 # scheduled jobs, and the worker runs them once they are due.
-RSpec.describe NetlifyRebuildHookService, "on Solid Queue" do
+RSpec.describe NetlifyRebuildHookService, "on Solid Queue", :netlify_rebuild do
   include ActiveSupport::Testing::TimeHelpers
 
   let(:valid_hook_url) { "https://api.netlify.com/build_hooks/synthetic123456" }

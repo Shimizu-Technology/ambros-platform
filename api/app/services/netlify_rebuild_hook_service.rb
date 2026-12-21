@@ -62,10 +62,6 @@ class NetlifyRebuildHookService
       execute(import_id: import_id, reason: reason, env: env)
     end
 
-    def reset_debounce_state!
-      DebounceToken.where(key: STATE_KEY).delete_all
-    end
-
     private
 
     # Solid Queue runs in the primary database. Enqueue and token changes commit together.

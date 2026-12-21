@@ -1,7 +1,7 @@
 require "rails_helper"
 require "rake"
 
-RSpec.describe "cms rake tasks rebuild the prerendered site" do
+RSpec.describe "cms rake tasks rebuild the prerendered site", :netlify_rebuild do
   let(:hook_url) { "https://api.netlify.com/build_hooks/synthetic123456" }
   let(:posts) { [] }
 
@@ -21,7 +21,6 @@ RSpec.describe "cms rake tasks rebuild the prerendered site" do
     ENV["MODE"] = original_mode
     ENV["CMS_PROMOTE_PATH"] = original_path
     NetlifyRebuildHookService.http_poster = nil
-    NetlifyRebuildHookService.reset_debounce_state!
   end
 
   before do
