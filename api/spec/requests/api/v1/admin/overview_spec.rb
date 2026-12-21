@@ -169,7 +169,7 @@ RSpec.describe "Admin overview counts", type: :request do
                                                       "events_to_review" => 2 } ],
       "the Ambros site editor (uploads, can't clear)" => [ [ "ambros-site-editor", nil ], { "announcements_ending_soon" => 3 } ],
       "an island manager for Guam" => [ [ "island-manager", :guam ],
-                                        { "new_inquiries" => 2, "assigned_to_me" => 0, "announcements_ending_soon" => 1 } ],
+                                        { "new_inquiries" => 2, "assigned_to_me" => 0, "new_applications" => 1, "announcements_ending_soon" => 1 } ],
       # Can see the HåfaPass queue but not decide, so no events to review.
       "read-only staff" => [ [ "read-only", nil ],
                              { "announcements_ending_soon" => 3, "low_stock_items" => 1, "sold_out_items" => 1 } ]

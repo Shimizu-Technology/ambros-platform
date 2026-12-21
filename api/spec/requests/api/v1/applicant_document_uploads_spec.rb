@@ -484,8 +484,8 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       expect(response).to have_http_status(:unauthorized)
     end
 
-    it "returns 403 for marketing, rewards_ops, own-island branch_manager, and cross-branch hr_manager" do
-      [ marketing, rewards_ops, guam_bm, saipan_hr ].each do |staff|
+    it "returns 403 for marketing, rewards_ops, and managers from other islands" do
+      [ marketing, rewards_ops, saipan_hr, staff_with_roles!([ "island-manager", { branch: saipan_branch } ]) ].each do |staff|
         get download_path, headers: auth_headers_for(staff)
         expect(response).to have_http_status(:forbidden), "Expected 403 for #{staff.email}, got #{response.status}"
       end
@@ -500,7 +500,7 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
     end
 
     it "issues a 60s attachment presigned GET URL with nosniff + no-store + non-PII audit log for super_admin, global hr_manager, and own-branch hr_manager" do
-      [ super_admin, global_hr, guam_hr ].each do |staff|
+      [ super_admin, global_hr, guam_hr, guam_bm ].each do |staff|
         get download_path, headers: auth_headers_for(staff)
         expect(response).to have_http_status(:ok)
         expect(response.headers["X-Content-Type-Options"]).to eq("nosniff")
@@ -517,7 +517,7 @@ RSpec.describe "Private Applicant Document Upload Pipeline & Audited HR Download
       end
 
       audits = AuditLog.where(action: "careers.document_downloaded").order(:id).to_a
-      expect(audits.size).to eq(3)
+      expect(audits.size).to eq(4)
       last_audit = audits.last
       expect(last_audit.target_type).to eq("JobApplicationDocument")
       expect(last_audit.target_id).to eq(document.id.to_s)

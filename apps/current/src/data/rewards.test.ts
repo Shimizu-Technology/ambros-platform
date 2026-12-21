@@ -60,6 +60,23 @@ function catalog(items: ApiCatalogItem[]): ApiCatalog {
 }
 
 describe("catalogFromApi", () => {
+  it("maps per-store windows, keeping closed stores distinct from old catalogs", () => {
+    const body = catalog([]);
+    const store = body.stores[0]!;
+    const times = [{ id: "1400-1600", label: "2 – 4 PM" }];
+    body.stores = [
+      { ...store, pickup_windows: times },
+      { ...store, id: "closed", pickup_windows: [] },
+      { ...store, id: "legacy" },
+    ];
+    const { stores, windows } = catalogFromApi(body, MEDIA);
+    expect(stores[0]).toMatchObject({ windows: times, hours: "2 – 4 PM" });
+    expect(stores[1]?.windows).toEqual([]);
+    expect(stores[2]?.windows).toBeUndefined();
+    expect(stores[2]?.hours).toBe("10–6");
+    expect(windows).toEqual(body.pickup_windows);
+  });
+
   it("keeps the live item's database id for Notify me, and leaves it off when absent (slice N3)", () => {
     const out = catalogFromApi(
       catalog([row({ id: "hat", numeric_id: 34 }), row({ id: "cap" })]),

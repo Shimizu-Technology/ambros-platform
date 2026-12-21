@@ -78,7 +78,7 @@ RSpec.describe StaffAbility do
     expect(ability.permitted_sections).not_to include("branches", "site_settings")
   end
 
-  it "scopes branch_manager to their own branch and forbids global announcements and applications" do
+  it "scopes branch_manager to their own branch and forbids global announcements and cross-island applications" do
     ability = described_class.new(build_user_with_role(role: "branch_manager", branch: saipan))
     expect(ability.manage_branches?).to be(true)
     expect(ability.manage_all_branches?).to be(false)
@@ -97,7 +97,9 @@ RSpec.describe StaffAbility do
     expect(ability.permitted_sections).to include("branches", "announcements", "inquiries")
     expect(ability.manage_jobs?(branch_id: saipan.id)).to be(true)
     expect(ability.manage_jobs?(branch_id: guam.id)).to be(false)
-    expect(ability.view_applications?(branch_id: saipan.id)).to be(false)
+    expect(ability.view_applications?(branch_id: saipan.id)).to be(true)
+    expect(ability.view_applications?(branch_id: guam.id)).to be(false)
+    expect(ability_for(staff_with_roles!("island-manager")).access_applications_admin?).to be(false)
     expect(ability.manage_staff?).to be(false)
     expect(ability.manage_brands?).to be(false)
   end
