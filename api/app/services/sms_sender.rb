@@ -1,0 +1,59 @@
+# Sends one text through SmsSignIn's provider, at most once per idempotency key.
+#
+# 1. Refuses (sends nothing, writes nothing) when texting is off, the number isn't a +1 (US, Guam
+#    and the rest of the North American plan; other countries cost more and aren't offered), or the
+#    SMS_DAILY_SEND_CAP is reached.
+# 2. Claims an sms_deliveries row for the key (unique index). If the row already exists, an earlier
+#    run sent (or tried to send) this text: nothing is sent again, whatever its status. That is the
+#    once-only guard for a ConsumerOtpDeliveryJob run twice after a worker restart.
+# 3. Calls the provider once (never retried) and records its message id and status.
+#
+# Logs show the last four digits and a status word only: never the number, the body or the code.
+module SmsSender
+  # { delivered:, status:, message_id: }. delivered is true for a duplicate (the first attempt owns
+  # the outcome).
+  def self.deliver(purpose:, idempotency_key:, phone_e164:, body:, challenge_id: nil, env: ENV, now: Time.current)
+    provider = SmsSignIn.provider(env: env)
+    raise ConsumerOtpDelivery::DeliveryUnavailable, "SMS sending is off or unconfigured" if provider.nil?
+    return refused("unsupported_destination", phone_e164) unless phone_e164.to_s.start_with?("+1")
+    return refused("daily_cap_reached", phone_e164) if SmsSignIn.cap_reached?(env: env, now: now)
+
+    row = claim(purpose: purpose, key: idempotency_key, provider: provider.name, phone_e164: phone_e164,
+                challenge_id: challenge_id, now: now)
+    if row.nil?
+      Rails.logger.info("[SmsSender] #{purpose} to #{ConsumerPhone.masked(phone_e164)} already attempted; not sent again")
+      return { delivered: true, status: "duplicate", message_id: nil }
+    end
+
+    result = send_once(provider, row, phone_e164, body, idempotency_key)
+    Rails.logger.info("[SmsSender] #{purpose} to #{ConsumerPhone.masked(phone_e164)}: #{result.status}")
+    { delivered: result.delivered, status: result.status, message_id: result.message_id }
+  end
+
+  def self.claim(purpose:, key:, provider:, phone_e164:, challenge_id:, now:)
+    inserted = SmsDelivery.insert_all(
+      [ { purpose: purpose, idempotency_key: key, provider: provider, phone_digest: ConsumerPhone.digest(phone_e164),
+          phone_last_four: ConsumerPhone.last_four(phone_e164), consumer_otp_challenge_id: challenge_id,
+          status: "sending", created_at: now, updated_at: now } ],
+      unique_by: :idempotency_key, returning: [ :id ]
+    )
+    id = inserted.rows.first&.first
+    id && SmsDelivery.find(id)
+  end
+
+  def self.send_once(provider, row, phone_e164, body, key)
+    result = provider.send_sms(to: phone_e164, body: body, reference: key)
+    row.update!(status: result.delivered ? "sent" : "failed", provider_message_id: result.message_id,
+                error_code: result.delivered ? nil : result.status.to_s.first(60), sent_at: result.delivered ? Time.current : nil)
+    result
+  rescue StandardError => e
+    # Class name only: a message could echo the number or the body.
+    row.update_columns(status: "failed", error_code: e.class.name.first(60), updated_at: Time.current)
+    SmsProviderResult.failed("error")
+  end
+
+  def self.refused(status, phone_e164)
+    Rails.logger.warn("[SmsSender] Not sent to #{ConsumerPhone.masked(phone_e164)}: #{status}")
+    { delivered: false, status: status, message_id: nil }
+  end
+end

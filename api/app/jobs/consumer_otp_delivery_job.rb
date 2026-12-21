@@ -2,7 +2,7 @@
 # Any failure makes the code unusable (ConsumerOtpChallenge.mark_delivery_failed!) so no working
 # code is left behind that the member never received; the member just requests a new one.
 #
-# Never retried on error: SMS providers have no idempotency key here, so a retry after an ambiguous
+# Never retried on error: ClickSend takes no idempotency key, so a retry after an ambiguous
 # failure could text (or email) the same person twice. Every error is caught below, so nothing reaches
 # ActiveJob's retry machinery, and discard_on is a backstop for anything raised outside #perform.
 #
@@ -10,7 +10,8 @@
 # - A restart does not drop a pending code. The job runs when a worker is back; if that is after
 #   ConsumerOtpChallenge::TTL the seal has expired and the code is marked failed instead of sent.
 # - A worker stopped mid-job releases it back to the queue (SolidQueueSettings shutdown timeout), so
-#   a send interrupted at exactly that moment can run a second time. That is the only repeat path.
+#   a send interrupted at exactly that moment can run a second time. That is the only repeat path,
+#   and for a text SmsSender's unique "otp:<challenge id>" row stops the second run from sending.
 # - The arguments (challenge id + sealed code, encrypted and expiring with the challenge, never the
 #   plaintext code, the number or the address) stay in solid_queue_jobs until the hourly
 #   clear_solid_queue_finished_jobs task removes finished jobs older than a day.
@@ -54,7 +55,8 @@ class ConsumerOtpDeliveryJob < ApplicationJob
       # No inline fallback for email: a skipped send is a failed one.
       failed = !(result.is_a?(Hash) && result[:delivered] == true)
     else
-      result = ConsumerOtpDelivery.deliver(phone_e164: challenge.phone_e164, code: code, purpose: challenge.purpose)
+      result = ConsumerOtpDelivery.deliver(phone_e164: challenge.phone_e164, code: code, purpose: challenge.purpose,
+                                           challenge_id: challenge.id)
       failed = result.is_a?(Hash) && result[:delivered] == false && result[:status].to_s != SKIPPED_STATUS
     end
     ConsumerOtpChallenge.mark_delivery_failed!(challenge.id) if failed

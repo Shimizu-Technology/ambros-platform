@@ -6,8 +6,11 @@
 #   inbox (EMAIL_SANDBOX_TO, @shimizu-technology.com only). Only a local, unenforced API (dev and
 #   specs) also returns it inline; the member app shows it only in `vite dev` with
 #   VITE_SHOW_SANDBOX_OTP=true.
-# - sms (production): handed to sms_adapter. No SMS provider is wired yet, so ensure_configured! fails
-#   closed (503) until one is. The code is never returned in an API response in this mode.
+# - sms (production): texted through SmsSender and the provider SmsSignIn picks (ClickSend). Real
+#   texting stays off until SMS_SIGN_IN_ENABLED is on and the provider is configured; until then,
+#   and while the SMS_DAILY_SEND_CAP is reached, ensure_configured! fails closed (503) and the member
+#   is pointed to email sign-in. The code is never returned in an API response in this mode.
+#   OTP texts still go to a number that texted STOP: see SmsInboundKeyword.
 #
 # Email codes go to the member's address through Resend, from MEMBER_EMAIL_FROM, and are never
 # returned in an API response. They follow EMAIL_DELIVERY_MODE: while email is sandboxed (preview,
@@ -28,7 +31,8 @@ class ConsumerOtpDelivery
 
   class << self
     # Test seams. sandbox_sender receives the sandbox phone-code envelope; email_sender the email-code
-    # envelope; sms_adapter receives (phone_e164:, code:).
+    # envelope; sms_adapter receives (phone_e164:, code:) and, when set, replaces SmsSender (and its
+    # flag, cap and once-only row) entirely.
     attr_accessor :sandbox_sender, :email_sender, :sms_adapter
 
     def mode(env: ENV)
@@ -72,7 +76,7 @@ class ConsumerOtpDelivery
 
         InquiryNotificationService.resolve_sandbox_email(env: env)
       when "sms"
-        raise DeliveryUnavailable, "No SMS provider is configured" unless sms_adapter.respond_to?(:call)
+        SmsSignIn.ensure_ready!(env: env) unless sms_adapter.respond_to?(:call)
       end
     rescue Error, InquiryNotificationService::ConfigurationError
       raise ConsumerAuthError.new(:otp_delivery_unavailable)
@@ -150,11 +154,19 @@ class ConsumerOtpDelivery
     end
 
     # Returns { delivered:, status: }. Raises Error when the send cannot be attempted.
-    def deliver(phone_e164:, code:, purpose:, env: ENV)
+    # challenge_id makes the text once-only (SmsSender's "otp:<id>" key).
+    def deliver(phone_e164:, code:, purpose:, challenge_id: nil, env: ENV)
       case mode(env: env)
       when "sandbox" then deliver_sandbox(phone_e164: phone_e164, code: code, purpose: purpose, env: env)
-      when "sms" then deliver_sms(phone_e164: phone_e164, code: code)
+      when "sms" then deliver_sms(phone_e164: phone_e164, code: code, purpose: purpose, challenge_id: challenge_id, env: env)
       end
+    end
+
+    # The text itself: plain GSM characters (straight apostrophe) so it stays one 160-character
+    # segment. The code, how long it lasts, and nothing else.
+    def sms_body(code:, purpose:)
+      "Your Current Guam Rewards #{purpose == 'signup' ? 'signup' : 'sign-in'} code is #{code}. " \
+        "It expires in #{ConsumerOtpChallenge::TTL.in_minutes.to_i} minutes. Don't share it."
     end
 
     private
@@ -191,10 +203,12 @@ class ConsumerOtpDelivery
       { delivered: response.delivered, status: response.status }
     end
 
-    def deliver_sms(phone_e164:, code:)
-      raise DeliveryUnavailable, "No SMS provider is configured" unless sms_adapter.respond_to?(:call)
+    def deliver_sms(phone_e164:, code:, purpose:, challenge_id:, env:)
+      return sms_adapter.call(phone_e164: phone_e164, code: code) if sms_adapter.respond_to?(:call)
+      raise ArgumentError, "challenge_id is required to text a code" if challenge_id.nil?
 
-      sms_adapter.call(phone_e164: phone_e164, code: code)
+      SmsSender.deliver(purpose: "otp", idempotency_key: "otp:#{challenge_id}", phone_e164: phone_e164,
+                        body: sms_body(code: code, purpose: purpose), challenge_id: challenge_id, env: env)
     end
   end
 end
