@@ -779,6 +779,76 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
   });
 
+  it("keeps the Community buttons where they are while the events load, with or without a signature link", async () => {
+    let answer: (events: unknown[]) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) =>
+        url.includes("/events")
+          ? new Promise((resolve) => {
+              answer = (events) => resolve({ ok: true, json: async () => ({ events }) });
+            })
+          : { ok: true, json: async () => ({}) },
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/community"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+    const row = await screen.findByTestId("community-ctas");
+    // Loading: the sponsorship link first, then a hidden slot the size of the signature link.
+    expect(row.children).toHaveLength(2);
+    expect(row.children[0]!.textContent).toBe("Request sponsorship info");
+    const slot = screen.getByTestId("signature-cta-slot");
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    expect(slot.className).toContain("invisible");
+    expect(slot.textContent).toBe("Explore signature events");
+
+    await act(async () => answer(FIXTURE_EVENTS));
+    const link = screen.getByRole("link", { name: "Explore signature events" });
+    expect(row.children[1]).toBe(link);
+    expect(row.children[0]!.textContent).toBe("Request sponsorship info");
+    // Same box: only the visibility and the tag change.
+    expect(link.className).toBe(slot.className.replace(" invisible", ""));
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows All pressed when a signature link's events fail to load, and the filter again after Retry", async () => {
+    let fail = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (!url.includes("/events")) return { ok: true, json: async () => ({}) };
+        return fail
+          ? { ok: false, json: async () => ({}) }
+          : { ok: true, json: async () => ({ events: FIXTURE_EVENTS }) };
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/events?filter=signature"]}>
+        <AmbrosAppRoutes apiBaseUrl="https://api.example.test" />
+      </MemoryRouter>,
+    );
+    const error = await screen.findByTestId("events-fetch-error");
+    const pressed = () =>
+      within(screen.getByRole("group", { name: "Filter community and events" }))
+        .getAllByRole("button")
+        .filter((chip) => chip.getAttribute("aria-pressed") === "true")
+        .map((chip) => chip.textContent);
+    expect(pressed()).toEqual(["All"]);
+    expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
+
+    fail = false;
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    await screen.findByTestId("event-card-synthetic-open-derby");
+    expect(pressed()).toEqual(["Signature events"]);
+    expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it("renders /events with aria-pressed filter buttons, open 21+ event cards (no gate, no badge), independent error retry, and empty state", async () => {
     const { unmount } = renderAtRoute("/events", { initialEvents: FIXTURE_EVENTS });
 

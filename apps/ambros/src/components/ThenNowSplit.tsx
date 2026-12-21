@@ -7,13 +7,14 @@ import {
   type PointerEvent,
 } from "react";
 import { useHydrated } from "../lib/hydration";
-import type { PublicMediaAsset } from "../lib/siteSettings";
+import type { ComparisonPhoto } from "../lib/siteSettings";
 
 interface ThenNowSplitProps {
   thenLabel: string;
   nowLabel: string;
-  thenMedia: Pick<PublicMediaAsset, "url" | "alt_text">;
-  nowMedia: Pick<PublicMediaAsset, "url" | "alt_text">;
+  /** Both photos are required: without one there is nothing to compare (HomePage omits it). */
+  thenMedia: ComparisonPhoto;
+  nowMedia: ComparisonPhoto;
   reducedMotionOverride?: boolean;
   className?: string;
 }
@@ -209,7 +210,7 @@ export function ThenNowSplit({
   const thenPhoto = (
     <img
       className="tn-then"
-      src={thenMedia.url ?? undefined}
+      src={thenMedia.url}
       alt={thenMedia.alt_text}
       loading="lazy"
       decoding="async"
@@ -219,7 +220,7 @@ export function ThenNowSplit({
   const nowPhoto = (
     <img
       className="tn-now"
-      src={nowMedia.url ?? undefined}
+      src={nowMedia.url}
       alt={nowMedia.alt_text}
       loading="lazy"
       decoding="async"

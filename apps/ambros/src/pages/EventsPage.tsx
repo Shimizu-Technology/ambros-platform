@@ -51,9 +51,11 @@ export function EventsPage({
     initialEvents,
   });
   const hasSignatureEvents = events.some(isSignatureEvent);
-  // Old bookmarks should still show the other listings if the last signature event ended.
+  // Old bookmarks should still show the other listings if the last signature event ended, and a
+  // failed load hides the Signature chip, so All is the one shown pressed then. The address keeps
+  // the filter, so a Retry that finds signature events goes back to it.
   const activeFilter =
-    requestedFilter === "signature" && !eventsLoading && !eventsError && !hasSignatureEvents
+    requestedFilter === "signature" && !eventsLoading && !hasSignatureEvents
       ? "all"
       : requestedFilter;
 
