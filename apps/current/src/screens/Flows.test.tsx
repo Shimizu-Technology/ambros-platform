@@ -79,6 +79,15 @@ function renderApp(
   );
 }
 
+/**
+ * Slice R4: the open visit days load after the day step shows. Picks the last one listed, which is
+ * never today, so every window on it is open whatever time the suite runs.
+ */
+async function laterVisitDay(scope: HTMLElement): Promise<HTMLElement> {
+  const group = await within(scope).findByRole("group", { name: "Pickup day" });
+  return within(group).getAllByRole("button").at(-1)!;
+}
+
 describe("Notify me and Join copy (TCPA)", () => {
   it("sends a visitor to Join with the SMS opt-in unchecked and no promise of a text", async () => {
     renderApp("/");
@@ -704,7 +713,7 @@ describe("Rewards shop (p2.06)", () => {
       name: "Continue",
     }) as HTMLButtonElement;
     expect(continueDay.disabled).toBe(true);
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(continueDay);
 
     const windowStep = await screen.findByTestId("pickup-window");
@@ -739,7 +748,7 @@ describe("Rewards shop (p2.06)", () => {
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
@@ -1207,9 +1216,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     const stores = await screen.findByRole("group", { name: "Pickup store" });
     fireEvent.click(within(stores).getAllByRole("button")[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "Pickup day" })).getAllByRole("button")[0]!,
-    );
+    fireEvent.click(await laterVisitDay(document.body));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(
       within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[0]!,
@@ -1326,9 +1333,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       const stores = await screen.findByRole("group", { name: "Pickup store" });
       fireEvent.click(within(stores).getAllByRole("button")[0]!);
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-      fireEvent.click(
-        within(screen.getByRole("group", { name: "Pickup day" })).getAllByRole("button")[0]!,
-      );
+      fireEvent.click(await laterVisitDay(document.body));
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       fireEvent.click(
         within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[
@@ -1803,7 +1808,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
@@ -1836,7 +1841,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
@@ -1849,6 +1854,94 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     );
     await screen.findByTestId("pickup-done");
     await waitFor(() => expect(getCatalog.mock.calls.length).toBe(before + 1));
+  });
+
+  it("moves a booked visit to another time with Change time, and shows the store address (slice R4)", async () => {
+    const reschedulePickup = vi.fn(
+      async (code: string, visit: { day: string; windowId: string }) => ({
+        ...pickupRow(code, "retired-cap", {
+          storeId: "day-buy-day",
+          storeName: "Day Buy Day",
+          day: visit.day,
+          windowId: visit.windowId,
+          windowLabel: "4 – 6 PM",
+          reschedulable: true,
+        }),
+      }),
+    );
+    const visitDays = vi.fn(async () => [
+      {
+        iso: "2027-01-06",
+        dow: "Wed",
+        label: "Jan 6",
+        long: "Wednesday, Jan 6",
+        windows: [
+          { id: "am", label: "10 AM – 12 PM", open: false, reason: "full" as const },
+          { id: "pm", label: "4 – 6 PM", open: true, reason: null },
+        ],
+      },
+    ]);
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-MOV234", "retired-cap", {
+            storeId: "day-buy-day",
+            storeName: "Day Buy Day",
+            storeAddress: "1 Sample Road, Piti",
+            windowId: "mid",
+            reschedulable: true,
+          }),
+        ],
+        balance: 200,
+      })),
+      visitDays,
+      reschedulePickup,
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    expect((await screen.findByTestId("order-address-CG-MOV234")).textContent).toBe(
+      "1 Sample Road, Piti",
+    );
+    fireEvent.click(screen.getByTestId("order-reschedule-CG-MOV234"));
+    const dayStep = await screen.findByTestId("reschedule-day");
+    expect(within(dayStep).getByTestId("reschedule-current").textContent).toContain("1 – 3 PM");
+    fireEvent.click(await laterVisitDay(dayStep));
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("reschedule-window");
+    const full = within(windowStep).getByRole("button", { name: /10 AM/ }) as HTMLButtonElement;
+    expect(full.disabled).toBe(true);
+    expect(full.textContent).toContain("Full");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /4 – 6 PM/ }));
+    fireEvent.click(within(windowStep).getByTestId("reschedule-save"));
+    expect((await screen.findByTestId("reschedule-done")).textContent).toContain(
+      "Wednesday, January 6, 4 – 6 PM at Day Buy Day",
+    );
+    expect(reschedulePickup).toHaveBeenCalledWith("CG-MOV234", {
+      day: "2027-01-06",
+      windowId: "pm",
+    });
+    expect(screen.getByTestId("order-CG-MOV234").textContent).toContain("4 – 6 PM");
+  });
+
+  it("says a missed visit keeps its points and offers no Change time (slice R4)", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-MIS234", "retired-cap", {
+            storeId: "day-buy-day",
+            visitMissed: true,
+            reschedulable: false,
+            cancellable: false,
+          }),
+        ],
+        balance: 200,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    expect((await screen.findByTestId("order-missed-CG-MIS234")).textContent).toContain(
+      "Your points are held",
+    );
+    expect(screen.queryByTestId("order-reschedule-CG-MIS234")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel pickup CG-MIS234" })).toBeNull();
   });
 
   it("shows a pending pickup whose item left the catalog, with its code and Cancel", async () => {
@@ -1993,7 +2086,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));

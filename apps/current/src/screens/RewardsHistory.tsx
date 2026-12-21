@@ -122,6 +122,13 @@ export function RewardsHistory() {
                   {monthDay(Date.parse(row.created_at))}
                   {row.detail ? ` · ${row.detail}` : ""}
                 </span>
+                {row.visit?.address ? (
+                  // Slice R4: the store visit's address, on the row that booked it.
+                  <span data-testid={`history-visit-${row.id}`}>
+                    {row.visit.store_name ? `${row.visit.store_name}, ` : ""}
+                    {row.visit.address}
+                  </span>
+                ) : null}
               </span>
               <span className={`hist-p num${row.points > 0 ? " up" : ""}`}>
                 {row.points > 0 ? `+${row.points}` : `−${Math.abs(row.points)}`}

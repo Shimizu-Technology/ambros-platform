@@ -68,6 +68,13 @@ export interface PickupOrder {
   expiresAt?: string | null;
   /** A drawing winner's free prize pickup (slice D1): no points to give back. */
   prize?: boolean;
+  /** Slice R4: the store visit (store id and address, Guam day, window) and what the member can do. */
+  storeId?: string | null;
+  storeAddress?: string | null;
+  day?: string | null;
+  windowId?: string | null;
+  reschedulable?: boolean;
+  visitMissed?: boolean;
 }
 
 export type Session =
@@ -137,6 +144,11 @@ interface AppStateValue {
   setBalance: (balance: number) => void;
   /** Cancels a pending pickup: points back, the order leaves the list. */
   cancelOrder: (code: string) => Promise<void>;
+  /** Slice R4: moves a waiting visit to another day and window at the same store. */
+  rescheduleOrder: (
+    code: string,
+    visit: { day: string; windowId: string; windowLabel: string },
+  ) => Promise<void>;
   /** Re-reads the catalog (stock) without a loading screen, after a booking or cancel. */
   refreshCatalog: () => void;
   /**
@@ -756,6 +768,39 @@ export function AppStateProvider({
             : prev,
         );
       },
+      rescheduleOrder: async (code, visit) => {
+        const demo =
+          session.status === "member" &&
+          session.kind === "demo" &&
+          clients.pickup.source === "live";
+        const generation = sessionGen.current;
+        const updated = await (demo ? demoPickup : clients.pickup).reschedulePickup(code, {
+          day: visit.day,
+          windowId: visit.windowId,
+        });
+        // An answer for a member who has since signed out changes nothing.
+        if (generation !== sessionGen.current) return;
+        const moved = {
+          day: visit.day,
+          dayLabel: dayLabel(visit.day),
+          windowId: visit.windowId,
+          windowLabel: updated?.windowLabel ?? visit.windowLabel,
+          visitMissed: false,
+          ...(updated
+            ? {
+                expiresAt: updated.expiresAt ?? null,
+                cancellable: updated.cancellable,
+                reschedulable: updated.reschedulable === true,
+              }
+            : {}),
+        };
+        setOrders((prev) => prev.map((o) => (o.code === code ? { ...o, ...moved } : o)));
+        if (updated) {
+          setServerRedemptions((prev) =>
+            prev ? prev.map((r) => (r.code === code ? updated : r)) : prev,
+          );
+        }
+      },
       refreshCatalog: refreshCatalogNow,
       balanceStale,
       refreshBalance: () => loadBalance(true),
@@ -971,6 +1016,18 @@ function dayLabel(iso: string | null): string {
   return `${DOW[wd]} ${MONTHS[m - 1]} ${d}`;
 }
 
+/** Slice R4: a server pickup's visit fields, as the Your pickups card shows them. */
+function visitFields(r: MemberRedemption) {
+  return {
+    storeId: r.storeId ?? null,
+    storeAddress: r.storeAddress ?? null,
+    day: r.day,
+    windowId: r.windowId ?? null,
+    reschedulable: r.reschedulable === true,
+    visitMissed: r.visitMissed === true,
+  };
+}
+
 /**
  * This session's bookings first, then the server's pickups that aren't already listed. Only
  * pickups still pending show; cancelled and expired ones drop off the list.
@@ -1008,14 +1065,28 @@ function mergeOrders(
       cancellable: r.cancellable,
       expiresAt: r.expiresAt,
       prize: r.prize === true,
+      ...visitFields(r),
     });
   }
-  // A pickup booked in this session takes its hold date from the server's copy once it's in.
-  const held = new Map((server ?? []).map((r) => [r.code, r.expiresAt]));
+  // A pickup booked in this session takes its hold date, and (slice R4) its visit as the server
+  // now has it (moved by the store, marked missed), from the server's copy once it's in.
+  const byCode = new Map((server ?? []).map((r) => [r.code, r]));
   return [
     ...local
       .filter((o) => o.status !== "cancelled")
-      .map((o) => (o.expiresAt || !held.get(o.code) ? o : { ...o, expiresAt: held.get(o.code) })),
+      .map((o) => {
+        const r = byCode.get(o.code);
+        if (!r) return o;
+        const visit = r.day
+          ? {
+              ...visitFields(r),
+              dayLabel: dayLabel(r.day),
+              windowLabel: r.windowLabel ?? o.windowLabel,
+              cancellable: r.cancellable,
+            }
+          : {};
+        return { ...o, expiresAt: o.expiresAt || r.expiresAt, ...visit };
+      }),
     ...fromServer,
   ];
 }

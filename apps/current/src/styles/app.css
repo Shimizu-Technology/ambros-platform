@@ -3337,6 +3337,13 @@ p.rt-plain {
 .order-x[disabled] {
   opacity: 0.5;
 }
+/* Slice R4: a pickup's Change time and Cancel, side by side under its details. */
+.order-acts {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .receipt-input {
   width: 100%;
   height: 52px;

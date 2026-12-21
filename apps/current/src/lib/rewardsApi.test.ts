@@ -789,3 +789,34 @@ describe("the daily points limit (#122)", () => {
     expect(errorCopy(error)).toBe(ERROR_COPY.out_of_stock);
   });
 });
+
+describe("store visits (slice R4)", () => {
+  it("asks for one store's visit days and moves a visit with the day and window", async () => {
+    tokenStore.set("access-a");
+    const fetchImpl = reply(200, { days: [], redemption: { confirmation_code: "CG-AAA234" } });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await api.visitDays("tumon 1");
+    await api.rescheduleRedemption("CG-AAA234", { day: "2026-12-22", windowId: "mid" });
+    const [daysUrl, daysInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(daysUrl).toBe(`${BASE}/api/v1/rewards/visit_days?pickup_store_id=tumon%201`);
+    expect(daysInit.method).toBe("GET");
+    const [moveUrl, moveInit] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(moveUrl).toBe(`${BASE}/api/v1/rewards/redemptions/CG-AAA234/reschedule`);
+    expect(moveInit.method).toBe("POST");
+    expect(JSON.parse(String(moveInit.body))).toEqual({
+      pickup_date: "2026-12-22",
+      pickup_window: "mid",
+    });
+  });
+
+  it("words the visit refusals", async () => {
+    tokenStore.set("access-a");
+    const fetchImpl = reply(409, { code: "visit_window_full" });
+    const api = createRewardsApi(BASE, fetchImpl as unknown as typeof fetch);
+    await expect(
+      api.rescheduleRedemption("CG-AAA234", { day: "2026-12-22", windowId: "mid" }),
+    ).rejects.toMatchObject({ code: "visit_window_full", status: 409 });
+    expect(ERROR_COPY.visit_window_full).toBeTruthy();
+    expect(ERROR_COPY.visit_started).toBeTruthy();
+  });
+});

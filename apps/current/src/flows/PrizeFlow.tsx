@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconBack, IconCheck } from "../components/Icons";
 import { useSheet } from "../components/Sheet";
 import { useStepStartsAtTop } from "../components/sheetScroll";
 import { randomCode, type MemberWin } from "../data/rewards";
 import type { PickupStore } from "../data/types";
-import { ERROR_COPY, RewardsApiError } from "../lib/rewardsApi";
-import { pickupDays, storeDaysLabel } from "../lib/pickup";
+import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
+import { storeDaysLabel } from "../lib/pickup";
+import { pickedDay, useVisitDays, windowStillOpen } from "../lib/visitDays";
+import { VisitDayOptions, VisitWindowOptions } from "../components/VisitPicker";
 import { monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
-import { useDrop } from "../state/useDrop";
 
 type Step = "store" | "day" | "window" | "review" | "done";
 
@@ -17,6 +18,8 @@ const PRIZE_ERRORS = new Set([
   "invalid_pickup_store",
   "invalid_pickup_day",
   "invalid_pickup_window",
+  "visit_too_soon",
+  "visit_window_full",
   "claim_closed",
   "prize_already_booked",
   "winner_changed",
@@ -46,7 +49,6 @@ function replayedPrizeMessage(status: string): string {
  */
 export function PrizeFlow({ win }: { win: MemberWin }) {
   const app = useAppState();
-  const { now } = useDrop();
   const sheet = useSheet();
   const [step, setStep] = useState<Step>("store");
   useStepStartsAtTop(step);
@@ -71,9 +73,21 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
   const store = app.data.stores.find((s) => s.id === storeId) ?? null;
   const windows = store?.windows ?? app.pickupClient.windows();
   const hasTimes = (s: PickupStore) => (s.windows ?? app.pickupClient.windows()).length > 0;
-  const days = store ? pickupDays(store, now) : [];
-  const chosenDay = days.find((d) => d.iso === day);
-  const windowLabel = windows.find((w) => w.id === windowId)?.label ?? "";
+  // Slice R4: the store's open days and times, from the server.
+  const pickupClient = app.pickupClient;
+  const loadVisits = useCallback(
+    (s: PickupStore) => pickupClient.visitDays(s, Date.now()),
+    [pickupClient],
+  );
+  const visits = useVisitDays(
+    loadVisits,
+    step === "day" || step === "window" || step === "review" ? store : null,
+  );
+  const chosenDay = pickedDay(visits, day);
+  const windowLabel =
+    chosenDay?.windows.find((w) => w.id === windowId)?.label ??
+    windows.find((w) => w.id === windowId)?.label ??
+    "";
   const claimBy = Date.parse(win.claimBy);
 
   // The chosen store left the list (a refresh): start over from the store step, with a word why.
@@ -123,6 +137,11 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         if (err.status === 401) {
           app.endSession();
           setError(ERROR_COPY.invalid_consumer_token);
+        } else if (err.code === "visit_window_full" || err.code === "visit_too_soon") {
+          visits.reload();
+          setWindowId(null);
+          setStep("window");
+          setError(errorCopy(err));
         } else if (err.code === "invalid_pickup_window") {
           app.refreshCatalog();
           setWindowId(null);
@@ -234,32 +253,22 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
         <p className="lbl" tabIndex={-1} data-autofocus>
           Pick a day at {store.name}
         </p>
-        <div className="opts" role="group" aria-label="Pickup day">
-          {days.map((d) => (
-            <button
-              key={d.iso}
-              type="button"
-              className="opt"
-              aria-pressed={day === d.iso}
-              onClick={() => {
-                setDay(d.iso);
-                setWindowId(null);
-              }}
-            >
-              <span>
-                <b>{d.long}</b>
-                <span>{store.hours ?? "Pickup day"}</span>
-              </span>
-              <i className="rad" />
-            </button>
-          ))}
-        </div>
+        <VisitDayOptions
+          visits={visits}
+          selected={day}
+          hours={store.hours}
+          onPick={(iso) => {
+            setDay(iso);
+            setWindowId(null);
+            setError("");
+          }}
+        />
         <div className="pfoot two">
           {back("store")}
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!day}
+            disabled={!chosenDay?.windows.some((w) => w.open)}
             onClick={() => setStep("window")}
           >
             Continue
@@ -277,29 +286,25 @@ export function PrizeFlow({ win }: { win: MemberWin }) {
           Pick a time{chosenDay ? ` on ${chosenDay.dow} ${chosenDay.label}` : ""}
         </p>
         {windows.length === 0 ? noTimes : null}
-        <div className="opts" role="group" aria-label="Pickup time">
-          {windows.map((w) => (
-            <button
-              key={w.id}
-              type="button"
-              className="opt"
-              aria-pressed={windowId === w.id}
-              onClick={() => setWindowId(w.id)}
-            >
-              <span>
-                <b>{w.label}</b>
-                <span>Show your pickup code at the store counter</span>
-              </span>
-              <i className="rad" />
-            </button>
-          ))}
-        </div>
+        <VisitWindowOptions
+          day={chosenDay}
+          selected={windowId}
+          onPick={(id) => {
+            setWindowId(id);
+            setError("");
+          }}
+        />
+        {error ? (
+          <p className="msg pad" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="pfoot two">
           {back("day")}
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!windowLabel}
+            disabled={!windowStillOpen(chosenDay, windowId)}
             onClick={() => setStep("review")}
           >
             Continue
