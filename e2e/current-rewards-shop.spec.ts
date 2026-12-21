@@ -279,6 +279,50 @@ test("a member cancels a pending pickup and gets the points back", async ({ page
   await expect(page.getByTestId("rewards-points").locator(".slim-n")).toHaveText("120");
 });
 
+// Slice R4: a booked visit shows its store's address and moves to another open time.
+test("a member changes the time of a booked pickup", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  const store = {
+    id: "synthetic-tamuning",
+    name: "Tamuning Pickup Point",
+    village: "Tamuning",
+    address: "Sample address, Tamuning",
+  };
+  await signedIn(page, 120, [redemption({ pickup_store: store, reschedulable: true })]);
+  const moves: unknown[] = [];
+  await page.route("**/api/v1/rewards/redemptions/CG-SYN234/reschedule", (route) => {
+    const body = route.request().postDataJSON();
+    moves.push(body);
+    return json(route, 200, {
+      redemption: redemption({
+        pickup_store: store,
+        pickup_date: body.pickup_date,
+        pickup_window: body.pickup_window,
+        pickup_window_label: "4 – 6 PM",
+        reschedulable: true,
+      }),
+      changed: true,
+    });
+  });
+  await page.goto("/rewards");
+  const order = page.getByTestId("order-CG-SYN234");
+  await expect(order).toContainText("1 – 3 PM");
+  await expect(page.getByTestId("order-address-CG-SYN234")).toHaveText("Sample address, Tamuning");
+  await order.getByRole("button", { name: "Change the time for pickup CG-SYN234" }).click();
+  const dayStep = page.getByTestId("reschedule-day");
+  await dayStep.getByRole("group", { name: "Pickup day" }).getByRole("button").first().click();
+  await dayStep.getByRole("button", { name: "Continue" }).click();
+  const windowStep = page.getByTestId("reschedule-window");
+  await windowStep.getByRole("button", { name: /4 – 6 PM/ }).click();
+  await windowStep.getByTestId("reschedule-save").click();
+  await expect(page.getByTestId("reschedule-done")).toContainText("4 – 6 PM at Tamuning");
+  expect(moves).toEqual([{ pickup_date: expect.any(String), pickup_window: "pm" }]);
+  await page.getByTestId("reschedule-done").getByRole("button", { name: "Done" }).click();
+  await expect(order).toContainText("4 – 6 PM");
+  await expectNoSidewaysScroll(page);
+});
+
 // Slice R6: one accidental tap at the counter must not cancel a pickup.
 for (const { width, height } of [
   { width: 390, height: 844 },

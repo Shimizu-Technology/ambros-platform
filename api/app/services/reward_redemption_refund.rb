@@ -34,7 +34,9 @@ class RewardRedemptionRefund
   # Fired once the item's stock is back, while its row lock is still held (the race specs use it).
   STOCK_RETURNED_EVENT = "stock_returned.reward_redemption_refund".freeze
 
-  def self.cancel!(redemption:, source:, staff_user: nil, request_id: nil, now: nil)
+  # before_window_start: the member's own Cancel in the app (slice R4), allowed only until the visit
+  # window starts, read under the lock. Account closure and staff cancels pass false.
+  def self.cancel!(redemption:, source:, staff_user: nil, request_id: nil, now: nil, before_window_start: false)
     raise ArgumentError, "source must be consumer or staff" unless %w[consumer staff].include?(source.to_s)
 
     run(redemption, now: now) do |locked, at, locked_account|
@@ -45,6 +47,7 @@ class RewardRedemptionRefund
       end
       raise RewardRedemptionError.new(:not_cancellable) unless locked.pickup?
       raise RewardRedemptionError.new(:not_pending) unless locked.pending_pickup?
+      raise RewardRedemptionError.new(:visit_started) if before_window_start && locked.window_started?(at)
 
       result = refund!(locked, at, "cancelled",
                        cancelled_at: at, cancel_source: source.to_s,
@@ -62,9 +65,13 @@ class RewardRedemptionRefund
     end
   end
 
-  # nil when there was nothing to do: the pickup moved on already or isn't due yet.
+  # nil when there was nothing to do: the pickup moved on already or isn't due yet, or missed visits
+  # keep their points (StoreVisitRules "hold", slice R4: staff rebook them or give the points back;
+  # read under the lock).
   def self.expire!(redemption:, now: nil)
     run(redemption, now: now) do |locked, at|
+      # Slice R4: read under the lock, so a switch to "hold" saved meanwhile is honored.
+      next nil if StoreVisitRules.current.hold_missed?
       next nil unless locked.pickup? && locked.pending_pickup? && locked.expires_at <= at
 
       result = refund!(locked, at, "expired", expired_at: at)

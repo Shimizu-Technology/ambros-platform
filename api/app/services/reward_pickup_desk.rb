@@ -3,9 +3,13 @@
 #   fulfill!  "ID checked, handed over": staff confirm they checked a photo ID showing 21 or older,
 #             and the pickup records who checked it and when (id_checked_by_staff_user_id,
 #             id_checked_at). No ID number or image is ever stored.
-#   no_show!  The member never came: the pickup closes as 'no_show' and the points go back through
-#             RewardRedemptionRefund, like a cancel. Allowed once the pickup window has ended, or
-#             earlier when staff confirm the early no-show (override_window).
+#   no_show!  The member never came. Allowed once the pickup window has ended, or earlier when
+#             staff confirm the early no-show (override_window). Under the default "refund" rule
+#             (today's behavior), or with return_points: true, the pickup closes as 'no_show' and
+#             the points go back through RewardRedemptionRefund, like a cancel (a prize just closes).
+#             Slice R4: under the optional "hold" rule this only marks the visit missed
+#             (visit_missed_at): the pickup keeps waiting, and staff later rebook it
+#             (RewardVisitReschedule) or close it with return_points: true.
 #
 # Both run under RewardRedemptionRefund.with_lock (member lock, then the redemption row), the same
 # order as cancel and the expiry job, so exactly one transition ever wins:
@@ -59,19 +63,25 @@ class RewardPickupDesk
     end
   end
 
-  def self.no_show!(redemption:, staff_user:, action_key:, override_window: false, request_id: nil, now: nil)
+  def self.no_show!(redemption:, staff_user:, action_key:, override_window: false, return_points: false,
+                    request_id: nil, now: nil)
     key = checked_key(action_key)
 
     RewardRedemptionRefund.with_lock(redemption, now: now) do |locked, at|
       raise RewardRedemptionError.new(:redemption_not_found) unless locked.pickup?
 
+      # Read under the lock, so a rule change saved meanwhile applies to this whole action.
+      hold = return_points != true && StoreVisitRules.current.hold_missed?
       replay = replay_for(locked, key, "no_show", staff_user)
       next replay if replay
       raise RewardRedemptionError.new(:already_collected, message: collected_sentence(locked)) if locked.status == "fulfilled"
       raise RewardRedemptionError.new(:not_pending, message: closed_sentence(locked)) unless locked.pending_pickup?
 
       early = !locked.window_over?(at)
-      raise RewardRedemptionError.new(:window_not_over) if early && override_window != true
+      # A missed visit already marked: a retry, or another device, sees it as it is.
+      next Result.new(redemption: locked, replayed: true) if hold && locked.visit_missed?
+      raise RewardRedemptionError.new(:window_not_over) if early && override_window != true && !locked.visit_missed?
+      next mark_missed!(locked, at, staff_user: staff_user, early: early, request_id: request_id) if hold
 
       RewardRedemptionRefund.no_show_refund!(locked, at, staff_user: staff_user, action_key: key)
       AuditLog.record!(
@@ -87,6 +97,28 @@ class RewardPickupDesk
       Result.new(redemption: locked.reload, replayed: false)
     end
   end
+
+  # Slice R4: the visit was missed, and its points stay held. The pickup keeps waiting (staff can
+  # still hand it over, rebook it or close it); the expiry job leaves it alone. The device's key is
+  # not stored: the pickup is still waiting, so a key kept here could later be replayed as another
+  # action. A retry finds visit_missed_at set and answers as a replay (no_show! above).
+  def self.mark_missed!(locked, at, staff_user:, early:, request_id:)
+    moved = RewardRedemption.where(id: locked.id, status: "pending_pickup", visit_missed_at: nil)
+                            .update_all(visit_missed_at: at, updated_at: at)
+    raise RewardRedemptionError.new(:not_pending) unless moved == 1
+
+    AuditLog.record!(
+      actor: staff_user,
+      action: "reward_redemption.visit_missed",
+      target_type: "RewardRedemption",
+      target_id: locked.id,
+      metadata: { confirmation_code: locked.confirmation_code, reward_item_id: locked.reward_item_id,
+                  pickup_store_id: locked.pickup_store_id, before_window_end: early },
+      request_id: request_id
+    )
+    Result.new(redemption: locked.reload, replayed: false)
+  end
+  private_class_method :mark_missed!
 
   # Under the member and pickup locks already held: the drawing's row FOR SHARE (it waits for a
   # call-off in progress), then the win (its status only changes under the member lock we hold).

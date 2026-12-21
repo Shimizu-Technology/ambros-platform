@@ -46,7 +46,7 @@ module RewardShopPayload
     }
   end
 
-  def store(store)
+  def store(store, window_minutes: nil)
     {
       id: store.slug,
       numeric_id: store.id,
@@ -55,7 +55,7 @@ module RewardShopPayload
       address: store.address,
       hours_text: store.hours_text,
       pickup_weekdays: store.pickup_weekdays,
-      pickup_windows: store.pickup_windows
+      pickup_windows: window_minutes ? store.pickup_windows(window_minutes: window_minutes) : store.pickup_windows
     }
   end
 
@@ -86,15 +86,20 @@ module RewardShopPayload
       selected_size: redemption.selected_size,
       entries: redemption.entries,
       points_spent: redemption.points_spent,
-      pickup_store: store && { id: store.slug, name: store.name, village: store.village, address: store.address },
+      pickup_store: store && { id: store.slug, numeric_id: store.id, name: store.name, village: store.village,
+                               address: store.address },
       pickup_date: redemption.pickup_date&.iso8601,
       pickup_window: redemption.pickup_window,
       pickup_window_label: redemption.window_label,
+      pickup_window_starts_at: redemption.window_starts_at&.iso8601,
       pickup_window_ends_at: redemption.pickup_window_ends_at&.iso8601,
       expires_at: redemption.expires_at&.iso8601,
       cancelled_at: redemption.cancelled_at&.iso8601,
       expired_at: redemption.expired_at&.iso8601,
-      cancellable: redemption.pickup? && redemption.pending_pickup?,
+      # Slice R4: the member can change or cancel a waiting visit until its window starts.
+      cancellable: redemption.member_changeable?,
+      reschedulable: redemption.member_changeable?,
+      visit_missed: redemption.pickup? && redemption.pending_pickup? && redemption.visit_missed?,
       # Slice D1: a drawing winner's free prize pickup.
       prize: redemption.prize?,
       created_at: redemption.created_at.iso8601
@@ -164,6 +169,7 @@ module RewardShopPayload
       expired_at: redemption.expired_at&.iso8601,
       collected_at: redemption.id_checked_at&.iso8601,
       no_show_at: redemption.no_show_at&.iso8601,
+      visit_missed_at: redemption.visit_missed_at&.iso8601,
       prize: redemption.prize?,
       # Internal only (the warehouse's "Sent to store" mark); never in a member's payload.
       dispatched_at: redemption.dispatched_at&.iso8601,
@@ -190,9 +196,12 @@ module RewardShopPayload
       selected_size: redemption.selected_size,
       pickup_store: store && { id: store.id, name: store.name },
       pickup_date: redemption.pickup_date&.iso8601,
+      pickup_window: redemption.pickup_window,
       pickup_window_label: redemption.window_label,
       pickup_window_ends_at: redemption.pickup_window_ends_at&.iso8601,
       window_over: redemption.window_over?(now),
+      # Slice R4: staff marked the visit missed and its points are held (rebook or give them back).
+      visit_missed_at: redemption.visit_missed_at&.iso8601,
       expires_at: redemption.expires_at&.iso8601,
       collected_at: redemption.id_checked_at&.iso8601,
       collected_by: redemption.status == "fulfilled" ? staff_name(redemption.id_checked_by_staff_user) : nil,

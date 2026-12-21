@@ -57,6 +57,8 @@ function fakeApi(): RewardsApi {
     history: vi.fn(),
     redeem: vi.fn(),
     cancelRedemption: vi.fn(),
+    visitDays: vi.fn(),
+    rescheduleRedemption: vi.fn(),
     bookPrize: vi.fn(),
     signup: vi.fn(async () => sent),
     requestCode: vi.fn(async () => sent),

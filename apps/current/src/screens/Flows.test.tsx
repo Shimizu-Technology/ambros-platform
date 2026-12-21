@@ -14,7 +14,7 @@ import {
 } from "../data/clients";
 import { EventMarker } from "../flows/EventSheet";
 import type { CurrentEvent } from "../data/types";
-import { RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
+import { ERROR_COPY, RewardsApiError, tokenStore, type RewardsApi } from "../lib/rewardsApi";
 import { peekPendingScanCode, setPendingScanCode } from "../lib/scanCode";
 import type { Session } from "../state/AppState";
 
@@ -77,6 +77,15 @@ function renderApp(
       />
     </MemoryRouter>,
   );
+}
+
+/**
+ * Slice R4: the open visit days load after the day step shows. Picks the last one listed, which is
+ * never today, so every window on it is open whatever time the suite runs.
+ */
+async function laterVisitDay(scope: HTMLElement): Promise<HTMLElement> {
+  const group = await within(scope).findByRole("group", { name: "Pickup day" });
+  return within(group).getAllByRole("button").at(-1)!;
 }
 
 describe("Notify me and Join copy (TCPA)", () => {
@@ -746,7 +755,7 @@ describe("Rewards shop (p2.06)", () => {
       name: "Continue",
     }) as HTMLButtonElement;
     expect(continueDay.disabled).toBe(true);
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(continueDay);
 
     const windowStep = await screen.findByTestId("pickup-window");
@@ -781,7 +790,7 @@ describe("Rewards shop (p2.06)", () => {
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
@@ -1249,9 +1258,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     const stores = await screen.findByRole("group", { name: "Pickup store" });
     fireEvent.click(within(stores).getAllByRole("button")[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "Pickup day" })).getAllByRole("button")[0]!,
-    );
+    fireEvent.click(await laterVisitDay(document.body));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(
       within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[0]!,
@@ -1363,14 +1370,62 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
       },
     );
 
+    it.each(["prize", "pickup"] as const)(
+      "sends the %s flow back to the days when the day closes, and Back to stores drops the notice (slice R4)",
+      async (flow) => {
+        const book = vi.fn().mockRejectedValueOnce(new RewardsApiError("invalid_pickup_day", 422));
+        const clients = liveClients({
+          listRedemptions: vi.fn(async () => ({ redemptions: [], balance: 200, wins: [win] })),
+          bookPickup: book,
+          bookPrize: book,
+        });
+        renderApp("/rewards", { clients, rewardsApi: restoring() });
+        await waitFor(() =>
+          expect(screen.getByTestId("rewards-points").textContent).toContain("200"),
+        );
+        if (flow === "prize") {
+          fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
+        } else {
+          fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+          fireEvent.click(
+            within(await screen.findByTestId("item-detail")).getByRole("button", {
+              name: /Redeem/,
+            }),
+          );
+        }
+        const stores = within(await screen.findByTestId(`${flow}-store`));
+        fireEvent.click(stores.getAllByRole("button", { pressed: false })[0]!);
+        fireEvent.click(stores.getByRole("button", { name: "Continue" }));
+        const dayStep = await screen.findByTestId(`${flow}-day`);
+        fireEvent.click(await laterVisitDay(dayStep));
+        fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+        const times = within(await screen.findByTestId(`${flow}-window`));
+        fireEvent.click(within(times.getByRole("group")).getAllByRole("button")[0]!);
+        fireEvent.click(times.getByRole("button", { name: "Continue" }));
+        fireEvent.click(
+          within(await screen.findByTestId(`${flow}-review`)).getByRole("button", {
+            name: "Confirm pickup",
+          }),
+        );
+
+        const back = await screen.findByTestId(`${flow}-day`);
+        expect(within(back).getByTestId(`${flow}-day-notice`).textContent).toBe(
+          ERROR_COPY.invalid_pickup_day,
+        );
+        expect(within(back).queryByRole("button", { pressed: true })).toBeNull();
+        fireEvent.click(within(back).getByRole("button", { name: "Back" }));
+        await screen.findByTestId(`${flow}-store`);
+        expect(screen.queryByTestId(`${flow}-notice`)).toBeNull();
+        expect(book).toHaveBeenCalledTimes(1);
+      },
+    );
+
     async function toPrizeReview(windowIndex = 0) {
       fireEvent.click(await screen.findByRole("button", { name: "Choose a pickup" }));
       const stores = await screen.findByRole("group", { name: "Pickup store" });
       fireEvent.click(within(stores).getAllByRole("button")[0]!);
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-      fireEvent.click(
-        within(screen.getByRole("group", { name: "Pickup day" })).getAllByRole("button")[0]!,
-      );
+      fireEvent.click(await laterVisitDay(document.body));
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       fireEvent.click(
         within(screen.getByRole("group", { name: "Pickup time" })).getAllByRole("button")[
@@ -1845,7 +1900,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
@@ -1878,7 +1933,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));
@@ -1891,6 +1946,210 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     );
     await screen.findByTestId("pickup-done");
     await waitFor(() => expect(getCatalog.mock.calls.length).toBe(before + 1));
+  });
+
+  it("moves a booked visit to another time with Change time, and shows the store address (slice R4)", async () => {
+    const reschedulePickup = vi.fn(
+      async (code: string, visit: { day: string; windowId: string }) => ({
+        ...pickupRow(code, "retired-cap", {
+          storeId: "day-buy-day",
+          storeName: "Day Buy Day",
+          day: visit.day,
+          windowId: visit.windowId,
+          windowLabel: "4 – 6 PM",
+          reschedulable: true,
+        }),
+      }),
+    );
+    const visitDays = vi.fn(async () => [
+      {
+        iso: "2027-01-06",
+        dow: "Wed",
+        label: "Jan 6",
+        long: "Wednesday, Jan 6",
+        windows: [
+          { id: "am", label: "10 AM – 12 PM", open: false, reason: "full" as const },
+          { id: "pm", label: "4 – 6 PM", open: true, reason: null },
+        ],
+      },
+    ]);
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-MOV234", "retired-cap", {
+            storeId: "day-buy-day",
+            storeName: "Day Buy Day",
+            storeAddress: "1 Sample Road, Piti",
+            windowId: "mid",
+            reschedulable: true,
+          }),
+        ],
+        balance: 200,
+      })),
+      visitDays,
+      reschedulePickup,
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    expect((await screen.findByTestId("order-address-CG-MOV234")).textContent).toBe(
+      "1 Sample Road, Piti",
+    );
+    fireEvent.click(screen.getByTestId("order-reschedule-CG-MOV234"));
+    const dayStep = await screen.findByTestId("reschedule-day");
+    expect(within(dayStep).getByTestId("reschedule-current").textContent).toContain("1 – 3 PM");
+    fireEvent.click(await laterVisitDay(dayStep));
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("reschedule-window");
+    const full = within(windowStep).getByRole("button", { name: /10 AM/ }) as HTMLButtonElement;
+    expect(full.disabled).toBe(true);
+    expect(full.textContent).toContain("Full");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /4 – 6 PM/ }));
+    fireEvent.click(within(windowStep).getByTestId("reschedule-save"));
+    expect((await screen.findByTestId("reschedule-done")).textContent).toContain(
+      "Wednesday, January 6, 4 – 6 PM at Day Buy Day",
+    );
+    expect(reschedulePickup).toHaveBeenCalledWith("CG-MOV234", {
+      day: "2027-01-06",
+      windowId: "pm",
+    });
+    expect(screen.getByTestId("order-CG-MOV234").textContent).toContain("4 – 6 PM");
+  });
+
+  it("says a missed visit keeps its points and offers no Change time (slice R4)", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-MIS234", "retired-cap", {
+            storeId: "day-buy-day",
+            visitMissed: true,
+            reschedulable: false,
+            cancellable: false,
+          }),
+        ],
+        balance: 200,
+      })),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    expect((await screen.findByTestId("order-missed-CG-MIS234")).textContent).toContain(
+      "Your points are held",
+    );
+    expect(screen.queryByTestId("order-reschedule-CG-MIS234")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel pickup CG-MIS234" })).toBeNull();
+  });
+
+  it("drops the held-until date under the hold rule, and words a missed prize (slice R4)", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-HLR234", "retired-cap", { expiresAt: "2026-12-18T08:00:00Z" }),
+          pickupRow("CG-PRZ234", "retired-cap", {
+            prize: true,
+            visitMissed: true,
+            reschedulable: false,
+            cancellable: false,
+          }),
+        ],
+        balance: 200,
+      })),
+    });
+    const fixtureCatalog = clients.catalog.getCatalog;
+    clients.catalog = {
+      ...clients.catalog,
+      getCatalog: async () => ({ ...(await fixtureCatalog()), holdMissed: true }),
+    };
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    await waitFor(() =>
+      expect(screen.getByTestId("order-hold-CG-HLR234").textContent).toBe("Bring a photo ID."),
+    );
+    const prize = screen.getByTestId("order-missed-CG-PRZ234").textContent ?? "";
+    expect(prize).toContain("new time for your prize");
+    expect(prize).not.toContain("points");
+  });
+
+  it("keeps a pickup whose time has started, says why, and drops its buttons (slice R4)", async () => {
+    // The reload stays in flight: the buttons go on the refusal itself, not on the new list.
+    const listRedemptions = vi
+      .fn()
+      .mockResolvedValueOnce({
+        redemptions: [
+          pickupRow("CG-STR234", "bl-trucker", { reschedulable: true, storeId: "day-buy-day" }),
+        ],
+        balance: 200,
+      })
+      .mockReturnValue(new Promise(() => {}));
+    const clients = liveClients({
+      listRedemptions,
+      cancelPickup: vi.fn(async () => Promise.reject(new RewardsApiError("visit_started", 409))),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel pickup CG-STR234" }));
+    confirmCancel();
+    const order = await screen.findByTestId("order-CG-STR234");
+    expect((await within(order).findByRole("alert")).textContent).toBe(ERROR_COPY.visit_started);
+    await waitFor(() => expect(listRedemptions).toHaveBeenCalledTimes(2));
+    expect(within(order).queryByRole("button", { name: "Cancel pickup CG-STR234" })).toBeNull();
+    expect(screen.queryByTestId("order-reschedule-CG-STR234")).toBeNull();
+  });
+
+  it("sends Change time back to the days when the picked day closes, and reads them again (slice R4)", async () => {
+    const day = (iso: string, long: string) => ({
+      iso,
+      dow: "Wed",
+      label: iso,
+      long,
+      windows: [{ id: "pm", label: "4 – 6 PM", open: true, reason: null }],
+    });
+    const visitDays = vi
+      .fn()
+      .mockResolvedValueOnce([day("2027-01-06", "Wednesday, Jan 6")])
+      .mockResolvedValue([day("2027-01-07", "Thursday, Jan 7")]);
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-CLS234", "retired-cap", {
+            storeId: "day-buy-day",
+            windowId: "mid",
+            reschedulable: true,
+          }),
+        ],
+        balance: 200,
+      })),
+      visitDays,
+      reschedulePickup: vi.fn(async () =>
+        Promise.reject(new RewardsApiError("invalid_pickup_day", 422)),
+      ),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByTestId("order-reschedule-CG-CLS234"));
+    const dayStep = await screen.findByTestId("reschedule-day");
+    fireEvent.click(await within(dayStep).findByRole("button", { name: /Jan 6/ }));
+    fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
+    const windowStep = await screen.findByTestId("reschedule-window");
+    fireEvent.click(within(windowStep).getByRole("button", { name: /4 – 6 PM/ }));
+    fireEvent.click(within(windowStep).getByTestId("reschedule-save"));
+    const back = await screen.findByTestId("reschedule-day");
+    expect(within(back).getByTestId("reschedule-day-error").textContent).toBe(
+      ERROR_COPY.invalid_pickup_day,
+    );
+    await within(back).findByRole("button", { name: /Jan 7/ });
+    expect(within(back).queryByRole("button", { name: /Jan 6/ })).toBeNull();
+    expect(visitDays).toHaveBeenCalledTimes(2);
+  });
+
+  it("says no open times without offering another store in Change time (slice R4)", async () => {
+    const clients = liveClients({
+      listRedemptions: vi.fn(async () => ({
+        redemptions: [
+          pickupRow("CG-NON234", "retired-cap", { storeId: "day-buy-day", reschedulable: true }),
+        ],
+        balance: 200,
+      })),
+      visitDays: vi.fn(async () => []),
+    });
+    renderApp("/rewards", { clients, rewardsApi: restoring() });
+    fireEvent.click(await screen.findByTestId("order-reschedule-CG-NON234"));
+    const none = await screen.findByTestId("visit-days-none");
+    expect(none.textContent).toContain("Your pickup stays booked");
+    expect(none.textContent).not.toContain("another store");
   });
 
   it("shows a pending pickup whose item left the catalog, with its code and Cancel", async () => {
@@ -2035,7 +2294,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     fireEvent.click(within(storeStep).getAllByRole("button", { pressed: false })[0]!);
     fireEvent.click(within(storeStep).getByRole("button", { name: "Continue" }));
     const dayStep = await screen.findByTestId("pickup-day");
-    fireEvent.click(within(within(dayStep).getByRole("group")).getAllByRole("button")[0]!);
+    fireEvent.click(await laterVisitDay(dayStep));
     fireEvent.click(within(dayStep).getByRole("button", { name: "Continue" }));
     const windowStep = await screen.findByTestId("pickup-window");
     fireEvent.click(within(windowStep).getByRole("button", { name: /10 AM/ }));

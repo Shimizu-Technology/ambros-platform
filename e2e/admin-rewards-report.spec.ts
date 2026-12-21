@@ -131,16 +131,16 @@ for (const width of [390, 1280]) {
       await page.goto(HARNESS);
       await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
       await goToSection(page, "Rewards shop");
-      await page.getByRole("button", { name: "Daily limit", exact: true }).click();
+      await page.getByRole("button", { name: "Rules", exact: true }).click();
       await expect(page.getByLabel("Points a day")).toHaveValue("");
 
       const box = page.getByLabel("Points a day");
       await box.fill("abc");
-      await page.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText(/Type a whole number of points/)).toBeVisible();
 
       await box.fill("1,200");
-      const save = page.getByRole("button", { name: "Save" });
+      const save = page.getByRole("button", { name: "Save", exact: true });
       const before = await pageTop(save);
       await save.click();
       await expect(
@@ -150,7 +150,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByLabel("Points a day")).toHaveValue("1200");
 
       await box.fill("");
-      await page.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByText("Saved. There's no daily limit now.")).toBeVisible();
       expect((await reportRequests(page)).rules).toEqual([1200, null]);
 

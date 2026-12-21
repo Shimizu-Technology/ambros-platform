@@ -12,6 +12,8 @@ module Api
         # A pickup_weekdays value that isn't a flat list of scalars (e.g. [[1]]) would otherwise be
         # dropped by strong params and leave the old schedule in place with a 200.
         class MalformedWeekdays < StandardError; end
+        # Slice R4: the same for closed_dates (a string, an object or a nested list).
+        class MalformedClosedDates < StandardError; end
 
         before_action :require_catalog_access!
         before_action :set_store, only: %i[update destroy]
@@ -19,8 +21,10 @@ module Api
         def index
           stores = PickupStore.ordered.to_a
           usage = self.class.usage_counts(stores.map(&:id))
+          # The visit window length, read once for the whole list.
+          minutes = StoreVisitRules.current.window_minutes
           render json: {
-            pickup_stores: stores.map { |store| serialize(store, usage: usage) },
+            pickup_stores: stores.map { |store| serialize(store, usage: usage, window_minutes: minutes) },
             pickup_windows: RewardShopPayload.pickup_windows,
             can_manage: current_ability.can?("current.rewards_catalog", :manage)
           }
@@ -36,6 +40,9 @@ module Api
         rescue MalformedWeekdays
           render_validation_error(nil, message: "Pickup days must be a list of weekdays 0 (Sunday) to 6 (Saturday).",
                                        details: { pickup_weekdays: [ "must be a list of weekdays" ] })
+        rescue MalformedClosedDates
+          render_validation_error(nil, message: "Closed dates must be a list of dates like 2026-12-25.",
+                                       details: { closed_dates: [ "must be a list of dates" ] })
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -54,6 +61,9 @@ module Api
         rescue MalformedWeekdays
           render_validation_error(nil, message: "Pickup days must be a list of weekdays 0 (Sunday) to 6 (Saturday).",
                                        details: { pickup_weekdays: [ "must be a list of weekdays" ] })
+        rescue MalformedClosedDates
+          render_validation_error(nil, message: "Closed dates must be a list of dates like 2026-12-25.",
+                                       details: { closed_dates: [ "must be a list of dates" ] })
         rescue ActiveRecord::RecordInvalid => e
           render_validation_error(e.record)
         rescue ActiveRecord::RecordNotUnique
@@ -92,7 +102,18 @@ module Api
 
         def store_attributes
           source = params[:pickup_store].is_a?(ActionController::Parameters) ? params[:pickup_store] : params
-          attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active, pickup_weekdays: []).to_h
+          attrs = source.permit(:slug, :name, :village, :address, :hours_text, :sort_order, :active,
+                                :visit_window_capacity, pickup_weekdays: [], closed_dates: []).to_h
+          # Slice R4: only an empty list clears the closed dates (strong params drop an empty array).
+          # Anything else that isn't a list of date strings ("", {}, false, null) is a 422, never a wipe.
+          if source.key?(:closed_dates)
+            raw = source[:closed_dates]
+            if raw == []
+              attrs[:closed_dates] = []
+            elsif !raw.is_a?(Array) || !raw.all? { |date| date.is_a?(String) }
+              raise MalformedClosedDates
+            end
+          end
           if source.key?(:pickup_slots)
             # Never let strong params silently drop malformed entries or turn a
             # single object into an array of one window.
@@ -136,11 +157,13 @@ module Api
           end
         end
 
-        def serialize(store, usage: nil)
+        def serialize(store, usage: nil, window_minutes: nil)
           usage ||= self.class.usage_counts([ store.id ])
           counts = usage.fetch(store.id)
-          RewardShopPayload.store(store).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
+          RewardShopPayload.store(store, window_minutes: window_minutes).merge(id: store.id, slug: store.slug, sort_order: store.sort_order,
                                                pickup_slots: store.pickup_slots,
+                                               visit_window_capacity: store.visit_window_capacity,
+                                               closed_dates: Array(store.closed_dates).map(&:iso8601),
                                                active: store.active, is_sample: store.is_sample,
                                                waiting_pickups: counts[:waiting], staff_count: counts[:staff],
                                                in_use: counts[:in_use], updated_at: store.updated_at.iso8601)

@@ -2114,12 +2114,22 @@ export interface AdminPickupStore {
   staff_count?: number;
   /** Has pickups or staff, so it can only be hidden, never deleted. */
   in_use?: boolean;
+  /** Slice R4: the most visits one pickup time takes (null: no limit), and days it's closed. */
+  visit_window_capacity?: number | null;
+  closed_dates?: string[];
 }
 
 /** The server makes a new store's web address (slug) from its name; staff never type it. */
 export type AdminPickupStoreInput = Pick<
   AdminPickupStore,
-  "name" | "village" | "address" | "pickup_slots" | "pickup_weekdays" | "active"
+  | "name"
+  | "village"
+  | "address"
+  | "pickup_slots"
+  | "pickup_weekdays"
+  | "active"
+  | "visit_window_capacity"
+  | "closed_dates"
 >;
 
 export interface AdminPickupStoresResponse {
@@ -2319,6 +2329,9 @@ export interface PickupDeskPickup {
   no_show_by: string | null;
   cancelled_at: string | null;
   expired_at: string | null;
+  /** Slice R4: the booked window's id, and when a missed visit was marked (points held). */
+  pickup_window?: string | null;
+  visit_missed_at?: string | null;
 }
 
 export interface PickupDeskStore {
@@ -2337,6 +2350,8 @@ export interface PickupDeskResponse {
   today: string;
   pending?: PickupDeskPickup[];
   done_today?: PickupDeskPickup[];
+  /** Slice R4: "hold" keeps a missed visit's points until staff rebook or return them. */
+  missed_visit_policy?: "hold" | "refund";
   platform_mode?: string;
 }
 
@@ -2666,5 +2681,11 @@ export interface AdminRewardsReport {
 /** GET/PATCH /admin/reward_rules: the optional daily points limit (null means none). */
 export interface AdminRewardRules {
   rewards_daily_points_cap: number | null;
+  /** Slice R4: the store visit rules (see StoreVisitRulesPanel). */
+  rewards_visit_window_minutes?: number;
+  rewards_visit_days_ahead?: number;
+  rewards_visit_same_day?: boolean;
+  rewards_visit_lead_minutes?: number;
+  rewards_missed_visit_policy?: "hold" | "refund";
   updated_at: string;
 }

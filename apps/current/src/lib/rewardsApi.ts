@@ -160,6 +160,9 @@ export type RewardsErrorCode =
   | "email_required"
   | "claim_closed"
   | "prize_already_booked"
+  | "visit_too_soon"
+  | "visit_window_full"
+  | "visit_started"
   | "winner_changed"
   | "confirmation_rate_limited"
   | "already_started"
@@ -254,6 +257,11 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
     return `The time to claim this prize has ended. ${contactCurrentGuam()} if you think that’s wrong.`;
   },
   prize_already_booked: "Your prize pickup is already booked. Check “Your pickups”.",
+  // Slice R4: dated store visits. visit_too_soon names the cutoff (API_WORDED_CODES).
+  visit_too_soon: "That pickup time starts too soon. Pick a later one.",
+  visit_window_full: "That pickup time just filled up. Pick another time.",
+  visit_started:
+    "Your pickup time has already started, so it can’t be changed or cancelled here. Ask the store.",
   get winner_changed() {
     return `This prize isn’t yours to book any more. ${contactCurrentGuam()} if you think that’s wrong.`;
   },
@@ -278,6 +286,8 @@ const API_WORDED_CODES: ReadonlySet<RewardsErrorCode> = new Set([
   // The API names the live support contact; the fixed copy only knows it once the footer loads.
   "account_suspended",
   "email_is_sign_in",
+  // The API says how far ahead a pickup time must start (the rule staff set).
+  "visit_too_soon",
 ]);
 const MAX_API_MESSAGE = 300;
 
@@ -403,6 +413,13 @@ export interface RewardsApi {
   signOut(): Promise<void>;
   /** The member's pickups and raffle entries (p2.06). */
   redemptions(): Promise<ApiRedemptionList>;
+  /** Slice R4: the days and visit windows the member can book at a store right now. */
+  visitDays(storeId: string): Promise<ApiVisitDays>;
+  /** Slice R4: moves a waiting visit to another day and window at the same store. */
+  rescheduleRedemption(
+    confirmationCode: string,
+    input: { day: string; windowId: string },
+  ): Promise<ApiRedemptionRescheduled>;
   /** Redeems an item: a pickup (store, day, window) or raffle entries. */
   redeem(input: RedeemInput): Promise<ApiRedemptionCreated>;
   /** Cancels a pending pickup; the points come back. */
@@ -452,7 +469,38 @@ export interface ApiHistoryRow {
   detail: string | null;
   /** One sentence for a change the member didn't make themselves, shown once; null otherwise. */
   notice: string | null;
+  /** Slice R4: the store visit booked with this pickup, on the row that spent the points. */
+  visit?: ApiHistoryVisit | null;
   created_at: string;
+}
+
+export interface ApiHistoryVisit {
+  store_name: string | null;
+  address: string | null;
+  /** YYYY-MM-DD in Guam. */
+  date: string;
+  window_label: string | null;
+  status: "pending_pickup" | "missed" | "fulfilled" | "cancelled" | "expired" | "no_show";
+}
+
+/** Slice R4: `GET /api/v1/rewards/visit_days`, one store's bookable days and windows. */
+export interface ApiVisitWindow {
+  id: string;
+  label: string;
+  open: boolean;
+  reason: "too_soon" | "ended" | "full" | null;
+}
+
+export interface ApiVisitDays {
+  pickup_store_id: string;
+  today: string;
+  rules: { window_minutes: number; days_ahead: number; lead_minutes: number };
+  days: { date: string; windows: ApiVisitWindow[] }[];
+}
+
+export interface ApiRedemptionRescheduled {
+  redemption: ApiRedemption;
+  changed: boolean;
 }
 
 export interface ApiHistoryPage {
@@ -481,12 +529,23 @@ export interface ApiRedemption {
   selected_size: string | null;
   entries: number;
   points_spent: number;
-  pickup_store: { id: string; name: string; village: string; address: string | null } | null;
+  pickup_store: {
+    id: string;
+    name: string;
+    village: string;
+    address: string | null;
+  } | null;
   pickup_date: string | null;
   pickup_window: string | null;
   pickup_window_label: string | null;
+  /** Slice R4: when the visit window starts (ISO); changing or cancelling ends then. */
+  pickup_window_starts_at?: string | null;
   expires_at: string | null;
   cancellable: boolean;
+  /** Slice R4: the member can still move the visit (before it starts). */
+  reschedulable?: boolean;
+  /** Slice R4: staff marked the visit missed; the points are held for a rebooking. */
+  visit_missed?: boolean;
   /** A drawing winner's free prize pickup (slice D1). */
   prize?: boolean;
   created_at: string;
@@ -723,6 +782,14 @@ export function createRewardsApi(
   return {
     available,
     redemptions: () => authed<ApiRedemptionList>("GET", "/redemptions"),
+    visitDays: (storeId) =>
+      authed<ApiVisitDays>("GET", `/visit_days?pickup_store_id=${encodeURIComponent(storeId)}`),
+    rescheduleRedemption: (code, input) =>
+      authed<ApiRedemptionRescheduled>(
+        "POST",
+        `/redemptions/${encodeURIComponent(code)}/reschedule`,
+        { pickup_date: input.day, pickup_window: input.windowId },
+      ),
     redeem: (input) =>
       authed<ApiRedemptionCreated>("POST", "/redemptions", {
         reward_item_id: input.itemId,

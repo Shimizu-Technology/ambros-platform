@@ -17,6 +17,7 @@ import { ConfirmDialog } from "../ui";
  * warehouse pick list, for the Rewards team (manage on either key). Slice D1 adds Drawings: each
  * prize drawing's entries, the draw, the winners and "Call off and refund" (current.redemptions).
  * Slice TB-dash adds Daily limit: the most points a member can use in one day (catalog view/manage).
+ * Slice R4 renames the tab Rules: it also holds the store visit rules.
  */
 interface RewardsShopViewProps {
   api: AdminApiClient;
@@ -34,7 +35,7 @@ const UNSAVED_THING: Partial<Record<Tab, string>> = {
   items: "item",
   categories: "category",
   stores: "store",
-  daily_limit: "daily limit",
+  daily_limit: "rule",
 };
 
 export function RewardsShopView({
@@ -62,7 +63,7 @@ export function RewardsShopView({
         ]
       : []),
     ...(canPickList ? [{ id: "pick_list" as const, label: "To send to stores" }] : []),
-    ...(canViewCatalog ? [{ id: "daily_limit" as const, label: "Daily limit" }] : []),
+    ...(canViewCatalog ? [{ id: "daily_limit" as const, label: "Rules" }] : []),
   ];
   const [tab, setTab] = useState<Tab>(openOnPickup ? "pickups" : (tabs[0]?.id ?? "items"));
   // The item or store editor's unsaved changes: switching away asks first.

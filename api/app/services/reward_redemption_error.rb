@@ -13,6 +13,11 @@ class RewardRedemptionError < StandardError
     invalid_pickup_store: [ :unprocessable_content, "invalid_pickup_store", "Pick one of the pickup stores." ],
     invalid_pickup_day: [ :unprocessable_content, "invalid_pickup_day", "Pick a pickup day that store is open for pickups." ],
     invalid_pickup_window: [ :unprocessable_content, "invalid_pickup_window", "Pick one of the pickup times." ],
+    # Slice R4: dated store visits. visit_too_soon carries the lead time in its message.
+    visit_too_soon: [ :unprocessable_content, "visit_too_soon", "That pickup time starts too soon. Pick a later one." ],
+    visit_window_full: [ :conflict, "visit_window_full", "That pickup time just filled up. Pick another time." ],
+    visit_started: [ :conflict, "visit_started",
+                     "Your pickup time has already started, so it can't be changed or cancelled here. Ask the store." ],
     raffle_rules_required: [ :unprocessable_content, "raffle_rules_required",
                              "Drawing entries open once the official rules and free-entry (AMOE) method are published." ],
     raffle_closed: [ :unprocessable_content, "raffle_closed", "This draw has closed." ],

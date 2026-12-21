@@ -70,6 +70,11 @@ module AuditLogVocabulary
     "village" => "village", "sizes_json" => "sizes", "kind" => "type",
     "on_ladder" => "points ladder", "is_new" => "\"New\" badge", "image_framed" => "photo frame",
     "also_in_categories" => "extra shop categories", "pickup_weekdays" => "pickup days", "pickup_slots" => "pickup times",
+    "closed_dates" => "closed dates", "visit_window_capacity" => "visits per pickup time",
+    "rewards_daily_points_cap" => "daily points limit", "rewards_visit_window_minutes" => "visit window length",
+    "rewards_visit_days_ahead" => "days ahead members can book", "rewards_visit_lead_minutes" => "booking lead time",
+    "rewards_visit_same_day" => "same-day booking",
+    "rewards_missed_visit_policy" => "missed visit rule",
     "prize_content_attested" => "prize check", "category_id" => "shop category", "category" => "shop category",
     # Careers
     "department" => "department", "employment_type" => "job type", "location_label" => "location",

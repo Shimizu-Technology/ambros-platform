@@ -31,8 +31,6 @@ class RewardRedemption < ApplicationRecord
     "mid" => [ 13, 15, "1 – 3 PM" ],
     "pm" => [ 16, 18, "4 – 6 PM" ]
   }.freeze
-  # Bookable days: from tomorrow (Guam) up to this many days ahead.
-  BOOKING_HORIZON_DAYS = 21
   CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars.freeze
   MAX_RAFFLE_ENTRIES = 10
 
@@ -85,12 +83,21 @@ class RewardRedemption < ApplicationRecord
   end
 
   def self.window_ends_at(date, window)
-    times = window_times(window)
-    return unless date.is_a?(Date) && times
+    guam_clock(date, window_times(window)&.last)
+  end
 
-    hour, minute = times.last.split(":").map(&:to_i)
+  # Slice R4: when a booked window starts (members can change or cancel a visit until then).
+  def self.window_starts_at(date, window)
+    guam_clock(date, window_times(window)&.first)
+  end
+
+  def self.guam_clock(date, clock)
+    return unless date.is_a?(Date) && clock
+
+    hour, minute = clock.split(":").map(&:to_i)
     ActiveSupport::TimeZone[GUAM_TIMEZONE].local(date.year, date.month, date.day, hour, minute)
   end
+  private_class_method :guam_clock
 
   def self.window_label(window)
     times = window_times(window)
@@ -125,6 +132,25 @@ class RewardRedemption < ApplicationRecord
   # PICKUP_WINDOWS), so per-store pickup hours can change the windows without touching this.
   def window_over?(at = Time.current)
     pickup_window_ends_at.present? && pickup_window_ends_at <= at
+  end
+
+  def window_starts_at
+    self.class.window_starts_at(pickup_date, pickup_window)
+  end
+
+  # Slice R4: the member may reschedule or cancel a waiting visit only before its window starts.
+  def window_started?(at = Time.current)
+    starts = window_starts_at
+    starts.present? && starts <= at
+  end
+
+  def member_changeable?(at = Time.current)
+    pickup? && pending_pickup? && !window_started?(at)
+  end
+
+  # Staff marked the visit as missed and the points are held (StoreVisitRules "hold").
+  def visit_missed?
+    visit_missed_at.present?
   end
 
   # "CGR-•••••3XQ": enough for staff to tell members apart, never the phone or email.

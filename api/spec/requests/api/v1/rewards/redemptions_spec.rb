@@ -132,7 +132,7 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(response.parsed_body.dig("redemption", "selected_size")).to eq("M")
     end
 
-    it "refuses an inactive store, a closed weekday, today, a day past the horizon and an unknown window" do
+    it "refuses an inactive store, a closed weekday, yesterday, a day past the horizon and an unknown window" do
       redeem(pickup_params(hat, closed_store))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_store")
 
@@ -141,9 +141,9 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       not_monday = (1..7).map { |n| today + n }.find { |d| d.wday != 1 }
       redeem(pickup_params(hat, weekday_store, date: not_monday))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
-      redeem(pickup_params(hat, store, date: today))
+      redeem(pickup_params(hat, store, date: today - 1))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
-      redeem(pickup_params(hat, store, date: today + 22))
+      redeem(pickup_params(hat, store, date: today + StoreVisitRules::DEFAULTS[:days_ahead] + 1))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
       redeem(pickup_params(hat, store, window: "midnight"))
       expect(response.parsed_body["code"]).to eq("invalid_pickup_window")
@@ -231,18 +231,20 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(response.parsed_body["code"]).to eq("request_key_reused")
     end
 
-    it "checks the pickup day against the clock read after the store lock (a wait across midnight)" do
+    it "checks the visit time against the clock read after the store lock (a wait past the cutoff)" do
+      visit_rules!(same_day: true, lead_minutes: 60)
       guam = ActiveSupport::TimeZone["Pacific/Guam"]
-      tomorrow = guam.now.to_date + 1
-      travel_to(guam.local(tomorrow.year, tomorrow.month, tomorrow.day) - 1.second)
-      midnight = ActiveSupport::Notifications.subscribe(RewardRedemptionCreator::STORE_LOCKED_EVENT) do
-        travel_to(guam.local(tomorrow.year, tomorrow.month, tomorrow.day) + 1.second)
+      today = guam.now.to_date
+      # 10 AM starts 1 hour and 1 second away: bookable. The lock wait takes it past the 1-hour cutoff.
+      travel_to(guam.local(today.year, today.month, today.day, 8, 59, 59))
+      waited = ActiveSupport::Notifications.subscribe(RewardRedemptionCreator::STORE_LOCKED_EVENT) do
+        travel_to(guam.local(today.year, today.month, today.day, 9, 0, 1))
       end
-      redeem(pickup_params(hat, store, date: tomorrow))
-      expect(response.parsed_body["code"]).to eq("invalid_pickup_day")
+      redeem(pickup_params(hat, store, date: today, window: "am"))
+      expect(response.parsed_body["code"]).to eq("visit_too_soon")
       expect(RewardRedemption.count).to eq(0)
     ensure
-      ActiveSupport::Notifications.unsubscribe(midnight) if midnight
+      ActiveSupport::Notifications.unsubscribe(waited) if waited
       travel_back
     end
 

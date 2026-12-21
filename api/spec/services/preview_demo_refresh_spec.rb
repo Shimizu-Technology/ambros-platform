@@ -257,18 +257,23 @@ RSpec.describe PreviewDemoRefresh do
       expect(slugs.join(" ")).not_to match(/sample|demo|bud-light|michelob/)
     end
 
-    it "makes one sample member with points and one waiting pickup, and prints its codes, not its phone (C-01, C-02)" do
+    it "makes one sample member with points and two booked store visits, and prints its codes, not its phone (C-01, C-02, R4)" do
       expect(member).to be_active
       expect(member.phone_e164).to eq(described_class.member_phone)
       expect(ConsumerPhone.reserved_demo_number?(member.phone_e164)).to be(true)
       expect(member.email).to be_nil
       expect(SampleRecord.exists?(record_type: "ConsumerAccount", record_id: member.id)).to be(true)
-      pickup = RewardRedemption.pending_pickup.find_by!(consumer_account_id: member.id)
-      expect(pickup.pickup_store.is_sample).to be(false)
-      expect(pickup.pickup_window).to eq(described_class::REAL_PICKUP_STORES.find { |spec| spec[:slug] == pickup.pickup_store.slug }[:window])
-      expect(pickup.pickup_window_ends_at).to be > now
-      expect(RewardLedgerEntry.balance_for(member.id)).to eq(described_class::MEMBER_POINTS - pickup.points_spent)
-      expect(out.string).to include("member code #{member.public_reference}", "pickup code #{pickup.confirmation_code}")
+      pickups = RewardRedemption.pending_pickup.where(consumer_account_id: member.id).order(:id).to_a
+      expect(pickups.size).to eq(described_class::MEMBER_VISITS)
+      expect(pickups.map(&:pickup_date).uniq.size).to eq(pickups.size)
+      pickups.each do |pickup|
+        expect(pickup.pickup_store.is_sample).to be(false)
+        expect(pickup.pickup_window).to eq(described_class::REAL_PICKUP_STORES.find { |spec| spec[:slug] == pickup.pickup_store.slug }[:window])
+        expect(pickup.pickup_window_ends_at).to be > now
+        expect(out.string).to include("pickup code #{pickup.confirmation_code}")
+      end
+      expect(RewardLedgerEntry.balance_for(member.id)).to eq(described_class::MEMBER_POINTS - pickups.sum(&:points_spent))
+      expect(out.string).to include("member code #{member.public_reference}")
       expect(out.string).not_to include(member.phone_e164, member.phone_e164.delete("+"), member.phone_e164[-7..])
     end
 
@@ -530,17 +535,19 @@ RSpec.describe PreviewDemoRefresh do
       expect(member).to be_present
     end
 
-    it "removes the sample member, its points and its pickup on a full purge, and gives the stock back" do
-      pickup = RewardRedemption.find_by!(consumer_account_id: member.id)
+    it "removes the sample member, its points and its pickups on a full purge, and gives the stock back" do
+      pickups = RewardRedemption.where(consumer_account_id: member.id).to_a
+      pickup = pickups.first
       item = pickup.reward_item
       stock = item.reload.stock_qty
+      held = pickups.count { |p| p.reward_item_id == item.id }
 
       PreviewPiiPurgeJob.perform_now(purge_all: true, env: { "PLATFORM_MODE" => "preview" })
 
       expect(member).to be_nil
       expect(RewardLedgerEntry.where(consumer_account_id: pickup.consumer_account_id)).to be_empty
       expect(RewardRedemption.exists?(pickup.id)).to be(false)
-      expect(item.reload.stock_qty).to eq(stock + 1)
+      expect(item.reload.stock_qty).to eq(stock + held)
 
       run("PLATFORM_MODE" => "preview")
       expect(member).to be_active

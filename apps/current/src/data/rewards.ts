@@ -18,6 +18,7 @@ import {
   type RewardsApi,
 } from "../lib/rewardsApi";
 import { CATALOG_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
+import { demoVisitDays, visitDayLabels, type VisitDay } from "../lib/visitDays";
 import { mediaOriginUrl } from "./promotions";
 import type { Catalog, CatalogCategory, PickupStore, PickupWindow, RewardItem } from "./types";
 
@@ -56,6 +57,9 @@ export interface RedeemResult {
   receiptQueued?: boolean | null;
   /** A pickup's hold end (ISO), when the server sent it. */
   expiresAt?: string | null;
+  /** Slice R4: whether the member can still cancel or move the visit (the server's answer). */
+  cancellable?: boolean;
+  reschedulable?: boolean;
 }
 
 /**
@@ -94,10 +98,20 @@ export interface MemberRedemption {
   size: string | null;
   entries: number;
   storeName: string | null;
+  /** Slice R4: the store's id (slug) and address, for the visit card. */
+  storeId?: string | null;
+  storeAddress?: string | null;
   /** YYYY-MM-DD in Guam. */
   day: string | null;
+  windowId?: string | null;
   windowLabel: string | null;
+  /** When the visit window starts (ISO): changing or cancelling ends then. */
+  windowStartsAt?: string | null;
   cancellable: boolean;
+  /** The member can still move the visit to another day or time. */
+  reschedulable?: boolean;
+  /** Staff marked the visit missed; the points are held until the store rebooks it. */
+  visitMissed?: boolean;
   /** When a pending pickup stops being held (ISO), or null. */
   expiresAt?: string | null;
   /** A drawing winner's free prize pickup (slice D1). */
@@ -141,6 +155,13 @@ export interface PickupClient {
   /** A drawing winner books the prize pickup (live only, slice D1). */
   bookPrize?(winId: number, booking: PrizeBooking): Promise<RedeemResult>;
   cancelPickup(code: string): Promise<{ balance: number | null }>;
+  /** Slice R4: the days and visit windows open at a store now (the demo works them out locally). */
+  visitDays(store: PickupStore, now: number): Promise<VisitDay[]>;
+  /** Slice R4: moves a waiting visit to another day and window (null from the demo client). */
+  reschedulePickup(
+    code: string,
+    visit: { day: string; windowId: string },
+  ): Promise<MemberRedemption | null>;
   /** The signed-in member's points history (live only; the demo client has none). */
   listHistory?(before?: string | null): Promise<MemberHistoryPage>;
 }
@@ -194,6 +215,8 @@ export interface ApiCatalog {
     pickup_windows?: PickupWindow[];
   }[];
   pickup_windows: { id: string; label: string }[];
+  /** Slice R4: the store visit rules (older APIs leave it out). */
+  visit_rules?: { hold_missed?: boolean } | null;
 }
 
 export const CATALOG_DEADLINE_MS = 8000;
@@ -302,6 +325,7 @@ export function catalogFromApi(
       ladderIds: byPoints.filter((i) => onLadder.has(i.id)).map((i) => i.id),
       raffleIds: byPoints.filter((i) => i.category === "raffle").map((i) => i.id),
       categories,
+      holdMissed: body.visit_rules?.hold_missed === true,
     },
     stores,
     windows,
@@ -371,9 +395,16 @@ export function redemptionFromApi(
     size: row.selected_size,
     entries: row.entries,
     storeName: row.pickup_store?.name ?? null,
+    storeId: row.pickup_store?.id ?? null,
+    storeAddress: row.pickup_store?.address ?? null,
     day: row.pickup_date,
+    windowId: row.pickup_window,
     windowLabel: row.pickup_window_label,
+    windowStartsAt:
+      typeof row.pickup_window_starts_at === "string" ? row.pickup_window_starts_at : null,
     cancellable: row.cancellable === true,
+    reschedulable: row.reschedulable === true,
+    visitMissed: row.visit_missed === true,
     expiresAt: typeof row.expires_at === "string" ? row.expires_at : null,
     prize: row.prize === true,
   };
@@ -412,6 +443,8 @@ export function createFixturePickupClient(
     enterRaffle: async () => ({ confirmationCode: `CG-${randomCode(6)}`, balance: null }),
     listRedemptions: async () => ({ redemptions: [], balance: null }),
     cancelPickup: async () => ({ balance: null }),
+    visitDays: async (store, now) => demoVisitDays(store, store.windows ?? windows, now),
+    reschedulePickup: async () => null,
   };
 }
 
@@ -518,6 +551,8 @@ export function createShopClients(
           status: res.redemption.status,
           replayed: res.replayed === true,
           expiresAt: res.redemption.expires_at,
+          cancellable: res.redemption.cancellable,
+          reschedulable: res.redemption.reschedulable === true,
         };
       },
       async enterRaffle(itemId, entries, options = {}) {
@@ -561,6 +596,19 @@ export function createShopClients(
         const res = await api.cancelRedemption(code);
         invalidate();
         return { balance: res.points_balance };
+      },
+      async visitDays(store) {
+        const res = await api.visitDays(store.id);
+        return (Array.isArray(res.days) ? res.days : []).map((day) => ({
+          ...visitDayLabels(day.date),
+          windows: (Array.isArray(day.windows) ? day.windows : []).filter(
+            (w) => typeof w?.id === "string" && typeof w?.label === "string",
+          ),
+        }));
+      },
+      async reschedulePickup(code, visit) {
+        const res = await api.rescheduleRedemption(code, visit);
+        return redemptionFromApi(res.redemption);
       },
       async listHistory(before) {
         const res = await api.history(before);

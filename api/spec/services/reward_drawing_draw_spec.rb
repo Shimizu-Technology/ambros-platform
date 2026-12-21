@@ -237,6 +237,21 @@ RSpec.describe "Prize drawings (slice D1)" do
       expect(balance_of(winner_account)).to eq(balance)
     end
 
+    it "under the hold rule, a missed prize visit waits, then staff close it as a no-show (slice R4)" do
+      visit_rules!(missed_policy: "hold")
+      balance = balance_of(winner_account)
+      pickup = book(winner_account, winner).redemption
+      missed_at = pickup.pickup_window_ends_at + 1.minute
+      RewardPickupDesk.no_show!(redemption: pickup, staff_user: staff, action_key: ref("desk", "miss", 1), now: missed_at)
+      expect(pickup.reload).to have_attributes(status: "pending_pickup", visit_missed?: true)
+
+      RewardPickupDesk.no_show!(redemption: pickup, staff_user: staff, action_key: ref("desk", "close", 1),
+                                return_points: true, now: missed_at)
+      expect(pickup.reload.status).to eq("no_show")
+      expect(balance_of(winner_account)).to eq(balance)
+      expect(RewardLedgerEntry.where(reward_redemption_id: pickup.id)).to be_empty
+    end
+
     it "is the winner's own: another member's request reads as not found" do
       expect { book(other, winner) }.to raise_error(RewardRedemptionError) { |e| expect(e.code).to eq("winner_not_found") }
     end
@@ -269,6 +284,7 @@ RSpec.describe "Prize drawings (slice D1)" do
     end
 
     it "expires like any pickup, with nothing to refund" do
+      visit_rules!(missed_policy: "refund") # the expiry only runs under the "refund" rule (slice R4)
       pickup = book(winner_account, winner).redemption
       RewardRedemptionRefund.expire!(redemption: pickup, now: pickup.expires_at + 1.minute)
       expect(pickup.reload).to have_attributes(status: "expired", refunded_ledger_entry_id: nil)

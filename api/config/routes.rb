@@ -68,6 +68,8 @@ Rails.application.routes.draw do
         get :redemptions, to: "redemptions#index"
         post :redemptions, to: "redemptions#create"
         post "redemptions/:confirmation_code/cancel", to: "redemptions#cancel", as: :redemption_cancel
+        post "redemptions/:confirmation_code/reschedule", to: "redemptions#reschedule", as: :redemption_reschedule
+        get :visit_days, to: "redemptions#visit_days"
         post "wins/:id/pickup", to: "redemptions#book_prize", as: :win_pickup
       end
 
@@ -257,6 +259,8 @@ Rails.application.routes.draw do
         post "pickup_desk/lookup", to: "pickup_desk#lookup"
         post "pickup_desk/pickups/:id/fulfill", to: "pickup_desk#fulfill", as: :pickup_desk_fulfill
         post "pickup_desk/pickups/:id/no_show", to: "pickup_desk#no_show", as: :pickup_desk_no_show
+        get "pickup_desk/visits", to: "pickup_desk#visits"
+        post "pickup_desk/pickups/:id/rebook", to: "pickup_desk#rebook", as: :pickup_desk_rebook
       end
     end
   end
