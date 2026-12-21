@@ -9,8 +9,17 @@ module Api
         # 409 another member already claimed it; 404 unknown code; 410 expired or void.
         # The code is a filtered parameter, never logged or echoed.
         def create
-          result = RewardQrClaim.call(account: current_consumer_account, raw_code: params[:code])
           response.set_header("Cache-Control", "no-store")
+          # Share the IP budget across both formats. A member changing IPs also has
+          # one budget, keyed only after consumer authentication.
+          attempts = Rack::Attack.cache.count("reward_claims:member:#{current_consumer_account.id}",
+                                              Rack::Attack::REWARDS_RATE_PERIOD.to_i)
+          if attempts.to_i > Rack::Attack::REWARDS_THROTTLES.fetch("rewards/claims/ip").last
+            raise RewardClaimError.new(:rate_limited)
+          end
+
+          result = RewardQrClaim.call(account: current_consumer_account, raw_code: params[:code],
+                                      legacy: params[:source] == "legacy")
           render json: result.as_json, status: :ok
         end
       end

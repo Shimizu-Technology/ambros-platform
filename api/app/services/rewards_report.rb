@@ -73,7 +73,7 @@ class RewardsReport
     since90 = @now - 90.days
     row = RewardLedgerEntry.joins(:consumer_account)
                            .where(consumer_accounts: { status: MEMBER_STATUSES })
-                           .where(entry_kind: %w[qr_claim redemption], created_at: since90..)
+                           .where(entry_kind: %w[qr_claim legacy_code_claim redemption], created_at: since90..)
                            .pick(
                              bound_sql("COUNT(DISTINCT reward_ledger_entries.consumer_account_id) " \
                                        "FILTER (WHERE reward_ledger_entries.created_at >= ?)", since30),
@@ -94,7 +94,7 @@ class RewardsReport
   def weeks
     first = @week_starts - WEEKS_BACK.weeks
     guam_week = "date_trunc('week', (reward_ledger_entries.created_at AT TIME ZONE 'UTC') AT TIME ZONE '#{GUAM}')::date"
-    counted = RewardLedgerEntry.where(entry_kind: "qr_claim", created_at: first..)
+    counted = RewardLedgerEntry.where(entry_kind: %w[qr_claim legacy_code_claim], created_at: first..)
                                .group(Arel.sql(guam_week))
                                .pluck(Arel.sql(guam_week), Arel.sql("COUNT(*)"), Arel.sql("COALESCE(SUM(delta_points), 0)"))
                                .to_h { |week, scans, points| [ week, [ scans.to_i, points.to_i ] ] }

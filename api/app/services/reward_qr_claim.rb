@@ -32,21 +32,31 @@ class RewardQrClaim
   BEFORE_LOCK_EVENT = "before_lock.reward_qr_claim".freeze
   LOCKED_EVENT = "locked.reward_qr_claim".freeze
 
-  def self.call(account:, raw_code:, now: nil)
-    code = RewardQrCode.find_by_token(raw_code)
-    raise RewardClaimError.new(:qr_code_not_found) if code.nil?
+  def self.call(account:, raw_code:, now: nil, legacy: false)
+    if legacy
+      digest = LegacyRewardCode.digest(raw_code)
+      raise RewardClaimError.new(:qr_code_not_found) unless digest
+
+      code = LegacyRewardCode.find_by(code_hmac_hash: digest)
+      raise RewardClaimError.new(:legacy_unavailable) unless code
+    else
+      code = RewardQrCode.find_by_token(raw_code)
+      raise RewardClaimError.new(:qr_code_not_found) unless code
+    end
 
     ActiveSupport::Notifications.instrument(BEFORE_LOCK_EVENT, reward_qr_code_id: code.id)
     ConsumerAuthLock.for_account(account, now: now) do |locked_account, _account_locked_at|
       raise ConsumerAuthError.new(:invalid_consumer_token) if locked_account.nil? || !locked_account.active?
 
       # nil if the row was deleted between the lookup and the lock: same answer as an unknown code.
-      locked_code = RewardQrCode.lock.find_by(id: code.id)
+      locked_code = code.class.lock.find_by(id: code.id)
       raise RewardClaimError.new(:qr_code_not_found) if locked_code.nil?
 
       ActiveSupport::Notifications.instrument(LOCKED_EVENT, reward_qr_code_id: code.id)
       # Read after the code lock (the last lock taken), not when the account lock was taken.
       at = now || Time.current
+      next claim_legacy(locked_account, locked_code, at) if legacy
+
       batch = locked_code.reward_qr_batch
 
       if locked_code.claimed?
@@ -72,6 +82,22 @@ class RewardQrClaim
       build_result(entry, batch, locked_account, replayed: false)
     end
   end
+
+  def self.claim_legacy(account, code, at)
+    batch = code.legacy_reward_batch
+    key = code.claim_key(account)
+    raise RewardClaimError.new(:already_claimed) if RewardLedgerEntry.exists?(idempotency_key: key)
+    raise RewardClaimError.new(:legacy_unavailable) if at < batch.valid_from
+    raise RewardClaimError.new(:qr_code_expired) if at >= batch.valid_until
+
+    entry = RewardLedgerEntry.create!(
+      consumer_account: account, entry_kind: "legacy_code_claim", delta_points: batch.points,
+      idempotency_key: key, reason: "Scanned a printed Rewards code", created_at: at
+    )
+    { status: "claimed", replayed: false, points_earned: entry.delta_points,
+      balance: RewardLedgerEntry.balance_for(account.id), claimed_at: at.utc.iso8601 }
+  end
+  private_class_method :claim_legacy
 
   def self.build_result(entry, batch, account, replayed:)
     brand = batch.brand
