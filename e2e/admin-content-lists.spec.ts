@@ -156,6 +156,11 @@ for (const width of [390, 640, 1024, 1280]) {
 
     test("Announcements: Live, Scheduled and Ended tabs in plain words", async ({ page }) => {
       await open(page, width, "announcements");
+      const publish = page.getByRole("button", { name: "Publish Announcement" });
+      await expect(publish).toBeVisible();
+      expect(
+        await publish.evaluate((button) => button.getBoundingClientRect().height),
+      ).toBeGreaterThanOrEqual(44);
       await expect(page.getByRole("tab", { name: /Live/ })).toHaveAttribute(
         "aria-selected",
         "true",
