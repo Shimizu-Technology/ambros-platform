@@ -958,7 +958,11 @@ export function JoinFlow({
           <input
             type="checkbox"
             checked={emailOptIn}
-            onChange={(e) => setEmailOptIn(e.target.checked)}
+            onChange={(e) => {
+              // Unticked, the email is optional again: an error asking for one is out of date.
+              if (!e.target.checked) edited("suEmail");
+              setEmailOptIn(e.target.checked);
+            }}
             data-testid="join-email-opt-in"
           />
           <span>

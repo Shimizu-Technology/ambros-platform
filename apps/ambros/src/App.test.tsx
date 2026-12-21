@@ -1988,12 +1988,19 @@ describe("apps/ambros flagship shell & routes", () => {
       const again = scripts()[0]!;
       expect(again).not.toBe(blocked);
       expect(again.src).not.toBe(blocked.src);
-      const render2 = vi.fn(() => "widget-after-retry");
+      const render2 = vi.fn<(el: HTMLElement, opts: TurnstileRenderOptions) => string>(
+        () => "widget-after-retry",
+      );
       window.turnstile = { render: render2, reset: vi.fn(), remove: vi.fn() };
       await act(async () => {
         fireEvent.load(again);
       });
       expect(render2).toHaveBeenCalledTimes(1);
+      // The redrawn check is still the inquiry form's, so its token is scoped to it.
+      expect(render2.mock.calls[0]![1]).toMatchObject({
+        sitekey: "synthetic-site-key-123",
+        action: "inquiry",
+      });
     } finally {
       vi.unstubAllEnvs();
     }

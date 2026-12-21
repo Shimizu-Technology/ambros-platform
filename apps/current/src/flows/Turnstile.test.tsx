@@ -269,6 +269,8 @@ describe("while the human check runs", () => {
     button.focus();
     fireEvent.click(button);
     await waitFor(() => expect(widgets).toHaveLength(3));
+    // The retried check is still Sign in's.
+    expect(last()!.opts.action).toBe("signin");
     expect(removed).toContain("w2");
     expect(api.requestCode).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(button);

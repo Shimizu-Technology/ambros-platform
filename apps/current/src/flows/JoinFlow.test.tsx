@@ -130,6 +130,40 @@ describe("Join: Enter on a form that isn't filled in", () => {
   });
 });
 
+describe("Join: the email opt-in", () => {
+  it("unticking it clears the error asking for an email", async () => {
+    const form = await openJoin(fakeApi());
+    fill(form, ["01", "15", "1990"]);
+    const optional = within(form).getByLabelText("Email (optional)");
+    const box = within(form).getByTestId("join-email-opt-in");
+    fireEvent.click(box);
+    fireEvent.submit(form);
+    expect(within(form).getByTestId("join-error").textContent).toBe(
+      "Add your email above to get Current Guam emails.",
+    );
+    expect(optional.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.click(box);
+    expect(within(form).queryByTestId("join-error")).toBeNull();
+    expect(optional.hasAttribute("aria-invalid")).toBe(false);
+    expect(optional.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("ticking it keeps an error that's about something else", async () => {
+    const form = await openJoin(fakeApi());
+    fireEvent.submit(form);
+    expect(within(form).getByTestId("join-error").textContent).toBe(
+      "Enter a 10-digit mobile number.",
+    );
+    const box = within(form).getByTestId("join-email-opt-in");
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(within(form).getByTestId("join-error").textContent).toBe(
+      "Enter a 10-digit mobile number.",
+    );
+  });
+});
+
 describe("Join: error states", () => {
   it("catches an impossible date (Feb 30) without calling the API", async () => {
     const api = fakeApi();
