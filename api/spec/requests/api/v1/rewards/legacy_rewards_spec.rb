@@ -74,6 +74,24 @@ RSpec.describe "Legacy printed Rewards codes", type: :request do
     expect(MemberRewardsHistory.new(member).page.first.first[:title]).to include("printed Rewards")
   end
 
+  it "enforces the use key in Postgres even if application checks are bypassed" do
+    upload
+    claim
+    duplicate = RewardLedgerEntry.sole.dup
+    duplicate.consumer_account = other
+    expect do
+      RewardLedgerEntry.transaction(requires_new: true) { duplicate.save! }
+    end.to raise_error(ActiveRecord::RecordNotUnique)
+  end
+
+  it "accepts both policies in one CSV and honors the inclusive start" do
+    data = csv + csv.lines.last.sub(raw, "SYN-000000000002").sub("demo", "second").sub("single_use", "per_member_once")
+    upload(data)
+    expect(response.parsed_body).to include("batches" => 2, "new_codes" => 2)
+    travel_to(LegacyRewardBatch.find_by!(reference: "second").valid_from) { claim("SYN-000000000002") }
+    expect(response).to have_http_status(:ok)
+  end
+
   context "per-member codes" do
     let(:policy) { "per_member_once" }
 

@@ -7,14 +7,14 @@ class LegacyRewardCode < ApplicationRecord
 
   # Exact bytes, domain-separated from native tokens. Never use native case folding.
   def self.digest(raw)
-    return unless raw.is_a?(String) && raw.bytesize <= 128 && raw.ascii_only?
+    return unless raw.is_a?(String) && raw.bytesize <= 128 && raw.match?(/\A[!-~]+\z/)
     return unless FORMATS.any? { |format| format.match?(raw) }
 
     RewardQrToken.digest("legacy:v1:#{raw}")
   end
 
-  # The ledger's unique idempotency_key index enforces both policies, including after
-  # preview cleanup or a retry. Use the digest so a re-import cannot reset a claim.
+  # The ledger's unique idempotency_key index enforces both policies, including retries.
+  # Use the digest so a re-import cannot reset a claim.
   def claim_key(account)
     key = "legacy_code_claim:#{code_hmac_hash}"
     legacy_reward_batch.use_policy == "single_use" ? key : "#{key}:#{account.id}"

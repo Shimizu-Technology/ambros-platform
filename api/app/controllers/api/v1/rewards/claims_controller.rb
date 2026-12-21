@@ -5,7 +5,8 @@ module Api
         before_action :authenticate_consumer!
 
         # POST /api/v1/rewards/claims { "code": "<token from /s/{code} or typed>" }
-        # 200 for a first claim and for the same member's retry (replayed: true, no new points);
+        # Add source "legacy" for an exact, case-sensitive printed code. Reuse returns 409.
+        # Native codes return 200 for a first claim and for the same member's retry (replayed: true, no new points);
         # 409 another member already claimed it; 404 unknown code; 410 expired or void.
         # The code is a filtered parameter, never logged or echoed.
         def create

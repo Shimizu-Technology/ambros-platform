@@ -4,7 +4,8 @@ import { useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { Burst } from "../components/Burst";
 import { ItemPhoto } from "../components/Media";
-import { contactCurrentGuam } from "../lib/memberSupport";
+import { loadLegalPages } from "../data/legal";
+import { contactCurrentGuam, useMemberSupport } from "../lib/memberSupport";
 import { demoClaimCode, TYPED_CODE_MAX_LENGTH } from "../data/claims";
 import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
@@ -42,12 +43,7 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
     "Check the code",
     "It’s the letters and numbers printed on the code card inside your 12-pack.",
   ],
-  get legacy_unavailable(): [string, string] {
-    return [
-      "We’re moving Rewards",
-      `We couldn’t find this code yet. Try again soon. ${contactCurrentGuam()} if you need help.`,
-    ];
-  },
+  legacy_unavailable: ["We’re moving Rewards", "We couldn’t find this code yet. Try again soon."],
   not_found: ["We couldn’t find that code", "Check it and try again."],
   claimed_by_other: ["Already claimed", "This code has already been used. Each code counts once."],
   expired: ["This code has expired", "Codes stop working after their end date."],
@@ -55,6 +51,14 @@ const FAILURE_COPY: Record<Exclude<ClaimFailure, "signed_out" | "stale">, [strin
   rate_limited: ["Too many tries", "Wait a few minutes, then try again."],
   network: ["We couldn’t reach Rewards", "Check your connection and try again."],
 };
+
+function MigrationHelp() {
+  const support = useMemberSupport();
+  useEffect(() => {
+    void loadLegalPages();
+  }, []);
+  return <p>{contactCurrentGuam(support)} if you need help.</p>;
+}
 
 type CameraState = "off" | "starting" | "on" | CameraFailure;
 
@@ -431,6 +435,7 @@ export function ScanScreen() {
       <div className="sr sr-used" data-testid="scan-failed">
         <p className="sr-h">{title}</p>
         <p>{text}</p>
+        {result.kind === "fail" && result.reason === "legacy_unavailable" && <MigrationHelp />}
         <div className="sr-act one">
           <button
             type="button"

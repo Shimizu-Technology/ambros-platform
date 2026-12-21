@@ -7,19 +7,17 @@ class LegacyRewardImport
   HEADERS = %w[code batch_id points valid_from valid_until use_policy].freeze
   MAX_BYTES = 2.megabytes
 
-  def self.call(csv:, actor:, dry_run:, request_id:)
-    new.call(csv: csv, actor: actor, dry_run: dry_run, request_id: request_id)
-  end
-
   def call(csv:, actor:, dry_run:, request_id:)
     raise Invalid unless csv.is_a?(String) && csv.bytesize <= MAX_BYTES && csv.valid_encoding?
 
     @terms = {}
     @codes = {}
-    rows = CSV.parse(csv.delete_prefix("\uFEFF"), headers: true)
-    raise Invalid unless rows.headers == HEADERS && rows.any?
+    rows = CSV.new(csv.delete_prefix("\uFEFF"))
+    raise Invalid unless rows.shift == HEADERS
 
-    rows.each { |row| parse(row.fields) }
+    rows.each { |row| parse(row) }
+    raise Invalid if @codes.empty?
+
     LegacyRewardBatch.transaction do
       batches = LegacyRewardBatch.where(reference: @terms.keys).index_by(&:reference)
       batches.each do |ref, batch|
@@ -57,7 +55,10 @@ class LegacyRewardImport
   def timestamp(value)
     raise Invalid unless value&.match?(/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)\z/)
 
-    DateTime.rfc3339(value).to_time.utc
+    time = DateTime.rfc3339(value).to_time.utc
+    raise Invalid unless (1..9999).cover?(time.year)
+
+    time
   end
 
   def save(batches)

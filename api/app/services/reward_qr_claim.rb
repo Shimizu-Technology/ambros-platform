@@ -4,12 +4,15 @@
 #   1. ConsumerAuthLock for the claiming member (advisory lock on the phone HMAC, then the
 #      consumer_accounts row). This is the same lock closure, sign-out and refresh take, so a claim
 #      never lands on an account that is mid-closure, and one member's retries run one at a time.
-#   2. The reward_qr_codes row, SELECT ... FOR UPDATE. Two members claiming one code queue here;
-#      whoever gets it second sees claimed_at and is refused with 409.
+#   2. The reward_qr_codes or legacy_reward_codes row, SELECT ... FOR UPDATE. Two members claiming one code queue here;
+#      the second sees claimed_at or the existing ledger entry for its use policy.
 # Every check, and the claimed_at written, uses the time read after the code lock is held (the
 # last lock taken), so a claim that waited on the code past its expiry is refused with 410.
 #
-# Outcomes: a first claim writes one ledger entry (+points_value); the same member claiming again
+# Legacy claims use the same lock order. The unique ledger key scopes the claim to the
+# code or (code, account). A duplicate in that scope always returns 409.
+#
+# Native outcomes: a first claim writes one ledger entry (+points_value); the same member claiming again
 # gets the same answer back with replayed: true and nothing written; a different member gets 409;
 # an unknown code 404; a void or expired code 410. The unique idempotency_key and the partial
 # unique index on reward_ledger_entries.reward_qr_code_id back this up in the database.

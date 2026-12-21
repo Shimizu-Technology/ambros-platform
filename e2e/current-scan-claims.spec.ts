@@ -162,11 +162,15 @@ test.describe("signed-in member", () => {
     test(`legacy landing offers support while batches move at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await signedIn(page, 40);
+      await page.route("**/api/v1/public/current_legal_pages", (route) =>
+        json(route, 200, { member_support: { email: "help@current-e2e.test" } }),
+      );
       await stubClaims(page, [[404, { code: "legacy_unavailable" }]]);
       await page.goto("/?qr=SYN-aBc123456789");
       const failed = page.getByTestId("scan-failed");
+      await expect(failed.locator("..")).toHaveCSS("opacity", "1");
       await expect(failed).toContainText("We’re moving Rewards");
-      await expect(failed).toContainText("Contact Current Guam at");
+      await expect(failed).toContainText("Contact Current Guam at help@current-e2e.test");
       await expect(headerPoints(page)).toHaveText("40");
       expect(await failed.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       if (process.env.LEGACY_EVIDENCE) {
