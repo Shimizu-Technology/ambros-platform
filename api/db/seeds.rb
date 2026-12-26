@@ -91,19 +91,11 @@ SYNTHETIC_SERVICE_MARKETS = [
     sort_order: 3
   },
   {
-    slug: "fsm-kosrae",
-    name: "Kosrae",
-    region_group: "fsm",
-    serving_branch: guam_hq,
-    description: "Synthetic FSM service market fixture for Kosrae.",
-    sort_order: 4
-  },
-  {
-    slug: "rmi-majuro-kwajalein",
-    name: "Majuro / Kwajalein",
+    slug: "rmi-majuro",
+    name: "Majuro",
     region_group: "marshall_islands",
     serving_branch: guam_hq,
-    description: "Synthetic Marshall Islands service market fixture for Majuro and Kwajalein.",
+    description: "Synthetic Marshall Islands service market fixture for Majuro.",
     sort_order: 5
   }
 ].freeze

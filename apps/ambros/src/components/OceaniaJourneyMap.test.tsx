@@ -121,7 +121,7 @@ describe("Heritage road Oceania journey", () => {
       Array.from(labels.querySelectorAll("[data-place]")).map((el) =>
         el.getAttribute("data-place"),
       ),
-    ).toEqual(["guam", "yap", "chuuk", "pohnpei", "kosrae", "majuro"]);
+    ).toEqual(["guam", "palau", "yap", "chuuk", "pohnpei", "majuro"]);
     expect(screen.getByTestId("oceania-journey").hasAttribute("inert")).toBe(false);
 
     fireEvent.click(screen.getByRole("tab", { name: /2014/ }));

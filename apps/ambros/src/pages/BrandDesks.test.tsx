@@ -95,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
   document.getElementById("app")?.remove();
 });
 
@@ -321,4 +322,241 @@ describe("shared island lines", () => {
     expect(form.queryByText(/Ask for the Juice & Non-Alcoholic desk/)).toBeNull();
     expect(form.getByText(/ask the operator/)).toBeTruthy();
   });
+});
+
+describe("buyer routing", () => {
+  it.each(["Chuuk", "Majuro"])(
+    "replaces a territory with %s and uses Guam through inquiry",
+    async (name) => {
+      const market = {
+        id: 17,
+        name,
+        slug: "export",
+        region_group: name === "Majuro" ? ("marshall_islands" as const) : ("fsm" as const),
+      };
+      const branches = [
+        { slug: "guam-hq", phone: "(671) 000-0102", service_markets: [market] },
+        { slug: "american-samoa-sopac", phone: "(684) 000-0103", service_markets: [] },
+      ];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ branches })),
+      );
+      const directory = render(
+        <MemoryRouter initialEntries={["/brands"]}>
+          <BrandsDirectoryPage
+            apiBaseUrl="https://api.example.test"
+            initialContactDesks={[DESK]}
+            initialCategories={[
+              ...CATEGORIES,
+              { ...CATEGORIES[0]!, slug: "wine", name: "Wine", brand_count: 19 },
+            ]}
+            initialBrands={[{ ...OPEN_BRAND, service_market_ids: [17] }]}
+          />
+        </MemoryRouter>,
+      );
+      const territory = screen.getByRole("button", { name: "American Samoa" });
+      const chip = await screen.findByRole("button", { name });
+      fireEvent.click(territory);
+      expect(screen.getByRole("button", { name: /Wine/ }).textContent).toBe("Wine0");
+      fireEvent.click(chip);
+      expect(territory.getAttribute("aria-pressed")).toBe("false");
+      expect(chip.getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("button", { name: /Wine/ }).textContent).toBe("Wine0");
+      const card = screen.getByTestId("brand-card-synthetic-tea");
+      expect(card.textContent?.match(/Synthetic Tea/g)).toHaveLength(1);
+      const href = card.querySelector("a")!.getAttribute("href")!;
+      expect(href).toBe("/brands/synthetic-tea?market=17");
+      fireEvent.click(territory);
+      expect(chip.getAttribute("aria-pressed")).toBe("false");
+      directory.unmount();
+      const detail = render(
+        <MemoryRouter initialEntries={[href]}>
+          <BrandDetailPage
+            apiBaseUrl="https://api.example.test"
+            initialContactDesks={[DESK]}
+            initialBrandDetail={{ ...DETAIL, service_markets: [market] }}
+          />
+        </MemoryRouter>,
+      );
+      await waitFor(() =>
+        expect(document.querySelector('a[href="tel:+16710000102"]')).toBeTruthy(),
+      );
+      expect(document.querySelector('a[href="tel:+16840000103"]')).toBeNull();
+      expect(screen.getByTestId("brand-detail-content").textContent).toContain(name);
+      const ask = screen.getByRole("link", { name: "Ask about this brand" }).getAttribute("href")!;
+      detail.unmount();
+      render(
+        <MemoryRouter initialEntries={[ask]}>
+          <ContactPage skipRemoteFetch initialContactDesks={[DESK]} />
+        </MemoryRouter>,
+      );
+      expect((screen.getByLabelText(/^Island company/) as HTMLSelectElement).value).toBe("guam-hq");
+      expect((screen.getByLabelText(/How can we help/) as HTMLTextAreaElement).value).toContain(
+        name,
+      );
+      expect(screen.getByText("Goes to: Synthetic Juice Desk")).toBeTruthy();
+    },
+  );
+
+  it("offers a different brand's draft only in its original context", () => {
+    const show = (brand: string) =>
+      render(
+        <MemoryRouter initialEntries={["/contact?door=general&brand=" + brand]}>
+          <ContactPage skipRemoteFetch />
+        </MemoryRouter>,
+      );
+    const first = show("Budweiser");
+    const message = () => screen.getByLabelText(/How can we help/) as HTMLTextAreaElement;
+    fireEvent.change(message(), { target: { value: "Budweiser by the case?" } });
+    first.unmount();
+    show("Huggies");
+    expect(message().value).toBe("Can you tell me if Huggies is available on Guam?");
+    fireEvent.change(message(), { target: { value: "What sizes do you carry?" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Restore your earlier message about Budweiser/ }),
+    );
+    expect(message().value).toBe("Budweiser by the case?");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Restore your earlier message about Huggies/ }),
+    );
+    expect(message().value).toBe("What sizes do you carry?");
+  });
+});
+
+it("uses the published Palau desk for all topics and confirmation, ignoring other offices", async () => {
+  const palau = {
+    ...DESK,
+    slug: "palau-general",
+    name: "Palau general desk",
+    branch: { slug: "palau-shimbros", name: "Palau office", territory_code: "PW" },
+    brand_category_slugs: [],
+  };
+  const request = vi.fn(async () =>
+    Response.json({
+      public_reference: "INQ-TEST",
+      branch_slug: "palau-shimbros",
+      preview_mode: false,
+      assigned_team_label: "New Accounts",
+      confirmation_message: "Routed to New Accounts",
+    }),
+  );
+  vi.stubGlobal("fetch", request);
+  render(
+    <MemoryRouter initialEntries={["/contact?branch=palau-shimbros&desk=synthetic-juice"]}>
+      <ContactPage
+        skipRemoteFetch
+        apiBaseUrl="https://api.example.test"
+        initialContactDesks={[DESK, palau]}
+      />
+    </MemoryRouter>,
+  );
+  for (const kind of ["general", "brand_partner", "sponsorship", "bulk_event", "new_account"]) {
+    fireEvent.click(screen.getByTestId("door-chip-" + kind));
+    expect(screen.getByText("Goes to: Palau general desk")).toBeTruthy();
+  }
+  fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Synthetic Buyer" } });
+  fireEvent.change(screen.getByLabelText(/Email address/), {
+    target: { value: "buyer@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText(/How can we help/), {
+    target: { value: "Opening a store." },
+  });
+  fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+  const confirmation = await screen.findByTestId("inquiry-confirmation");
+  expect(confirmation.textContent).toContain(palau.name);
+  expect(confirmation.textContent).not.toContain("New Accounts");
+  expect(request).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ body: expect.stringContaining(palau.name) }),
+  );
+});
+
+it("shows the right desk and phone per result while keeping search order", () => {
+  const paper = {
+    ...DESK,
+    slug: "paper",
+    name: "Paper desk",
+    brand_category_slugs: ["sweets-snacks"],
+    phone: "(671) 000-0111",
+  };
+  render(
+    <MemoryRouter initialEntries={["/brands?q=synthetic"]}>
+      <BrandsDirectoryPage
+        skipRemoteFetch
+        initialContactDesks={[DESK, paper]}
+        initialCategories={CATEGORIES}
+        initialBrands={[
+          OPEN_BRAND,
+          {
+            ...OPEN_BRAND,
+            id: 10,
+            slug: "paper",
+            name: "Synthetic Paper",
+            category_slug: "sweets-snacks",
+          },
+        ]}
+      />
+    </MemoryRouter>,
+  );
+  const links = screen.getAllByRole("link", { name: /desk · Guam/i });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "tel:+16710000102",
+    "tel:+16710000111",
+  ]);
+  expect(links[0]?.textContent).toContain(DESK.name);
+  expect(links[1]?.textContent).toContain(paper.name);
+});
+
+it("keeps the requested desk and export destination in an edited message and clears only that draft", async () => {
+  const request = vi.fn(async () =>
+    Response.json({
+      public_reference: "INQ-TEST",
+      branch_slug: "guam-hq",
+      preview_mode: true,
+      confirmation_message: "Preview only",
+    }),
+  );
+  vi.stubGlobal("fetch", request);
+  const show = (params: string) =>
+    render(
+      <MemoryRouter
+        initialEntries={["/contact?door=general&brand=Tea&desk=synthetic-juice" + params]}
+      >
+        <ContactPage
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialContactDesks={[DESK]}
+        />
+      </MemoryRouter>,
+    );
+  const message = () => screen.getByLabelText(/How can we help/) as HTMLTextAreaElement;
+  const guam = show("");
+  fireEvent.change(message(), { target: { value: "Saving my local question." } });
+  guam.unmount();
+  const market = show("&market=Majuro&branch=american-samoa-sopac");
+  expect(message().value).toContain("on Majuro?");
+  fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Synthetic Buyer" } });
+  fireEvent.change(screen.getByLabelText(/Email address/), {
+    target: { value: "buyer@example.test" },
+  });
+  fireEvent.change(message(), { target: { value: "x".repeat(4000) } });
+  fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+  expect(screen.getByText(/Please shorten your message/)).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.change(message(), { target: { value: "Can I order by the case?" } });
+  fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+  expect((await screen.findByTestId("inquiry-confirmation")).textContent).toContain(DESK.name);
+  expect(request).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      body: expect.stringContaining(
+        JSON.stringify("Synthetic Juice Desk · Majuro\n\nCan I order by the case?"),
+      ),
+    }),
+  );
+  market.unmount();
+  show("");
+  expect(message().value).toBe("Saving my local question.");
+  expect(screen.queryByText(/Restore your earlier message/)).toBeNull();
 });

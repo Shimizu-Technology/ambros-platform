@@ -501,7 +501,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await search.fill("draft");
       await expect(page.getByText(/Call to check which are available on draft/)).toBeVisible();
       await search.fill("adult diap");
-      const card = page.getByTestId("brand-card-depend").getByRole("link");
+      const card = page.getByTestId("brand-card-depend").locator("a[data-brand-id]");
       await expect(card).toBeVisible();
       await expect(page.getByTestId(`brand-card-${LAGER.slug}`)).toHaveCount(0);
       await card.press("Enter");
@@ -524,8 +524,11 @@ test.describe("Ambros mobile navigation and link targets", () => {
     });
   }
 
-  for (const width of [320, 390, 1280, 1536]) {
-    test(`brand inquiries keep the search and island at ${width}px`, async ({ page }) => {
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`brand inquiries keep the search and island at ${width}px`, async ({
+      page,
+      browserName,
+    }) => {
       await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await installRoutes(page);
@@ -561,7 +564,39 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await page.getByRole("button", { name: "Clear search" }).click();
       await expect(search).toBeFocused();
       await search.fill("beer");
-      const card = page.getByTestId(`brand-card-${LAGER.slug}`).getByRole("link");
+      const result = page.getByTestId(`brand-card-${LAGER.slug}`);
+      await expect(result).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect(await overflow()).toBe(0);
+      for (const row of await page.locator(".b-tools .tabs-chips").all()) {
+        const visible = await row.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          return [...el.querySelectorAll("button")].filter((button) => {
+            const box = button.getBoundingClientRect();
+            return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && box.height >= 44;
+          }).length;
+        });
+        expect(visible).toBeGreaterThanOrEqual(2);
+      }
+      await saveScreenshot(page, `buyer-search-${width}`);
+      await expect(result.locator('a[href^="tel:"]')).toHaveAttribute("href", "tel:+16714771826");
+      const card = result.locator("a[data-brand-id]");
+      // On macOS WebKit, Option-Tab includes links in keyboard navigation.
+      await search.press(
+        browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+      );
+      const skip = page.getByRole("link", { name: "Skip to results" });
+      await expect(skip).toBeFocused();
+      await expect(skip).toBeInViewport();
+      await skip.press("Enter");
+      await expect(card).toBeFocused();
+      expect(
+        await card.evaluate(
+          (el) =>
+            el.getBoundingClientRect().top -
+            document.querySelector(".b-tools")!.getBoundingClientRect().bottom,
+        ),
+      ).toBeGreaterThanOrEqual(0);
       await expect(card).toBeVisible();
       await expect(card).toHaveAttribute("href", `/brands/${LAGER.slug}?territory=guam-hq`);
       await page.evaluate(() => document.fonts.ready);
@@ -576,7 +611,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       );
       await expect(hubs.locator('a[href^="tel:"]')).toHaveCount(2);
       expect(await overflow()).toBe(0);
-      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 640 ? 1 : 0);
+      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 900 ? 1 : 0);
       await expect(page.getByRole("link", { name: "How to order" })).toBeInViewport();
       const gap = await page.evaluate(
         () =>
@@ -588,13 +623,15 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await hubs.getByRole("link", { name: "Ask about this brand on Saipan" }).click();
       const message = page.locator('textarea[name="message"]');
       await expect(message).toHaveValue(`Can you tell me if ${LAGER.name} is available on Saipan?`);
-      await expect(page.locator('select[name="branch_slug"]')).toHaveValue("saipan-marpac");
+      const company = page.locator('select[name="branch_slug"]');
+      await expect(company).toHaveValue("saipan-marpac");
+      expect((await company.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(await overflow()).toBe(0);
       await page.goBack();
       await expect(hubs).toBeVisible();
       await page.goBack();
       await expect(search).toHaveValue("beer");
-      await expect(card).toBeVisible();
+      await expect(card).toBeFocused();
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(position);
       await search.fill("unlisted & rare");
       const empty = page.getByTestId("brands-empty-state");
@@ -668,4 +705,86 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await saveScreenshot(page, "careers-1280");
     }
   });
+});
+
+test.describe("Export inquiries", () => {
+  test.skip(IS_LIVE_ENV, "Uses the local branch and market fixtures.");
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  for (const [id, name] of [
+    [11, "Chuuk"],
+    [12, "Majuro"],
+  ] as const) {
+    test(`switching from American Samoa to ${name} keeps the destination and Guam office`, async ({
+      page,
+    }) => {
+      await installRoutes(page);
+      const markets = [
+        { id: 11, name: "Chuuk", slug: "chuuk", region_group: "fsm", sort_order: 1 },
+        { id: 12, name: "Majuro", slug: "majuro", region_group: "marshall_islands", sort_order: 2 },
+      ];
+      await page.route("**/api/v1/public/branches", (route) =>
+        route.fulfill({
+          json: {
+            branches: [
+              { ...BRANCH, phone: "(671) 000-0102", service_markets: markets },
+              {
+                ...BRANCH,
+                id: 2,
+                slug: "american-samoa-sopac",
+                name: "American Samoa",
+                territory_code: "AS",
+                phone: "(684) 000-0103",
+              },
+            ],
+          },
+        }),
+      );
+      await page.route(`**/api/v1/public/brands?service_market_id=${id}`, (route) =>
+        route.fulfill({ json: { brands: [{ ...LAGER, service_market_ids: [11, 12] }] } }),
+      );
+      await page.goto("/brands");
+      await waitForApp(page);
+      const row = page.getByTestId("brands-island-filters");
+      const market = row.getByRole("button", { name });
+      await expect(market).toBeVisible();
+      await row.getByRole("button", { name: "American Samoa" }).tap();
+      await market.tap();
+      await expect(row.locator('[aria-pressed="true"]')).toHaveText(name);
+      await expect(page).toHaveURL(new RegExp(`/brands[?]market=${id}$`));
+      await expect(row).toHaveCSS("mask-image", /\b6px\b/);
+      await expect
+        .poll(() =>
+          market.evaluate((el) => {
+            const chip = el.getBoundingClientRect();
+            const bounds = el.parentElement!.getBoundingClientRect();
+            return Math.min(chip.left - bounds.left, bounds.right - chip.right);
+          }),
+        )
+        .toBeGreaterThanOrEqual(6);
+      const card = page.getByTestId(`brand-card-${LAGER.slug}`);
+      await expect(card.locator('a[href^="tel:"]')).toHaveAttribute("href", "tel:+16710000102");
+      await card.locator("a[data-brand-id]").tap();
+      const detail = page.getByTestId("brand-detail-content");
+      await expect(detail).toContainText(name);
+      await expect(detail.locator('a[href="tel:+16840000103"]')).toHaveCount(0);
+      await detail.getByRole("link", { name: "Ask about this brand", exact: true }).tap();
+      const message = page.locator('textarea[name="message"]');
+      await expect(message).toHaveValue(
+        `Can you tell me if ${LAGER.name} is available on ${name}?`,
+      );
+      await expect(page.locator('select[name="branch_slug"]')).toHaveValue("guam-hq");
+      await message.fill("What is the case size?");
+      await page.goBack();
+      await expect(detail).toBeVisible();
+      await page.goto("/contact?door=general&brand=Synthetic+Island+Tea");
+      await expect(message).toHaveValue(
+        "Can you tell me if Synthetic Island Tea is available on Guam?",
+      );
+      await page
+        .getByRole("button", { name: /Restore your earlier message about Synthetic Island Lager/ })
+        .tap();
+      await expect(message).toHaveValue("What is the case size?");
+      await expect(page.getByTestId("inquiry-form")).toContainText(name);
+    });
+  }
 });

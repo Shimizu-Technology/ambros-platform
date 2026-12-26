@@ -218,11 +218,14 @@ test.describe("p1.16 final Phase 1 polish", () => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
     const href = await page.evaluate(() => {
+      // Pick a fully exposed card. Clicking through the sticky filters makes
+      // Playwright scroll the page before following the link.
+      const controlsBottom = document.querySelector(".b-tools")!.getBoundingClientRect().bottom;
       const link = [
         ...document.querySelectorAll<HTMLAnchorElement>('main a[href^="/brands/synthetic-"]'),
       ].find((a) => {
         const r = a.getBoundingClientRect();
-        return r.top > 160 && r.bottom < window.innerHeight - 40;
+        return r.top > controlsBottom && r.bottom < window.innerHeight - 40;
       });
       return link?.getAttribute("href") ?? null;
     });
@@ -262,6 +265,7 @@ test.describe("p1.16 final Phase 1 polish", () => {
     // And it stays there once late layout settles.
     await page.waitForTimeout(800);
     expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1600);
+    await expect(page.locator(`main a[href="${href}"]`)).toBeFocused();
     const topAfter = await page
       .locator(`main a[href="${href}"]`)
       .evaluate((el) => Math.round(el.getBoundingClientRect().top));

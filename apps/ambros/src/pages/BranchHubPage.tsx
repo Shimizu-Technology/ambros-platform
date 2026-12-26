@@ -626,17 +626,13 @@ export function BranchHubPage({
                 <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
                   Selected brands
                 </h2>
-                <p className="m-0 text-ink-2">Ask about availability on your island.</p>
+                <p className="m-0 text-ink-2">Ask if it’s available on your island.</p>
               </div>
               <Link
                 to={`/brands?territory=${branch.slug}`}
                 className="ambros-btn ambros-btn--line h-[40px] px-4 text-[13.5px]"
               >
-                <span>
-                  {!brandsLoading && !brandsError && brandPreview.length > 0
-                    ? `${brandPreview.length} of ${directoryBrands.length} ${directoryBrands.length === 1 ? "brand" : "brands"} · See all`
-                    : "See all brands"}
-                </span>
+                <span>See all brands</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
