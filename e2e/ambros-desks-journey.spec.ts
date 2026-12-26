@@ -18,7 +18,7 @@ const DESKS = [
     phone: "+1 671 000 0101",
     whatsapp_e164: "+16710000101",
     email: null,
-    main_line_phone: null,
+    main_line_phone: "+1 (671) 000-1949",
     display_contact_name: null,
     is_demo_placeholder: true,
     position: 10,
@@ -161,7 +161,12 @@ const VIEWPORTS = [
 test.describe("Who to contact for what (p1.14)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic desk checks run against the local build only.");
 
-  for (const viewport of VIEWPORTS) {
+  for (const viewport of [
+    ...VIEWPORTS,
+    { width: 320, height: 680 },
+    { width: 1280, height: 820 },
+    { width: 1536, height: 900 },
+  ]) {
     test(`renders only set channels as working links, labels demo numbers, no gate, no horizontal scroll at ${viewport.width}px`, async ({
       browser,
       baseURL,
@@ -184,7 +189,12 @@ test.describe("Who to contact for what (p1.14)", () => {
 
       const accounts = page.getByTestId("desk-synthetic-new-accounts");
       await expect(accounts.locator('a[href="mailto:accounts@example.test"]')).toBeVisible();
-      await expect(accounts.locator('a[href="tel:+16710001949"]')).toBeVisible();
+      const mainLine = directory.locator('a[href="tel:+16710001949"]');
+      await expect(mainLine).toHaveCount(1);
+      await expect(mainLine).toBeVisible();
+      await expect(accounts).toContainText("Ask for the New Accounts desk");
+      await expect(beer).toContainText("Ask for the Beer & Wine desk");
+      await expect(directory).toContainText("infant formula, jerky or tobacco");
       await expect(accounts.locator('a[href^="https://wa.me"]')).toHaveCount(0);
       await expect(page.getByTestId("desk-demo-synthetic-new-accounts")).toHaveCount(0);
 
@@ -328,6 +338,10 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
       await installRoutes(page);
       await page.goto(`${baseURL}${route}`, { waitUntil: "load" });
       await page.waitForTimeout(600);
+      if (route === "/brands/synthetic-juice") {
+        await expect(page.getByTestId("brand-detail-content")).toBeVisible();
+        await expect(page.getByText("New arrival", { exact: true })).toBeVisible();
+      }
       if (route === "/") {
         // The 2014 stop has the most map UI: the Samoa view, the Harmon/Samoa view toggle
         // and the island quick-jumps.

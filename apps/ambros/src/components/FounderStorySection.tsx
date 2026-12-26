@@ -48,7 +48,7 @@ export function FounderStorySection({
     <section id="story" aria-labelledby="founder-story-heading" className="section">
       <div className="wrap">
         <Reveal className="sec-head">
-          <p className="kicker">Our story · Since 1949</p>
+          <p className="kicker">Our story · Founded 1949</p>
           <HeadingTag id="founder-story-heading" className="h2">
             It started with <em>Ambrosio</em>.
           </HeadingTag>
@@ -85,7 +85,7 @@ export function FounderStorySection({
 
           <Reveal className="story-body">
             <p className="pull">
-              A tin shack in East Hagåtña, a 500-case shipment, and two days to sell it.
+              From a tin shack in East Hagåtña, the first 500 cases sold out in two days.
             </p>
             <p>
               Ambrosio Torres Shimizu co-founded Ambros on August 30, 1949, with Vance O. Smith and
@@ -94,7 +94,7 @@ export function FounderStorySection({
             </p>
             <p>
               In 1998 the Guam Chamber of Commerce inducted him into the Guam Business Hall of Fame.
-              Four generations of his family have worked at the company since.
+              Four generations of his family have worked at the company.
             </p>
             {familyMedia?.url ? (
               <figure className="print family">

@@ -469,7 +469,7 @@ export function BrandsDirectoryPage({
           </ChipRow>
 
           <ChipRow
-            label="Filter by island territory and new arrivals"
+            label="Filter by island and new arrivals"
             className="tabs-chips"
             activeKey={`${activeTerritory}|${activeMarketId ?? ""}|${onlyNewArrivals}|${changedChip ?? ""}`}
             testId="brands-island-filters"

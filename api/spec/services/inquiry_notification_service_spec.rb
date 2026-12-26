@@ -30,8 +30,8 @@ RSpec.describe InquiryNotificationService do
       content = described_class.content(inquiry, env: { "ADMIN_APP_URL" => "https://admin.example.test/" })
       text = content[:lines].join("\n")
 
-      expect(content[:subject]).to eq("New website inquiry for Marketing & Community, Guam Headquarters (#{inquiry.public_reference})")
-      expect(text).to include("What it's about: Sponsorship / Community Event", "Team: Marketing & Community",
+      expect(content[:subject]).to eq("New website inquiry for Events & Sponsorships, Guam Headquarters (#{inquiry.public_reference})")
+      expect(text).to include("What it's about: Sponsorship / Community Event", "Team: Events & Sponsorships",
                               "Island: Guam Headquarters", "Reference: #{inquiry.public_reference}",
                               "Sponsorship for: one sports team (not a league or big event)")
       expect(text).to include("https://admin.example.test/?section=inquiries&inquiry=#{inquiry.id}")

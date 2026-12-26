@@ -20,10 +20,11 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
     SiteSetting.ensure_defaults!
   end
 
-  it "defaults to the island's public inbox on both public payloads" do
+  it "uses the headquarters line on Ambros without publishing an unconfirmed inbox" do
+    allow(SiteSetting).to receive(:public_headquarters).and_return({ phone: "+1 (671) 000-0100" })
     get "/api/v1/public/site_settings"
     expect(response.parsed_body.dig("site_settings", "member_support"))
-      .to eq("email" => "info@ambrosguam.com", "phone" => nil, "label" => nil)
+      .to eq("email" => nil, "phone" => "+1 (671) 000-0100", "label" => nil)
 
     get "/api/v1/public/current_legal_pages"
     expect(response.parsed_body["member_support"]).to eq("email" => "info@ambrosguam.com", "phone" => nil, "label" => nil)

@@ -235,9 +235,9 @@ export function BrandDetailPage({
           {territories.length > 0 && (
             <div className="space-y-2">
               <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
-                Distribution territories
+                Islands served
               </h2>
-              <ChipRow label="Distribution territories" testId="tobacco-territories">
+              <ChipRow label="Islands served" testId="tobacco-territories">
                 {territories.map((t) => (
                   <Link
                     key={t.slug}

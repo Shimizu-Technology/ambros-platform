@@ -104,14 +104,14 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
       end
 
       doors = {
-        "new_account" => "sales_accounts",
-        "bulk_event" => "events_orders",
-        "sponsorship" => "marketing_community",
-        "brand_partner" => "brand_partnerships",
-        "general" => "island_desk"
+        "new_account" => [ "sales_accounts", "New Accounts" ],
+        "bulk_event" => [ "events_orders", "Events & Sponsorships" ],
+        "sponsorship" => [ "marketing_community", "Events & Sponsorships" ],
+        "brand_partner" => [ "brand_partnerships", "Brand Partnerships" ],
+        "general" => [ "island_desk", "Island Desk" ]
       }
 
-      doors.each do |kind, expected_team|
+      doors.each do |kind, (expected_team, label)|
         details_for_kind =
           case kind
           when "sponsorship"
@@ -143,6 +143,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
         expect(body["public_reference"]).to match(/\AINQ-\d{8}-[A-Z0-9]{6,8}\z/)
         expect(body["kind"]).to eq(kind)
         expect(body["assigned_team"]).to eq(expected_team)
+        expect(body["assigned_team_label"]).to eq(label)
         expect(body["branch_slug"]).to eq("guam-hq")
         expect(body["preview_mode"]).to be(true)
         expect(body["confirmation_message"]).to eq("Preview mode — NOT sent to Ambros HR/Sales.")

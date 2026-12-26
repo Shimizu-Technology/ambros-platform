@@ -112,6 +112,17 @@ describe("desk channels", () => {
 });
 
 describe("ContactDeskDirectory", () => {
+  it("shows a shared line once, with a request for each desk and a route for other questions", () => {
+    const desks = [BEER, JUICE].map((entry) => ({ ...entry, main_line_phone: "(671) 000-0100" }));
+    render(<ContactDeskDirectory state={{ status: "ok", desks }} />);
+    expect(screen.getAllByRole("link", { name: /Main line/ })).toHaveLength(1);
+    expect(screen.getByText(/Ask for the Beer & Wine desk/)).toBeTruthy();
+    expect(screen.getByText(/Ask for the Juice & Non-Alcoholic desk/)).toBeTruthy();
+    expect(screen.getByText(/infant formula, jerky or tobacco/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Email Juice/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Call Beer/ })).toBeTruthy();
+  });
+
   it("groups desks by island, links each set channel, labels demo numbers and stays text only", () => {
     render(<ContactDeskDirectory state={{ status: "ok", desks: [BEER, JUICE, SAIPAN] }} />);
     const directory = screen.getByTestId("contact-desk-directory");

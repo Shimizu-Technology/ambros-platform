@@ -36,6 +36,13 @@ describe("resolveRouteMeta", () => {
     expect(resolveRouteMeta("/careers/mpo-slot")).toBeNull();
   });
 
+  it.each(["/oceania", "/oceania/guam-hq", "/contact"])(
+    "avoids promising hours or email addresses on %s",
+    (path) => {
+      expect(resolveRouteMeta(path)?.description).not.toMatch(/hours|emails?/i);
+    },
+  );
+
   it("gives every route a distinct shell and a description", () => {
     const shells = ROUTE_META.map((entry) => entry.shell);
     expect(new Set(shells).size).toBe(shells.length);
