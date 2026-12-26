@@ -217,12 +217,12 @@ describe("shared island lines", () => {
     main_line_phone: "+1 671 000 0102",
   };
 
-  it("shows one main line with the published desk names and a route for unassigned products", () => {
+  function renderDirectory(description: string | null = null) {
     render(
       <MemoryRouter>
         <BrandsDirectoryPage
           skipRemoteFetch
-          initialContactDesks={[shared, paper]}
+          initialContactDesks={[shared, { ...paper, description }]}
           initialCategories={[
             ...CATEGORIES,
             { ...CATEGORIES[0]!, id: 5, slug: "sweets-snacks", name: "Household & Family" },
@@ -232,8 +232,8 @@ describe("shared island lines", () => {
             {
               ...OPEN_BRAND,
               id: 2,
-              slug: "sample",
-              name: "Sample",
+              slug: "huggies",
+              name: "Huggies",
               category_slug: "sweets-snacks",
             },
             {
@@ -243,15 +243,40 @@ describe("shared island lines", () => {
               name: "Werner Gourmet",
               category_slug: "sweets-snacks",
             },
+            {
+              ...OPEN_BRAND,
+              id: 4,
+              slug: "enfamil",
+              name: "Enfamil",
+              category_slug: "sweets-snacks",
+            },
           ]}
         />
       </MemoryRouter>,
     );
+  }
+
+  it("shows one main line with the published desk names and a route for unassigned products", () => {
+    renderDirectory();
     expect(document.querySelectorAll('a[href="tel:+16710000102"]')).toHaveLength(1);
     expect(screen.getByText("Ask for the Juice & Non-Alcoholic desk.")).toBeTruthy();
     expect(screen.getByText("Ask for the Paper, Cleaning & Hygiene desk.")).toBeTruthy();
-    expect(screen.getByText(/For infant formula or jerky/)).toBeTruthy();
+    const note = /For infant formula or jerky/;
+    const household = screen.getByRole("region", { name: "Household & Family" });
+    expect(household.contains(screen.getByText(note))).toBe(true);
+    expect(screen.getByRole("link", { name: "Synthetic Tea" })).toBeTruthy();
 
+    const search = screen.getByRole("searchbox");
+    for (const value of ["infant formula", "jerky"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByText(note)).toBeTruthy();
+      expect(document.querySelectorAll('a[href="tel:+16710000102"]')).toHaveLength(1);
+    }
+    fireEvent.change(search, { target: { value: "tea" } });
+    expect(screen.queryByText(note)).toBeNull();
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Guam/ }));
+    expect(screen.queryByText(note)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Household & Family/ }));
     expect(screen.getByText(/For infant formula or jerky/)).toBeTruthy();
     expect(screen.getByText("Ask for the Paper, Cleaning & Hygiene desk.")).toBeTruthy();
@@ -259,6 +284,28 @@ describe("shared island lines", () => {
     expect(screen.queryByTestId("division-desk-sweets-snacks")).toBeNull();
     expect(screen.getByText(/For infant formula or jerky/)).toBeTruthy();
     expect(document.querySelectorAll('a[href="tel:+16710000102"]')).toHaveLength(1);
+  });
+
+  it.each([
+    null,
+    "Paper goods, cleaning supplies and hygiene products for stores, offices and restaurants. For infant formula or jerky, call the main line and ask the operator to connect you.",
+  ])("shows operator guidance once for mixed results with desk description %s", (description) => {
+    renderDirectory(description);
+    const guidance = /For infant formula or jerky/;
+    const desk = () => screen.getByTestId("division-desk-sweets-snacks");
+    expect(desk().contains(screen.getByText(guidance))).toBe(Boolean(description));
+
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "baby" } });
+    expect(screen.queryByText(guidance)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Household & Family/ }));
+    expect(screen.getByTestId("brand-card-enfamil")).toBeTruthy();
+    expect(screen.getByTestId("brand-card-huggies")).toBeTruthy();
+    expect(desk().contains(screen.getByText(guidance))).toBe(Boolean(description));
+
+    fireEvent.change(search, { target: { value: "formula" } });
+    expect(screen.queryByTestId("division-desk-sweets-snacks")).toBeNull();
+    expect(screen.getByText(guidance)).toBeTruthy();
   });
 
   it.each(["Werner Gourmet", "Enfamil", "Enfagrow"])(

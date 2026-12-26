@@ -44,9 +44,38 @@
 .b-tools .skip:not(:focus) {
   clip-path: inset(50%);
 }
+/* The loading status fits in the results' top padding. Removing it must
+   not collapse a grid row and its gap. Retry alerts stay in normal flow. */
+.brand-results > .desk-notice[role="status"] {
+  position: absolute;
+  top: 0;
+  inset-inline: var(--gutter);
+  min-height: 2.5rem;
+  padding-block: 0;
+  border: 0;
+}
 /* The document already reserves the header. Leave space for the sticky
    search and filters when the skip link moves focus. */
 .brand-results:focus,
 .brand-results .logo:focus {
   scroll-margin-top: 260px;
+}
+
+@media (max-width: 767.98px) {
+  /* Let the search bar stick to the page independently of the filter rows. */
+  .b-tools {
+    display: contents;
+  }
+  .b-search-bar {
+    position: sticky;
+    top: var(--hdr);
+    z-index: 20;
+    background: var(--grain), var(--paper);
+    border-bottom: 1px solid var(--line);
+    padding-block: 8px;
+  }
+  .brand-results:focus,
+  .brand-results .logo:focus {
+    scroll-margin-top: 65px;
+  }
 }

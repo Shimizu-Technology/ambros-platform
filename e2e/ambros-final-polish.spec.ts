@@ -107,6 +107,7 @@ const NOTICE = {
 };
 
 interface RouteOptions {
+  holdFirstBrands?: Promise<void>;
   /** Holds every /brands list response after the first (the list a visitor returns to). */
   holdBrandsAfterFirst?: Promise<void>;
   announcements?: unknown[];
@@ -136,9 +137,8 @@ async function installRoutes(page: Page, options: RouteOptions = {}) {
     if (path.endsWith("/brand_categories")) return json({ brand_categories: CATEGORIES });
     if (path.endsWith("/brands")) {
       brandListCalls += 1;
-      if (brandListCalls > 1 && options.holdBrandsAfterFirst) {
-        await options.holdBrandsAfterFirst;
-      }
+      const hold = brandListCalls === 1 ? options.holdFirstBrands : options.holdBrandsAfterFirst;
+      if (hold) await hold;
       const category = url.searchParams.get("category") ?? "";
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       return json({
@@ -200,6 +200,83 @@ async function heightOf(page: Page, selector: string) {
 test.describe("p1.16 final Phase 1 polish", () => {
   test.skip(IS_LIVE_ENV, "Hermetic: needs the stubbed API and the local preview build.");
 
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`sticky search leaves room for results at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      await page.goto("/brands");
+      await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => window.scrollTo(0, 1200));
+      const search = page.getByRole("searchbox");
+      await expect(search).toBeInViewport();
+      const header = (await page.locator("header.hdr").boundingBox())!;
+      const box = (await search.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(144);
+      if (width < 768) {
+        expect((await page.locator(".b-search-bar").boundingBox())!.height).toBeLessThanOrEqual(76);
+      }
+      for (const row of ["brands-division-filters", "brands-island-filters"]) {
+        if (width < 768) {
+          await expect(page.getByTestId(row)).not.toBeInViewport();
+        } else {
+          await expect(page.getByTestId(row)).toBeInViewport();
+        }
+      }
+    });
+  }
+
+  for (const width of [320, 390]) {
+    test(`the missing address flows with the sentence and wraps at separators at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      const address = page.getByTestId("not-found-page").locator("code");
+      await page.goto("/does-not-exist");
+      await expect(address).toHaveText("/does-not-exist");
+      await page.evaluate(() => document.fonts.ready);
+      const lineCount = () =>
+        address.evaluate((el) =>
+          Math.ceil(
+            el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+          ),
+        );
+      expect(await lineCount()).toBe(1);
+
+      const path = "/old/catalogue/seasonal/products/islands";
+      await page.goto(path);
+      await expect(address).toHaveText(path);
+      await expect(address).toHaveCSS("display", "inline");
+      await page.evaluate(() => document.fonts.ready);
+      const layout = await address.evaluate((code) => {
+        const range = document.createRange();
+        range.selectNodeContents(code.parentElement!);
+        range.setEndBefore(code);
+        const preceding = [...range.getClientRects()].at(-1)!;
+        const first = code.getBoundingClientRect();
+        const words = [...code.childNodes].filter(
+          (node) => node.nodeType === Node.TEXT_NODE && /[a-z]/.test(node.textContent!),
+        );
+        const intact = words.every((word) => {
+          range.selectNodeContents(word);
+          return range.getClientRects().length === 1;
+        });
+        return { intact, startsInline: first.top < preceding.bottom };
+      });
+      expect(await lineCount()).toBeGreaterThan(1);
+      expect(layout.intact).toBe(true);
+      // At 320px the end of the intro has room for the first segment.
+      if (width === 320) expect(layout.startsInline).toBe(true);
+
+      const longPath = "/missing/" + "a".repeat(120);
+      await page.goto(longPath);
+      await expect(address).toHaveText(longPath);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    });
+  }
+
   test("Back restores the /brands list position even when the list loads late", async ({
     page,
   }) => {
@@ -218,9 +295,11 @@ test.describe("p1.16 final Phase 1 polish", () => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
     const href = await page.evaluate(() => {
-      // Pick a fully exposed card. Clicking through the sticky filters makes
+      // Pick a fully exposed card. Clicking through the sticky search makes
       // Playwright scroll the page before following the link.
-      const controlsBottom = document.querySelector(".b-tools")!.getBoundingClientRect().bottom;
+      const controlsBottom = document
+        .querySelector(".b-search-bar")!
+        .getBoundingClientRect().bottom;
       const link = [
         ...document.querySelectorAll<HTMLAnchorElement>('main a[href^="/brands/synthetic-"]'),
       ].find((a) => {
@@ -658,6 +737,47 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page.locator(READY)).toHaveCount(1);
     await page.waitForTimeout(300);
     await expect(page.getByTestId("mobile-menu")).toHaveCount(0);
+  });
+
+  test("the phone directory paints its final controls before hydration and keeps the loading cards still", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 823 });
+    // Let the contact notice clear while the brand request is still pending.
+    let releaseBrands!: () => void;
+    const holdFirstBrands = new Promise<void>((resolve) => {
+      releaseBrands = resolve;
+    });
+    const { start } = await openEarly(page, "/brands", { holdFirstBrands });
+    const controls = () =>
+      page.evaluate(() =>
+        [
+          "#brands-search-input",
+          '[data-testid="brands-division-filters"]',
+          '[data-testid="brands-island-filters"]',
+          "#brand-results",
+        ].map((selector) =>
+          Math.round(document.querySelector(selector)!.getBoundingClientRect().top),
+        ),
+      );
+    const cards = page.getByTestId("brands-loading-skeleton");
+    const notice = page.getByTestId("desk-directory-loading");
+    await page.evaluate(() => document.fonts.ready);
+    const initial = await controls();
+    try {
+      await expect(page.locator(".b-search-bar")).toHaveCSS("position", "sticky");
+      await expect(notice).toBeVisible();
+      const top = (await cards.boundingBox())!.y;
+      await start();
+      await expect(notice).toBeHidden();
+      await expect(cards).toBeVisible();
+      expect((await cards.boundingBox())!.y).toBeCloseTo(top, 0);
+      expect(await controls()).toEqual(initial);
+    } finally {
+      releaseBrands();
+    }
+    await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
+    expect(await controls()).toEqual(initial);
   });
 
   for (const query of ["", "?q=snack"]) {

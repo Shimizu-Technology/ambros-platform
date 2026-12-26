@@ -3,6 +3,8 @@
    Body text uses the system UI sans stack, so no third web font ships. */
 @import "@fontsource/oswald/latin-500.css";
 @import "@ambros/ui-tokens/tokens.css";
+/* The prerendered directory paints before its page chunk loads. */
+@import "./pages/BrandsDirectoryPage.css";
 
 /* Fraunces, latin subset only, with the optical-size axis so large headlines draw the
    tighter display cut (as in the approved mockup). */
@@ -810,19 +812,11 @@ select:not([multiple], .appearance-none) {
   top: var(--hdr);
   left: 0;
   right: 0;
-  max-height: calc(100dvh - var(--hdr));
+  bottom: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--grain), var(--paper);
-  border-bottom: 1px solid var(--line);
-  padding: 4px var(--gutter) 20px;
-  animation: menu-in 200ms var(--ease-out);
-}
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
+  background: var(--paper);
+  padding: 4px var(--gutter) max(20px, env(safe-area-inset-bottom));
 }
 .menu a.menu-link {
   display: flex;
@@ -1806,8 +1800,34 @@ select:not([multiple], .appearance-none) {
   height: 44px;
   flex: none;
 }
-.stop-crest-mark img {
-  max-width: 100%;
+/* The three raster crests are 80px wide. Keep one source pixel per
+   device pixel at 2x and 3x. Give all four Home marks the same mat. */
+:root {
+  --island-logo-width: 80px;
+}
+@media (min-resolution: 2dppx) {
+  :root {
+    --island-logo-width: 40px;
+  }
+  .co-crest {
+    background: var(--mat);
+    border-radius: var(--r-card);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+  .co-crest svg {
+    max-width: var(--island-logo-width);
+  }
+}
+@media (min-resolution: 3dppx) {
+  :root {
+    --island-logo-width: calc(80px / 3);
+  }
+}
+.stop-crest-mark img,
+.co-crest img,
+.crest-tile img,
+.island-logo {
+  max-width: min(100%, var(--island-logo-width));
   max-height: 100%;
   object-fit: contain;
 }
@@ -1841,7 +1861,6 @@ select:not([multiple], .appearance-none) {
   display: grid;
   place-items: center;
 }
-.co-crest img,
 .co-crest svg {
   width: 100%;
   height: 100%;
@@ -1886,7 +1905,6 @@ select:not([multiple], .appearance-none) {
     width: 76px;
     height: 76px;
     margin-bottom: 14px;
-    place-items: center start;
   }
 }
 
@@ -3657,12 +3675,6 @@ a[href^="tel:"] {
   border-radius: var(--r-card);
   background: var(--mat);
   box-shadow: 0 0 0 1px var(--line);
-}
-.crest-tile img {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
 }
 
 /* /contact: the two paths under the intro. Stacked full-width on phones, one line above. */

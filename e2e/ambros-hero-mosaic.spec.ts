@@ -89,6 +89,26 @@ async function installRoutes(page: Page, tiles = 30, target: "safe" | "none" = "
 test.describe("Mosaic hero (p1.13)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic mosaic checks run against the local build only.");
 
+  for (const width of [320, 390, 768]) {
+    test(`mobile menu covers the running mosaic and opens Community at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      await page.goto("/");
+      await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "running");
+      await page.getByRole("button", { name: "Open navigation menu" }).click();
+      const menu = page.getByTestId("mobile-menu");
+      await expect(menu).toHaveCSS("background-color", "rgb(244, 239, 230)");
+      const box = (await menu.boundingBox())!;
+      expect(box.y + box.height).toBe(844);
+      expect(box.width).toBe(width);
+      await menu.getByRole("link", { name: "Community" }).click();
+      await expect(page).toHaveURL(/\/community$/);
+      await expect(menu).toBeHidden();
+    });
+  }
+
   test("prerendered HTML and the no-JS page show the settled hero photo and headline", async ({
     browser,
     baseURL,

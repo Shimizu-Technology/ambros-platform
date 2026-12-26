@@ -139,7 +139,15 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
         const styles = new Set(
           chunks.flatMap((file) => [...(bundle[file]?.viteMetadata?.importedCss ?? [])]),
         );
+        // Both brand and division pages need island contacts. Start that request with
+        // the shell so rendering the page doesn't open another API round trip.
+        const api = options.apiBaseUrl?.trim().replace(/\/+$/, "");
+        const contacts =
+          entry.shell === "brand" && api?.startsWith("https://")
+            ? `  <link rel="preload" as="fetch" crossorigin href="${new URL(`${api}/api/v1/public/branches`).href}" />\n  `
+            : "";
         const preloads =
+          contacts +
           [...styles]
             .map((file) => `  <link rel="stylesheet" crossorigin href="/${file}" />\n  `)
             .join("") +

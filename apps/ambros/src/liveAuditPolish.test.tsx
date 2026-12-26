@@ -34,6 +34,19 @@ afterEach(() => {
 });
 
 describe("Not Found page", () => {
+  it("keeps the address intact with break opportunities after punctuation", () => {
+    const path = "/unknown/does-not-exist.html";
+    renderAtRoute(path);
+    const code = screen.getByTestId("not-found-page").querySelector("code")!;
+    expect(code.textContent).toBe(path);
+    expect([...code.querySelectorAll("wbr")].map((br) => br.previousSibling?.textContent)).toEqual([
+      "/",
+      "-",
+      "-",
+      ".",
+    ]);
+  });
+
   it("renders a real Not Found page for unknown URLs instead of the homepage", () => {
     renderAtRoute("/this-page-does-not-exist");
     expect(screen.getByTestId("not-found-page")).toBeTruthy();

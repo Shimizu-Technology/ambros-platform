@@ -40,6 +40,8 @@ const EXPLORE_LINKS = [
   { to: "/contact", label: "Contact" },
 ] as const;
 
+const MOBILE_NAV = EXPLORE_LINKS.filter((item) => item.to !== "/events");
+
 interface AmbrosLayoutProps {
   siteSettings: PublicSiteSettings;
   currentGuamUrlOverride?: string | null;
@@ -239,14 +241,10 @@ export function AmbrosLayout({
           aria-label="Mobile navigation"
           className="menu"
           data-testid="mobile-menu"
-          style={
-            menuTop === null
-              ? undefined
-              : { top: `${menuTop}px`, maxHeight: `calc(100dvh - ${menuTop}px)` }
-          }
+          style={menuTop === null ? undefined : { top: menuTop }}
         >
           <nav aria-label="Mobile navigation links">
-            {PRIMARY_NAV.map((item, idx) => (
+            {MOBILE_NAV.map((item, idx) => (
               <Link
                 key={item.to}
                 ref={idx === 0 ? firstMenuLinkRef : undefined}

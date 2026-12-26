@@ -231,6 +231,11 @@ async function installRoutes(page: Page) {
   });
 }
 
+// On macOS WebKit, Option-Tab includes links in keyboard navigation.
+function tabKey(browserName: string) {
+  return browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+}
+
 async function waitForApp(page: Page) {
   await page.waitForFunction(() => document.documentElement.dataset.appReady === "true");
 }
@@ -273,6 +278,86 @@ async function saveScreenshot(page: Page, name: string) {
 
 test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic no-gate checks run against the local build only.");
+
+  for (const [width, deviceScaleFactor] of [
+    [320, 2],
+    [390, 3],
+    [1280, 1],
+    [1280, 2],
+    [1536, 2],
+  ] as const) {
+    test.describe(`island crests at ${width}px and ${deviceScaleFactor}x`, () => {
+      test.use({ viewport: { width, height: 844 }, deviceScaleFactor, reducedMotion: "reduce" });
+
+      test("keeps square and wide logos within their source dimensions on Home and island hubs", async ({
+        page,
+      }) => {
+        await installRoutes(page);
+        const branches = ["saipan-marpac", "palau-shimbros", "american-samoa-sopac"].map(
+          (slug, i) => ({
+            ...BRANCH,
+            id: i + 2,
+            slug,
+            name: "Synthetic branch",
+            crest_media: media(i + 1, `${slug}-logo.svg`, "Synthetic crest", "open_corporate"),
+          }),
+        );
+        await page.route("**/api/v1/public/branches", (route) =>
+          route.fulfill({ json: { branches } }),
+        );
+        for (const branch of branches) {
+          await page.route(`**/api/v1/public/branches/${branch.slug}`, (route) =>
+            route.fulfill({ json: { branch } }),
+          );
+          await page.route(branch.crest_media.url, (route) =>
+            route.fulfill({
+              contentType: "image/svg+xml",
+              body: svg("Crest", 80, branch.slug.endsWith("sopac") ? 44 : 80),
+            }),
+          );
+        }
+        await page.goto("/");
+        for (const branch of branches) {
+          const crest = page.getByTestId(`company-${branch.slug}`).locator("img");
+          await crest.scrollIntoViewIfNeeded();
+          await expect(crest).toHaveJSProperty("naturalWidth", 80);
+          await expect(crest).toBeVisible();
+          const size = await crest.evaluate((img: HTMLImageElement) => {
+            const rect = img.getBoundingClientRect();
+            return {
+              width: rect.width * devicePixelRatio,
+              height: rect.height * devicePixelRatio,
+              naturalWidth: img.naturalWidth,
+              naturalHeight: img.naturalHeight,
+            };
+          });
+          expect(size.width).toBeLessThanOrEqual(size.naturalWidth);
+          expect(size.height).toBeLessThanOrEqual(size.naturalHeight);
+        }
+        const marks = page.locator(".co-crest > :is(img, svg)");
+        await expect(marks).toHaveCount(4);
+        for (const mark of await marks.all()) {
+          const { offset, width } = await mark.evaluate((el) => {
+            const mat = el.parentElement!.getBoundingClientRect();
+            const logo = el.getBoundingClientRect();
+            return {
+              offset: logo.left + logo.width / 2 - (mat.left + mat.width / 2),
+              width: logo.width,
+            };
+          });
+          expect(Math.abs(offset)).toBeLessThan(1);
+          if (deviceScaleFactor > 1) expect(width).toBeCloseTo(80 / deviceScaleFactor, 1);
+        }
+        await page.goto("/oceania/american-samoa-sopac");
+        const hub = page.getByTestId("branch-crest-media");
+        await expect(hub).toHaveJSProperty("naturalWidth", 80);
+        await expect(hub).toBeVisible();
+        const box = (await hub.boundingBox())!;
+        expect(box.width * deviceScaleFactor).toBeLessThanOrEqual(80);
+        expect(box.height * deviceScaleFactor).toBeLessThanOrEqual(44);
+      });
+    });
+  }
 
   test("no prerendered file carries gate markup, an inert app root, age state or a gated route shell", async ({
     request,
@@ -376,6 +461,9 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
         .toBeGreaterThan(0);
       const wordmark = page.getByTestId(`brand-card-${TEA.slug}`).locator(".logo-wordmark");
       await expect(wordmark).toHaveText(TEA.name);
+      await expect(
+        page.getByTestId(`brand-card-${TEA.slug}`).getByRole("link"),
+      ).toHaveAccessibleName(`${TEA.name} ${TEA.summary}`);
       expect(
         await wordmark.evaluate((el) => el.scrollHeight <= el.parentElement!.clientHeight),
       ).toBe(true);
@@ -390,6 +478,10 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       const cold = await browser.newContext({ viewport });
       const detailPage = await cold.newPage();
       await installRoutes(detailPage);
+      const branchRequests: string[] = [];
+      detailPage.on("request", (request) => {
+        if (request.url().endsWith("/api/v1/public/branches")) branchRequests.push(request.url());
+      });
       await detailPage.goto(`${baseURL}/brands/${LAGER.slug}`, { waitUntil: "load" });
       await waitForApp(detailPage);
       const content = detailPage.getByTestId("brand-detail-content");
@@ -398,6 +490,11 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect(content.locator(`img[src="${LAGER.logo_media.url}"]`)).toBeVisible();
       await expect(content.locator(`img[src="${LAGER.hero_media.url}"]`)).toBeVisible();
       await expect(content).toContainText(LAGER.summary);
+      const contacts = detailPage.locator(
+        'link[rel="preload"][as="fetch"][href$="/public/branches"]',
+      );
+      await expect(contacts).toHaveCount(1);
+      expect(branchRequests).toEqual([await contacts.getAttribute("href")]);
       await expectNoAgeGate(detailPage, `/brands/${LAGER.slug}`);
       expect(
         await detailPage.evaluate(
@@ -581,10 +678,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await saveScreenshot(page, `buyer-search-${width}`);
       await expect(result.locator('a[href^="tel:"]')).toHaveAttribute("href", "tel:+16714771826");
       const card = result.locator("a[data-brand-id]");
-      // On macOS WebKit, Option-Tab includes links in keyboard navigation.
-      await search.press(
-        browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
-      );
+      await search.press(tabKey(browserName));
       const skip = page.getByRole("link", { name: "Skip to results" });
       await expect(skip).toBeFocused();
       await expect(skip).toBeInViewport();
@@ -594,7 +688,9 @@ test.describe("Ambros mobile navigation and link targets", () => {
         await card.evaluate(
           (el) =>
             el.getBoundingClientRect().top -
-            document.querySelector(".b-tools")!.getBoundingClientRect().bottom,
+            document
+              .querySelector(innerWidth < 768 ? ".b-search-bar" : ".b-tools")!
+              .getBoundingClientRect().bottom,
         ),
       ).toBeGreaterThanOrEqual(0);
       await expect(card).toBeVisible();
@@ -649,7 +745,9 @@ test.describe("Ambros mobile navigation and link targets", () => {
 
   test("the mobile menu keeps keyboard focus until closed on a brand detail page", async ({
     page,
+    browserName,
   }) => {
+    const tab = tabKey(browserName);
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoutes(page);
     await page.goto(`/brands/${LAGER.slug}`);
@@ -664,14 +762,14 @@ test.describe("Ambros mobile navigation and link targets", () => {
     await expect(first).toBeVisible();
     for (const link of await links.all()) {
       await expect(link).toBeFocused();
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(tab);
     }
     await expect(close).toBeFocused();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tab);
     await expect(first).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tab}`);
     await expect(close).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tab}`);
     await expect(links.last()).toBeFocused();
     await saveScreenshot(page, "brand-menu-390");
 
