@@ -41,7 +41,6 @@ describe("Not Found page", () => {
     expect(code.textContent).toBe(path);
     expect([...code.querySelectorAll("wbr")].map((br) => br.previousSibling?.textContent)).toEqual([
       "/",
-      "/",
       "-",
       "-",
       ".",

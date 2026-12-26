@@ -415,9 +415,20 @@ export function BrandsDirectoryPage({
 
   const hasUnassigned = displayedBrands.some(needsOperator);
   const operatorOnly = hasUnassigned && displayedBrands.every(needsOperator);
-  const operatorNote = (
-    <p className="b-note mt-3">For infant formula or jerky, ask the operator to connect you.</p>
-  );
+  const visibleDeskCategory =
+    displayedBrands.length && !operatorOnly && deskCategory !== "tobacco" ? deskCategory : "";
+  const showOperatorNote = deskCategory ? hasUnassigned : Boolean(urlQuery.trim()) && operatorOnly;
+
+  function operatorNote(visibleCategory: string) {
+    const explained = desksForCategory(desks, visibleCategory).some((desk) =>
+      /infant formula or jerky[^.]*\boperator\b/i.test(desk.description ?? ""),
+    );
+    if (explained) return null;
+    return (
+      <p className="b-note mt-3">For infant formula or jerky, ask the operator to connect you.</p>
+    );
+  }
+
   const mainLine = phoneLink && (
     <a
       href={phoneLink}
@@ -690,7 +701,7 @@ export function BrandsDirectoryPage({
                     </span>
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
-                  {inDivision.some(needsOperator) && operatorNote}
+                  {inDivision.some(needsOperator) && operatorNote(cat.slug)}
                   <DivisionDesks
                     desks={desks}
                     categorySlugs={[cat.slug]}
@@ -753,15 +764,12 @@ export function BrandsDirectoryPage({
               </p>
             ) : null}
             {displayedBrands.length > 0 && deskCategory && <div className="mt-3">{mainLine}</div>}
-            {(urlQuery.trim() ? operatorOnly : deskCategory && hasUnassigned) && operatorNote}
-            {displayedBrands.length > 0 &&
-            !operatorOnly &&
-            deskCategory &&
-            deskCategory !== "tobacco" ? (
+            {showOperatorNote && operatorNote(visibleDeskCategory)}
+            {visibleDeskCategory ? (
               <DivisionDesks
                 desks={desks}
-                categorySlugs={[deskCategory]}
-                testId={`division-desk-${deskCategory}`}
+                categorySlugs={[visibleDeskCategory]}
+                testId={`division-desk-${visibleDeskCategory}`}
               />
             ) : null}
 

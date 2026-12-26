@@ -278,6 +278,8 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
     [320, 2],
     [390, 3],
     [1280, 1],
+    [1280, 2],
+    [1536, 2],
   ] as const) {
     test.describe(`island crests at ${width}px and ${deviceScaleFactor}x`, () => {
       test.use({ viewport: { width, height: 844 }, deviceScaleFactor, reducedMotion: "reduce" });
@@ -326,6 +328,20 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
           });
           expect(size.width).toBeLessThanOrEqual(size.naturalWidth);
           expect(size.height).toBeLessThanOrEqual(size.naturalHeight);
+        }
+        const marks = page.locator(".co-crest > :is(img, svg)");
+        await expect(marks).toHaveCount(4);
+        for (const mark of await marks.all()) {
+          const { offset, width } = await mark.evaluate((el) => {
+            const mat = el.parentElement!.getBoundingClientRect();
+            const logo = el.getBoundingClientRect();
+            return {
+              offset: logo.left + logo.width / 2 - (mat.left + mat.width / 2),
+              width: logo.width,
+            };
+          });
+          expect(Math.abs(offset)).toBeLessThan(1);
+          if (deviceScaleFactor > 1) expect(width).toBeCloseTo(80 / deviceScaleFactor, 1);
         }
         await page.goto("/oceania/american-samoa-sopac");
         const hub = page.getByTestId("branch-crest-media");

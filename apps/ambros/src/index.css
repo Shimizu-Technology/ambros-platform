@@ -1751,7 +1751,7 @@ h3.ambros-display {
     box-shadow: 0 0 0 1px var(--line);
   }
   .co-crest svg {
-    max-width: 40px;
+    max-width: var(--island-logo-width);
   }
 }
 @media (min-resolution: 3dppx) {
@@ -1841,7 +1841,6 @@ h3.ambros-display {
     width: 76px;
     height: 76px;
     margin-bottom: 14px;
-    place-items: center start;
   }
 }
 

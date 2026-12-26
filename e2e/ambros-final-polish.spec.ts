@@ -227,26 +227,55 @@ test.describe("p1.16 final Phase 1 polish", () => {
     });
   }
 
-  test("the missing address stays together when it fits and wraps long segments", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await installRoutes(page);
-    await page.goto("/does-not-exist");
-    const address = page.getByTestId("not-found-page").locator("code");
-    await expect(address).toHaveText("/does-not-exist");
-    await page.evaluate(() => document.fonts.ready);
-    expect(
-      await address.evaluate(
-        (el) => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
-      ),
-    ).toBe(true);
+  for (const width of [320, 390]) {
+    test(`the missing address flows with the sentence and wraps at separators at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      const address = page.getByTestId("not-found-page").locator("code");
+      await page.goto("/does-not-exist");
+      await expect(address).toHaveText("/does-not-exist");
+      await page.evaluate(() => document.fonts.ready);
+      const lineCount = () =>
+        address.evaluate((el) =>
+          Math.ceil(
+            el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+          ),
+        );
+      expect(await lineCount()).toBe(1);
 
-    const path = "/missing/" + "a".repeat(120);
-    await page.goto(path);
-    await expect(address).toHaveText(path);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-  });
+      const path = "/old/catalogue/seasonal/products/islands";
+      await page.goto(path);
+      await expect(address).toHaveText(path);
+      await expect(address).toHaveCSS("display", "inline");
+      await page.evaluate(() => document.fonts.ready);
+      const layout = await address.evaluate((code) => {
+        const range = document.createRange();
+        range.selectNodeContents(code.parentElement!);
+        range.setEndBefore(code);
+        const preceding = [...range.getClientRects()].at(-1)!;
+        const first = code.getBoundingClientRect();
+        const words = [...code.childNodes].filter(
+          (node) => node.nodeType === Node.TEXT_NODE && /[a-z]/.test(node.textContent!),
+        );
+        const intact = words.every((word) => {
+          range.selectNodeContents(word);
+          return range.getClientRects().length === 1;
+        });
+        return { intact, startsInline: first.top < preceding.bottom };
+      });
+      expect(await lineCount()).toBeGreaterThan(1);
+      expect(layout.intact).toBe(true);
+      // At 320px the end of the intro has room for the first segment.
+      if (width === 320) expect(layout.startsInline).toBe(true);
+
+      const longPath = "/missing/" + "a".repeat(120);
+      await page.goto(longPath);
+      await expect(address).toHaveText(longPath);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    });
+  }
 
   test("Back restores the /brands list position even when the list loads late", async ({
     page,
