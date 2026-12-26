@@ -971,6 +971,11 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
         .getAllByRole("link")
         .map((a) => a.querySelector("b")?.textContent),
     ).toEqual(["Featured", "Beach Gear", "Shirts", "All"]);
+    const photo = within(rows)
+      .getByRole("link", { name: /^Beach Gear/ })
+      .querySelector("img");
+    expect(photo?.getAttribute("src")).toContain(first!.image.path);
+    expect(photo?.getAttribute("alt")).toBe("");
     cleanup();
 
     renderApp("/rewards/shop", { session: DEMO, clients });

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
-import { stubEventsFeed } from "./fixtures/current-events";
+import { feedRow, guamTime, stubEventsFeed } from "./fixtures/current-events";
 import { dropPhoto, stubPromotionsFeed } from "./fixtures/current-promotions";
 
 test.beforeEach(async ({ page }) => {
@@ -78,3 +78,187 @@ test("six rewards fit in a single ascending row at narrow desktop widths", async
     }
   }
 });
+
+test("Shop all spans the page below active prize drawings", async ({ page }) => {
+  await stubCatalog(page);
+  await page.goto("/rewards");
+  await expect(page.getByRole("region", { name: "Prize drawings" })).toBeVisible();
+  const categories = page.getByTestId("shop-categories");
+  const label = categories.getByText("Prize drawings", { exact: true });
+  await expect(label).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1024, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 900 });
+    const lists = (await page.getByTestId("rewards-lists").boundingBox())!;
+    const grid = (await categories.boundingBox())!;
+    expect(grid.width).toBe(lists.width);
+    expect(grid.y).toBeGreaterThanOrEqual(lists.y + lists.height);
+    expect(
+      await categories.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length),
+    ).toBe(3);
+    expect(
+      await label.evaluate(
+        (el) => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+      ),
+    ).toBe(true);
+  }
+});
+
+test("a small upload stays at its native width in the desktop feature", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const url = "https://media.current-e2e.invalid/upload/small.webp";
+  const items = catalogItems().map((item) =>
+    item.id === "fokai-towel"
+      ? {
+          ...item,
+          image: { ...item.image, path: null, url, sizes: [{ url, width: 300, height: 200 }] },
+        }
+      : item,
+  );
+  await stubCatalog(page, () => catalogBody(items));
+  await page.route(url, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"/>',
+    }),
+  );
+  await page.goto("/?drop=over");
+  const photo = page.locator(".merch-photo img");
+  await expect(photo).toHaveAttribute("srcset", `${url} 300w`);
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
+  expect((await photo.boundingBox())!.width).toBe(300);
+});
+
+test("a small shirt upload keeps its width in the category and ladder", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const url = "https://media.current-e2e.invalid/upload/shirt.webp";
+  const items = catalogItems().map((item) =>
+    item.id === "bl-summer-tee"
+      ? {
+          ...item,
+          on_ladder: true,
+          image: {
+            ...item.image,
+            framed: true,
+            path: null,
+            url,
+            sizes: [{ url, width: 120, height: 80 }],
+          },
+        }
+      : item,
+  );
+  await stubCatalog(page, () => catalogBody(items));
+  await page.route(url, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"/>',
+    }),
+  );
+  await page.goto("/rewards");
+  const category = page.getByTestId("shop-categories").getByRole("link", { name: /^Shirts/ });
+  for (const tile of [page.getByTestId("rung-bl-summer-tee"), category]) {
+    const photo = tile.locator("img");
+    await photo.scrollIntoViewIfNeeded();
+    await expect(photo).toHaveAttribute("srcset", `${url} 120w`);
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(120);
+    await expect(photo).toHaveCSS("object-fit", "scale-down");
+  }
+});
+
+test("a missing photo fills the featured reward area with the light placeholder", async ({
+  page,
+}) => {
+  const items = catalogItems();
+  items.find((item) => item.id === "fokai-towel")!.image.path = null;
+  await stubCatalog(page, () => catalogBody(items));
+  await page.goto("/?drop=over");
+  const area = page.locator(".merch-photo");
+  const placeholder = area.getByTestId("item-photo-placeholder");
+  await expect(placeholder).toHaveCSS("background-color", "rgb(247, 248, 248)");
+  for (const width of [320, 390, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 844 });
+    const box = (await area.boundingBox())!;
+    expect(box.height).toBeGreaterThan(120);
+    expect(await placeholder.boundingBox()).toEqual(box);
+  }
+});
+
+for (const width of [320, 390, 1280, 1536]) {
+  test(`between drops, the featured reward opens from photo and price at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
+    await stubEventsFeed(page, [
+      feedRow(1, guamTime(2026, 12, 11, 20)),
+      feedRow(2, guamTime(2026, 12, 14, 0)),
+      feedRow(3, guamTime(2026, 12, 15, 9)),
+      feedRow(4, guamTime(2026, 12, 16, 9)),
+    ]);
+    const catalog = catalogBody(catalogItems().filter((item) => item.kind === "merch"));
+    catalog.items[0]!.image.framed = true;
+    const shirt = catalog.items.find((item) => item.id === "bl-summer-tee")!;
+    shirt.image.path = null;
+    shirt.image.url = "https://media.current-e2e.invalid/uploads/replacement.webp";
+    shirt.image.framed = width >= 1024;
+    await stubCatalog(page, () => catalog);
+    await page.route("**/merch/fokai-towel.webp", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="teal"/></svg>',
+      }),
+    );
+    await page.goto("/?drop=over");
+    const hero = page.getByTestId("drop-hero");
+    const photo = hero.locator(".merch-feature img");
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
+    await page.evaluate(() => document.fonts.ready);
+    expect((await photo.boundingBox())!.width).toBeLessThanOrEqual(200);
+    const ladder = page.getByTestId("ladder").getByRole("button");
+    await expect(ladder).toHaveCount(4);
+    const first = (await ladder.first().boundingBox())!;
+    const last = (await ladder.last().boundingBox())!;
+    expect(last.x).toBeGreaterThan(first.x);
+    if (width >= 1024) expect(last.y).toBeLessThan(first.y);
+    else expect(last.y).toBeGreaterThan(first.y);
+    for (const target of [photo, hero.locator(".merch-feature .price-points")]) {
+      await target.click();
+      const detail = page.getByTestId("item-detail");
+      await expect(detail).toContainText(catalog.items[0]!.title);
+      await detail.locator(".pickup-locations summary").click();
+      await expect(detail.locator("dt").first()).toContainText(catalog.stores[0]!.name);
+      await page.goBack();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page).toHaveURL(/\/\?drop=over$/);
+      await expect(hero.locator(".merch-feature")).toBeFocused();
+    }
+    const upcoming = page.getByRole("region", { name: "Coming up" });
+    await expect(upcoming.getByRole("button")).toHaveCount(2);
+    await expect(upcoming.getByTestId("event-row-2")).toBeVisible();
+    await expect(page.getByTestId("event-row-4")).toHaveCount(0);
+    await expect(page.locator(".ev-when span").first()).toHaveText("Tonight");
+    for (const label of await page.locator(".tab:visible, .ev-when span").all()) {
+      await expect(label).toHaveCSS("font-size", "13px");
+      expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await hero.getByRole("link", { name: "Browse Rewards" }).click();
+    const categories = page.getByTestId("shop-categories");
+    await expect(categories.locator("img")).toHaveCount(6);
+    const shirts = categories.getByRole("link", { name: /^Shirts/ });
+    await expect(shirts.locator("img")).toHaveAttribute("src", shirt.image.url);
+    await expect(shirts.locator("img")).toHaveCSS("object-fit", "scale-down");
+    const columns = await categories.evaluate(
+      (el) => new Set([...el.children].map((tile) => tile.getBoundingClientRect().left)).size,
+    );
+    expect(columns).toBe(width >= 1024 ? 3 : 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await shirts.click();
+    const tee = page.getByTestId("tile-bl-summer-tee");
+    await expect(tee.locator("img")).toHaveCSS("object-fit", "scale-down");
+    await expect(tee.locator("img")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await tee.click();
+    await expect(page.locator(".p-mat img")).toHaveCSS("border-top-width", "1px");
+    await expect(page.locator(".p-mat img")).toHaveCSS("object-fit", "scale-down");
+  });
+}

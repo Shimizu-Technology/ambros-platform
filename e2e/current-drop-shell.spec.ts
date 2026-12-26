@@ -857,8 +857,7 @@ test("Tab reaches pickup times before a size is picked on a framed shirt", async
   await stubCatalog(page, () => catalogBody(items));
   await page.goto("/rewards/items/bl-summer-tee?as=member");
   await sheetSettled(page);
-  // Framed photos scale down to fit the sheet, and the compact size-picker rule (contain)
-  // leaves them alone.
+  // A size picker must not make the sheet enlarge a framed photo.
   await expect(page.locator(".item-detail .p-mat.fr img")).toHaveCSS("object-fit", "scale-down");
   await expect(page.getByRole("button", { name: "Pick a size" })).toBeDisabled();
   await page.getByRole("group", { name: "Size" }).getByRole("button").last().focus();
@@ -866,4 +865,10 @@ test("Tab reaches pickup times before a size is picked on a framed shirt", async
   await expect(page.locator(".pickup-locations summary")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".pickup-locations dl")).toBeVisible();
+  await page.getByRole("group", { name: "Size" }).getByRole("button").last().click();
+  await page.getByRole("button", { name: /^Redeem/ }).click();
+  await expect(page.getByTestId("pickup-store").locator(".mini-ph.fr img")).toHaveCSS(
+    "object-fit",
+    "scale-down",
+  );
 });

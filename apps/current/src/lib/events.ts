@@ -89,6 +89,18 @@ export function filterEvents(
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 }
 
+/** Fill a short weekend list with the first picks starting on Monday in Guam. */
+export function comingUp(
+  events: CurrentEvent[],
+  now: number,
+  weekendCount: number,
+): CurrentEvent[] {
+  const monday = filterWindow("weekend", now)?.[1];
+  return monday && weekendCount < 3
+    ? filterEvents(events, "all", monday).slice(0, 3 - weekendCount)
+    : [];
+}
+
 /** Groups by Guam day for the Events list. */
 export function groupByDay(events: CurrentEvent[]): { day: number; events: CurrentEvent[] }[] {
   const groups = new Map<number, CurrentEvent[]>();

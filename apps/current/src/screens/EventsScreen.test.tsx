@@ -149,12 +149,16 @@ describe.each([
         count < 3,
       );
       expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(Math.max(0, 3 - count));
-      expect(screen.getAllByTestId(/^event-row-/).map((el) => el.dataset.testid)).toEqual(
-        [
-          ...picks.reverse().map((e) => e.id),
-          ...["next", "later", "third"].slice(0, Math.max(0, 3 - count)),
-        ].map((id) => "event-row-" + id),
-      );
+      const expected = [
+        ...picks.reverse().map((e) => e.id),
+        ...["next", "later", "third"].slice(0, Math.max(0, 3 - count)),
+      ].map((id) => "event-row-" + id);
+      expect(screen.getAllByTestId(/^event-row-/).map((el) => el.dataset.testid)).toEqual(expected);
+      cleanup();
+      renderAt("/", clientsWith(now, { source: "live", listEvents: async () => rows }));
+      await screen.findByTestId(expected[0]!);
+      expect(Boolean(screen.queryByRole("heading", { name: "Coming up" }))).toBe(count < 3);
+      expect(screen.getAllByTestId(/^event-row-/).map((el) => el.dataset.testid)).toEqual(expected);
     },
   );
 

@@ -51,6 +51,10 @@ test("display accents clear the date, and keyboard focus follows the surface", a
   await page.goto("/events?filter=hafapass");
   const heading = page.locator("#evH");
   await expect(heading).toBeVisible();
+  await expect(page.locator(".evp-intro")).toHaveCSS("background-color", "rgb(39, 204, 192)");
+  for (const line of await page.locator(".evp-intro > *").all()) {
+    await expect(line).toHaveCSS("color", "rgb(22, 22, 22)");
+  }
   expect(
     await heading.evaluate((el) => parseFloat(getComputedStyle(el).marginTop)),
   ).toBeGreaterThan(5);

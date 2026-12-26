@@ -599,6 +599,7 @@ export function RewardItemEditor({
                     : currentMediaUrl(form.imagePath, data?.platform_mode),
                 alt: form.imageAlt || previewPhoto.alt,
                 framed: form.framed,
+                category: categories.find((c) => String(c.id) === form.category)?.slug,
               },
               demoNotice: drawingDemoNotice({
                 drawing,

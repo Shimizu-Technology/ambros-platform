@@ -1,4 +1,5 @@
 import {
+  type CardPhoto,
   drawDateLabel,
   ItemSheetTop,
   ItemTile,
@@ -23,7 +24,7 @@ export interface RewardItemPreviewValues {
   /** Stock left (merch). */
   stock: number | null;
   perMemberLimit: number | null;
-  photo: { src: string | null; alt: string; framed: boolean };
+  photo: CardPhoto;
   /** The demo notice a drawing carries until its rules and free entry are published, or null. */
   demoNotice: string | null;
   /** Stores members can book now ("one of 7 stores"); null when the list couldn't be loaded. */
