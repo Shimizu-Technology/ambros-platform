@@ -60,6 +60,35 @@ function truckCrestOpacity(company: string) {
 describe("HeritageRoadTimeline company crest", () => {
   afterEach(() => cleanup());
 
+  it("previews one later stop per company without repeating the founding or the full map", () => {
+    const later = {
+      ...STOPS[0]!,
+      year_label: "1950",
+      era_slug: "second-stop",
+      title: "Second stop",
+    };
+    const repeat = { ...later, year_label: "1960", era_slug: "third-stop" };
+    render(
+      <HeritageRoadTimeline
+        compact
+        initialMilestones={[STOPS[0]!, later, repeat, ...STOPS.slice(1)]}
+        reducedMotionOverride
+        crestMedia={{}}
+      />,
+    );
+    const road = screen.getByTestId("heritage-road-timeline");
+    expect(road.textContent).not.toContain("1960");
+    expect(screen.queryByRole("tab", { name: /1949/ })).toBeNull();
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getByRole("tabpanel").textContent).toBe("Second stop");
+    expect(screen.queryByTestId("heritage-journey-map")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("tab", { selected: true }), { key: "End" });
+    expect(screen.getByRole("tabpanel").textContent).toBe(STOPS[3]!.title);
+    expect(document.querySelector<SVGElement>('[data-truck-name="sopac"]')?.style.opacity).toBe(
+      "1",
+    );
+  });
+
   it("maps each stop to its island company", () => {
     expect(STOPS.map((stop) => companyForMilestone(stop))).toEqual([
       "ambros",

@@ -216,8 +216,16 @@ export function HomePage({
           initialMilestones={initialMilestones}
           reducedMotionOverride={reducedMotionOverride}
           headingLevel="h2"
+          compact
+          eyebrow="The road"
+          heading="Across the Pacific."
           crestMedia={crests}
         />
+        <div className="wrap mt-4">
+          <Link className="text-link text-link--cta" to="/about#road">
+            Explore the full timeline <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </section>
 
       {/* 5. Four companies, one family (crests are the only marks on the homepage) */}

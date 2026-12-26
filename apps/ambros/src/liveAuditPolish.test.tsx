@@ -111,10 +111,10 @@ describe("Plain-language labels", () => {
     expect(main.textContent).not.toMatch(/5-door|routed inquiry desk|Oceania/i);
   });
 
-  it("keeps the brand line word for word on the About hero and the footer", () => {
+  it("gives About its own heading and keeps the brand line in the footer", () => {
     renderAtRoute("/about");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Generations serving Micronesia.",
+      "From a tin shack in 1949 to four island companies.",
     );
     expect(document.querySelector(".foot-base")?.textContent).toContain(
       "Generations serving Micronesia.",

@@ -515,7 +515,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // Verify route stubs resolve cleanly
     for (const [path, heading] of [
-      ["/about", /^Generations serving Micronesia\.$/],
+      ["/about", /^From a tin shack in 1949 to four island companies\.$/],
       ["/brands", /Brand Portfolio/i],
       ["/oceania", /Four island companies/i],
       ["/careers", /Join the Ambros Family/i],
@@ -781,11 +781,17 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
       /Serving our islands beyond delivery/i,
     );
+    expect(
+      screen.getByRole("region", { name: /Serving our islands beyond delivery/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "We live here too." })).toBeNull();
+    expect(screen.getByRole("heading", { name: /i\*recycle/i, level: 2 })).toBeTruthy();
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(document.getElementById("age-gate")).toBeNull();
     unmount();
 
     renderAtRoute("/", { initialEvents: FIXTURE_EVENTS });
+    expect(screen.getByRole("heading", { name: "We live here too.", level: 2 })).toBeTruthy();
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(screen.getByTestId("home-event-card-synthetic-open-derby")).toBeTruthy();
 

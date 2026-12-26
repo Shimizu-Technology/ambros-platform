@@ -161,6 +161,29 @@ test.describe("Mosaic hero (p1.13)", () => {
     await context.close();
   });
 
+  test("the caption replaces Play and the scroll hint as soon as the photo is opaque", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero.locator(".hero-strip .play")).toBeVisible();
+    await hero.evaluate((root) => {
+      const header = document.querySelector<HTMLElement>("[data-header]")!;
+      const stage = root.querySelector<HTMLElement>(".hero-stage")!;
+      const start = root.getBoundingClientRect().top + scrollY - header.offsetHeight;
+      const span = root.offsetHeight - stage.offsetHeight;
+      window.scrollTo({ top: start + span * 0.982, behavior: "instant" });
+    });
+    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCSS("opacity", "1");
+    await expect(hero.locator(".play")).toBeHidden();
+    await expect(hero.locator(".hero-cap")).toHaveText("Synthetic headquarters");
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect(hero.locator(".play")).toBeVisible();
+    await expect(hero.locator(".hero-cap")).toContainText("Scroll");
+  });
+
   for (const width of [320, 390, 768, 1280, 1536]) {
     test(`Play keeps portraits clear and focuses the named photo at ${width}px`, async ({
       page,

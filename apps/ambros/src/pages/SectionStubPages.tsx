@@ -42,7 +42,7 @@ export function AboutStubPage({
           <div className="grid justify-items-start gap-4">
             <p className="kicker">About Ambros Inc.</p>
             <h1 id="about-heritage-heading" className="h1">
-              Generations serving Micronesia.
+              From a tin shack in 1949 to four island companies.
             </h1>
             <p className="lede">
               Follow the truck from our first stop on Guam to our island companies today.
@@ -64,7 +64,7 @@ export function AboutStubPage({
         />
       </FounderStorySection>
 
-      <section className="section" aria-labelledby="heritage-road-heading">
+      <section id="road" className="section" aria-labelledby="heritage-road-heading">
         <HeritageRoadTimeline
           apiBaseUrl={apiBaseUrl}
           skipRemoteFetch={skipRemoteFetch}
@@ -82,21 +82,8 @@ export function AboutStubPage({
       >
         <div className="ambros-wrap space-y-8">
           <div className="grid gap-3">
-            <p
-              className="ambros-display m-0 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--red-ink)" }}
-            >
-              <span
-                className="inline-block h-[2px] w-4 shrink-0"
-                style={{ backgroundColor: "var(--red-ink)" }}
-                aria-hidden="true"
-              />
-              <span>Recognition</span>
-            </p>
-            <h2
-              id="heritage-recognition-heading"
-              className="ambros-display m-0 text-[clamp(2rem,4.5vw,3.4rem)] font-bold uppercase leading-[1.06] text-ink"
-            >
+            <p className="kicker">Recognition</p>
+            <h2 id="heritage-recognition-heading" className="h2">
               Awards and honors.
             </h2>
           </div>

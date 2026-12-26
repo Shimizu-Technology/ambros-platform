@@ -323,6 +323,8 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
   const SWEEP: [string, number][] = [
     ["/", 390],
     ["/", 320],
+    ["/about", 390],
+    ["/about", 320],
     ["/contact", 390],
     ["/brands", 390],
     ["/brands/synthetic-juice", 390],
@@ -342,7 +344,7 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
         await expect(page.getByTestId("brand-detail-content")).toBeVisible();
         await expect(page.getByText("New arrival", { exact: true })).toBeVisible();
       }
-      if (route === "/") {
+      if (route === "/about") {
         // The 2014 stop has the most map UI: the Samoa view, the Harmon/Samoa view toggle
         // and the island quick-jumps.
         await page.locator("#road").scrollIntoViewIfNeeded();
@@ -377,7 +379,7 @@ test.describe("Heritage road Oceania journey (p1.14)", () => {
       const context = await browser.newContext({ viewport });
       const page = await context.newPage();
       await installRoutes(page);
-      await page.goto(`${baseURL}/`, { waitUntil: "load" });
+      await page.goto(`${baseURL}/about`, { waitUntil: "load" });
       await page.locator("#road").scrollIntoViewIfNeeded();
       await expect(page.getByTestId("heritage-journey-map")).toBeVisible();
 
@@ -439,7 +441,7 @@ test.describe("Heritage road Oceania journey (p1.14)", () => {
     });
     const page = await context.newPage();
     await installRoutes(page);
-    await page.goto(`${baseURL}/`, { waitUntil: "load" });
+    await page.goto(`${baseURL}/about`, { waitUntil: "load" });
     await page.locator("#road").scrollIntoViewIfNeeded();
     for (let i = 1; i < ROAD.length; i += 1) {
       await page.getByRole("button", { name: "Next milestone" }).click();
