@@ -1,5 +1,6 @@
 require "rails_helper"
 require "rake"
+require "stringio"
 
 RSpec.describe "ambros:review_r1_content" do
   around do |example|
@@ -47,6 +48,47 @@ RSpec.describe "ambros:review_r1_content" do
     it "refuses writes even in preview mode" do
       expect { run_task }.to raise_error(PlatformMode::ProductionRefusalError)
     end
+  end
+
+  it "defaults to an unlocked dry run and reports all targets without field contents" do
+    ENV.delete("DRY_RUN")
+    reward_brand(slug: "nutrl").update!(new_until: Date.new(2027, 3, 9))
+    reward_brand(slug: "pokka").update!(new_until: nil)
+    branch.update!(description: "Edited by staff.")
+    sql = []
+    capture = ->(event) { sql << event.payload[:sql] }
+    output = StringIO.new
+    allow($stdout).to receive(:puts) { |line| output.puts(line) }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { run_task }
+    expect(sql.grep(/FOR UPDATE/i)).to be_empty
+    expect(output.string).to include("Brand nutrl matched", "Brand pokka already-corrected", "Branch guam-hq mismatch",
+                                     "description=mismatch", "Brand zolo mismatch (missing)")
+    AmbrosReviewContent::LOGO_BATCH.each { |slug| expect(output.string).to include("Brand #{slug} ") }
+    expect(output.string).not_to include("Edited by staff.", branch.contact_email)
+    expect(branch.reload.hours_json).not_to be_empty
+    expect(Brand.find_by!(slug: "nutrl").new_until).to eq(Date.new(2027, 3, 9))
+  end
+
+  it "rolls back earlier saves when a later correction fails" do
+    branch
+    reward_brand(slug: "nutrl").update!(new_until: Date.new(2027, 3, 9))
+    allow_any_instance_of(Brand).to receive(:save!) do
+      expect(branch.reload.hours_json).to eq({})
+      raise ActiveRecord::RecordInvalid
+    end
+    expect { run_task }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(branch.reload.hours_json).not_to be_empty
+    expect(branch.contact_email).to be_present
+  end
+
+  it "changes only the fingerprinted headquarters description" do
+    stub_const("AmbrosReviewContent::OLD_HQ_DESCRIPTION", Digest::SHA256.hexdigest("Original headquarters."))
+    branch.update!(description: "Original headquarters.")
+    run_task
+    expect(branch.reload.description).to start_with("Ambros was founded on Guam in 1949.")
+    branch.update!(description: "Edited headquarters.")
+    run_task
+    expect(branch.reload.description).to eq("Edited headquarters.")
   end
 
   it "lists each field without writing in dry run and only updates once when applied" do
@@ -119,16 +161,90 @@ RSpec.describe "ambros:review_r1_content" do
     expect(island.reload.phone).to eq("+1 (684) 699-0472")
     expect(job.reload.summary).to start_with("You need a valid driver’s license and must be able to lift 50 lb.")
     island.update!(phone: "+1 (684) 000-0101")
-    job.update!(summary: "Custom summary.")
+    job.update!(summary: "Custom summary.", qualifications: "Custom requirements.")
     run_task
     expect(island.reload.phone).to eq("+1 (684) 000-0101")
     expect(job.reload.summary).to eq("Custom summary.")
+    expect(job.qualifications).to eq("Custom requirements.")
   end
 
-  it "does not restore the unconfirmed contacts or schedules from an old bundle" do
-    bundle = { branches: [ branch.attributes.slice("name", "slug", "territory_code", "timezone", "contact_email", "hours_json") ] }
-    CmsSeedBundleLoader.load!(bundle_data: bundle)
-    expect(branch.reload.hours_json).to eq({})
-    expect(branch.contact_email).to be_nil
+  context "with all types of corrected content" do
+    let(:era) { "1986-family-and-divisions" }
+    let(:bundle) do
+      {
+        site_settings: { hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+                         hero_subheadline: "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949." },
+        branches: [ branch.attributes.slice("name", "slug", "territory_code", "timezone", "contact_email", "hours_json", "description") ],
+        brands: [ { slug: "nutrl", brand_category_slug: "beer", name: "Synthetic brand", new_until: "2027-03-09" } ],
+        history_milestones: [ { era_slug: era, title: "Divisions", body: "Old milestone.", year_label: "1986", stop_location: "Guam" } ],
+        contact_desks: [ { slug: "guam-paper-cleaning-hygiene", name: "Paper, Cleaning & Hygiene", branch_slug: branch.slug,
+                           description: "Old desk.", uses_main_line: true } ],
+        community_initiatives: [
+          { slug: "veteran-island-community-support", title: "Support", metric_highlight: "75+ Years of Island Giving", body: "Old story." },
+          { slug: "irecycle-guam", title: "Recycling", metric_highlight: "11M+ Cans Recycled", body: "Recycling." }
+        ],
+        job_postings: [ { slug: "merchandiser-guam-hq", branch_slug: branch.slug, title: "Synthetic job",
+                          summary: "Old summary.", qualifications: "Old qualifications." } ]
+      }
+    end
+
+    before do
+      reward_category("beer")
+      branch.update!(description: "Old headquarters.")
+      stub_const("AmbrosReviewContent::OLD_HQ_DESCRIPTION", Digest::SHA256.hexdigest("Old headquarters."))
+      stub_const("AmbrosReviewContent::OLD_PAPER_DESCRIPTION", Digest::SHA256.hexdigest("Old desk."))
+      stub_const("AmbrosReviewContent::OLD_VETERAN_BODY", Digest::SHA256.hexdigest("Old story."))
+      stub_const("AmbrosReviewContent::OLD_MERCHANDISER_SUMMARY", Digest::SHA256.hexdigest("Old summary."))
+      stub_const("AmbrosReviewContent::OLD_MERCHANDISER_QUALIFICATIONS", Digest::SHA256.hexdigest("Old qualifications."))
+      stub_const("AmbrosReviewContent::HISTORY", { era => [ Digest::SHA256.hexdigest("Old milestone."), "Corrected milestone." ] })
+    end
+
+    def corrected_fields
+      {
+        setting: SiteSetting.current.slice(:hero_eyebrow, :hero_subheadline),
+        hq: branch.reload.slice(:hours_json, :contact_email, :description),
+        arrival: Brand.find_by!(slug: "nutrl").new_until,
+        milestone: HistoryMilestone.find_by!(era_slug: era).body,
+        desk: ContactDesk.find_by!(slug: "guam-paper-cleaning-hygiene").description,
+        recycling: CommunityInitiative.find_by!(slug: "irecycle-guam").metric_highlight,
+        support: CommunityInitiative.find_by!(slug: "veteran-island-community-support").slice(:body, :metric_highlight),
+        job: JobPosting.find_by!(slug: "merchandiser-guam-hq").slice(:summary, :qualifications)
+      }
+    end
+
+    def expect_corrections
+      fields = corrected_fields
+      expect(fields[:setting]).to eq(SiteSetting::DEFAULT_ATTRIBUTES.slice(:hero_eyebrow, :hero_subheadline).stringify_keys)
+      expect(fields[:hq]).to include("hours_json" => {}, "contact_email" => nil, "description" => start_with("Ambros was founded"))
+      expect(fields[:arrival]).to be_nil
+      expect(fields[:milestone]).to eq("Corrected milestone.")
+      expect(fields[:desk]).to include("infant formula or jerky", "ask the operator")
+      expect(fields[:recycling]).to include("by 2016")
+      expect(fields[:support]).to include("metric_highlight" => nil, "body" => include("veterans a discount on boat entry"))
+      fields[:job].each_value { |value| expect(value).to include("valid driver’s license", "50 lb") }
+    end
+
+    it "applies the corrections when loading an old CMS bundle" do
+      CmsSeedBundleLoader.load!(bundle_data: bundle)
+      expect_corrections
+    end
+
+    it "keeps every corrected field through a full nightly refresh" do
+      SiteSetting.current.update!(bundle[:site_settings])
+      reward_brand(slug: "nutrl").update!(new_until: bundle[:brands].first[:new_until])
+      HistoryMilestone.create!(bundle[:history_milestones].first)
+      ContactDesk.create!(bundle[:contact_desks].first.except(:branch_slug).merge(branch: branch))
+      CommunityInitiative.create!(bundle[:community_initiatives])
+      JobPosting.create!(bundle[:job_postings].first.except(:branch_slug).merge(branch: branch, employment_type: "full_time"))
+      island = Branch.find_or_initialize_by(slug: "american-samoa-sopac")
+      island.update!(name: "Synthetic island", territory_code: "AS", timezone: "Pacific/Pago_Pago", phone: "+1 (684) 000-0100")
+      stub_const("AmbrosReviewContent::OLD_SOPAC_PHONE", Digest::SHA256.hexdigest(island.phone))
+      run_task
+      expect_corrections
+      expect(island.reload.phone).to eq("+1 (684) 699-0472")
+      expect do
+        PreviewDemoRefresh.call(env: { "PLATFORM_MODE" => "preview", "SANDBOX_OTP_ALLOWLIST" => demo_phone(41) }, out: StringIO.new)
+      end.not_to change { [ corrected_fields, island.reload.phone ] }
+    end
   end
 end

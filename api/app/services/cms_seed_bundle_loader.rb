@@ -584,6 +584,7 @@ class CmsSeedBundleLoader
         active: boolean_attr(attrs, "active", default: true),
         is_demo_placeholder: boolean_attr(attrs, "is_demo_placeholder", default: false)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       counts["contact_desks"] += 1
     end

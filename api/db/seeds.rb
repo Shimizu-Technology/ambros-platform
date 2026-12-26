@@ -536,7 +536,7 @@ default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: 
   template.fields_json = [
     {
       "key" => "work_authorized",
-      "label" => "Are you legally authorized to work in this territory?",
+      "label" => "Are you legally authorized to work in this location?",
       "field_type" => "yes_no",
       "required" => true,
       "section" => "Eligibility"
@@ -612,7 +612,7 @@ unless PlatformMode.current == "production"
       custom_fields_json: [
         {
           "key" => "chauffeur_license_holder",
-          "label" => "Do you hold a valid commercial or chauffeur license for this territory?",
+          "label" => "Do you hold a valid commercial or chauffeur license for this location?",
           "field_type" => "yes_no",
           "required" => false,
           "section" => "Role Screening"

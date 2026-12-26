@@ -193,7 +193,7 @@ export function CommunityImpactSection({
                         {initiative.media?.url && isPhoto ? (
                           <img
                             src={initiative.media.url}
-                            alt={initiative.media.alt_text}
+                            alt=""
                             loading="lazy"
                             decoding="async"
                             style={

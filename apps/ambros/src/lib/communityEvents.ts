@@ -91,7 +91,7 @@ export const DEFAULT_COMMUNITY_INITIATIVES: PublicCommunityInitiative[] = [
     slug: "veteran-community-support",
     title: "Veteran & Island Community Stewardship",
     metric_highlight: null,
-    body: "Year-round support for island veteran organizations, civic leagues, and regional community fundraisers across Guam, Saipan, Palau, and American Samoa.",
+    body: "The annual Ambros Fishing Tournament offers veterans a discount on boat entry.",
     sort_order: 30,
     media: null,
   },

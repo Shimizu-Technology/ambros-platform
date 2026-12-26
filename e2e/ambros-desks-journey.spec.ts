@@ -340,7 +340,7 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
       await page.waitForTimeout(600);
       if (route === "/brands/synthetic-juice") {
         await expect(page.getByTestId("brand-detail-content")).toBeVisible();
-        await expect(page.getByText("New arrival", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("New arrival", { exact: true })).toBeVisible();
       }
       if (route === "/") {
         // The 2014 stop has the most map UI: the Samoa view, the Harmon/Samoa view toggle

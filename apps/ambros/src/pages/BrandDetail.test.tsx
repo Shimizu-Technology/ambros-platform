@@ -137,9 +137,9 @@ function renderDetail(data: PublicBrandDetailResponse) {
 afterEach(() => cleanup());
 
 describe("brand detail page", () => {
-  it("does not present a badge expiry as an arrival date", () => {
-    renderDetail(detail({ brand: { is_new_arrival: true } }));
-    expect(screen.queryByText("New arrival")).toBeNull();
+  it.each([true, false])("shows the arrival badge only when is_new_arrival is %s", (arrival) => {
+    renderDetail(detail({ brand: { is_new_arrival: arrival } }));
+    expect(Boolean(screen.queryByText("New arrival"))).toBe(arrival);
   });
 
   it("shows a brand with everything: logo, description, facts, islands, desk and related brands", () => {

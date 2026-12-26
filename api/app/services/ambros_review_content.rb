@@ -16,6 +16,9 @@ module AmbrosReviewContent
   ].freeze
   RECYCLED = "11M+ cans recycled across the partnership by 2016".freeze
   OLD_MERCHANDISER_SUMMARY = "6b639b1cc29c7b178bf9876084bc4ce62743f3ae73d35106b55cb6b217b48958".freeze
+  OLD_MERCHANDISER_QUALIFICATIONS = "c47c3664235ec553fbb703d9e45a45082880089e82e068407f7dea9a35654d9c".freeze
+  OLD_VETERAN_BODY = "ea88f9aefd3b9988724058c23db5c5513614ee075497ac1b21a132e2ea4d1267".freeze
+  OLD_PAPER_DESCRIPTION = "f3670ef805c7bbeff46aa611ad4d88c52e6ecd536468553526c424567ecdb69f".freeze
   OLD_SOPAC_PHONE = "4fc631631b087c7f821042be7b05ccc409f67a70d74d9dac6a47a3f5140c9e24".freeze
   OLD_HQ_DESCRIPTION = "5ff5f5689984f88f06ac9e93132ff388afa8f3c2cc8bab9263707621d39fb680".freeze
   HISTORY = {
@@ -55,50 +58,86 @@ module AmbrosReviewContent
 
   module_function
 
+  # Return a status per field so the operator can distinguish a staff edit from a prior run.
   def correct(record)
-    case record
-    when SiteSetting
-      defaults = SiteSetting::DEFAULT_ATTRIBUTES
-      if record.hero_eyebrow == "Ambros Inc. · Family-owned since 1949"
-        record.hero_eyebrow = defaults[:hero_eyebrow]
+    changes_for(record).to_h do |field, (expected, replacement)|
+      value = record[field]
+      status = if value == replacement
+        "already-corrected"
+      elsif expected === value
+        record[field] = replacement
+        "matched"
+      else
+        "mismatch"
       end
-      if record.hero_subheadline == "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949."
-        record.hero_subheadline = defaults[:hero_subheadline]
-      end
-    when Branch
-      correct_branch(record)
-    when Brand
-      # The batch used one expiry for all the new logos. Keep dates set separately by staff.
-      record.new_until = nil if LOGO_BATCH.include?(record.slug) && record.new_until == Date.new(2027, 3, 9)
-    when HistoryMilestone
-      fingerprint, body = HISTORY[record.era_slug]
-      record.body = body if fingerprint && Digest::SHA256.hexdigest(record.body.to_s) == fingerprint
-    when CommunityInitiative
-      case [ record.slug, record.metric_highlight ]
-      when [ "irecycle-guam", "11M+ Cans Recycled" ]
-        record.metric_highlight = RECYCLED
-      when [ "veteran-island-community-support", "75+ Years of Island Giving" ]
-        record.metric_highlight = nil
-      end
-    when JobPosting
-      if record.slug == "merchandiser-guam-hq" && Digest::SHA256.hexdigest(record.summary.to_s) == OLD_MERCHANDISER_SUMMARY
-        record.summary = "You need a valid driver’s license and must be able to lift 50 lb. Build displays and restock grocery and convenience stores across Guam."
-      end
+      [ field, status ]
     end
   end
 
-  def correct_branch(branch)
-    zone = BRANCH_ZONES[branch.slug]
-    return unless zone
+  def fingerprint(digest)
+    ->(value) { Digest::SHA256.hexdigest(value.to_s) == digest }
+  end
 
-    branch.contact_email = nil if branch.contact_email == UNCONFIRMED_EMAILS[branch.slug]
-    if branch.slug == "american-samoa-sopac" && Digest::SHA256.hexdigest(branch.phone.to_s) == OLD_SOPAC_PHONE
-      branch.phone = "+1 (684) 699-0472"
+  def changes_for(record)
+    case record
+    when SiteSetting
+      defaults = SiteSetting::DEFAULT_ATTRIBUTES
+      return {
+        hero_eyebrow: [ "Ambros Inc. · Family-owned since 1949", defaults[:hero_eyebrow] ],
+        hero_subheadline: [ "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.", defaults[:hero_subheadline] ]
+      }
+    when Branch
+      return branch_changes(record)
+    when Brand
+      # The batch used one expiry for all the new logos. Keep dates set separately by staff.
+      return { new_until: [ Date.new(2027, 3, 9), nil ] } if LOGO_BATCH.include?(record.slug)
+    when HistoryMilestone
+      digest, body = HISTORY[record.era_slug]
+      return { body: [ fingerprint(digest), body ] } if digest
+    when ContactDesk
+      if record.slug == "guam-paper-cleaning-hygiene"
+        return { description: [ fingerprint(OLD_PAPER_DESCRIPTION),
+                                "Paper goods, cleaning supplies and hygiene products for stores, offices and restaurants. For infant formula or jerky, call the main line and ask the operator to connect you." ] }
+      end
+    when CommunityInitiative
+      case record.slug
+      when "irecycle-guam"
+        return { metric_highlight: [ "11M+ Cans Recycled", RECYCLED ] }
+      when "veteran-island-community-support"
+        return {
+          metric_highlight: [ "75+ Years of Island Giving", nil ],
+          body: [ fingerprint(OLD_VETERAN_BODY), "The annual Ambros Fishing Tournament offers veterans a discount on boat entry." ]
+        }
+      end
+    when JobPosting
+      if record.slug == "merchandiser-guam-hq"
+        return {
+          summary: [ fingerprint(OLD_MERCHANDISER_SUMMARY),
+                     "You need a valid driver’s license and must be able to lift 50 lb. Build displays and restock grocery and convenience stores across Guam." ],
+          qualifications: [ fingerprint(OLD_MERCHANDISER_QUALIFICATIONS),
+                            "You need a valid driver’s license, reliable transportation, a high school diploma and the ability to lift 50 lb safely. Merchandising experience is a plus." ]
+        }
+      end
     end
-    if branch.slug == "guam-hq" && Digest::SHA256.hexdigest(branch.description.to_s) == OLD_HQ_DESCRIPTION
-      branch.description = "Ambros was founded on Guam in 1949. The Harmon headquarters serves Guam and export customers in the FSM and the Marshall Islands."
+    {}
+  end
+
+  def branch_changes(branch)
+    zone = BRANCH_ZONES[branch.slug]
+    return {} unless zone
+
+    changes = {}
+    email = UNCONFIRMED_EMAILS[branch.slug]
+    changes[:contact_email] = [ email, nil ] if email
+    changes[:hours_json] = [ old_hours(zone, guam: branch.slug == "guam-hq"), {} ]
+    case branch.slug
+    when "american-samoa-sopac"
+      changes[:phone] = [ fingerprint(OLD_SOPAC_PHONE), "+1 (684) 699-0472" ]
+    when "guam-hq"
+      changes[:description] = [ fingerprint(OLD_HQ_DESCRIPTION),
+                                "Ambros was founded on Guam in 1949. The Harmon headquarters serves Guam and export customers in the FSM and the Marshall Islands." ]
     end
-    branch.hours_json = {} if branch.hours_json == old_hours(zone, guam: branch.slug == "guam-hq")
+    changes
   end
 
   def old_hours(zone, guam:)

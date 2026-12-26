@@ -1,32 +1,44 @@
 namespace :ambros do
-  desc "Correct unchanged Ambros preview content (DRY_RUN=1 lists changes without saving)"
+  desc "Check Ambros preview content. Set DRY_RUN=0 to apply matching corrections."
   task review_r1_content: :environment do
     config = ActiveRecord::Base.connection_db_config
     puts "Database host=#{config.host} database=#{config.database}"
     PlatformMode.refuse_production!("ambros:review_r1_content")
-    dry_run = ENV.fetch("DRY_RUN", "0")
-    abort "Use DRY_RUN=1 or DRY_RUN=0" unless %w[0 1].include?(dry_run)
+    mode = ENV.fetch("DRY_RUN", "1")
+    abort "Use DRY_RUN=1 or DRY_RUN=0" unless %w[0 1].include?(mode)
+    dry_run = mode == "1"
 
+    targets = {
+      SiteSetting => [ :singleton_guard, [ true ] ],
+      Branch => [ :slug, AmbrosReviewContent::BRANCH_ZONES.keys ],
+      Brand => [ :slug, AmbrosReviewContent::LOGO_BATCH ],
+      HistoryMilestone => [ :era_slug, AmbrosReviewContent::HISTORY.keys ],
+      ContactDesk => [ :slug, %w[guam-paper-cleaning-hygiene] ],
+      CommunityInitiative => [ :slug, %w[irecycle-guam veteran-island-community-support] ],
+      JobPosting => [ :slug, %w[merchandiser-guam-hq] ]
+    }
     changes = []
-    ActiveRecord::Base.transaction do
-      [
-        SiteSetting.all,
-        Branch.where(slug: AmbrosReviewContent::BRANCH_ZONES.keys),
-        Brand.where(slug: AmbrosReviewContent::LOGO_BATCH),
-        HistoryMilestone.where(era_slug: AmbrosReviewContent::HISTORY.keys),
-        CommunityInitiative.where(slug: %w[irecycle-guam veteran-island-community-support]),
-        JobPosting.where(slug: "merchandiser-guam-hq")
-      ].each do |scope|
-        scope.lock.order(:id).each do |record|
-          AmbrosReviewContent.correct(record)
-          next unless record.changed?
+    ActiveRecord::Base.transaction(requires_new: true) do
+      targets.each do |model, (key, slugs)|
+        scope = model.where(key => slugs).order(:id)
+        scope = scope.lock unless dry_run
+        records = scope.index_by(&key)
+        slugs.each do |slug|
+          record = records[slug]
+          fields = record ? AmbrosReviewContent.correct(record) : {}
+          if dry_run
+            status = %w[mismatch matched already-corrected].find { |state| fields.value?(state) } || "mismatch"
+            detail = record ? fields.map { |field, state| "#{field}=#{state}" }.join(" ") : "missing"
+            puts "#{model.name} #{model == SiteSetting ? 'site-settings' : slug} #{status} (#{detail})"
+          end
+          next unless record&.changed?
 
           record.changed.each { |field| changes << "#{record.class.name} id=#{record.id} #{field}" }
-          record.save! unless dry_run == "1"
+          record.save! unless dry_run
         end
       end
     end
-    changes.each { |change| puts "#{dry_run == "1" ? "Would update" : "Updated"} #{change}" }
-    puts "#{changes.size} field(s) #{dry_run == "1" ? "would change" : "changed"}"
+    changes.each { |change| puts "#{dry_run ? "Would update" : "Updated"} #{change}" }
+    puts "#{changes.size} field(s) #{dry_run ? "would change" : "changed"}"
   end
 end

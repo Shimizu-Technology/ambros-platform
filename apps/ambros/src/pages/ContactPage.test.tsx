@@ -89,6 +89,8 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByLabelText(/Target islands/i)).toBeTruthy();
+    expect(screen.getByPlaceholderText(/target Pacific islands/i)).toBeTruthy();
     // Initial door & branch read from URL params
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/Contact Ambros Inc/i);
     expect(
@@ -114,6 +116,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     fireEvent.click(screen.getByTestId("door-chip-new_account"));
+    expect(screen.getByText("Goes to: New Accounts")).toBeTruthy();
     expect(screen.getByTestId("location-search").textContent).toBe(
       "/contact?door=new_account&branch=saipan-marpac",
     );
@@ -148,7 +151,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         public_reference: "INQ-20261209-EVT123",
         kind: "bulk_event",
         assigned_team: "events_orders",
-        assigned_team_label: "Events & Bulk Orders",
+        assigned_team_label: "Events & Sponsorships",
         branch_slug: "guam-hq",
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
@@ -174,6 +177,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "events@example.test" },
     });
+    expect(screen.getByText("Goes to: Events & Sponsorships")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Estimated cases/i), {
       target: { value: "30" },
     });
@@ -227,7 +231,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         public_reference: "INQ-20261209-DRF789",
         kind: "new_account",
         assigned_team: "sales_accounts",
-        assigned_team_label: "Sales & New Accounts",
+        assigned_team_label: "New Accounts",
         branch_slug: "guam-hq",
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
@@ -300,7 +304,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         public_reference: "INQ-20261209-SPN456",
         kind: "sponsorship",
         assigned_team: "marketing_community",
-        assigned_team_label: "Marketing & Community",
+        assigned_team_label: "Events & Sponsorships",
         branch_slug: "saipan-marpac",
         branch_name: "Saipan Branch",
         is_individual_team_request: true,
@@ -321,6 +325,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     );
 
     expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
+    expect(screen.getByText("Goes to: Events & Sponsorships")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Individual team request/i));
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Team Coach" },

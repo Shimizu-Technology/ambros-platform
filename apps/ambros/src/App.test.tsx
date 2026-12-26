@@ -2118,6 +2118,9 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(
       screen.getByTestId("community-card-veteran-community-support").textContent,
     ).not.toContain("75+");
+    expect(screen.getByTestId("community-card-veteran-community-support").textContent).toContain(
+      "veterans a discount on boat entry",
+    );
     rerender(
       <MemoryRouter>
         <CommunityImpactSection
@@ -2147,6 +2150,9 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(
       screen.getByTestId("community-card-water").querySelector("figcaption")?.textContent,
     ).toBe("A meal delivery.");
+    expect(
+      screen.getByTestId("community-card-water").querySelector("img")?.getAttribute("alt"),
+    ).toBe("");
   });
 
   it("CommunityImpactSection derives fallback ImpactPlate metric and label from edited CMS metric_highlight", () => {

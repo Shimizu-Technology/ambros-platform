@@ -391,6 +391,13 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
 
     const tobaccoPage = screen.getByTestId("tobacco-corporate-page");
     expect(tobaccoPage.querySelectorAll("img").length).toBe(0);
+    expect(tobaccoPage.querySelector('a[href="tel:+16714771826"]')?.textContent).toBe(
+      "(671) 477-1826",
+    );
+    expect(tobaccoPage.querySelector('a[href="/contact#who-to-contact"]')?.textContent).toBe(
+      "ask the operator for tobacco trade inquiries",
+    );
+    expect(tobaccoPage.textContent).toContain("Licensed accounts can call");
     expect(screen.getByTestId("tobacco-statutory-notice").textContent).toContain("11 GCA Ch. 6");
     expect(screen.getByTestId("tobacco-manufacturers-list").textContent).toContain(
       "Synthetic Tobacco Manufacturer Group",

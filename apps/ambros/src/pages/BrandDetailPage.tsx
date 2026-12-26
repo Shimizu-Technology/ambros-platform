@@ -9,6 +9,7 @@ import {
   Check,
   Globe,
   ShieldAlert,
+  Sparkles,
 } from "lucide-react";
 import {
   TOBACCO_STATUTORY_NOTICE,
@@ -286,6 +287,12 @@ export function BrandDetailPage({
                 >
                   {brand.category_name}
                 </Link>
+                {brand.is_new_arrival && (
+                  <span className="ambros-display inline-flex items-center gap-1 rounded-full bg-mat px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink">
+                    <Sparkles className="h-3.5 w-3.5 text-red-ink" aria-hidden="true" />
+                    <span>New arrival</span>
+                  </span>
+                )}
               </ChipRow>
 
               <h1 className="ambros-display m-0 text-[clamp(2.3rem,5.6vw,4.5rem)] font-bold uppercase leading-[0.94] text-ink [overflow-wrap:anywhere]">

@@ -95,7 +95,7 @@ RSpec.describe StaffAlertEmail do
 
       expect(result).to have_attributes(status: "delivered", recipient_count: 1, sandboxed: false, message_id: "re_1")
       expect(sent.last[:to]).to eq([ "sales@ambros.example.test" ])
-      expect(sent.last[:subject]).to start_with("New website inquiry for Sales & New Accounts, SAE Guam")
+      expect(sent.last[:subject]).to start_with("New website inquiry for New Accounts, SAE Guam")
       expect(sent.last[:text]).to include("https://admin.example.test/?section=inquiries&inquiry=#{inquiry.id}")
       expect(sent.last[:text]).not_to include("test site")
     end
@@ -277,7 +277,7 @@ RSpec.describe StaffAlertEmail do
       expect(described_class.send_test(row, env: LIVE)).to be_delivered
       expect(sent.last[:to]).to eq([ "sales@ambros.example.test" ])
       expect(sent.last[:subject]).to eq("Test email from Ambros Staff Admin")
-      expect(sent.last[:text]).to include("a customer sends a website inquiry for Sales & New Accounts on SAE Guam")
+      expect(sent.last[:text]).to include("a customer sends a website inquiry for New Accounts on SAE Guam")
     end
 
     it "goes to the sandbox inbox on the test site" do
