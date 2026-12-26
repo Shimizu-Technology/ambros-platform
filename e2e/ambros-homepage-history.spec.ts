@@ -472,7 +472,11 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       const map = page.getByTestId("heritage-journey-map");
       const pills = page.getByTestId("oceania-pills");
       const newStop = page.getByRole("tab", { name: /2027/ });
-      await expect(page.getByTestId("heritage-stop-photo").locator("img")).toBeVisible();
+      const photo = page.getByTestId("heritage-stop-photo");
+      // WebKit defers the lazy photo until the stop approaches the viewport.
+      await photo.scrollIntoViewIfNeeded();
+      await expect(photo.locator("img")).toHaveJSProperty("naturalWidth", 640);
+      await expect(photo.locator("img")).toBeVisible();
       await expect(page.getByRole("button", { name: "Previous milestone" })).toHaveCount(1);
       await expect(page.getByRole("button", { name: "Next milestone" })).toHaveCount(1);
       await pills.scrollIntoViewIfNeeded();
