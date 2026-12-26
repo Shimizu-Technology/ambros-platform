@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PublicBrandItem } from "./brands";
+import heldout from "./brandSearch.heldout.json";
+import { brandProduct } from "./brandProducts";
 import { searchBrands } from "./brandSearch";
 
 function brandMatchesQuery(item: PublicBrandItem, query: string) {
@@ -10,7 +12,14 @@ function brand(name: string, overrides: Partial<PublicBrandItem> = {}): PublicBr
   return {
     id: 1,
     name,
-    slug: "sample",
+    slug: name
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/['’]/g, "")
+      .replace(/&/g, "and")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/-$/, ""),
     category_slug: "specialty-other",
     category_name: "Household",
     is_tobacco_corporate_only: false,
@@ -234,5 +243,174 @@ describe("directory vocabulary", () => {
     expect(searchBrands(items, "Sample Tea").suggestion).toBeNull();
     expect(searchBrands(items, "Sample Trees")).toMatchObject({ matches: [], suggestion: null });
     expect(searchBrands(items, "").matches).toEqual([items[0]]);
+  });
+});
+
+// Public directory slugs, independent of the product map. Include every division
+// in each query so a hit on a different brand can't count as a success.
+function division(category_slug: PublicBrandItem["category_slug"], slugs: string) {
+  return slugs
+    .trim()
+    .split(/\s+/)
+    .map((slug) =>
+      brand(slug.replaceAll("-", " "), { slug, category_slug, category_name: category_slug }),
+    );
+}
+
+const directory = [
+  ...division(
+    "beer",
+    `
+    bud-light budweiser kona-brewing-co michelob-ultra nutrl stella-artois arizona-hard
+    bud-ice bud-light-lime bud-light-orange bud-light-platinum bud-light-seltzer
+    budweiser-zero busch busch-ice busch-light golden-road goose-island
+    kona-big-wave-hibiscus michelob-amberbock michelob-ultra-pure-gold
+    michelob-ultra-seltzer natural-ice natural-light oriental-brewery ritas rolling-rock
+  `,
+  ),
+  ...division(
+    "wine",
+    `
+    bread-and-butter justin michael-david-winery wente-family-vineyards angels-ink calvet
+    cupcake-vineyards franzia grandial hayes-ranch ironstone jp-chenet
+    leaping-horse-vineyards martini-and-rossi mogen-david osmosis rutherford-wine-company
+    stone-valley zolo
+  `,
+  ),
+  ...division(
+    "liquor",
+    `
+    angels-envy bacardi bombay-sapphire cutwater grey-goose patron bacardi-spiced
+    black-velvet conciere deep-eddy dewars elijah-craig evan-williams larceny
+  `,
+  ),
+  ...division(
+    "non-alcoholic",
+    `
+    aloha-maid arizona-beverage-company fiji-water ito-en lucky-energy aloha-wai pokka
+    qure royal-mills
+  `,
+  ),
+  ...division(
+    "sweets-snacks",
+    `
+    cottonelle enfamil huggies kleenex windex ziploc depend drano enfagrow fantastik glade
+    off pledge pull-ups raid scott scrubbing-bubbles shout u-by-kotex werner-gourmet
+  `,
+  ),
+  ...division(
+    "specialty-other",
+    `
+    diversey kimberly-clark-professional heritage-bag taski
+  `,
+  ),
+];
+
+describe("buyer searches", () => {
+  it.each([
+    ["hard seltzer", ["bud-light-seltzer", "michelob-ultra-seltzer", "nutrl"]],
+    ["non alcoholic beer", ["budweiser-zero"]],
+    ["korean beer", ["oriental-brewery"]],
+    ["vermouth", ["martini-and-rossi"]],
+    ["glass cleaner", ["windex"]],
+    ["drain cleaner", ["drano"]],
+    ["air freshener", ["glade"]],
+    ["adult diapers", ["depend"]],
+    ["pads", ["u-by-kotex"]],
+    ["garbage bags", ["heritage-bag"]],
+    ["laundry", ["shout"]],
+    [
+      "wisky",
+      ["angels-envy", "black-velvet", "dewars", "elijah-craig", "evan-williams", "larceny"],
+    ],
+    ["stela", ["stella-artois"]],
+    [
+      "micheb",
+      [
+        "michelob-ultra",
+        "michelob-amberbock",
+        "michelob-ultra-pure-gold",
+        "michelob-ultra-seltzer",
+      ],
+    ],
+    ["tequi", ["patron"]],
+    ["diap", ["depend", "huggies", "pull-ups"]],
+  ] as const)("matches only the relevant brands for %s", (query, expected) => {
+    expect(
+      searchBrands(directory, query)
+        .matches.map((item) => item.slug)
+        .sort(),
+    ).toEqual([...expected].sort());
+  });
+
+  it("finds lagers without treating every beer or seltzer as one", () => {
+    const slugs = searchBrands(directory, "lager").matches.map((item) => item.slug);
+    expect(slugs).toEqual(expect.arrayContaining(["budweiser", "stella-artois"]));
+    expect(slugs).not.toContain("nutrl");
+  });
+
+  it.each(["draft", "draught", "keg", "draft beer"])(
+    "preserves the availability notice for %s",
+    (query) => {
+      const { matches, beerFormat } = searchBrands(directory, query);
+      expect(beerFormat).toBe(true);
+      expect(matches).toEqual(directory.filter((item) => item.category_slug === "beer"));
+    },
+  );
+
+  it("keeps literal name matches ahead of product matches and suppliers", () => {
+    const items = [
+      brand("Other", { supplier_name: "Glass Supply" }),
+      brand("Windex"),
+      brand("Glassworks"),
+      brand("Glass"),
+    ];
+    expect(searchBrands(items, "glas").matches.map((item) => item.name)).toEqual([
+      "Glassworks",
+      "Glass",
+      "Windex",
+      "Other",
+    ]);
+    expect(searchBrands(items, "glass").matches.map((item) => item.name)).toEqual([
+      "Glass",
+      "Glassworks",
+      "Windex",
+      "Other",
+    ]);
+  });
+
+  it("keeps a literal name ahead of a spelling variant", () => {
+    const exact = brand("Stela");
+    const variant = brand("Stella Artois");
+    expect(searchBrands([variant, exact], "stela").matches).toEqual([exact, variant]);
+  });
+
+  it("never adds absent, unlisted or corporate brands for a product search", () => {
+    expect(
+      searchBrands(
+        [
+          brand("Example"),
+          brand("Depend", { category_slug: "tobacco" }),
+          brand("Huggies", { is_tobacco_corporate_only: true }),
+        ],
+        "diap",
+      ).matches,
+    ).toEqual([]);
+    expect(brandProduct(null)).toBeUndefined();
+    expect(brandProduct("unknown")).toBeUndefined();
+  });
+
+  it("covers all 93 listed brands with a searchable product line", () => {
+    expect(new Set(directory.map((item) => item.slug)).size).toBe(93);
+    for (const item of directory) {
+      const product = brandProduct(item.slug);
+      expect(product?.type, item.slug ?? "").toBeTruthy();
+      expect(searchBrands([item], product!.type).matches).toEqual([item]);
+    }
+  });
+
+  it.each(Object.entries(heldout))("held out: %s", (query, expected) => {
+    const slugs = searchBrands(directory, query).matches.map((item) => item.slug);
+    expect(slugs).toEqual(expect.arrayContaining(expected));
   });
 });

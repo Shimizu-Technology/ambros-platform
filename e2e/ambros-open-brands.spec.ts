@@ -469,6 +469,78 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
 test.describe("Ambros mobile navigation and link targets", () => {
   test.skip(IS_LIVE_ENV, "Hermetic navigation checks run against the local build only.");
 
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`a product search leads to the product line at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await installRoutes(page);
+      const item = {
+        ...TEA,
+        name: "Depend",
+        slug: "depend",
+        category_slug: "sweets-snacks",
+        category_name: "Household & Family",
+        summary: null,
+      };
+      await page.route(/\/public\/brands(\?.*)?$/, (route) =>
+        route.fulfill({ json: { brands: [item, LAGER], guam_date: "2026-12-09" } }),
+      );
+      await page.route("**/public/brands/depend", (route) =>
+        route.fulfill({
+          json: {
+            brand: item,
+            og: { title: item.name, description: "", age_restricted: false },
+            territories: [],
+            service_markets: [],
+          },
+        }),
+      );
+      await page.goto("/brands");
+      await waitForApp(page);
+      const search = page.getByRole("searchbox");
+      await search.fill("draft");
+      await expect(page.getByText(/Call to check which are available on draft/)).toBeVisible();
+      await search.fill("adult diap");
+      const card = page.getByTestId("brand-card-depend").getByRole("link");
+      await expect(card).toBeVisible();
+      await expect(page.getByTestId(`brand-card-${LAGER.slug}`)).toHaveCount(0);
+      await card.press("Enter");
+      const product = page.getByTestId("brand-product");
+      await expect(product).toHaveText("Adult incontinence underwear");
+      await expect(product).toBeInViewport();
+      await expect(page.getByTestId("brand-detail-facts")).toContainText(item.supplier_name);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await product.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(
+        await page
+          .getByTestId("brand-detail-facts")
+          .evaluate((el) => el.getBoundingClientRect().top),
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      await expect(page.getByRole("link", { name: "How to order" })).toBeInViewport();
+      await saveScreenshot(page, `product-line-${width}`);
+      if (SCREENSHOT_DIR) {
+        const metrics = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          menu: [...document.querySelectorAll(".menu-btn")].filter(
+            (el) => el.getClientRects().length,
+          ).length,
+          orderTop: document.querySelector(".bd-actions a")!.getBoundingClientRect().top,
+          height: innerHeight,
+          gap:
+            document.querySelector(".bd-facts")!.getBoundingClientRect().top -
+            document.querySelector("main .page-band")!.getBoundingClientRect().bottom,
+        }));
+        fs.writeFileSync(
+          path.join(SCREENSHOT_DIR, `product-line-${width}.json`),
+          JSON.stringify(metrics),
+        );
+      }
+      await page.goBack();
+      await expect(search).toHaveValue("adult diap");
+      await expect(card).toBeVisible();
+    });
+  }
+
   for (const width of [320, 390, 1280, 1536]) {
     test(`brand inquiries keep the search and island at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
