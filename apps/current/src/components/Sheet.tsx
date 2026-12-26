@@ -23,16 +23,19 @@ import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
  * It is a dialog over the page, never an age gate, and it never marks the page `inert`.
  */
 
-type TitlePath = (typeof APP_PATHS)[number];
+type TitlePath = (typeof APP_PATHS)[number] | "signin";
+type Landing = { parent: "/rewards" | "/" };
 
 interface SheetApi {
-  open: (content: ReactNode, label: string, titlePath?: TitlePath) => void;
+  open: (content: ReactNode, label: string, options?: TitlePath | Landing) => void;
   /** A detail sheet can outlive its route. Never use the dialog label as a page title. */
   titlePath?: TitlePath;
   /** Replace the content of the open sheet (next step of a flow). */
   replace: (content: ReactNode, label?: string) => void;
   close: () => void;
   isOpen: boolean;
+  /** Landing pages wait for a manually opened sheet to finish closing before taking over. */
+  hasLayer: boolean;
 }
 
 const SheetContext = createContext<SheetApi | null>(null);
@@ -45,7 +48,7 @@ export function useSheet(): SheetApi {
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], summary, button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Less covered height than this is a browser bar, not a keypad. */
 const KEYPAD_MIN_PX = 120;
@@ -96,6 +99,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     if (stack) setLast(stack);
   }, [stack]);
 
+  const scrollPositions = useRef(new WeakMap<Layer, number>());
   const pendingEvent = useRef<Layer | null>(null);
   const closing = useRef(false);
   const router = useRef({ location, navigate, stack });
@@ -114,7 +118,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const push = useCallback((layer: Layer) => {
+  const push = useCallback((layer: Layer, landing?: Landing) => {
     const { location: route, navigate: go, stack: parents } = router.current;
     const replacing = closing.current;
     closing.current = false;
@@ -122,27 +126,34 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     const layers = replacing ? (parents?.slice(0, -1) ?? []) : (parents ?? []);
     if (replacing) layer.opener = parents?.at(-1)?.opener ?? null;
     const { pathname, search, hash } = route;
-    const reward = /^\/(?:rewards\/)?items\/[^/]+\/?$/.test(pathname) || pathname === "/join";
-    if (reward) layer.titlePath = pathname === "/join" ? "/join" : "/rewards/items/:id";
+    const covered = parents?.at(-1);
+    if (covered && bodyRef.current) scrollPositions.current.set(covered, bodyRef.current.scrollTop);
     setViews((prev) => {
       const next = new Map(prev);
       next.set(layer.key, [...layers, layer]);
       if (next.size > 50) next.delete(next.keys().next().value!);
       return next;
     });
-    const parent = { pathname: reward ? "/rewards" : pathname, search, hash };
-    if (reward) go(parent, { replace: true });
-    go(parent, { state: { sheet: layer.key }, replace: replacing });
+    // A direct link needs a parent behind it. On reload the history entry
+    // already exists, but its in-memory view needs to be reconstructed.
+    const reloading = !!route.state?.sheet && !parents;
+    if (landing && !reloading) go({ pathname: landing.parent, search }, { replace: true });
+    go(
+      { pathname, search, hash },
+      { state: { sheet: layer.key }, replace: replacing || reloading },
+    );
   }, []);
 
   const open = useCallback(
-    (content: ReactNode, label: string, titlePath?: TitlePath) => {
+    (content: ReactNode, label: string, options?: TitlePath | Landing) => {
+      const titlePath = typeof options === "string" ? options : undefined;
+      const landing = typeof options === "object" ? options : undefined;
       // A landing screen can mount again on Back (for example, Scan with a held code).
       // Its automatic prompt must not cover the very same form restored from history.
       const top = router.current.stack?.at(-1);
       if (
         !closing.current &&
-        top?.label === label &&
+        top &&
         isValidElement(top.content) &&
         isValidElement(content) &&
         top.content.type === content.type
@@ -165,7 +176,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         router.current.location.pathname.startsWith("/events/")
       ) {
         pendingEvent.current = layer;
-      } else push(layer);
+      } else push(layer, landing);
     },
     [push],
   );
@@ -201,6 +212,11 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     closing.current = false;
     setDismissing(false);
     if (panelRef.current) panelRef.current.style.transform = "";
+    const visible = stack?.at(-1);
+    if (visible && bodyRef.current) {
+      const saved = scrollPositions.current.get(visible);
+      if (saved !== undefined) bodyRef.current.scrollTop = saved;
+    }
     if (!before || before.length <= (stack?.length ?? 0)) return;
     const back = before[stack?.length ?? 0]?.opener?.deref();
     if (back?.isConnected && back !== document.body) {
@@ -405,9 +421,10 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   };
 
   const titlePath = isOpen ? state?.titlePath : undefined;
+  const hasLayer = !!stack;
   const api = useMemo<SheetApi>(
-    () => ({ open, replace, close, isOpen, titlePath }),
-    [open, replace, close, isOpen, titlePath],
+    () => ({ open, replace, close, isOpen, hasLayer, titlePath }),
+    [open, replace, close, isOpen, hasLayer, titlePath],
   );
 
   return (
@@ -446,6 +463,10 @@ export function SheetProvider({ children }: { children: ReactNode }) {
             <div
               key={layer.key}
               ref={top ? bodyRef : undefined}
+              onScroll={(event) => {
+                if (!event.currentTarget.hidden)
+                  scrollPositions.current.set(layer, event.currentTarget.scrollTop);
+              }}
               hidden={!top}
               className={top ? "pbody" : undefined}
             >

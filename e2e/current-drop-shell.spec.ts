@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { catalogItems, stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -802,3 +802,47 @@ for (const [width, height] of [
     await expect(shirt).toBeFocused();
   });
 }
+
+for (const [path, parent, sheet] of [
+  ["/rewards/items/bl-trucker", "/rewards", "item-detail"],
+  ["/items/bl-trucker", "/rewards", "item-detail"],
+  ["/join", "/rewards", "join-form"],
+  ["/promos/synthetic-promo-1", "/", "promo-sheet"],
+] as const) {
+  test(`refreshing ${path} keeps one sheet above its parent`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByTestId(sheet)).toBeVisible();
+    const entries = await page.evaluate(() => history.length);
+    for (let i = 0; i < 2; i++) {
+      await page.reload();
+      await expect(page.getByTestId(sheet)).toBeVisible();
+      await expect(page).toHaveURL(path);
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+    }
+    await page.goBack();
+    await expect(page).toHaveURL(parent);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByTestId(sheet)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(parent);
+  });
+}
+
+test("Tab reaches pickup times before a size is picked on a framed shirt", async ({ page }) => {
+  const items = catalogItems();
+  const shirt = items.find((item) => item.id === "bl-summer-tee")!;
+  shirt.points_cost = 50;
+  shirt.image.framed = true;
+  await stubCatalog(page, () => catalogBody(items));
+  await page.goto("/rewards/items/bl-summer-tee?as=member");
+  await sheetSettled(page);
+  await expect(page.locator(".item-detail .p-mat.fr img")).toHaveCSS("object-fit", "cover");
+  await expect(page.getByRole("button", { name: "Pick a size" })).toBeDisabled();
+  await page.getByRole("group", { name: "Size" }).getByRole("button").last().focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".pickup-locations summary")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pickup-locations dl")).toBeVisible();
+});

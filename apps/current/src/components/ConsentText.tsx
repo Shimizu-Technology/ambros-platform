@@ -1,18 +1,18 @@
-import { Link } from "react-router-dom";
+import { Link, type LinkProps } from "react-router-dom";
 import { consentBody, type ConsentWording } from "../lib/consentWording";
 
 /**
  * A consent wording exactly as the server records it: the bold lead, the body, then "See Terms and
- * Privacy." with the two words as links. `onLeave` runs before a link navigates (closing a sheet).
+ * Privacy." with the two words as links.
  */
 export function ConsentText({
   wording,
   phoneMasked,
-  onLeave,
+  legalLinkProps,
 }: {
   wording: ConsentWording;
   phoneMasked?: string | null;
-  onLeave?: () => void;
+  legalLinkProps?: Pick<LinkProps, "state" | "replace">;
 }) {
   // "See Terms and Privacy." → links on "Terms" and "Privacy", the rest as written.
   const [before, afterTerms] = wording.tail.split("Terms");
@@ -33,11 +33,11 @@ export function ConsentText({
         </>
       ) : null}{" "}
       {before}
-      <Link className="linkbtn" to="/terms" onClick={onLeave}>
+      <Link className="linkbtn" to="/terms" {...legalLinkProps}>
         Terms
       </Link>
       {middle}
-      <Link className="linkbtn" to="/privacy" onClick={onLeave}>
+      <Link className="linkbtn" to="/privacy" {...legalLinkProps}>
         Privacy
       </Link>
       {after}

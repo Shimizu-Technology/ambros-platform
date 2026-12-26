@@ -151,7 +151,7 @@ function restorePosition(y: number): () => void {
 export function ScrollManager() {
   const location = useLocation();
   const navigationType = useNavigationType();
-  const previous = useRef<{ pathname: string; key: string } | null>(null);
+  const previous = useRef<{ pathname: string; search: string; key: string } | null>(null);
 
   // The browser's own restoration fights client routing, so the app owns it.
   useEffect(() => {
@@ -193,7 +193,7 @@ export function ScrollManager() {
 
   useLayoutEffect(() => {
     const prev = previous.current;
-    previous.current = { pathname: location.pathname, key: location.key };
+    previous.current = location;
     if (!prev) {
       // First render: honour a #hash; otherwise leave the browser's initial position alone.
       return location.hash ? scrollToHash(location.hash) : undefined;
@@ -201,6 +201,8 @@ export function ScrollManager() {
     if (prev.key === location.key) return;
 
     if (navigationType === "POP") {
+      // A sheet changes history without moving the underlying page.
+      if (prev.pathname === location.pathname && prev.search === location.search) return;
       const y = readPositions()[location.key];
       // Nothing saved, or the visitor was at the top: go there now, with nothing to wait for.
       if (typeof y !== "number" || !Number.isFinite(y) || y <= 0) {
@@ -224,7 +226,7 @@ export function ScrollManager() {
       return;
     }
     scrollToY(0);
-  }, [location.key, location.pathname, location.hash, navigationType]);
+  }, [location, navigationType]);
 
   return null;
 }

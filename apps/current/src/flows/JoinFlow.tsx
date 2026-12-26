@@ -239,7 +239,10 @@ export function JoinFlow({
   const { rewardsApi, setLiveMember, requestNotify, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, key, state } = useLocation();
+  const [joinEntry] = useState(key);
+  // Even if Join opened over this very legal page, Back must reach the form.
+  const legalLinkProps = { replace: false, state: { fromJoin: joinEntry } };
   const sessionEnded = pending?.type === "scan" && pending.sessionEnded === true;
   const firstStep = sessionEnded ? "signin" : startAt;
   const [step, setStep] = useState<Step>(firstStep);
@@ -361,13 +364,13 @@ export function JoinFlow({
     if (year && body) revealInSheet(body, withItsError(year));
   }, [underAge]);
 
-  // A legal link temporarily covers Join. A dismissal ends the birth-date entry,
-  // even while the closed sheet is still mounted for its exit animation.
+  // Only a link inside this form can suspend it. Closing onto a legal page
+  // underneath the sheet is still a dismissal.
   useEffect(() => {
-    if (!sheet.isOpen && pathname !== "/terms" && pathname !== "/privacy") {
+    if (!sheet.isOpen && state?.fromJoin !== joinEntry) {
       setDob(["", "", ""]);
     }
-  }, [sheet.isOpen, pathname]);
+  }, [sheet.isOpen, state, joinEntry]);
 
   const byEmail = method === "email";
   const contactReady = byEmail ? looksLikeEmail(email) : phoneComplete(phone);
@@ -956,7 +959,7 @@ export function JoinFlow({
                 data-testid="join-sms-opt-in"
               />
               <span data-testid="join-sms-wording">
-                <ConsentText wording={SMS_SIGNUP_WORDING} />
+                <ConsentText wording={SMS_SIGNUP_WORDING} legalLinkProps={legalLinkProps} />
               </span>
             </label>
             <div className="field">
@@ -991,7 +994,7 @@ export function JoinFlow({
             data-testid="join-email-opt-in"
           />
           <span>
-            <ConsentText wording={EMAIL_WORDING} />
+            <ConsentText wording={EMAIL_WORDING} legalLinkProps={legalLinkProps} />
           </span>
         </label>
         {emailOptIn && email.trim() === "" ? (
@@ -1015,11 +1018,11 @@ export function JoinFlow({
       {/* legal-compliance §6.4, the join agreement line. */}
       <p className="pagree" data-testid="join-agreement">
         By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
-        <Link className="linkbtn" to="/terms">
+        <Link className="linkbtn" to="/terms" {...legalLinkProps}>
           Terms
         </Link>{" "}
         and{" "}
-        <Link className="linkbtn" to="/privacy">
+        <Link className="linkbtn" to="/privacy" {...legalLinkProps}>
           Privacy Policy
         </Link>
         {byEmail

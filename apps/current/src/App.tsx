@@ -21,7 +21,7 @@ import { ShopScreen } from "./screens/ShopScreen";
 import { AppStateProvider, type Session } from "./state/AppState";
 
 // Only static labels belong in browser history. Never include codes, IDs or query strings.
-const TITLES: Record<(typeof APP_PATHS)[number], string> = {
+const TITLES: Record<(typeof APP_PATHS)[number] | "signin", string> = {
   "/": "Drop",
   "/promos/:slug": "Promotion",
   "/events": "Events",
@@ -30,6 +30,7 @@ const TITLES: Record<(typeof APP_PATHS)[number], string> = {
   "/privacy": "Privacy",
   "/rules": "Official Rules",
   "/join": "Join Rewards",
+  signin: "Sign in",
   "/scan": "Scan",
   "/s/:code": "Scan",
   "/rewards": "Rewards",

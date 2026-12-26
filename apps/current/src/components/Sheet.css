@@ -2,9 +2,15 @@
 .panel .pbody {
   margin-top: 32px;
 }
+.panel .done {
+  padding-top: 8px;
+}
 @media (min-width: 1024px) {
   .panel .pbody {
     margin-top: 60px;
+  }
+  .panel .done {
+    padding-top: 4px;
   }
 }
 .panel .pbody .pagree {
@@ -14,7 +20,7 @@
 .item-detail .item-copy {
   padding-top: 0;
 }
-.item-detail:has(.sizes) .p-mat :is(img, .ph-empty) {
+.item-detail:has(.sizes) .p-mat:not(.fr) :is(img, .ph-empty) {
   max-height: 24dvh;
   object-fit: contain;
 }
