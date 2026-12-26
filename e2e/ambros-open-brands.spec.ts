@@ -231,6 +231,11 @@ async function installRoutes(page: Page) {
   });
 }
 
+// On macOS WebKit, Option-Tab includes links in keyboard navigation.
+function tabKey(browserName: string) {
+  return browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+}
+
 async function waitForApp(page: Page) {
   await page.waitForFunction(() => document.documentElement.dataset.appReady === "true");
 }
@@ -473,6 +478,10 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       const cold = await browser.newContext({ viewport });
       const detailPage = await cold.newPage();
       await installRoutes(detailPage);
+      const branchRequests: string[] = [];
+      detailPage.on("request", (request) => {
+        if (request.url().endsWith("/api/v1/public/branches")) branchRequests.push(request.url());
+      });
       await detailPage.goto(`${baseURL}/brands/${LAGER.slug}`, { waitUntil: "load" });
       await waitForApp(detailPage);
       const content = detailPage.getByTestId("brand-detail-content");
@@ -481,6 +490,11 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect(content.locator(`img[src="${LAGER.logo_media.url}"]`)).toBeVisible();
       await expect(content.locator(`img[src="${LAGER.hero_media.url}"]`)).toBeVisible();
       await expect(content).toContainText(LAGER.summary);
+      const contacts = detailPage.locator(
+        'link[rel="preload"][as="fetch"][href$="/public/branches"]',
+      );
+      await expect(contacts).toHaveCount(1);
+      expect(branchRequests).toEqual([await contacts.getAttribute("href")]);
       await expectNoAgeGate(detailPage, `/brands/${LAGER.slug}`);
       expect(
         await detailPage.evaluate(
@@ -664,10 +678,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await saveScreenshot(page, `buyer-search-${width}`);
       await expect(result.locator('a[href^="tel:"]')).toHaveAttribute("href", "tel:+16714771826");
       const card = result.locator("a[data-brand-id]");
-      // On macOS WebKit, Option-Tab includes links in keyboard navigation.
-      await search.press(
-        browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
-      );
+      await search.press(tabKey(browserName));
       const skip = page.getByRole("link", { name: "Skip to results" });
       await expect(skip).toBeFocused();
       await expect(skip).toBeInViewport();
@@ -734,7 +745,9 @@ test.describe("Ambros mobile navigation and link targets", () => {
 
   test("the mobile menu keeps keyboard focus until closed on a brand detail page", async ({
     page,
+    browserName,
   }) => {
+    const tab = tabKey(browserName);
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoutes(page);
     await page.goto(`/brands/${LAGER.slug}`);
@@ -749,14 +762,14 @@ test.describe("Ambros mobile navigation and link targets", () => {
     await expect(first).toBeVisible();
     for (const link of await links.all()) {
       await expect(link).toBeFocused();
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(tab);
     }
     await expect(close).toBeFocused();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tab);
     await expect(first).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tab}`);
     await expect(close).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(`Shift+${tab}`);
     await expect(links.last()).toBeFocused();
     await saveScreenshot(page, "brand-menu-390");
 

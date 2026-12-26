@@ -171,7 +171,11 @@ export default defineConfig(({ mode }) => {
           // (src/main.tsx). Netlify has browsers revalidate it, like the HTML.
           entryFileNames: "assets/[name].js",
           // The icons several pages share travel together, not as a dozen 0.2 KB files.
-          manualChunks: (id) => (id.includes("/lucide-react/") ? "icons" : undefined),
+          manualChunks(id) {
+            if (id.includes("/lucide-react/")) return "icons";
+            // Download the renderer alongside the app on a cold visit.
+            if (/\/node_modules\/(react-dom|react|scheduler)\//.test(id)) return "react";
+          },
         },
       },
     },
