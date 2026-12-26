@@ -140,7 +140,9 @@ function villageLabel(stop: VillageStopMeta, milestones: PublicHistoryMilestone[
     if (by) return `YPAO RD · BY ${by}`;
   }
   if (stop.key === "anigua") {
-    const opening = milestones.find((m) => m.map_stop === "anigua" && /\bopen(?:s|ed)\b/i.test(m.body));
+    const opening = milestones.find(
+      (m) => m.map_stop === "anigua" && /\bopen(?:s|ed)\b/i.test(m.body),
+    );
     if (opening && /^\d{4}$/.test(opening.year_label))
       return `ANIGUA · OPENED ${opening.year_label}`;
   }
