@@ -1,3 +1,4 @@
+import { POINTS_PER_PACK } from "@ambros/current-cards";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
@@ -569,15 +570,17 @@ export function ScanScreen() {
       />
       <div className="scan-ui">
         <div className="scan-hd">
-          <p className="k">1 twelve-pack = 10 pts</p>
+          <p className="k">
+            1 twelve-pack = <span className="price-points">{POINTS_PER_PACK} pts</span>
+          </p>
           <h1 className="dh">
             Scan it.
             <br />
             Stack it.
           </h1>
           <p className="line">
-            Every Bud Family or Michelob Ultra 12-pack has a code card inside, with a QR and a
-            printed code.
+            Find the card inside participating 12-packs.{" "}
+            <strong>Scratch off the silver to show the code.</strong>
             {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>
         </div>
@@ -668,35 +671,40 @@ export function ScanScreen() {
   );
 }
 
-/** QR finder squares at three corners of a 21-module grid, plus a fixed scatter of modules. */
-const QR_MODULES = (
-  "9,1 11,2 9,4 12,5 10,7 1,9 4,9 7,10 9,9 11,10 13,9 16,9 19,10 2,12 5,11 " +
-  "10,12 14,12 17,13 9,14 12,15 15,15 19,14 9,17 11,18 14,17 16,19 18,17 10,20 13,19 19,19"
-)
-  .split(" ")
-  .map((pair) => pair.split(",").map(Number) as [number, number]);
-
-/** Plain art of the code card inside a 12-pack: a QR, nothing printed beside it. */
 function ScanCardArt() {
-  const finder = (x: number, y: number) => (
-    <g key={`${x}-${y}`}>
-      <rect x={x} y={y} width="7" height="7" fill="#161616" />
-      <rect x={x + 1} y={y + 1} width="5" height="5" fill="#fff" />
-      <rect x={x + 2} y={y + 2} width="3" height="3" fill="#161616" />
-    </g>
-  );
   return (
-    <svg className="scan-card" viewBox="0 0 140 140" aria-hidden="true">
-      <rect width="140" height="140" rx="10" fill="#fff" />
-      <rect x="0" y="0" width="140" height="10" rx="5" fill="#27CCC0" />
-      <g transform="translate(28 36) scale(4)">
-        {finder(0, 0)}
-        {finder(14, 0)}
-        {finder(0, 14)}
-        {QR_MODULES.map(([x, y]) => (
-          <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#161616" />
-        ))}
-      </g>
+    <svg className="scan-card" viewBox="0 0 180 116" aria-hidden="true">
+      <rect
+        x="2"
+        y="2"
+        width="176"
+        height="112"
+        rx="10"
+        fill="#fff"
+        stroke="#27ccc0"
+        strokeWidth="4"
+      />
+      <rect x="18" y="22" width="66" height="8" rx="4" fill="#161616" />
+      <rect x="18" y="36" width="44" height="5" rx="2.5" fill="#0a6a63" />
+      <rect
+        x="18"
+        y="59"
+        width="144"
+        height="38"
+        rx="4"
+        fill="#b2b9c1"
+        stroke="#626b74"
+        strokeWidth="2"
+      />
+      <path d="M32 96 54 60h12L44 96zm22 0 22-36h6L60 96zm60 0 22-36h10l-22 36z" fill="#dbe0e5" />
+      <path
+        d="M144 22Q103 20 96 65m-12-16 12 18 18-12"
+        fill="none"
+        stroke="#0a6a63"
+        strokeWidth="6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

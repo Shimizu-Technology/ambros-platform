@@ -1,5 +1,11 @@
 // Words shared by Current Guam's item sheet and the admin preview (@ambros/current-cards).
 
+export const POINTS_PER_PACK = 10;
+
+export function packsTo(points: number): number {
+  return Math.max(0, Math.ceil(points / POINTS_PER_PACK));
+}
+
 /** Spec §3: a pickup is held 7 days past its window; expiry or cancel refunds the points. */
 export const PICKUP_HOLD =
   "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";

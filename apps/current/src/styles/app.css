@@ -783,6 +783,93 @@ main {
   background: var(--press);
 }
 
+/* Between drops the fixed white header sits on ink above the reward. */
+.merch-home {
+  padding-top: calc(var(--head) + env(safe-area-inset-top) + 1px);
+  background: var(--ink);
+}
+.merch-intro {
+  background: var(--teal);
+  padding-inline: max(var(--g), (100% - var(--max)) / 2 + var(--g));
+  display: grid;
+  gap: 20px;
+  padding-block: 22px;
+  align-items: center;
+}
+.merch-intro .k,
+.merch-intro .line {
+  color: var(--ink);
+}
+.merch-intro .dh {
+  --dh: min(9.7vw, 64px);
+  margin-top: 10px;
+  line-height: 1.04;
+}
+.merch-intro .dh span {
+  display: block;
+}
+.merch-intro .line {
+  max-width: 30em;
+  margin-block: 14px 18px;
+}
+.merch-intro .demo-seg {
+  display: flex;
+  width: fit-content;
+}
+.merch-feature {
+  margin: 0;
+  background: var(--sand);
+  min-width: 0;
+  border-radius: var(--r-tile);
+  overflow: hidden;
+}
+.merch-feature img {
+  width: 100%;
+  height: clamp(180px, 55vw, 380px);
+  object-fit: contain;
+}
+.merch-feature img.fr {
+  object-fit: cover;
+}
+.merch-feature figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+.merch-feature .num {
+  font-size: 22px;
+}
+.merch-notice {
+  margin: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.merch-notice b {
+  margin-right: 6px;
+}
+@media (min-width: 900px) {
+  .merch-intro {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4%;
+    padding-block: 48px;
+  }
+  .merch-intro .dh {
+    --dh: min(4.6vw, 60px);
+  }
+  .merch-intro .line {
+    font-size: 18px;
+    margin-block: 22px 28px;
+  }
+  .merch-feature img {
+    height: min(32vw, 420px);
+  }
+}
+
 /* Drop (home): hero + the teal block */
 .hero {
   position: relative;
@@ -1116,15 +1203,19 @@ main {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
-.lad-a.odd li:last-child {
-  grid-column: 1/-1;
+/* Stagger compact rows on phones and raise each successive step on desktop. */
+.lad-a > li {
+  margin-inline-start: calc(var(--step) * 9px);
 }
 .rc {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  border-left: 5px solid var(--teal);
   width: 100%;
   height: 100%;
   padding: 12px;
@@ -1158,30 +1249,27 @@ main {
 .rc-ph.fr img {
   object-fit: cover;
 }
-.rc-ph .mk {
-  position: absolute;
-  top: 0;
-  left: 0;
+.rc-tx .mk {
+  margin-top: 8px;
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
 }
 .rc.ok .mk-ok {
   background: var(--ink);
   color: #fff;
 }
-.rc-ph.fr .mk {
-  top: 8px;
-  left: 8px;
-}
-.rc-tx {
-  margin-top: 10px;
-}
 .rc-n {
-  font: 500 13px/1 var(--fl);
+  display: block;
+  font: 500 13px/1.25 var(--fl);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
 .rc-n b {
-  font: 700 42px/1 var(--fl);
+  font: 700 34px/1 var(--fl);
   letter-spacing: 0;
   color: var(--ink);
   margin-right: 2px;
@@ -1193,15 +1281,6 @@ main {
   font-weight: 600;
   font-size: 14px;
   line-height: 1.3;
-}
-.lad-a.odd li:last-child .rc {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-  align-items: center;
-}
-.lad-a.odd li:last-child .rc-tx {
-  margin-top: 0;
 }
 .lad-note {
   margin-top: 12px;
@@ -1289,7 +1368,7 @@ main {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  min-height: 120px;
+  min-height: min-content;
   margin: 16px 0;
   text-align: center;
 }
@@ -2790,20 +2869,21 @@ input.receipt-input[aria-invalid="true"],
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 16px;
   }
-  .lad-a.odd li:last-child {
-    grid-column: auto;
-  }
-  .lad-a.odd li:last-child .rc {
-    display: flex;
-  }
-  .lad-a.odd li:last-child .rc-tx {
-    margin-top: 10px;
+  .lad-a > li {
+    margin-inline-start: 0;
+    margin-top: calc(var(--remaining) * 24px);
+    margin-bottom: calc(var(--step) * 24px);
   }
   .rc {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     padding: 16px;
+    border-left: none;
+    border-top: 5px solid var(--teal);
   }
   .rc-n b {
-    font-size: 52px;
+    font-size: 40px;
   }
   .a-two {
     display: grid;
