@@ -845,7 +845,9 @@ test("Tab reaches pickup times before a size is picked on a framed shirt", async
   await stubCatalog(page, () => catalogBody(items));
   await page.goto("/rewards/items/bl-summer-tee?as=member");
   await sheetSettled(page);
-  await expect(page.locator(".item-detail .p-mat.fr img")).toHaveCSS("object-fit", "cover");
+  // Framed photos scale down to fit the sheet, and the compact size-picker rule (contain)
+  // leaves them alone.
+  await expect(page.locator(".item-detail .p-mat.fr img")).toHaveCSS("object-fit", "scale-down");
   await expect(page.getByRole("button", { name: "Pick a size" })).toBeDisabled();
   await page.getByRole("group", { name: "Size" }).getByRole("button").last().focus();
   await page.keyboard.press("Tab");

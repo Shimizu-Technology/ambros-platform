@@ -120,7 +120,13 @@ test.describe("with motion", () => {
     // The page's clock is paused, so the timeline is read off the app's own timers.
     await page.clock.install();
     await offline(page);
-    await page.goto("/scan?as=member");
+    // Wait until the catalog is ready (the ladder goal only renders then) before jumping
+    // the clock. Otherwise the jump can fire the catalog deadline first, or the scan can
+    // snapshot empty rungs, and the result renders without a balance. The tab keeps the
+    // loaded catalog.
+    await page.goto("/rewards?as=member");
+    await expect(page.getByTestId("rewards-to-next")).toBeVisible();
+    await page.getByTestId("tab-scan").click();
     await page.clock.pauseAt(Date.now() + 60_000);
     await page.getByTestId("scan-shutter").click();
     await expect(page.getByTestId("scan-result")).toBeVisible();
