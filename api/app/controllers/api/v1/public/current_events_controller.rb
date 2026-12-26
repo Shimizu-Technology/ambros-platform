@@ -40,9 +40,9 @@ module Api
             # Partner links go through the click counter, never straight to the stored URL.
             outbound_path: outbound_path(event),
             media: photo,
-            imageUrl: photo&.dig(:url),
-            imageAlt: photo&.dig(:alt_text),
-            noAlcoholServed: event.no_alcohol_served,
+            image_url: photo&.dig(:url),
+            image_alt: photo&.dig(:alt_text),
+            no_alcohol_served: event.no_alcohol_served,
             # Lowest all-in ticket price, copied from the HåfaPass listing when staff promoted it.
             price_from_cents: event.price_from_cents
           }
