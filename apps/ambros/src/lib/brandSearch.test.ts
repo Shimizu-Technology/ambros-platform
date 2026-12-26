@@ -331,9 +331,12 @@ describe("buyer searches", () => {
     },
   );
 
-  it.each(["stout", "glaze", "patriot"])("never suggests an ordinary name for %s", (query) => {
-    expect(searchBrands(directory, query)).toMatchObject({ matches: [], suggestion: null });
-  });
+  it.each(["stout", "glaze", "patriot", "rapid", "braid", "rabid"])(
+    "never suggests an ordinary or short name for %s",
+    (query) => {
+      expect(searchBrands(directory, query)).toMatchObject({ matches: [], suggestion: null });
+    },
+  );
 
   it("still finds the same product after an admin changes its slug", () => {
     const renamed = brand("Werner Gourmet", { slug: "jerky" });

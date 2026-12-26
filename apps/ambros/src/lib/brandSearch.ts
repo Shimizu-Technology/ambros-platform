@@ -191,7 +191,8 @@ function closestName(brands: PublicBrandItem[], query: string) {
   let suggestion: string | null = null;
   for (const brand of brands) {
     const name = words(brand.name).join("");
-    if (ordinaryWords.has(name) || Math.abs(name.length - query.length) > best) continue;
+    if (name.length < 5 || ordinaryWords.has(name) || Math.abs(name.length - query.length) > best)
+      continue;
     const edits = distance(query, name);
     if (edits <= best) {
       best = edits - 1;
