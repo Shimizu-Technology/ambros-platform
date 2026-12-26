@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   await stubEventsFeed(page, relativeFeed());
 });
 
-for (const width of [320, 390, 1280, 1536]) {
+for (const width of [320, 390, 768, 1280, 1536]) {
   test(`Shop opens with All fully visible and preserves the framed photo at ${width}px`, async ({
     page,
   }) => {
@@ -34,6 +34,9 @@ for (const width of [320, 390, 1280, 1536]) {
         }),
       )
       .toBe(true);
+    for (const id of ["footer-support-email", "footer-shimizu-credit"]) {
+      expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
     const tile = page.getByTestId("tile-fokai-towel");
     await expect(tile.locator(".tile-ph.fr")).toHaveCSS("padding", "0px");
     await expect(tile.locator("img")).toHaveCSS("object-fit", "cover");
@@ -95,4 +98,76 @@ test("footer links wrap separately and inline legal links keep the paragraph rhy
     ];
   });
   expect(heights[0]).toBeCloseTo(heights[1]!, 1);
+});
+
+test("manual entry clears the tabs without scrolling on a short phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/scan");
+  const manual = page.getByRole("button", { name: "Type the code instead" });
+  await expect(manual).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const rect = (await manual.boundingBox())!;
+  expect(rect.y + rect.height).toBeLessThanOrEqual(
+    (await page.locator(".tabbar").boundingBox())!.y,
+  );
+  await manual.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("Shop starts at All and reveals the selected category again on resize", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/rewards/shop");
+  const row = page.getByTestId("shop-chips");
+  await expect(row.getByRole("link").first()).toHaveText(/^All/);
+  expect(await row.evaluate((el) => el.scrollLeft)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const last = row.getByRole("link").last();
+  await last.click();
+  await expect(last).toHaveAttribute("aria-current", "page");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(last).toBeInViewport({ ratio: 1 });
+});
+
+test("the contact switch has an unclipped keyboard ring", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/join");
+  const method = page.getByTestId("join-method-phone");
+  await expect(method).toBeVisible();
+  await page.keyboard.press("Tab");
+  await method.focus();
+  await expect(method).toHaveCSS("outline-style", "solid");
+  await expect(method).toHaveCSS("outline-offset", "-2px");
+});
+
+test("a short item sheet fits without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/merch/bl-trucker.webp", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"/>',
+    }),
+  );
+  await page.goto("/rewards/shop");
+  await page.getByTestId("tile-bl-trucker").click();
+  await expect(page.getByTestId("item-detail")).toContainText("Pack count starts at zero points.");
+  await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
+  await page.evaluate(() => document.fonts.ready);
+  const body = page.locator(".pbody");
+  expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test("the last line of item details can clear the sticky actions", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/rewards/shop");
+  await page.getByTestId("tile-bl-summer-tee").click();
+  const actions = page.locator(".item-detail .pfoot");
+  expect(await actions.evaluate((el) => getComputedStyle(el, "::before").height)).toBe("24px");
+  await page.locator(".pickup-locations summary").click();
+  const body = page.locator(".pbody");
+  await body.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const footer = (await actions.boundingBox())!;
+  const last = (await page.locator(".item-copy .p-text").last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(footer.y);
 });

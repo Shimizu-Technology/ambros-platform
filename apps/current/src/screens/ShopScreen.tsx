@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack } from "../components/Icons";
@@ -13,16 +14,25 @@ import { formatPoints } from "../lib/points";
 import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { useAppState } from "../state/AppState";
 
+function watchWidth(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
+
 /** Shop all, one category at a time (never one long grid). */
 export function ShopScreen() {
   const app = useAppState();
   const sheet = useSheet();
+  // Reuse ChipRow's horizontal reveal when the sidebar becomes a strip or the strip shrinks.
+  const width = useSyncExternalStore(watchWidth, () => window.innerWidth);
   const { category } = useParams<{ category?: string }>();
   if (app.data.status !== "ready")
     return <ScreenState status={app.data.status} onRetry={app.reload} />;
 
   const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
-  const cats = shownCategories(app.data.catalog, all);
+  const cats = shownCategories(app.data.catalog, all).sort(
+    (a, b) => Number(b.id === "all") - Number(a.id === "all"),
+  );
   const current = cats.find((c) => c.id === category);
   if (!cats[0])
     return (
@@ -41,8 +51,7 @@ export function ShopScreen() {
   if (!current) {
     // A row that isn't shown (empty, hidden by staff, or an old link) lands on All, where its
     // items are.
-    const fallback = cats.some((c) => c.id === "all") ? "all" : cats[0].id;
-    return <Navigate to={`/rewards/shop/${fallback}`} replace />;
+    return <Navigate to={`/rewards/shop/${cats[0].id}`} replace />;
   }
   const items = itemsInCategory(all, current.id as CatalogCategory["id"]);
 
@@ -59,7 +68,12 @@ export function ShopScreen() {
         <p className="line">A few picks from the shop.</p>
       ) : null}
       <div className="shop-cols">
-        <ChipRow label="Category" className="shop-cats" activeKey={current.id} testId="shop-chips">
+        <ChipRow
+          label="Category"
+          className="shop-cats"
+          activeKey={`${current.id}-${width}`}
+          testId="shop-chips"
+        >
           {cats.map((c) => (
             <Link
               key={c.id}

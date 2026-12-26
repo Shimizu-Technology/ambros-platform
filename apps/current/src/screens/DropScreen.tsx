@@ -127,6 +127,14 @@ export function DropScreen() {
   const mode = rewardsMode();
   const { data } = app;
   const reduceMotion = useReducedMotion();
+  const [stacked, setStacked] = useState(() => window.matchMedia?.("(max-width: 899px)").matches);
+  useEffect(() => {
+    const layout = window.matchMedia?.("(max-width: 899px)");
+    if (!layout) return;
+    const update = () => setStacked(layout.matches);
+    layout.addEventListener?.("change", update);
+    return () => layout.removeEventListener?.("change", update);
+  }, []);
   const reveals = useGoLive(
     hero.kind === "drop" ? hero.drop.id : null,
     hero.kind === "drop" ? hero.phase : null,
@@ -398,7 +406,7 @@ export function DropScreen() {
               aria-haspopup="dialog"
               onClick={() => sheet.open(<ItemFlow itemId={first.id} />, first.name)}
             >
-              <span className="merch-photo">
+              <span className={first.image.framed ? "merch-photo fr" : "merch-photo"}>
                 {first.image.url || first.image.path ? (
                   <Photo
                     className={itemPhotoClass(first)}
@@ -451,30 +459,38 @@ export function DropScreen() {
     );
   }
 
+  // Keep reading and tab order together when the feature stacks above its own first rung.
+  const eventsFirst = stacked && showMerch;
+  const ladder = (
+    <>
+      {showMerch && rungs.length ? (
+        <section className="rs" aria-labelledby="home-ladder">
+          <div className="sh-row">
+            <h2 className="sh" id="home-ladder">
+              The ladder
+            </h2>
+            <Link className="more" to="/rewards/shop">
+              Shop all <IconChevron />
+            </Link>
+          </div>
+          <RewardsLadder rungs={rungs} hero={hero} goal={goal} featured={first} />
+        </section>
+      ) : null}
+      {showMerch ? (
+        <p className="merch-notice">
+          <b>The next drop is on its way.</b> A drop is limited merch, released at a set time.
+        </p>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="screen-drop">
       {top}
       {/* Keep points and events reachable on a stalled feed. The placeholder's rows
           start below the fold, so mount the settled layout at its own height. */}
       <div className="wrap b-low" key={data.promotionsStatus === "loading" ? "loading" : "ready"}>
-        {showMerch && rungs.length ? (
-          <section className="rs" aria-labelledby="home-ladder">
-            <div className="sh-row">
-              <h2 className="sh" id="home-ladder">
-                The ladder
-              </h2>
-              <Link className="more" to="/rewards/shop">
-                Shop all <IconChevron />
-              </Link>
-            </div>
-            <RewardsLadder rungs={rungs} hero={hero} goal={goal} featured={first} />
-          </section>
-        ) : null}
-        {showMerch ? (
-          <p className="merch-notice">
-            <b>The next drop is on its way.</b> A drop is limited merch, released at a set time.
-          </p>
-        ) : null}
+        {!eventsFirst ? ladder : null}
         {app.restoringMember ? (
           // A returning member: the member's row, held hidden (same parts, same height) until
           // the session is back, so neither a Join button nor a layout shift shows.
@@ -597,6 +613,7 @@ export function DropScreen() {
           )}
         </section>
 
+        {eventsFirst && weekend.length ? ladder : null}
         {upcoming.length ? (
           <section className="wk" aria-labelledby="h-upcoming">
             <h2 className="sh" id="h-upcoming">
@@ -610,6 +627,7 @@ export function DropScreen() {
           </section>
         ) : null}
 
+        {eventsFirst && !weekend.length ? ladder : null}
         {gone.length ? (
           <section className="rs gone-sec" aria-labelledby="h-gone">
             <div className="sh-row">

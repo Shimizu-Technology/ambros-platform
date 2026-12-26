@@ -106,30 +106,39 @@ test("Shop all spans the page below active prize drawings", async ({ page }) => 
   }
 });
 
-test("a small upload stays at its native width in the desktop feature", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  const url = "https://media.current-e2e.invalid/upload/small.webp";
-  const items = catalogItems().map((item) =>
-    item.id === "fokai-towel"
-      ? {
-          ...item,
-          image: { ...item.image, path: null, url, sizes: [{ url, width: 300, height: 200 }] },
-        }
-      : item,
-  );
-  await stubCatalog(page, () => catalogBody(items));
-  await page.route(url, (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"/>',
-    }),
-  );
-  await page.goto("/?drop=over");
-  const photo = page.locator(".merch-photo img");
-  await expect(photo).toHaveAttribute("srcset", `${url} 300w`);
-  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
-  expect((await photo.boundingBox())!.width).toBe(300);
-});
+for (const { width, framed, nativeWidth } of [
+  { width: 1280, framed: false, nativeWidth: 300 },
+  { width: 390, framed: true, nativeWidth: 200 },
+  { width: 1280, framed: true, nativeWidth: 200 },
+]) {
+  test(`a small ${framed ? "framed" : "unframed"} upload keeps its native size at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const url = "https://media.current-e2e.invalid/upload/small.webp";
+    const sizes = [{ url, width: nativeWidth, height: 200 }];
+    const items = catalogItems().map((item) =>
+      item.id === "fokai-towel"
+        ? { ...item, image: { ...item.image, path: null, url, framed, sizes } }
+        : item,
+    );
+    await stubCatalog(page, () => catalogBody(items));
+    await page.route(url, (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="${nativeWidth}" height="200"/>`,
+      }),
+    );
+    await page.goto("/?drop=over");
+    const photo = page.locator(".merch-photo img");
+    await expect(photo).toHaveAttribute("srcset", `${url} ${nativeWidth}w`);
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(nativeWidth);
+    if (framed) await expect(photo).toHaveCSS("object-fit", "cover");
+    expect(await photo.boundingBox()).toMatchObject({ width: nativeWidth, height: 200 });
+  });
+}
 
 test("a small shirt upload keeps its width in the category and ladder", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -213,7 +222,8 @@ for (const width of [320, 390, 1280, 1536]) {
     );
     await page.goto("/?drop=over");
     const hero = page.getByTestId("drop-hero");
-    const photo = hero.locator(".merch-feature img");
+    const feature = hero.locator(".merch-feature");
+    const photo = feature.locator("img");
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
     await page.evaluate(() => document.fonts.ready);
     expect((await photo.boundingBox())!.width).toBeLessThanOrEqual(200);
@@ -224,7 +234,7 @@ for (const width of [320, 390, 1280, 1536]) {
     expect(last.x).toBeGreaterThan(first.x);
     if (width >= 1024) expect(last.y).toBeLessThan(first.y);
     else expect(last.y).toBeGreaterThan(first.y);
-    for (const target of [photo, hero.locator(".merch-feature .price-points")]) {
+    for (const target of [photo, feature.locator(".price-points")]) {
       await target.click();
       const detail = page.getByTestId("item-detail");
       await expect(detail).toContainText(catalog.items[0]!.title);
@@ -234,17 +244,13 @@ for (const width of [320, 390, 1280, 1536]) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page).toHaveURL(/\/\?drop=over$/);
       // WebKit clicks don't focus a button, so Sheet falls back to the main landmark.
-      await expect(
-        browserName === "webkit" ? page.locator("#main") : hero.locator(".merch-feature"),
-      ).toBeFocused();
+      await expect(browserName === "webkit" ? page.locator("#main") : feature).toBeFocused();
     }
-    if (browserName === "webkit") {
-      const feature = hero.locator(".merch-feature");
-      await feature.press("Enter");
-      await expect(page.getByTestId("item-detail")).toBeVisible();
-      await page.goBack();
-      await expect(feature).toBeFocused();
-    }
+    await feature.press("Enter");
+    await expect(page.getByTestId("item-detail")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(feature).toBeFocused();
     const upcoming = page.getByRole("region", { name: "Coming up" });
     await expect(upcoming.getByRole("button")).toHaveCount(2);
     await expect(upcoming.getByTestId("event-row-2")).toBeVisible();
@@ -258,6 +264,11 @@ for (const width of [320, 390, 1280, 1536]) {
     await hero.getByRole("link", { name: "Browse Rewards" }).click();
     const categories = page.getByTestId("shop-categories");
     await expect(categories.locator("img")).toHaveCount(6);
+    expect(
+      await categories
+        .locator("img")
+        .evaluateAll((images) => new Set(images.map((image) => image.getAttribute("src"))).size),
+    ).toBe(6);
     const shirts = categories.getByRole("link", { name: /^Shirts/ });
     await expect(shirts.locator("img")).toHaveAttribute("src", shirt.image.url);
     await expect(shirts.locator("img")).toHaveCSS("object-fit", "scale-down");
@@ -269,9 +280,87 @@ for (const width of [320, 390, 1280, 1536]) {
     await shirts.click();
     const tee = page.getByTestId("tile-bl-summer-tee");
     await expect(tee.locator("img")).toHaveCSS("object-fit", "scale-down");
-    await expect(tee.locator("img")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(tee.locator("img")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await tee.click();
-    await expect(page.locator(".p-mat img")).toHaveCSS("border-top-width", "1px");
+    await expect(page.locator(".p-mat img")).toHaveCSS("border-top-width", "0px");
     await expect(page.locator(".p-mat img")).toHaveCSS("object-fit", "scale-down");
   });
 }
+
+for (const upcoming of [false, true]) {
+  test(`the phone ladder follows an empty weekend ${upcoming ? "with" : "without"} upcoming events`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
+    await stubCatalog(page, () => catalogBody());
+    if (upcoming) await stubEventsFeed(page, [feedRow(1, guamTime(2026, 12, 14, 9))]);
+    await page.goto("/?drop=over");
+    const weekend = page.getByRole("region", { name: "This weekend" });
+    await expect(weekend.locator(".empty")).toBeVisible();
+    const coming = page.getByRole("region", { name: "Coming up" });
+    await expect(coming).toHaveCount(upcoming ? 1 : 0);
+    const events = (await (upcoming ? coming : weekend).boundingBox())!;
+    const ladder = (await page.locator("#home-ladder").boundingBox())!;
+    expect(events.y + events.height).toBeLessThanOrEqual(ladder.y);
+  });
+}
+
+test("the framed feature fills its box above the name at every height", async ({ page }) => {
+  const items = catalogItems().filter((item) => item.kind === "merch");
+  items[0]!.image.framed = true;
+  await stubCatalog(page, () => catalogBody(items));
+  await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
+  await stubEventsFeed(page, [feedRow(1, guamTime(2026, 12, 11, 20))]);
+  await page.route("**/merch/fokai-towel.webp", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"/>',
+    }),
+  );
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("/?drop=over");
+  const box = page.locator(".merch-photo");
+  const photo = box.locator("img");
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(420);
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [
+    [375, 667],
+    [320, 568],
+    [390, 844],
+    [430, 932],
+    [768, 1024],
+    [1280, 800],
+    [1536, 864],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const rect = (await box.boundingBox())!;
+    expect(await photo.boundingBox(), String(width)).toEqual(rect);
+    expect(rect.width).toBe((await page.locator(".merch-feature").boundingBox())!.width);
+    expect(rect.width).toBeLessThanOrEqual(420);
+    expect(rect.height).toBeCloseTo(width < 900 ? height * 0.3 : 420, 1);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(
+      (await page.locator(".merch-caption strong").boundingBox())!.y,
+    );
+    await expect(photo).toHaveCSS("object-fit", "cover");
+    const rungs = page.getByTestId("ladder").getByRole("button");
+    const first = (await rungs.first().boundingBox())!;
+    if (width < 900) {
+      const event = (await page.getByTestId("event-row-1").boundingBox())!;
+      expect(event.y).toBeGreaterThan(rect.y + rect.height);
+      expect(event.y + event.height).toBeLessThanOrEqual(first.y);
+    }
+    if (width === 768) {
+      const second = (await rungs.nth(1).boundingBox())!;
+      expect(second.y).toBe(first.y);
+      expect(second.x).toBeGreaterThan(first.x);
+      expect((await rungs.nth(2).boundingBox())!.y).toBeGreaterThan(first.y);
+    }
+    if (width >= 1024) {
+      await expect(page.locator("#home-ladder")).toHaveCSS(
+        "font-size",
+        await page.locator("#h-wk").evaluate((el) => getComputedStyle(el).fontSize),
+      );
+    }
+  }
+});
