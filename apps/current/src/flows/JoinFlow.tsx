@@ -344,12 +344,12 @@ export function JoinFlow({
   const pinnedMessage = error && about.length === 0 ? <div className="pmsg">{message}</div> : null;
   const lead =
     pending?.type === "scan"
-      ? "Join or sign in to keep the points from that scan. Joining takes about a minute."
+      ? "Join or sign in to keep the points from that scan."
       : pending?.type === "item"
-        ? "Join to redeem. Your item will be waiting when you’re done."
+        ? "After joining, you’ll return to this item."
         : pending?.type === "notify"
           ? pending.lead
-          : "Free for Guam residents 21 and older. You’ll need a phone number or email and your birth date. Takes about a minute.";
+          : "Free for Guam residents 21 and older. You’ll need a phone number or email and your birth date.";
 
   // Match the server's Guam birthday boundary, including March 1 for leap-day birthdays.
   // This is an early hint only. Signup still gets the server's verdict.
@@ -389,7 +389,8 @@ export function JoinFlow({
         (!emailOptIn || email.trim() !== "")));
 
   // The human check runs by itself and can take a few seconds. Once it's the only thing left, the
-  // button says so; if it fails, the button is how to try it again, whatever else is missing.
+  // button says so. Retry is independent of the fields and never submits the form.
+  const sendRef = useRef<HTMLButtonElement>(null);
   const unchecked = turnstile.required && !turnstile.token;
   const checkFailed = unchecked && turnstile.phase === "failed";
   const checkHolds = unchecked && !checkFailed && fieldsReady && !busy;
@@ -404,7 +405,7 @@ export function JoinFlow({
   const holdLabel =
     turnstile.phase === "interactive" ? "Verify you’re human first" : "Checking you’re human…";
   const checkStatus = checkFailed
-    ? "We couldn’t check that you’re human. Check your connection or turn off any ad blocker, then try again."
+    ? "We couldn’t check that you’re human. Check your connection or ad blocker, then try again."
     : checkHolds
       ? holdLabel
       : waited && doneIsNews
@@ -416,15 +417,25 @@ export function JoinFlow({
       {turnstile.required ? (
         <div className="ts" id={CHECK_ID} data-failed={checkFailed || undefined}>
           <div ref={turnstile.ref} />
-          {/* Never empty: filling an empty element counts as new content, and the sheet would then
-              pull focus back to the first field from someone who has tapped away from it. */}
-          <p
-            role="status"
-            className={checkFailed ? "ts-failed" : "vh"}
-            data-testid="join-check-status"
-          >
-            {checkStatus || " "}
-          </p>
+          <div className={checkFailed ? undefined : "vh"}>
+            <p role="status" className="ts-failed" data-testid="join-check-status">
+              {checkStatus || " "}
+            </p>
+            {/* Keep this mounted so a failed check doesn't move focus back to the first field. */}
+            <div hidden={!checkFailed}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  sendRef.current?.focus({ preventScroll: true });
+                  if (about === "check") setError(null);
+                  turnstile.retry();
+                }}
+              >
+                Try the check again
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </>
@@ -432,20 +443,15 @@ export function JoinFlow({
   const canSend = fieldsReady && !unchecked;
   const sendButton = (
     <button
+      ref={sendRef}
       type="submit"
       className="btn btn-primary btn-block"
       disabled={busy}
       // Not `disabled`: the check can turn this off while it has focus, which would drop focus out
       // of the sheet. The submit handlers do nothing until `canSend`.
-      aria-disabled={!canSend && !checkFailed ? true : undefined}
+      aria-disabled={!canSend || undefined}
     >
-      {busy
-        ? "Sending…"
-        : checkFailed
-          ? "Check didn’t work. Try again"
-          : checkHolds
-            ? holdLabel
-            : sendLabel}
+      {busy ? "Sending…" : checkHolds ? holdLabel : sendLabel}
     </button>
   );
 
@@ -470,19 +476,18 @@ export function JoinFlow({
   }
 
   /**
-   * True when a code can be asked for. Otherwise tries a failed check again, or (Enter on a form
+   * True when a code can be asked for. Otherwise (Enter on a form
    * that isn't filled in) points to what's left, or does nothing while the check runs.
    */
   function readyToSend() {
     if (busy) return false;
-    if (!canSend && !checkFailed) {
+    if (!canSend) {
       const missing = fieldsReady ? null : firstMissing();
       if (missing) report(missing.text, missing.about);
       return false;
     }
     setError(null);
-    if (checkFailed) turnstile.retry();
-    return canSend;
+    return true;
   }
 
   async function submitSignup(e: FormEvent) {
@@ -960,6 +965,7 @@ export function JoinFlow({
                 data-testid="join-sms-opt-in"
               />
               <span data-testid="join-sms-wording">
+                <b>Optional.</b>{" "}
                 <ConsentText wording={SMS_SIGNUP_WORDING} legalLinkProps={legalLinkProps} />
               </span>
             </label>
@@ -995,7 +1001,7 @@ export function JoinFlow({
             data-testid="join-email-opt-in"
           />
           <span>
-            <ConsentText wording={EMAIL_WORDING} legalLinkProps={legalLinkProps} />
+            <b>Optional.</b> <ConsentText wording={EMAIL_WORDING} legalLinkProps={legalLinkProps} />
           </span>
         </label>
         {emailOptIn && email.trim() === "" ? (

@@ -149,6 +149,7 @@ test("a short item sheet fits without scrolling", async ({ page }) => {
   );
   await page.goto("/rewards/shop");
   await page.getByTestId("tile-bl-trucker").click();
+  await expect(page.getByTestId("item-detail")).toContainText("Pack count starts at zero points.");
   await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
   await page.evaluate(() => document.fonts.ready);
   const body = page.locator(".pbody");

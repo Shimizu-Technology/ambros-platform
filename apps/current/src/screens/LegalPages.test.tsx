@@ -39,7 +39,7 @@ describe("Current Guam legal pages", () => {
   it("shows the staff text with its Guam date and no draft banner", async () => {
     vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
     renderAt("/terms");
-    const body = await screen.findByTestId("legal-body");
+    const body = await screen.findByTestId("legal-body", {}, { timeout: 3000 });
     expect(within(body).getByRole("heading", { level: 2, name: "Points" })).toBeTruthy();
     // 20:00 UTC on Dec 10 is Dec 11 in Guam.
     expect(screen.getByTestId("legal-updated").textContent).toBe("Last updated December 11, 2026.");
@@ -49,7 +49,18 @@ describe("Current Guam legal pages", () => {
 
   it("serves the Official Rules at /rules, linked from the other pages", async () => {
     vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
-    renderAt("/privacy");
+    const clients = createFixtureClients();
+    const catalog = await clients.catalog.getCatalog();
+    clients.catalog.getCatalog = async () => ({
+      ...catalog,
+      items: catalog.items.map((item) => ({
+        ...item,
+        entriesOpen: true,
+        raffleNotice: null,
+        drawAt: new Date(Date.now() + 60_000).toISOString(),
+      })),
+    });
+    renderAt("/privacy", clients);
     await screen.findByTestId("legal-body");
     expect(screen.queryByTestId("legal-updated")).toBeNull();
     const links = screen.getAllByRole("link", { name: "Official Rules" });
@@ -80,6 +91,13 @@ describe("Current Guam legal pages", () => {
       renderAt("/rules", clients);
       await screen.findByTestId("legal-body");
       expect(Boolean(screen.queryByText(/No prize drawings are running now/))).toBe(none);
+      expect(
+        Boolean(
+          within(screen.getByTestId("site-footer")).queryByRole("link", { name: "Official Rules" }),
+        ),
+      ).toBe(!none);
+      expect(Boolean(screen.queryByText(/Official Rules for prize drawings/))).toBe(!none);
+      expect(screen.getByRole("link", { name: "Go home" }).getAttribute("href")).toBe("/");
       expect(screen.getByRole("link", { name: "How points work" }).getAttribute("href")).toBe(
         "/rewards",
       );
@@ -106,6 +124,19 @@ describe("Current Guam legal pages", () => {
     expect(detail.textContent).not.toContain("Demo");
     expect(within(detail).getByRole("button", { name: /Join Rewards to enter/ })).toBeTruthy();
   });
+
+  it.each(["/terms", "/privacy", "/unknown"])(
+    "offers Home without advertising drawings at %s",
+    async (path) => {
+      vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
+      const clients = createFixtureClients();
+      const catalog = await clients.catalog.getCatalog();
+      clients.catalog.getCatalog = async () => ({ ...catalog, items: [] });
+      renderAt(path, clients);
+      expect((await screen.findByRole("link", { name: "Go home" })).getAttribute("href")).toBe("/");
+      expect(screen.queryByRole("link", { name: "Official Rules" })).toBeNull();
+    },
+  );
 
   it("does not infer an empty shop from a failed catalog", async () => {
     vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);

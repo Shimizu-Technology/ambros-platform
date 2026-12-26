@@ -100,7 +100,9 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     ).toMatch(/merch\/fokai-towel.jpg$/);
     expect(hero.textContent).toContain("40 pts · 4 twelve-packs");
     expect(hero.textContent).toContain("Guam residents · 21+");
-    expect(hero.textContent).toContain("Bud Family and Michelob Ultra 12-packs for 10 pts");
+    expect(hero.textContent).toContain(
+      "Budweiser, Bud Light and Michelob Ultra 12-packs for 10 pts",
+    );
     expect(hero.textContent).toContain("Trade points for hats, shirts and more.");
     expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
@@ -110,7 +112,10 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     fireEvent.click(within(hero).getByRole("link", { name: "Browse Rewards" }));
     await screen.findByTestId("shop-categories");
     const ladder = await screen.findByTestId("ladder");
-    expect(screen.getByText("Save points, then trade them for gear.")).toBeTruthy();
+    const guide = screen.getByTestId("points-guide");
+    expect(guide.textContent).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs");
+    expect(within(guide).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(guide).getByRole("link").getAttribute("href")).toBe("/scan");
     expect(ladder.tagName).toBe("OL");
     expect(ladder.textContent).toBe(homeSteps);
     expect(

@@ -31,7 +31,7 @@ async function stub(page: Page, status = 200) {
   );
 }
 
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280, 1536]) {
   test.describe(`Current Guam legal pages at ${width}px`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -50,7 +50,7 @@ for (const width of [390, 1280]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     });
 
-    test("the Official Rules open from the Terms and from the footer", async ({ page }) => {
+    test("staff links still open Rules without a drawing in site navigation", async ({ page }) => {
       await stubCatalog(page, () =>
         catalogBody(catalogItems().filter((item) => item.kind === "merch")),
       );
@@ -68,11 +68,38 @@ for (const width of [390, 1280]) {
       await expect(body.locator("li")).toHaveCount(2);
       await expect(
         page.getByTestId("site-footer").getByRole("link", { name: "Official Rules" }),
-      ).toHaveAttribute("href", "/rules");
+      ).toHaveCount(0);
+      await expect(page.locator(".legal-x")).not.toContainText("prize drawings");
+      await expect(page.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
       // Links between the pages are at least 44px tall.
       for (const link of await page.locator(".legal-x a").all()) {
         expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
+    });
+
+    test("the points guide leads to Scan, and a wrong address leads home", async ({ page }) => {
+      await stubCatalog(page);
+      await page.goto("/rules");
+      await page.getByRole("link", { name: "How points work" }).click();
+      const guide = page.getByTestId("points-guide");
+      await expect(guide).toContainText("Budweiser, Bud Light and Michelob Ultra 12-packs");
+      await expect(guide.getByRole("listitem")).toHaveCount(3);
+      const scan = guide.getByRole("link");
+      const list = guide.getByRole("list");
+      await expect(list).toHaveCSS("margin-top", "8px");
+      await expect(list).toHaveCSS("margin-bottom", "0px");
+      const step = guide.getByRole("listitem").nth(1);
+      const lineHeight = await step.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+      const stepHeight = (await step.boundingBox())!.height;
+      expect(Math.abs(stepHeight / lineHeight - Math.round(stepHeight / lineHeight))).toBeLessThan(
+        0.05,
+      );
+      expect((await scan.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await scan.click();
+      await expect(page).toHaveURL(/\/scan$/);
+      await page.goto("/unknown-page");
+      await page.getByRole("link", { name: "Go home" }).click();
+      await expect(page).toHaveURL("/");
     });
 
     test("Privacy has no date line when none is known", async ({ page }) => {
@@ -93,7 +120,10 @@ test("Official Rules agrees with Rewards when an open drawing carries a demo not
   await page.goto("/rewards");
   await expect(page.getByTestId("rung-raffle-canopy")).toBeVisible();
   const demo = await page.getByTestId("raffle-rules-note").isVisible();
-  await page.getByTestId("site-footer").getByRole("link", { name: "Official Rules" }).click();
+  const rules = page.getByTestId("site-footer").getByRole("link", { name: "Official Rules" });
+  await expect(rules).toHaveCount(demo ? 0 : 1);
+  if (demo) await page.goto("/rules");
+  else await rules.click();
   await expect(page.getByTestId("legal-body")).toBeVisible();
   await expect(page.getByText(/No prize drawings are running now/)).toHaveCount(demo ? 1 : 0);
 });

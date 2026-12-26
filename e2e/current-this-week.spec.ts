@@ -45,6 +45,53 @@ const rowIds = (page: Page) =>
     );
 
 test.describe("This Week filters in Pacific/Guam", () => {
+  for (const width of [320, 390, 1280, 1536]) {
+    test(`Tonight stays under a second tap at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, "/events", FEED.slice(1));
+      const chips = page.getByTestId("events-chips");
+      const tonight = chips.getByRole("button", { name: "Tonight" });
+      await expect(tonight).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const bounds = () =>
+        chips.getByRole("button").evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return [x, y, width, height];
+          }),
+        );
+      const before = await bounds();
+      const box = (await tonight.boundingBox())!;
+      const tap = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await tap();
+      await expect(page.getByTestId("events-empty")).toContainText("Quiet night");
+      expect(await bounds()).toEqual(before);
+      await tap();
+      await expect(tonight).toHaveAttribute("aria-pressed", "true");
+      await expect(chips.getByRole("button", { name: "All", exact: true })).toBeVisible();
+      await expect(chips.getByText("Giveaways")).toHaveCount(0);
+      await expect(page.locator(".evp-intro")).not.toContainText("Dec 10");
+      await chips.getByRole("button", { name: "All", exact: true }).click();
+      await page.getByTestId("event-row-302").click();
+      const sheet = page.getByTestId("event-sheet");
+      await expect(sheet.locator(".p-date, .p-in > .k")).toHaveCount(1);
+      const venue = sheet.getByRole("link", { name: "Synthetic Hall, Tumon" });
+      // Read both rectangles in the same frame while the sheet slides into view.
+      const { height, offset } = await venue.evaluate((link) => {
+        const pin = link.closest("li")!.querySelector("svg")!.getBoundingClientRect();
+        const text = link.getBoundingClientRect();
+        return { height: text.height, offset: text.y + text.height / 2 - pin.y - pin.height / 2 };
+      });
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(offset)).toBeLessThan(2);
+      await expect(sheet.locator(".p-date")).not.toHaveCSS("padding-inline-start", "0px");
+      await expect(venue).toHaveAttribute(
+        "href",
+        "https://www.google.com/maps/search/?api=1&query=Synthetic%20Hall%2C%20Tumon%2C%20Guam",
+      );
+    });
+  }
+
   test("each chip shows its events and the URL keeps the filter", async ({ page }) => {
     await open(page, "/events");
     const chips = page.getByTestId("events-chips");
@@ -104,7 +151,10 @@ test.describe("event sheet and partner links", () => {
     [1280, 800],
     [1536, 960],
   ] as const) {
-    test(`Home keeps its weekend row, scroll and focus at ${width}px`, async ({ page }) => {
+    test(`Home keeps its weekend row, scroll and focus at ${width}px`, async ({
+      page,
+      browserName,
+    }) => {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await open(page, "/?drop=over");
@@ -116,7 +166,9 @@ test.describe("event sheet and partner links", () => {
       await expect(row).toBeInViewport({ ratio: 1 });
       const y = await page.evaluate(() => scrollY);
       for (const action of ["close", "back"]) {
-        await row.click();
+        // Use the keyboard for focus return on WebKit, which doesn't focus clicked buttons.
+        if (browserName === "webkit") await row.press("Enter");
+        else await row.click();
         await expect(page.getByTestId("event-sheet")).toBeVisible();
         await expect(page).toHaveURL(/\/\?drop=over$/);
         await expect(page.locator("body")).toHaveAttribute("data-view", "drop");
@@ -146,6 +198,7 @@ test.describe("event sheet and partner links", () => {
     await row.click();
     await expect(page).toHaveURL(/\/events\/synthetic-303\?filter=hafagolf$/);
     await expect(page.getByTestId("event-sheet")).toContainText("Choose your course on HafaGolf");
+    await expect(page.locator('a[href*="maps/search"]')).toHaveCount(0);
     const sheet = page.getByTestId("sheet");
     await expect(sheet).toHaveClass(/open/);
     await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();

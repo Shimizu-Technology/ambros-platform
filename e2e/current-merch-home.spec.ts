@@ -34,7 +34,7 @@ test.describe("between drops on a 3x phone", () => {
     });
     await page.goto("/?drop=over");
     await expect(page.getByTestId("drop-hero")).toContainText(
-      "Bud Family and Michelob Ultra 12-packs",
+      "Budweiser, Bud Light and Michelob Ultra 12-packs",
     );
     const hero = page.getByTestId("drop-hero").locator("img");
     await expect
@@ -56,7 +56,9 @@ test.describe("between drops on a 3x phone", () => {
 test("six rewards fit in a single ascending row at narrow desktop widths", async ({ page }) => {
   await stubCatalog(page);
   await page.goto("/rewards");
-  await expect(page.getByText("Save points, then trade them for gear.")).toBeVisible();
+  await expect(page.getByTestId("points-guide")).toContainText(
+    "Choose your gear and a pickup time.",
+  );
   const cards = page.getByTestId("ladder").getByRole("button");
   await expect(cards).toHaveCount(6);
   await page.evaluate(() => document.fonts.ready);
@@ -220,7 +222,8 @@ for (const width of [320, 390, 1280, 1536]) {
     );
     await page.goto("/?drop=over");
     const hero = page.getByTestId("drop-hero");
-    const photo = hero.locator(".merch-feature img");
+    const feature = hero.locator(".merch-feature");
+    const photo = feature.locator("img");
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
     await page.evaluate(() => document.fonts.ready);
     expect((await photo.boundingBox())!.width).toBeLessThanOrEqual(200);
@@ -231,7 +234,7 @@ for (const width of [320, 390, 1280, 1536]) {
     expect(last.x).toBeGreaterThan(first.x);
     if (width >= 1024) expect(last.y).toBeLessThan(first.y);
     else expect(last.y).toBeGreaterThan(first.y);
-    for (const target of [photo, hero.locator(".merch-feature .price-points")]) {
+    for (const target of [photo, feature.locator(".price-points")]) {
       await target.click();
       const detail = page.getByTestId("item-detail");
       await expect(detail).toContainText(catalog.items[0]!.title);
@@ -240,13 +243,13 @@ for (const width of [320, 390, 1280, 1536]) {
       await page.goBack();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page).toHaveURL(/\/\?drop=over$/);
-      if (browserName === "chromium") await expect(hero.locator(".merch-feature")).toBeFocused();
+      // WebKit clicks don't focus a button, so Sheet falls back to the main landmark.
+      await expect(browserName === "webkit" ? page.locator("#main") : feature).toBeFocused();
     }
-    // WebKit does not focus a button on pointer activation. Verify return from the keyboard.
-    const feature = hero.locator(".merch-feature");
     await feature.press("Enter");
     await expect(page.getByTestId("item-detail")).toBeVisible();
     await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(feature).toBeFocused();
     const upcoming = page.getByRole("region", { name: "Coming up" });
     await expect(upcoming.getByRole("button")).toHaveCount(2);
@@ -260,10 +263,6 @@ for (const width of [320, 390, 1280, 1536]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     await hero.getByRole("link", { name: "Browse Rewards" }).click();
     const categories = page.getByTestId("shop-categories");
-    await expect(page.getByTestId("rewards-pitch").locator(".slim-t b")).toHaveCSS(
-      "display",
-      "block",
-    );
     await expect(categories.locator("img")).toHaveCount(6);
     expect(
       await categories

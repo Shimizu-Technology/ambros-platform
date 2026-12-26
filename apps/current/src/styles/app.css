@@ -620,9 +620,6 @@ main {
 .slim-t b {
   color: var(--ink);
 }
-.slim > p.slim-t > b {
-  display: block;
-}
 .bar {
   height: 8px;
   border-radius: 4px;
@@ -694,6 +691,8 @@ main {
 }
 .pagree .linkbtn,
 .check .linkbtn,
+.rew-hd .line .linkbtn,
+.facts .linkbtn,
 .legal-x a {
   display: inline-block;
   min-width: 44px;
@@ -1337,6 +1336,10 @@ button.merch-feature {
 }
 .rew-hd .dh {
   --dh: 56px;
+}
+.rew-hd .line ol {
+  margin: 8px 0 0;
+  padding-inline-start: 1.25em;
 }
 .lad-a {
   list-style: none;
@@ -2096,8 +2099,9 @@ body[data-view="scan"] .tab[aria-current="page"] {
   align-items: baseline;
   justify-content: center;
   gap: 10px;
-  padding: 28px 0;
+  padding: 28px var(--g);
   background: var(--sand);
+  text-align: center;
 }
 .p-date b {
   font: 700 56px/1 var(--fl);
@@ -2546,7 +2550,8 @@ body[data-view="scan"] .tab[aria-current="page"] {
   position: relative;
   display: grid;
   margin: 8px 0;
-  min-height: 65px;
+  /* Three lines of recovery advice, a gap and the retry button at 320px. */
+  min-height: calc(3 * 20px + 8px + 44px);
 }
 .ts > * {
   grid-area: 1 / 1;
@@ -2556,7 +2561,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
   visibility: hidden;
 }
 .ts-failed {
-  margin: 0;
+  margin: 0 0 8px;
   align-self: center;
   font-size: 14px;
   line-height: 20px;

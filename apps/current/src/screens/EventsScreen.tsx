@@ -29,9 +29,9 @@ function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): stri
   const count = events.length;
   switch (filter) {
     case "all":
-      return `Everything we’re into, ${monthDay(now)} – ${monthDay(now + 6 * DAY_MS)} and beyond.`;
+      return `${picksLine(count)} ${monthDay(now)} – ${monthDay(now + 6 * DAY_MS)} and beyond.`;
     case "tonight":
-      return "Weeknights count too.";
+      return `${picksLine(count)} Tonight on Guam.`;
     case "weekend":
       return events.some((e) => e.adultOnly)
         ? `${picksLine(count)} Bring your ID.`
@@ -39,7 +39,7 @@ function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): stri
     case "hafapass":
       return `${picksLine(count)} Tickets and the 21+ check run through HåfaPass.`;
     case "hafagolf":
-      return "Tee times and registration on HafaGolf.";
+      return `${picksLine(count)} Tee times and registration on HafaGolf.`;
     case "giveaways":
       return `${picksLine(count)} Free merch while it lasts. Members only.`;
   }
@@ -73,7 +73,13 @@ export function EventsScreen() {
     open(<EventSheet event={event} />, event.title, { parent: "/events" });
   }, [event, slug, data.eventsStatus, open, hasLayer]);
   const filter = parseFilter(params);
-  const option = FILTER_OPTIONS.find((o) => o.id === filter)!;
+  const filters = FILTER_OPTIONS.filter(
+    ({ id }) =>
+      id === "all" ||
+      id === "tonight" ||
+      id === "weekend" ||
+      filterEvents(data.events, id, now).length > 0,
+  );
 
   // The filter lives in the URL (UX-05), so it survives reload and Back. Replacing keeps chip taps
   // out of the history stack: Back leaves the tab instead of stepping through filters.
@@ -107,20 +113,13 @@ export function EventsScreen() {
     <div className="wrap evp">
       <div className="evp-side">
         <header className="evp-intro">
-          <p className="k">
-            Guam · {monthDay(now)} – {monthDay(now + 6 * DAY_MS)}
-          </p>
+          <p className="k">Guam</p>
           <h1 className="dh" id="evH">
-            {option.title}
+            Events
           </h1>
-          {degraded || list.length ? (
-            <p className="line">
-              {degraded ? "This week’s list didn’t load." : lineFor(filter, list, now)}
-            </p>
-          ) : null}
         </header>
         <ChipRow label="Filter events" className="chips" activeKey={filter} testId="events-chips">
-          {FILTER_OPTIONS.map((o) => (
+          {filters.map((o) => (
             <button
               key={o.id}
               type="button"
@@ -128,12 +127,17 @@ export function EventsScreen() {
               aria-pressed={filter === o.id}
               onClick={() => choose(o.id)}
             >
-              {o.id === "all" && filter !== "all" ? "All events" : o.label}
+              {o.label}
             </button>
           ))}
         </ChipRow>
       </div>
       <div className="evp-main" aria-live="polite">
+        {degraded || list.length ? (
+          <p className="line">
+            {degraded ? "This week’s list didn’t load." : lineFor(filter, list, now)}
+          </p>
+        ) : null}
         {degraded ? (
           <div className="ev-state" role="status" data-testid="events-degraded">
             <p>Check your connection, then try again. The other tabs still work.</p>

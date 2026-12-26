@@ -1021,6 +1021,8 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
     cleanup();
 
     renderApp("/rewards/shop/beach-gear", { session: DEMO, clients });
+    expect(await screen.findByRole("heading", { name: "Beach Gear" })).toBeTruthy();
+    expect(screen.queryByText("Every item, by category.")).toBeNull();
     const grid = await screen.findByTestId("shop-grid");
     expect(within(grid).getByTestId(`tile-${first!.id}`)).toBeTruthy();
     expect(within(grid).queryByTestId(`tile-${second!.id}`)).toBeNull();

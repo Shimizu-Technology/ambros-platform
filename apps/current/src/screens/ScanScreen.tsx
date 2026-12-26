@@ -74,7 +74,8 @@ type CameraState = "off" | "starting" | "on" | CameraFailure;
 
 /** Calm words for a camera that can't run; typing the printed code is always available. */
 const CAMERA_FAILURE_COPY: Record<CameraFailure, string> = {
-  denied: "Camera access is off for this site, so we can’t scan here.",
+  denied:
+    "Camera access is off. In iPhone Safari, open the page menu → Website Settings → Camera. In Android Chrome, tap the icon by the address → Permissions → Camera. Choose Allow.",
   no_camera: "We couldn’t find a camera on this device.",
   unsupported: "This browser can’t use the camera here.",
   failed: "The camera didn’t start.",

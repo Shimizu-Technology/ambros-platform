@@ -181,6 +181,9 @@ test.describe("with motion", () => {
     await offline(page);
     await page.goto("/");
     await expect(page.getByTestId("drop-hero")).toBeVisible();
+    // Keep finished ladder animations inspectable like the screen fade. On a busy runner
+    // the 320ms rise can finish between the click and either getAnimations() call.
+    await page.addStyleTag({ content: ".screen-in .lad-a > li { animation-fill-mode: both; }" });
     await page.getByTestId("tab-rewards").click();
     await expect(page.getByTestId("ladder")).toBeVisible();
     const { names, props } = await cssAnimations(page);

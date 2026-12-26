@@ -1,3 +1,4 @@
+import { fullPacks } from "../../../../api/config/current_packs.json";
 import { POINTS_PER_PACK } from "@ambros/current-cards";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -72,8 +73,7 @@ function PointsHeader() {
       // instead of moving its children (a layout shift under a slow phone).
       <div className="slim" key="pitch" data-testid="rewards-pitch">
         <p className="slim-t">
-          <b>Join to start earning.</b> 1 twelve-pack ={" "}
-          <span className="price-points">{POINTS_PER_PACK} pts.</span>
+          <b>Join to start earning.</b>
         </p>
         <div className="slim-acts">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
@@ -352,7 +352,22 @@ export function RewardsScreen() {
         <h1 className="dh" id="h-ladder" tabIndex={-1}>
           The ladder
         </h1>
-        <p className="line">Save points, then trade them for gear.</p>
+        <div className="line" data-testid="points-guide">
+          <b>
+            1 twelve-pack = <span className="price-points">{POINTS_PER_PACK} pts.</span>
+          </b>
+          <ol>
+            <li>Buy a qualifying pack. Look for {fullPacks}.</li>
+            <li>
+              Scratch the card inside and{" "}
+              <Link className="linkbtn" to="/scan">
+                scan the code
+              </Link>
+              .
+            </li>
+            <li>Choose your gear and a pickup time.</li>
+          </ol>
+        </div>
         <PointsHeader />
       </header>
       {data.status === "loading" ? (

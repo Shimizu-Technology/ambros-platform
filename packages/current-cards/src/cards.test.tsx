@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   drawDateLabel,
+  packBalanceText,
   ItemSheetTop,
   ItemTile,
   LOW_STOCK_AT,
@@ -16,6 +17,22 @@ import {
 afterEach(cleanup);
 
 const PHOTO = { src: "https://media.example.invalid/cap.webp", alt: "A synthetic cap" };
+
+describe("whole packs from zero", () => {
+  it.each([
+    [165, 17, 170],
+    [175, 18, 180],
+    [185, 19, 190],
+  ])("shows the surplus for %i points", (price, packs, total) => {
+    expect(packBalanceText(price)).toBe(
+      `From zero, ${packs} packs earn ${total} pts. You’ll have 5 pts left.`,
+    );
+  });
+  it("handles exact prices and a single point left", () => {
+    expect(packBalanceText(40)).toBe("Pack count starts at zero points.");
+    expect(packBalanceText(9)).toBe("From zero, 1 pack earns 10 pts. You’ll have 1 pt left.");
+  });
+});
 
 describe("ItemTile", () => {
   it("is a button with the New marker when it opens something", () => {

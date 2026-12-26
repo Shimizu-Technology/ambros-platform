@@ -53,6 +53,8 @@ it("keeps Home mounted while a weekend event is open and restores focus on Back"
 });
 
 it("Back and Forward change just the event sheet and return focus to its row", async () => {
+  // The Saturday pop-up is already past on Sundays in Guam.
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T10:00:00Z"));
   const go = visit("/events");
   const row = await screen.findByTestId("event-row-drop-popup");
   row.focus();
@@ -86,7 +88,8 @@ it.each(["Terms", "Privacy Policy"])(
   "returns from %s to the filled Join form, then the selected item",
   async (link) => {
     const go = visit("/rewards/items/bl-summer-tee");
-    const size = await screen.findByRole("button", { name: "M" });
+    const detail = await screen.findByTestId("item-detail");
+    const size = within(detail).getByRole("button", { name: "M" });
     fireEvent.click(size);
     const join = screen.getByRole("button", { name: "Join Rewards to redeem" });
     join.focus();
