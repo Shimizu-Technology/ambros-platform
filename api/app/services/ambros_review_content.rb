@@ -20,6 +20,8 @@ module AmbrosReviewContent
   OLD_VETERAN_BODY = "ea88f9aefd3b9988724058c23db5c5513614ee075497ac1b21a132e2ea4d1267".freeze
   OLD_PAPER_DESCRIPTION = "f3670ef805c7bbeff46aa611ad4d88c52e6ecd536468553526c424567ecdb69f".freeze
   OLD_SOPAC_PHONE = "4fc631631b087c7f821042be7b05ccc409f67a70d74d9dac6a47a3f5140c9e24".freeze
+  OLD_WORK_LABEL = "Are you legally authorized to work in this territory?".freeze
+  WORK_LABEL = "Are you legally authorized to work in this location?".freeze
   OLD_HQ_DESCRIPTION = "5ff5f5689984f88f06ac9e93132ff388afa8f3c2cc8bab9263707621d39fb680".freeze
   HISTORY = {
     "1949-guam-founding" => [
@@ -109,17 +111,37 @@ module AmbrosReviewContent
           body: [ fingerprint(OLD_VETERAN_BODY), "The annual Ambros Fishing Tournament offers veterans a discount on boat entry." ]
         }
       end
+    when ApplicationFormTemplate
+      return work_label_changes(record) if record.slug == "default-standard-application"
     when JobPosting
       if record.slug == "merchandiser-guam-hq"
         return {
           summary: [ fingerprint(OLD_MERCHANDISER_SUMMARY),
                      "You need a valid driver’s license and must be able to lift 50 lb. Build displays and restock grocery and convenience stores across Guam." ],
           qualifications: [ fingerprint(OLD_MERCHANDISER_QUALIFICATIONS),
-                            "You need a valid driver’s license, reliable transportation, a high school diploma and the ability to lift 50 lb safely. Merchandising experience is a plus." ]
+                            "You need a valid driver’s license, a high school diploma and the ability to lift 50 lb safely. Merchandising experience is a plus." ]
         }
       end
     end
     {}
+  end
+
+  # Palau is a country, so the eligibility question names a location rather than a territory.
+  def work_label_changes(template)
+    fields = template.fields_json
+    return {} unless fields.is_a?(Array)
+
+    question = ->(label) { fields.any? { |f| f.is_a?(Hash) && f["key"] == "work_authorized" && f["label"] == label } }
+    if question.call(OLD_WORK_LABEL)
+      fixed = fields.map do |f|
+        f.is_a?(Hash) && f["key"] == "work_authorized" && f["label"] == OLD_WORK_LABEL ? f.merge("label" => WORK_LABEL) : f
+      end
+      { fields_json: [ fields, fixed ] }
+    elsif question.call(WORK_LABEL)
+      { fields_json: [ fields, fields ] }
+    else
+      { fields_json: [ ->(_) { false }, nil ] }
+    end
   end
 
   def branch_changes(branch)

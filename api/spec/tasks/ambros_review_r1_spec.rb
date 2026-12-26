@@ -168,6 +168,24 @@ RSpec.describe "ambros:review_r1_content" do
     expect(job.qualifications).to eq("Custom requirements.")
   end
 
+  it "relabels only the old eligibility question and leaves an edited one alone" do
+    question = ->(label) { { "key" => "work_authorized", "label" => label, "field_type" => "yes_no", "required" => true } }
+    shift = { "key" => "preferred_shift", "label" => "Preferred Shift Availability", "field_type" => "text", "required" => false }
+    template = ApplicationFormTemplate.find_or_initialize_by(slug: "default-standard-application")
+    template.update!(name: "Synthetic application", active: true,
+                     fields_json: [ question.call(AmbrosReviewContent::OLD_WORK_LABEL), shift ])
+    run_task
+    labels = template.reload.fields_json.map { |field| field["label"] }
+    expect(labels).to eq([ AmbrosReviewContent::WORK_LABEL, "Preferred Shift Availability" ])
+    expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
+    template.update!(fields_json: [ question.call("Can you work here?"), shift ])
+    ENV["DRY_RUN"] = "1"
+    expect { run_task }.to output(/ApplicationFormTemplate default-standard-application mismatch/).to_stdout
+    ENV["DRY_RUN"] = "0"
+    run_task
+    expect(template.reload.fields_json.first["label"]).to eq("Can you work here?")
+  end
+
   context "with all types of corrected content" do
     let(:era) { "1986-family-and-divisions" }
     let(:bundle) do

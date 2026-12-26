@@ -654,6 +654,7 @@ class CmsSeedBundleLoader
         fields_json: attrs.key?("fields_json") ? attrs["fields_json"] : [],
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       templates_by_slug[record.slug] = record
       counts["application_form_templates"] += 1

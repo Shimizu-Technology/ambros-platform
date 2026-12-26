@@ -409,6 +409,18 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expectNoGate(appRoot);
   });
 
+  it("keeps the tobacco trade contact when no manufacturers are published", () => {
+    render(
+      <MemoryRouter initialEntries={["/brands/tobacco"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBrands={[]} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("tobacco-empty")).toBeTruthy();
+    const contact = screen.getByTestId("tobacco-trade-contact");
+    expect(contact.querySelector('a[href="tel:+16714771826"]')).toBeTruthy();
+    expect(contact.querySelector('a[href="/contact#who-to-contact"]')).toBeTruthy();
+  });
+
   it("opens an un-prerendered beer brand detail page directly with its logo and hero, and restores document metadata on unmount", async () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
     const originalTitle = "Ambros Initial Title";

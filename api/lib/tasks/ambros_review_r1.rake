@@ -15,6 +15,7 @@ namespace :ambros do
       HistoryMilestone => [ :era_slug, AmbrosReviewContent::HISTORY.keys ],
       ContactDesk => [ :slug, %w[guam-paper-cleaning-hygiene] ],
       CommunityInitiative => [ :slug, %w[irecycle-guam veteran-island-community-support] ],
+      ApplicationFormTemplate => [ :slug, %w[default-standard-application] ],
       JobPosting => [ :slug, %w[merchandiser-guam-hq] ]
     }
     changes = []
