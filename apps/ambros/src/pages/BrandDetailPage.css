@@ -133,14 +133,9 @@
 /* ---------- Facts strip ---------- */
 .bd-facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   margin: 0;
   border-top: 1.5px solid var(--ink);
-}
-@media (min-width: 900px) {
-  .bd-facts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 .bd-fact {
   display: grid;
@@ -207,20 +202,38 @@
   border-top: 1px solid var(--line);
 }
 .bd-island {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
-.bd-island > a,
-.bd-island > div {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+.bd-island > a {
+  display: inline-flex;
   align-items: center;
-  gap: 4px 14px;
-  min-height: 60px;
-  padding: 8px 0;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.bd-island-name {
+  margin-right: auto;
   color: var(--ink);
-  text-decoration: none;
+  font-weight: 600;
+  text-decoration-color: var(--kraft);
+  text-underline-offset: 4px;
+}
+@media (max-width: 639px) {
+  .bd-island {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .bd-island > .text-link {
+    margin-left: 52px;
+  }
 }
 .bd-island-code {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 44px;
@@ -232,37 +245,6 @@
   letter-spacing: 0.06em;
   background: var(--ink);
   color: var(--paper);
-}
-.bd-island--off .bd-island-code {
-  background: transparent;
-  color: var(--ink-2);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-.bd-island-name {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.bd-island-name small {
-  font-size: 13.5px;
-  font-weight: 400;
-  color: var(--ink-2);
-}
-.bd-island-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--label);
-  font-weight: 500;
-  font-size: 12.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink);
-}
-.bd-island--off .bd-island-state {
-  color: var(--ink-2);
 }
 
 /* ---------- Related brands ---------- */
@@ -320,11 +302,6 @@
 @media (hover: hover) and (pointer: fine) {
   .bd-related-card:hover {
     box-shadow: 0 0 0 1.5px var(--ink);
-  }
-  .bd-island > a:hover .bd-island-name > span {
-    text-decoration: underline;
-    text-decoration-color: var(--kraft);
-    text-underline-offset: 4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

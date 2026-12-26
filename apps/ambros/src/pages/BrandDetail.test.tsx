@@ -171,16 +171,22 @@ describe("brand detail page", () => {
     expect(facts.textContent).toContain("Beer & Seltzers");
     expect(facts.textContent).toContain("12 brands");
     expect(facts.textContent).toContain("Synthetic Brewing Co.");
-    expect(facts.textContent).toContain("2 of 4");
-    expect(facts.textContent).toContain("Guam and Saipan");
-    expect(facts.textContent).toContain("Yap");
+    expect(content.textContent).not.toMatch(/2 of 4|Carried|Not listed|Yap/);
+    expect(
+      screen.getByRole("heading", { name: "Ask about availability on your island" }),
+    ).toBeTruthy();
 
     const hubs = screen.getByTestId("brand-availability-hubs");
     const rows = within(hubs).getAllByRole("listitem");
-    expect(rows.map((row) => row.dataset.carried)).toEqual(["true", "true", "false", "false"]);
-    expect(within(rows[0]!).getByRole("link").getAttribute("href")).toBe("/oceania/guam-hq");
-    expect(rows[1]!.textContent).toContain("Synthetic Saipan Co.");
-    expect(within(rows[2]!).queryByRole("link")).toBeNull();
+    expect(within(rows[0]!).getByRole("link", { name: "Guam" }).getAttribute("href")).toBe(
+      "/oceania/guam-hq",
+    );
+    expect(
+      within(rows[2]!)
+        .getByRole("link", { name: /Ask about this brand on Palau/ })
+        .getAttribute("href"),
+    ).toBe("/contact?door=general&brand=Synthetic+Reef+Lager&branch=palau-shimbros#inquiry-form");
+    expect(hubs.querySelector('a[href^="tel:"]')).toBeNull();
     // Badges carry the real territory codes, not the first letters of the island's name.
     expect(rows.map((row) => row.querySelector(".bd-island-code")?.textContent)).toEqual([
       "GU",
@@ -257,7 +263,7 @@ describe("brand detail page", () => {
     );
     const lede = screen.getByTestId("brand-detail-lede").textContent ?? "";
     expect(lede).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division. Ask about availability on your island.",
+      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division.",
     );
     expect(lede).not.toMatch(/lorem|sample|placeholder/i);
     expect(screen.queryByRole("heading", { name: "Profile & notes" })).toBeNull();
@@ -301,12 +307,11 @@ describe("brand detail page", () => {
       }),
     );
     expect(screen.getByTestId("brand-detail-lede").textContent).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Ask about availability on your island.",
+      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
     );
     expect(screen.queryByTestId("brand-related")).toBeNull();
-    expect(screen.getByTestId("brand-detail-facts").textContent).toContain("Ask the desk");
-    expect(screen.getByTestId("brand-detail-content").textContent).toContain(
-      "Call the Guam headquarters wholesale desk",
+    expect(screen.getByRole("link", { name: "Ask about this brand" }).getAttribute("href")).toBe(
+      "/contact?door=general&brand=Synthetic+Reef+Lager&branch=guam-hq&desk=synthetic-beer-desk#inquiry-form",
     );
   });
 
@@ -372,7 +377,7 @@ describe("brand detail helpers", () => {
   it("leaves the supplier out of the lede when it is the brand itself", () => {
     const data = detail({ brand: { supplier_name: "Synthetic Reef Lager" } });
     expect(brandFactLede({ ...data, service_markets: [] })).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Ask about availability on your island.",
+      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
     );
   });
 });

@@ -37,6 +37,8 @@ import {
   resetTurnstileWidget,
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
+import { askForDesk } from "../lib/brandDesks";
+import { inquiryMessage } from "../lib/brandInquiry";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary } from "../components/FormErrorSummary";
 
@@ -227,6 +229,18 @@ export function ContactPage({
     branchOptions.find((branch) => branch.slug === selectedBranchSlug) ?? branchOptions[0]!;
 
   const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft());
+  const requestedDesk = contactDesks.desks.find(
+    (desk) =>
+      desk.slug === searchParams.get("desk") &&
+      (!desk.branch || desk.branch.slug === selectedBranchSlug),
+  );
+  const brandQuestion =
+    activeDoor === "general" && Boolean(inquiryMessage(searchParams, selectedBranchSlug));
+
+  // Keep generated text out of saved drafts. A new search can start a fresh
+  // question, but a message the visitor wrote always wins.
+  const [usePrefill, setUsePrefill] = useState(!draft.message);
+  const message = usePrefill ? inquiryMessage(searchParams, selectedBranchSlug) : draft.message;
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formBannerError, setFormBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -374,7 +388,7 @@ export function ContactPage({
       errors.contactEmail = "Enter a valid email address (for example, name@company.com).";
     }
 
-    if (draft.message.trim().length < 3) {
+    if (message.trim().length < 3) {
       errors.message = "Add a brief message so the right island team can help you.";
     }
 
@@ -491,7 +505,7 @@ export function ContactPage({
         contact_email: draft.contactEmail.trim(),
         contact_phone: draft.contactPhone.trim() || undefined,
         organization_name: draft.organizationName.trim() || undefined,
-        message: draft.message.trim(),
+        message: message.trim(),
         attested_21_plus: activeDoor === "bulk_event" ? draft.attested21Plus : false,
         sponsorship_scope: activeDoor === "sponsorship" ? draft.sponsorshipScope : undefined,
         details_json: details,
@@ -547,6 +561,7 @@ export function ContactPage({
   function handleResetForNewInquiry() {
     clearStoredDraft();
     setConfirmation(null);
+    setUsePrefill(false);
     setDraft(INITIAL_DRAFT);
     setFieldErrors({});
     setFormBannerError(null);
@@ -758,7 +773,11 @@ export function ContactPage({
                     {activeDoorMeta.title}
                   </h3>
                   <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
-                    {activeDoorMeta.summary}
+                    {brandQuestion
+                      ? requestedDesk
+                        ? `Calling your island’s main line? ${askForDesk(requestedDesk.name)}`
+                        : "You can also call your island’s main line and ask the operator to connect you."
+                      : activeDoorMeta.summary}
                   </p>
                 </div>
 
@@ -811,7 +830,7 @@ export function ContactPage({
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
-                      still received and flagged for review by our {activeDoorMeta.teamLabel} desk.
+                      still received and flagged for review by the {activeDoorMeta.teamLabel} desk.
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1212,8 +1231,11 @@ export function ContactPage({
                     name="message"
                     rows={5}
                     required
-                    value={draft.message}
-                    onChange={(e) => updateField("message", e.target.value)}
+                    value={message}
+                    onChange={(e) => {
+                      setUsePrefill(false);
+                      updateField("message", e.target.value);
+                    }}
                     placeholder={activeDoorMeta.messagePlaceholder}
                     aria-invalid={Boolean(fieldErrors.message)}
                     aria-describedby={
@@ -1284,8 +1306,7 @@ export function ContactPage({
                   <span>Island companies</span>
                 </p>
                 <p className="m-0 text-[14.5px] leading-[1.55] text-ink-2">
-                  Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
-                  message? Visit your island company page.
+                  Call your island office for delivery times and warehouse hours.
                 </p>
                 <ul
                   className="rule-links"

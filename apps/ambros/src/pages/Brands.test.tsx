@@ -224,6 +224,8 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       { container: appRoot },
     );
 
+    // Category totals stay independent of the search and exclude the corporate listings.
+    expect(screen.getByText(/^4 brands across seven divisions/)).toBeTruthy();
     // Single-row horizontal scroll filter bars (UI-01)
     const scrollRows = document.querySelectorAll("[data-scroll-row]");
     expect(scrollRows.length).toBeGreaterThanOrEqual(2);
@@ -344,10 +346,32 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       expect(screen.getAllByTestId(/^brand-card-synthetic-/)).toHaveLength(1);
     }
 
+    const status = document.querySelector(
+      '[role="status"][aria-live="polite"][aria-atomic="true"]',
+    )!;
+    expect(status.textContent).toContain("1 brand for");
     fireEvent.change(searchInput, { target: { value: "zzz unknown" } });
+    expect(status.textContent).toContain("No brands match");
     const empty = screen.getByTestId("brands-empty-state");
     expect(empty.textContent).toContain("No brands match \u201czzz unknown\u201d");
-    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe("/contact");
+    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe(
+      "/contact?door=general&q=zzz+unknown#inquiry-form",
+    );
+    fireEvent.change(searchInput, { target: { value: "Patronn" } });
+    expect(status.textContent).toContain("Did you mean Patrón?");
+    fireEvent.click(screen.getByRole("button", { name: "Did you mean Patrón?" }));
+    expect(document.activeElement).toBe(searchInput);
+    expect((searchInput as HTMLInputElement).value).toBe("Patrón");
+    expect(screen.getByTestId("brand-card-synthetic-patron")).toBeTruthy();
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(document.activeElement).toBe(searchInput);
+    expect(status.textContent).toBe("4 brands.");
+    fireEvent.change(searchInput, { target: { value: "chardonnay" } });
+    expect(screen.getByRole("link", { name: "Browse all wine brands" }).getAttribute("href")).toBe(
+      "/brands/wine",
+    );
   });
 
   it("shows the empty state when unfiltered browsing has no divisions or brands", () => {

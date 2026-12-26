@@ -460,7 +460,7 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     expect(await row.evaluate((el) => getComputedStyle(el).flexWrap)).toBe("nowrap");
 
     const end = page.getByRole("button", {
-      name: "Filter by island territory and new arrivals: scroll right",
+      name: "Filter by island and new arrivals: scroll right",
     });
     await expect(end).toBeVisible();
     const box = (await end.boundingBox())!;
@@ -479,7 +479,7 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     // Focus moved to the other button, and the last chip is whole inside the row.
     await expect(
       page.getByRole("button", {
-        name: "Filter by island territory and new arrivals: scroll left",
+        name: "Filter by island and new arrivals: scroll left",
       }),
     ).toBeFocused();
     const last = await row.evaluate((el) => {
