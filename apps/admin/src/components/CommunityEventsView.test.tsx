@@ -204,6 +204,7 @@ describe("CommunityEventsView giveaway flag (p2.02)", () => {
     source_kind: "curated",
     age_gate_21: false,
     giveaway: true,
+    no_alcohol_served: false,
     branch_id: null,
     media_id: null,
     is_sample: false,
@@ -245,7 +246,27 @@ describe("CommunityEventsView giveaway flag (p2.02)", () => {
     fireEvent.change(screen.getByDisplayValue("Spin night"), { target: { value: "Spin night 2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Event" }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(update.mock.calls[0]![1]).toMatchObject({ title: "Spin night 2", giveaway: true });
+    expect(update.mock.calls[0]![1]).toMatchObject({
+      title: "Spin night 2",
+      giveaway: true,
+      no_alcohol_served: null,
+    });
+  });
+
+  it("adds and clears the no-alcohol notice independently of the age restriction", async () => {
+    const update = setup();
+    for (const value of [true, null]) {
+      await openEdit();
+      const box = screen.getByRole("checkbox", { name: /No alcohol served/ }) as HTMLInputElement;
+      expect(box.checked).toBe(value === null);
+      fireEvent.click(box);
+      fireEvent.click(screen.getByRole("button", { name: "Save Event" }));
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(value ? 1 : 2));
+      expect(update.mock.calls.at(-1)![1]).toMatchObject({
+        no_alcohol_served: value,
+        age_gate_21: false,
+      });
+    }
   });
 
   it("saves both checkbox values", async () => {
