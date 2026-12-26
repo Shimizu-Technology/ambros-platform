@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
+import { useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { formatPoints } from "../lib/points";
@@ -69,7 +70,8 @@ function PointsHeader() {
       // instead of moving its children (a layout shift under a slow phone).
       <div className="slim" key="pitch" data-testid="rewards-pitch">
         <p className="slim-t">
-          <b>Join to start earning.</b> 1 twelve-pack = 10 pts.
+          <b>Join to start earning.</b> 1 twelve-pack ={" "}
+          <span className="price-points">{POINTS_PER_PACK} pts.</span>
         </p>
         <div className="slim-acts">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
@@ -119,7 +121,8 @@ function PointsHeader() {
           ) : null}
           {app.points === 0 ? (
             <p className="zero-note" data-testid="rewards-zero">
-              No points yet. Open Scan and tap “Scan with camera” to get your first 10.
+              No points yet. Open Scan and tap “Scan with camera” to get your first{" "}
+              {POINTS_PER_PACK}.
             </p>
           ) : null}
           {memberCode ? (
@@ -348,32 +351,29 @@ function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null 
   else if (app.isMember && goal.goal?.id === item.id)
     marker = `${formatPoints(goal.remaining)} to go`;
   return (
-    <li>
-      <button
-        type="button"
-        className={`rc${canGet ? " ok" : ""}${soldOut ? " out" : ""}`}
-        onClick={() => sheet.open(<ItemFlow itemId={item.id} />, item.name)}
-        data-testid={`rung-${item.id}`}
-        data-can-get={canGet ? "true" : "false"}
-        data-sold-out={soldOut ? "true" : undefined}
-      >
-        <ItemPhoto item={item} className="rc-ph">
-          {marker ? (
-            <span
-              className={`mk${dropBadge ? " mk-drop" : soldOut ? " mk-out" : canGet ? " mk-ok" : ""}`}
-            >
-              {marker}
-            </span>
-          ) : null}
-        </ItemPhoto>
-        <span className="rc-tx">
-          <span className="rc-n">
-            <b className="num">{formatPoints(item.points)}</b> pts
-          </span>
-          <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
+    <button
+      type="button"
+      className={`rc${canGet ? " ok" : ""}${soldOut ? " out" : ""}`}
+      onClick={() => sheet.open(<ItemFlow itemId={item.id} />, item.name)}
+      data-testid={`rung-${item.id}`}
+      data-can-get={canGet ? "true" : "false"}
+      data-sold-out={soldOut ? "true" : undefined}
+    >
+      <ItemPhoto item={item} className="rc-ph" />
+      <span className="rc-tx">
+        <span className="rc-n">
+          <RewardPrice points={formatPoints(item.points)} />
         </span>
-      </button>
-    </li>
+        <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
+        {marker ? (
+          <span
+            className={`mk${dropBadge ? " mk-drop" : soldOut ? " mk-out" : canGet ? " mk-ok" : ""}`}
+          >
+            {marker}
+          </span>
+        ) : null}
+      </span>
+    </button>
   );
 }
 
@@ -429,8 +429,8 @@ function RewardsLists() {
   return (
     <>
       <section className="rs rs-first" aria-label="Rewards ladder">
-        <ol className={`lad-a${rungs.length % 2 ? " odd" : ""}`} data-testid="ladder">
-          {rungs.map((item) => {
+        <ol className="lad-a" data-testid="ladder">
+          {rungs.map((item, index) => {
             const isDropRung = drop && drop.drop.leadItemId === item.id;
             const toGo =
               app.isMember && goal.goal?.id === item.id
@@ -441,7 +441,17 @@ function RewardsLists() {
                 ? `Drop · ${drop.drop.stockLeft} left`
                 : `Drop${toGo}`
               : null;
-            return <Rung key={item.id} item={item} dropBadge={badge} />;
+            // Keep long catalogs from stepping beyond the width of a phone.
+            const step = Math.min(index, 5);
+            const remaining = Math.min(rungs.length - 1, 5) - step;
+            return (
+              <li
+                key={item.id}
+                style={{ "--step": step, "--remaining": remaining } as CSSProperties}
+              >
+                <Rung item={item} dropBadge={badge} />
+              </li>
+            );
           })}
         </ol>
         {drop ? (

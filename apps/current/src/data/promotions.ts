@@ -152,7 +152,7 @@ export function mediaOriginUrl(
 }
 
 /** The stored sizes a browser may choose from: on the media origin, with real dimensions. */
-function photoSizes(sizes: unknown, mediaBase: string): PhotoSize[] {
+export function photoSizes(sizes: unknown, mediaBase: string): PhotoSize[] {
   if (!Array.isArray(sizes)) return [];
   return (sizes as Partial<PhotoSize>[]).flatMap((size) => {
     const url = typeof size?.url === "string" ? mediaOriginUrl(size.url, mediaBase) : null;
