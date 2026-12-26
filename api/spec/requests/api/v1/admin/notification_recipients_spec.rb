@@ -65,10 +65,11 @@ RSpec.describe "Admin notification recipients", type: :request do
       expect(response).to have_http_status(:ok)
       body = response.parsed_body
       expect(body["recipients"]).to contain_exactly(
-        hash_including("alert_kind" => "new_inquiry", "team" => "events_orders", "team_label" => "Events & Bulk Orders",
+        hash_including("alert_kind" => "new_inquiry", "team" => "events_orders", "team_label" => "Events & Sponsorships (bulk orders)",
                        "branch_id" => guam.id, "branch_name" => "ANR Guam", "email" => "events@ambros.example.test")
       )
       expect(body["teams"].map { |t| t["key"] }).to eq(Inquiry::TEAM_LABELS.keys)
+      expect(body["teams"].pluck("label")).to include("Events & Sponsorships (bulk orders)", "Events & Sponsorships (sponsorship requests)")
       expect(body["branches"].map { |b| b["name"] }).to include("ANR Guam")
       expect(body["problems"]).to contain_exactly(
         hash_including("id" => failed.id, "subject_id" => inquiry.id, "reference" => inquiry.public_reference,
@@ -112,7 +113,7 @@ RSpec.describe "Admin notification recipients", type: :request do
       # One team set on its own splits that team out.
       NotificationRecipient.create!(alert_kind: "new_inquiry", team: "sales_accounts", email: "sales@ambros.example.test")
       groups = route_row("new_inquiry", guam)["groups"]
-      expect(groups.find { |g| g["teams"] == [ "Sales & New Accounts" ] })
+      expect(groups.find { |g| g["teams"] == [ "New Accounts" ] })
         .to include("addresses" => [ "sales@ambros.example.test" ], "reason" => "Set for this team on every island")
       expect(groups.find { |g| g["teams"].size == 4 }).to include("source" => "island_contact")
     end
@@ -142,7 +143,7 @@ RSpec.describe "Admin notification recipients", type: :request do
       expect(log.metadata_json).to include("alert_kind" => "new_inquiry", "team" => "sales_accounts", "branch_id" => guam.id)
       expect(log.metadata_json.to_json).not_to include("ambros.example.test")
       sentence = AuditLogPresenter.present([ log ]).first[:summary]
-      expect(sentence.to_s).to include("the new inquiry emails (Sales & New Accounts, ANR Guam)")
+      expect(sentence.to_s).to include("the new inquiry emails (New Accounts, ANR Guam)")
     end
 
     it "ignores a team on application emails and treats a blank island as every island" do

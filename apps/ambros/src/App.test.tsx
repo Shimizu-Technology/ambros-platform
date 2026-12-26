@@ -1695,7 +1695,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // Verify /privacy explains the 12-month minimum retention and automatic deletion
     renderAtRoute("/privacy");
-    expect(screen.getByText(/12 months after the decision, then deleted/i)).toBeTruthy();
+    expect(screen.getByText(/12 months after the latest applicable date/i)).toBeTruthy();
     expect(screen.getByText(/29 CFR 1602\.14/i)).toBeTruthy();
   });
 
@@ -2104,6 +2104,55 @@ describe("apps/ambros flagship shell & routes", () => {
     fireEvent.pointerUp(stage, { pointerId: 7, clientX: 300 });
 
     expect(sliderKnob.getAttribute("aria-valuenow")).toBe("75");
+  });
+
+  it("dates the partnership total, omits the giving duration and captions the actual photo", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <CommunityImpactSection skipRemoteFetch />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("community-card-irecycle-guam").textContent).toContain(
+      "across the partnership by 2016",
+    );
+    expect(
+      screen.getByTestId("community-card-veteran-community-support").textContent,
+    ).not.toContain("75+");
+    expect(screen.getByTestId("community-card-veteran-community-support").textContent).toContain(
+      "veterans a discount on boat entry",
+    );
+    rerender(
+      <MemoryRouter>
+        <CommunityImpactSection
+          key="photo"
+          skipRemoteFetch
+          initialInitiatives={[
+            {
+              id: 1,
+              slug: "water",
+              title: "Water relief",
+              metric_highlight: null,
+              body: "Water delivery.",
+              sort_order: 1,
+              media: {
+                id: 1,
+                object_key: "synthetic.jpg",
+                url: "https://example.test/synthetic.jpg",
+                alt_text: "A meal delivery.",
+                license_status: "licensed",
+                usage_scope: "open_corporate",
+              },
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByTestId("community-card-water").querySelector("figcaption")?.textContent,
+    ).toBe("A meal delivery.");
+    expect(
+      screen.getByTestId("community-card-water").querySelector("img")?.getAttribute("alt"),
+    ).toBe("");
   });
 
   it("CommunityImpactSection derives fallback ImpactPlate metric and label from edited CMS metric_highlight", () => {

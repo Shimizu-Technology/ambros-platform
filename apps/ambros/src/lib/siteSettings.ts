@@ -89,10 +89,10 @@ export interface PublicSiteSettings {
 
 export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   age_gate_copy_version: 1,
-  hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+  hero_eyebrow: "A Guam family business, founded 1949",
   hero_headline: "Generations serving Micronesia.",
   hero_subheadline:
-    "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
+    "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",
   hero_then_label: "Tamuning · 1960s",
   hero_now_label: "Harmon · Today",
   hero_then_media: null,

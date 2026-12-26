@@ -15,7 +15,7 @@ import { SITE_TITLE, formatPageTitle } from "./pageTitle";
 export const DEFAULT_SITE_URL = "https://ambros.shimizu-technology.com";
 
 export const DEFAULT_DESCRIPTION =
-  "Ambros Inc., family-owned since 1949, distributes beverage, snack and household brands across Guam, Saipan, Palau and American Samoa.";
+  "Ambros Inc. is a Guam family business, founded 1949. We distribute beverages, snacks and household goods across Guam, Saipan, Palau and American Samoa.";
 
 /** Shared card image: the Ambros crest on paper, no product or alcohol imagery. */
 export const OG_IMAGE_PATH = "/og-card.png";
@@ -78,14 +78,13 @@ export const ROUTE_META: readonly RouteMetaEntry[] = [
     pattern: "/oceania",
     shell: "oceania",
     title: formatPageTitle("Island companies"),
-    description:
-      "The Ambros island companies in Guam, Saipan, Palau and American Samoa, with hours and contacts for each.",
+    description: "Contact the Ambros island companies in Guam, Saipan, Palau and American Samoa.",
   },
   {
     pattern: "/oceania/:slug",
     shell: "hub",
     title: formatPageTitle("Island company"),
-    description: "Hours, contacts, brands and open jobs for this Ambros island company.",
+    description: "Contacts, brands and open jobs for this Ambros island company.",
   },
   {
     pattern: "/careers",
@@ -123,7 +122,7 @@ export const ROUTE_META: readonly RouteMetaEntry[] = [
     pattern: "/contact",
     shell: "contact",
     title: formatPageTitle("Contact"),
-    description: "Phone numbers, emails and hours for each Ambros Inc. team and island company.",
+    description: "Find your island’s main line or send an inquiry to the right Ambros Inc. team.",
   },
   {
     pattern: "/privacy",

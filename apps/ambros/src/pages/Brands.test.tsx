@@ -391,6 +391,13 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
 
     const tobaccoPage = screen.getByTestId("tobacco-corporate-page");
     expect(tobaccoPage.querySelectorAll("img").length).toBe(0);
+    expect(tobaccoPage.querySelector('a[href="tel:+16714771826"]')?.textContent).toBe(
+      "(671) 477-1826",
+    );
+    expect(tobaccoPage.querySelector('a[href="/contact#who-to-contact"]')?.textContent).toBe(
+      "ask the operator for tobacco trade inquiries",
+    );
+    expect(tobaccoPage.textContent).toContain("Licensed accounts can call");
     expect(screen.getByTestId("tobacco-statutory-notice").textContent).toContain("11 GCA Ch. 6");
     expect(screen.getByTestId("tobacco-manufacturers-list").textContent).toContain(
       "Synthetic Tobacco Manufacturer Group",
@@ -400,6 +407,18 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       document.head.querySelector('meta[property="og:description"]')?.getAttribute("content"),
     ).toMatch(/21\+ only\.$/);
     expectNoGate(appRoot);
+  });
+
+  it("keeps the tobacco trade contact when no manufacturers are published", () => {
+    render(
+      <MemoryRouter initialEntries={["/brands/tobacco"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBrands={[]} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("tobacco-empty")).toBeTruthy();
+    const contact = screen.getByTestId("tobacco-trade-contact");
+    expect(contact.querySelector('a[href="tel:+16714771826"]')).toBeTruthy();
+    expect(contact.querySelector('a[href="/contact#who-to-contact"]')).toBeTruthy();
   });
 
   it("opens an un-prerendered beer brand detail page directly with its logo and hero, and restores document metadata on unmount", async () => {
