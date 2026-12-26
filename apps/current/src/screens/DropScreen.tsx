@@ -1,12 +1,12 @@
 import { POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
-import { nextRung } from "../lib/ladder";
+import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
 import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
-import { Photo } from "../components/Media";
+import { ItemPhoto, Photo } from "../components/Media";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
@@ -348,8 +348,8 @@ export function DropScreen() {
       </div>
     );
   } else if (showMerch) {
-    const first = nextRung(0, rungs);
-    const photo = first?.image.url || first?.image.path ? first.image : null;
+    const merch = rungs.filter((item) => !isRaffle(item));
+    const first = merch.find((item) => !item.soldOut) ?? merch[0];
     top = (
       <div className="merch-home" data-testid="drop-hero" data-phase="over">
         <section className="merch-intro" aria-labelledby="h-drop">
@@ -371,31 +371,40 @@ export function DropScreen() {
             </Link>
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
-          <figure className="merch-feature">
-            <Photo
-              media={
-                photo ?? {
-                  path: "photos/fokai-umbrella-wide.jpg",
-                  alt: "Fōkai umbrella on the beach",
-                }
-              }
-              priority
-              className={!photo || photo.framed ? "fr" : undefined}
-              drawn="(min-width: 900px) 50vw, 100vw"
-            />
-            {first ? (
+          {first ? (
+            <figure className="merch-feature">
+              {first.image.url || first.image.path ? (
+                <Photo
+                  media={first.image}
+                  priority
+                  className={first.image.framed ? "fr" : undefined}
+                  drawn="(min-width: 900px) 50vw, 100vw"
+                />
+              ) : (
+                <ItemPhoto item={first} className="merch-placeholder" />
+              )}
               <figcaption>
-                <strong>
-                  {!photo ? "First reward · " : null}
-                  {first.name}
-                </strong>
+                <strong>{first.name}</strong>
                 <span>
                   <RewardPrice points={formatPoints(first.points)} />
                 </span>
                 {first.soldOut ? <b>Out of stock</b> : null}
               </figcaption>
-            ) : null}
-          </figure>
+            </figure>
+          ) : __DEMO_CONTENT__ ? (
+            <div className="merch-feature">
+              <Photo
+                media={{
+                  path: "photos/fokai-umbrella-wide.jpg",
+                  alt: "Fōkai umbrella on the beach",
+                  width: 800,
+                  height: 533,
+                }}
+                priority
+                className="fr"
+              />
+            </div>
+          ) : null}
         </section>
       </div>
     );

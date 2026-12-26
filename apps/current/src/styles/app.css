@@ -784,6 +784,12 @@ main {
 }
 
 /* Between drops the fixed white header sits on ink above the reward. */
+body:has(.merch-home) .top {
+  transition: none;
+}
+body:has(.merch-home) .top.over {
+  --hd-bg: var(--ink);
+}
 .merch-home {
   padding-top: calc(var(--head) + env(safe-area-inset-top) + 1px);
   background: var(--ink);
@@ -823,10 +829,14 @@ main {
   border-radius: var(--r-tile);
   overflow: hidden;
 }
+.merch-feature .ph-empty,
 .merch-feature img {
   width: 100%;
   height: clamp(180px, 55vw, 380px);
   object-fit: contain;
+}
+.merch-feature .ph-empty {
+  background: var(--sunlit);
 }
 .merch-feature img.fr {
   object-fit: cover;
@@ -853,7 +863,7 @@ main {
   margin-right: 6px;
 }
 @media (min-width: 900px) {
-  .merch-intro {
+  .merch-intro:has(.merch-feature) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4%;
     padding-block: 48px;
@@ -865,6 +875,7 @@ main {
     font-size: 18px;
     margin-block: 22px 28px;
   }
+  .merch-feature .ph-empty,
   .merch-feature img {
     height: min(32vw, 420px);
   }
@@ -2866,7 +2877,7 @@ input.receipt-input[aria-invalid="true"],
     margin-top: 0;
   }
   .lad-a {
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 16px;
   }
   .lad-a > li {
@@ -2878,7 +2889,7 @@ input.receipt-input[aria-invalid="true"],
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    padding: 16px;
+    padding: clamp(12px, 1.2vw, 16px);
     border-left: none;
     border-top: 5px solid var(--teal);
   }

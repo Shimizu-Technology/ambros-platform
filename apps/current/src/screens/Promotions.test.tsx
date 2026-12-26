@@ -143,13 +143,44 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(within(hero).getByRole("img").getAttribute("alt")).toBe(hat.image.alt);
   });
 
-  it("keeps browsing available without inventing a price for an empty ladder", async () => {
+  it.each([false, true])(
+    "prefers available merch and falls back to the cheapest when all sold out (%s)",
+    async (allSoldOut) => {
+      const source = betweenDrops();
+      const catalog = await source.catalog.getCatalog();
+      for (const item of catalog.items) item.soldOut = allSoldOut || item.id === "fokai-towel";
+      source.catalog.getCatalog = async () => catalog;
+      renderAt("/", source);
+      const hero = await screen.findByTestId("drop-hero");
+      expect(hero.textContent).toContain(allSoldOut ? "Fōkai Mini Towel" : "Trucker Hat");
+      expect(Boolean(within(hero).queryByText("Out of stock"))).toBe(allSoldOut);
+    },
+  );
+
+  it("shows a neutral placeholder for a reward without a cleared photo", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    const towel = catalog.items.find((item) => item.id === "fokai-towel")!;
+    towel.image = { path: "", alt: towel.name };
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(within(hero).getByTestId("item-photo-placeholder")).toBeTruthy();
+    expect(hero.querySelector("img")).toBeNull();
+    expect(hero.textContent).toContain(towel.name);
+    expect(hero.textContent).toContain("40 pts · 4 twelve-packs");
+  });
+
+  it("keeps browsing available without inventing a price for an empty demo ladder", async () => {
     const source = betweenDrops();
     const catalog = await source.catalog.getCatalog();
     source.catalog.getCatalog = async () => ({ ...catalog, items: [], ladderIds: [] });
     renderAt("/", source);
     const hero = await screen.findByTestId("drop-hero");
-    expect(within(hero).getByRole("img").getAttribute("src")).toContain("fokai-umbrella-wide.jpg");
+    const photo = within(hero).getByRole("img");
+    expect(photo.getAttribute("src")).toContain("fokai-umbrella-wide.jpg");
+    expect(photo.getAttribute("width")).toBe("800");
+    expect(photo.getAttribute("height")).toBe("533");
     expect(hero.querySelector("figcaption")).toBeNull();
     expect(within(hero).getByRole("link", { name: "Browse Rewards" })).toBeTruthy();
   });

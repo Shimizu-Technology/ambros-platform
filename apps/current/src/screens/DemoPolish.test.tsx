@@ -76,6 +76,8 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(how.textContent).toContain("Tap “Scan with camera” and point it at the QR on the card.");
     const art = how.querySelector("svg.scan-card");
     expect(art).toBeTruthy();
+    expect(art!.textContent).toBe("");
+    expect(art!.querySelector("text")).toBeNull();
     expect(art!.getAttribute("aria-hidden")).toBe("true");
     expect(art!.querySelectorAll("rect")).toHaveLength(4);
     expect(art!.querySelector("path[stroke]")).toBeTruthy();
