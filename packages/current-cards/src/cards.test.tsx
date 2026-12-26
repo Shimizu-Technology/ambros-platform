@@ -55,6 +55,18 @@ describe("ItemTile", () => {
     expect(container.querySelector(".p-pts")?.textContent).toBe(expected);
   });
 
+  it("carries the artwork treatment from the tile to the sheet", () => {
+    const photo = { ...PHOTO, framed: true, imageClassName: "paper-frame" };
+    const { container } = render(
+      <>
+        <ItemTile photo={photo} name="Shirt" points={80} />
+        <ItemSheetTop photo={photo} name="Shirt" kicker="Rewards" points={80} />
+      </>,
+    );
+    expect(container.querySelector(".tile-ph.fr img.paper-frame")).not.toBeNull();
+    expect(container.querySelector(".p-mat.fr img.paper-frame")).not.toBeNull();
+  });
+
   it("frames the photo and shows the placeholder when there's no photo", () => {
     const { container } = render(
       <ItemTile name="Towel" points={9} photo={{ src: null, alt: "Towel", framed: true }} />,

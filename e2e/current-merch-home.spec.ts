@@ -75,6 +75,74 @@ test("six rewards fit in a single ascending row at narrow desktop widths", async
   }
 });
 
+test("Shop all spans the page below active prize drawings", async ({ page }) => {
+  await stubCatalog(page);
+  await page.goto("/rewards");
+  await expect(page.getByRole("region", { name: "Prize drawings" })).toBeVisible();
+  const categories = page.getByTestId("shop-categories");
+  const label = categories.getByText("Prize drawings", { exact: true });
+  await expect(label).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1024, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 900 });
+    const lists = (await page.getByTestId("rewards-lists").boundingBox())!;
+    const grid = (await categories.boundingBox())!;
+    expect(grid.width).toBe(lists.width);
+    expect(grid.y).toBeGreaterThanOrEqual(lists.y + lists.height);
+    expect(
+      await categories.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length),
+    ).toBe(3);
+    expect(
+      await label.evaluate(
+        (el) => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+      ),
+    ).toBe(true);
+  }
+});
+
+test("a small upload stays at its native width in the desktop feature", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const url = "https://media.current-e2e.invalid/upload/small.webp";
+  const items = catalogItems().map((item) =>
+    item.id === "fokai-towel"
+      ? {
+          ...item,
+          image: { ...item.image, path: null, url, sizes: [{ url, width: 300, height: 200 }] },
+        }
+      : item,
+  );
+  await stubCatalog(page, () => catalogBody(items));
+  await page.route(url, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"/>',
+    }),
+  );
+  await page.goto("/?drop=over");
+  const photo = page.locator(".merch-photo img");
+  await expect(photo).toHaveAttribute("srcset", `${url} 300w`);
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
+  expect((await photo.boundingBox())!.width).toBe(300);
+});
+
+test("a missing photo fills the featured reward area with the light placeholder", async ({
+  page,
+}) => {
+  const items = catalogItems();
+  items.find((item) => item.id === "fokai-towel")!.image.path = null;
+  await stubCatalog(page, () => catalogBody(items));
+  await page.goto("/?drop=over");
+  const area = page.locator(".merch-photo");
+  const placeholder = area.getByTestId("item-photo-placeholder");
+  await expect(placeholder).toHaveCSS("background-color", "rgb(247, 248, 248)");
+  for (const width of [320, 390, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 844 });
+    const box = (await area.boundingBox())!;
+    expect(box.height).toBeGreaterThan(120);
+    expect(await placeholder.boundingBox()).toEqual(box);
+  }
+});
+
 for (const width of [320, 390, 1280, 1536]) {
   test(`between drops, the featured reward opens from photo and price at ${width}px`, async ({
     page,
@@ -89,6 +157,10 @@ for (const width of [320, 390, 1280, 1536]) {
     ]);
     const catalog = catalogBody(catalogItems().filter((item) => item.kind === "merch"));
     catalog.items[0]!.image.framed = true;
+    const shirt = catalog.items.find((item) => item.id === "bl-summer-tee")!;
+    shirt.image.path = null;
+    shirt.image.url = "https://media.current-e2e.invalid/uploads/replacement.webp";
+    shirt.image.framed = width >= 1024;
     await stubCatalog(page, () => catalog);
     await page.route("**/merch/fokai-towel.webp", (route) =>
       route.fulfill({
@@ -134,7 +206,8 @@ for (const width of [320, 390, 1280, 1536]) {
     const categories = page.getByTestId("shop-categories");
     await expect(categories.locator("img")).toHaveCount(6);
     const shirts = categories.getByRole("link", { name: /^Shirts/ });
-    await expect(shirts.locator("img")).toHaveAttribute("src", /bl-summer-tee.webp$/);
+    await expect(shirts.locator("img")).toHaveAttribute("src", shirt.image.url);
+    await expect(shirts.locator("img")).toHaveCSS("object-fit", "scale-down");
     const columns = await categories.evaluate(
       (el) => new Set([...el.children].map((tile) => tile.getBoundingClientRect().left)).size,
     );
@@ -142,9 +215,10 @@ for (const width of [320, 390, 1280, 1536]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     await shirts.click();
     const tee = page.getByTestId("tile-bl-summer-tee");
-    await expect(tee.locator("img")).toHaveCSS("object-fit", "contain");
+    await expect(tee.locator("img")).toHaveCSS("object-fit", "scale-down");
     await expect(tee.locator("img")).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await tee.click();
     await expect(page.locator(".p-mat img")).toHaveCSS("border-top-width", "1px");
+    await expect(page.locator(".p-mat img")).toHaveCSS("object-fit", "scale-down");
   });
 }

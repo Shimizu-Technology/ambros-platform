@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle } from "../lib/ladder";
-import { FEATURED_SIZE } from "../lib/photo";
+import { featuredSize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { useAppState } from "../state/AppState";
 import type { DropView } from "../state/useDrop";
@@ -44,7 +44,7 @@ function Rung({
       <ItemPhoto
         item={item}
         className="rc-ph"
-        drawn={featured ? FEATURED_SIZE : "(min-width: 1024px) 240px, 28vw"}
+        drawn={featured ? featuredSize : "(min-width: 1024px) 240px, 28vw"}
       />
       <span className="rc-tx">
         <span className="rc-n">

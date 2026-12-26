@@ -1,7 +1,9 @@
 import type { MediaRef } from "../data/types";
 
 /** The Home feature and its matching ladder step reuse one download. */
-export const FEATURED_SIZE = "min(420px, 74vw)";
+export const featuredSize = (available: number) => `min(${Math.min(available, 420)}px, 74vw)`;
+
+export type DrawnSize = string | ((available: number) => string);
 
 /** Where the Drop turns into two columns (app.css). */
 const WIDE = "(min-width: 1024px)";
@@ -21,16 +23,21 @@ const heroWidth = (shape: number) =>
  * one file. `drawn` is how wide it shows, when that isn't the Drop's hero. The promo sheet keeps the
  * hero's width, so the same file serves both.
  */
-export function photoSources(media: MediaRef, drawn?: string): { srcSet?: string; sizes?: string } {
+export function photoSources(
+  media: MediaRef,
+  drawn?: DrawnSize,
+): { srcSet?: string; sizes?: string } {
   const all = media.sizes ?? [];
   const wide = window.matchMedia?.(WIDE).matches ?? true;
   const phone = all.filter((s) => Math.max(s.width, s.height) <= PHONE_LONGEST);
   const files = wide || !phone.length ? all : phone;
   const largest = files.at(-1);
   if (!largest) return {};
+  // Width descriptors make sizes the intrinsic CSS width, even for a single small upload.
+  const sizes = typeof drawn === "function" ? drawn(largest.width) : drawn;
   return {
     srcSet: files.map((s) => `${s.url} ${s.width}w`).join(", "),
-    sizes: drawn ?? heroWidth(+(largest.width / largest.height).toFixed(3)),
+    sizes: sizes ?? heroWidth(+(largest.width / largest.height).toFixed(3)),
   };
 }
 

@@ -744,13 +744,6 @@ main {
 .cat-photo.fr img {
   object-fit: cover;
 }
-/* This print ends at the file edges. Keep the complete artwork in a paper frame. */
-img[src$="/merch/bl-summer-tee.webp"] {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-photo);
-  object-fit: contain;
-}
 .cat b {
   overflow-wrap: anywhere;
   font: 600 17px/1.2 var(--fs);
@@ -915,6 +908,7 @@ body:has(.merch-home) .top.over {
   overflow: hidden;
 }
 .merch-photo {
+  position: relative;
   display: flex;
   min-height: 0;
   align-items: center;
@@ -931,6 +925,14 @@ body:has(.merch-home) .top.over {
   width: auto;
   max-height: 100%;
   object-fit: scale-down;
+}
+.merch-placeholder .ph-empty {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  background: var(--sunlit);
 }
 .merch-caption {
   position: relative;
@@ -1363,6 +1365,12 @@ body:has(.merch-home) .top.over {
 }
 .rc-ph.fr img {
   object-fit: cover;
+}
+.cg-cards img.paper-frame {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-photo);
+  object-fit: scale-down;
 }
 .rc-tx .mk {
   margin-top: 8px;

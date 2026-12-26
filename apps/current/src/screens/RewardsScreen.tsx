@@ -481,40 +481,41 @@ function RewardsLists() {
           ) : null}
           {/* Keyed by member: a shared phone never shows one member's history to the next. */}
           <RewardsHistory key={memberRef ?? "none"} />
-          {cats.length ? (
-            <section className="rs" aria-labelledby="h-sa">
-              <div className="sh-row">
-                <h2 className="sh" id="h-sa">
-                  Shop all
-                </h2>
-                <span className="k">{all.length} items</span>
-              </div>
-              <ul className="cat-rows" data-testid="shop-categories">
-                {cats.map((c) => {
-                  const items = itemsInCategory(all, c.id);
-                  const first = items[0];
-                  return (
-                    <li key={c.id}>
-                      <Link className="cat" to={`/rewards/shop/${c.id}`}>
-                        {first ? (
-                          <ItemPhoto
-                            item={first}
-                            className="cat-photo"
-                            drawn="(min-width: 1024px) 360px, 48px"
-                          />
-                        ) : null}
-                        <b>{c.label}</b>
-                        <span className="c num">{items.length}</span>
-                        <IconChevron />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
         </div>
       </div>
+
+      {cats.length ? (
+        <section className="rs" aria-labelledby="h-sa">
+          <div className="sh-row">
+            <h2 className="sh" id="h-sa">
+              Shop all
+            </h2>
+            <span className="k">{all.length} items</span>
+          </div>
+          <ul className="cat-rows" data-testid="shop-categories">
+            {cats.map((c) => {
+              const items = itemsInCategory(all, c.id);
+              const first = items[0];
+              return (
+                <li key={c.id}>
+                  <Link className="cat" to={`/rewards/shop/${c.id}`}>
+                    {first ? (
+                      <ItemPhoto
+                        item={first}
+                        className="cat-photo"
+                        drawn="(min-width: 1024px) 360px, 48px"
+                      />
+                    ) : null}
+                    <b>{c.label}</b>
+                    <span className="c num">{items.length}</span>
+                    <IconChevron />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       <Footer />
     </>
   );

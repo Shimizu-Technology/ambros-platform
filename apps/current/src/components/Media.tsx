@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ItemPhoto as CardItemPhoto, type CardPhoto } from "@ambros/current-cards";
 import type { MediaRef, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
-import { photoSources } from "../lib/photo";
+import { photoSources, type DrawnSize } from "../lib/photo";
 
 /** The photo URL for an item, or null when it has neither a media URL nor a path. */
 // eslint-disable-next-line react-refresh/only-export-components
@@ -11,10 +11,20 @@ export function itemImageSrc(item: RewardItem): string | null {
   return item.image.path ? mediaUrl(item.image.path) : null;
 }
 
-/** The shared cards' photo (src, alt, framed) for an item. */
+/** Shirt artwork can run right up to the edges of the upload. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function itemPhotoClass(item: RewardItem) {
+  return item.category === "shirts" ? "paper-frame" : undefined;
+}
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function itemCardPhoto(item: RewardItem): CardPhoto {
-  return { src: itemImageSrc(item), alt: item.image.alt, framed: item.image.framed };
+  return {
+    src: itemImageSrc(item),
+    alt: item.image.alt,
+    framed: item.image.framed,
+    imageClassName: itemPhotoClass(item),
+  };
 }
 
 /** An item photo on a flat tile: cut-outs sit inside (contain), framed photos fill (cover). */
@@ -29,12 +39,16 @@ export function ItemPhoto({
   className: string;
   children?: React.ReactNode;
   decorative?: boolean;
-  drawn?: string;
+  drawn?: DrawnSize;
 }) {
   if (drawn && item.image.sizes?.length) {
     return (
       <span className={`${className}${item.image.framed ? " fr" : ""}`}>
-        <Photo media={decorative ? { ...item.image, alt: "" } : item.image} drawn={drawn} />
+        <Photo
+          className={itemPhotoClass(item)}
+          media={decorative ? { ...item.image, alt: "" } : item.image}
+          drawn={drawn}
+        />
         {children}
       </span>
     );
@@ -56,7 +70,7 @@ export function Photo({
   className?: string;
   priority?: boolean;
   /** How wide it shows, when that isn't the Drop's hero (lib/photo.ts). */
-  drawn?: string;
+  drawn?: DrawnSize;
 }) {
   // A stored size can be gone while a cached feed still names it: then the photo's one address is
   // tried, once, because without sizes there is nothing left to drop.

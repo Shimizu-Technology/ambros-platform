@@ -16,6 +16,8 @@ export interface CardPhoto {
   alt: string;
   /** A lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
   framed?: boolean;
+  /** Optional styling for the artwork, shared by the tile and the sheet. */
+  imageClassName?: string;
 }
 
 /** "Only 5 left" shows at this many or fewer; the admin's low-stock highlight uses the same number. */
@@ -36,7 +38,13 @@ export function ItemPhoto({
   return (
     <span className={`${className}${photo.framed ? " fr" : ""}`}>
       {photo.src ? (
-        <img src={photo.src} alt={decorative ? "" : photo.alt} loading="lazy" decoding="async" />
+        <img
+          className={photo.imageClassName}
+          src={photo.src}
+          alt={decorative ? "" : photo.alt}
+          loading="lazy"
+          decoding="async"
+        />
       ) : (
         // No publishable photo: a quiet placeholder, never a request for the media directory.
         <span
@@ -152,7 +160,7 @@ export function ItemSheetTop({
     <>
       <div className={`p-mat${photo.framed ? " fr" : ""}`}>
         {photo.src ? (
-          <img src={photo.src} alt={photo.alt} />
+          <img className={photo.imageClassName} src={photo.src} alt={photo.alt} />
         ) : (
           <span
             className="ph-empty"

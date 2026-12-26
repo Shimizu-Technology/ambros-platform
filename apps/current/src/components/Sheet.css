@@ -22,7 +22,6 @@
 }
 .item-detail:has(.sizes) .p-mat:not(.fr) :is(img, .ph-empty) {
   max-height: 24dvh;
-  object-fit: contain;
 }
 .item-detail .lbl {
   padding-top: 0;

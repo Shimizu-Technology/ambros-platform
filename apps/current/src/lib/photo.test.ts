@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { photoSources } from "./photo";
+import { featuredSize, photoSources } from "./photo";
 
 const size = (name: string, width: number, height: number) => ({
   url: `https://media.test/${name}.webp`,
@@ -37,6 +37,13 @@ describe("photoSources", () => {
   it("still offers a phone the only file there is, whatever its size", () => {
     screen(false);
     expect(files([STORED[2]!])).toEqual(["large"]);
+  });
+
+  it("caps the featured reward at the largest offered width or 420px", () => {
+    screen(true);
+    const small = photo([size("small", 300, 200)]);
+    expect(photoSources(small, featuredSize).sizes).toBe("min(300px, 74vw)");
+    expect(photoSources(photo(STORED), featuredSize).sizes).toBe("min(420px, 74vw)");
   });
 
   it("says how wide the hero draws the photo, or the width it is given", () => {

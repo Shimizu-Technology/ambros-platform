@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { RewardsLadder } from "../components/RewardsLadder";
 import { EventRow } from "../components/EventRow";
-import { FEATURED_SIZE } from "../lib/photo";
+import { featuredSize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
-import { ItemPhoto, Photo } from "../components/Media";
+import { ItemPhoto, itemPhotoClass, Photo } from "../components/Media";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
@@ -399,7 +399,12 @@ export function DropScreen() {
             >
               <span className="merch-photo">
                 {first.image.url || first.image.path ? (
-                  <Photo media={first.image} priority drawn={FEATURED_SIZE} />
+                  <Photo
+                    className={itemPhotoClass(first)}
+                    media={first.image}
+                    priority
+                    drawn={featuredSize}
+                  />
                 ) : (
                   <ItemPhoto item={first} className="merch-placeholder" />
                 )}

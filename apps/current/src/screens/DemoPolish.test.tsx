@@ -234,7 +234,7 @@ describe("Prize drawings on Rewards", () => {
     } as DataClients;
   };
 
-  it("lists the drawings beside Shop all", async () => {
+  it("keeps Shop all outside the two columns for drawings and member activity", async () => {
     render(
       <MemoryRouter initialEntries={["/rewards"]}>
         <App clients={clients(true)} rewardsApi={rewardsApi} />
@@ -243,7 +243,7 @@ describe("Prize drawings on Rewards", () => {
     const lists = await screen.findByTestId("rewards-lists");
     const section = within(lists).getByRole("region", { name: "Prize drawings" });
     expect(within(section).getAllByRole("listitem").length).toBeGreaterThan(0);
-    expect(within(lists).getByRole("region", { name: "Shop all" })).toBeTruthy();
+    expect(lists.contains(screen.getByRole("region", { name: "Shop all" }))).toBe(false);
     expect(lists.className).toBe("a-two");
   });
 
@@ -255,7 +255,7 @@ describe("Prize drawings on Rewards", () => {
     );
     const lists = await screen.findByTestId("rewards-lists");
     expect(within(lists).queryByRole("heading", { name: "Prize drawings" })).toBeNull();
-    expect(within(lists).getByRole("region", { name: "Shop all" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Shop all" })).toBeTruthy();
     expect(lists.className).toBe("");
     expect(lists.children).toHaveLength(1);
   });
