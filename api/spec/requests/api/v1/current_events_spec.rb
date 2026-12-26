@@ -91,6 +91,16 @@ RSpec.describe "Current Guam This Week public API", type: :request do
                            needs_supplier_clearance: false, usage_scope: "open_corporate" }.merge(attrs))
     end
 
+    it "omits both the photo and its alt text when there is no media URL" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("MEDIA_CDN_BASE_URL").and_return(nil)
+      internal.update!(media: photo!("cg-no-url", public_url: nil))
+
+      get "/api/v1/public/current_events"
+      row = response.parsed_body.fetch("events").find { |event| event["slug"] == internal.slug }
+      expect(row).to include("media" => nil, "image_url" => nil, "image_alt" => nil)
+    end
+
     def feed_media(slug)
       get "/api/v1/public/current_events"
       response.parsed_body["events"].find { |e| e["slug"] == slug }["media"]

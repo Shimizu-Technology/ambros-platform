@@ -78,6 +78,8 @@ class AuditLogPresenter
     "homepage.updated" => ->(e) { "updated the homepage#{e.fields_parenthetical}" },
     "site_settings.updated" => ->(e) { e.legal_updated },
     # RefreshStaleLegalDefaults: starting wording that was still unedited, replaced, then put back.
+    "site_settings.current_privacy_refreshed" => ->(_e) { "updated the starting wording of Current Guam Privacy" },
+    "site_settings.current_privacy_restored" => ->(_e) { "restored the previous wording of Current Guam Privacy" },
     "site_settings.legal_defaults_refreshed" => lambda { |e|
       "replaced the outdated starting wording of the #{e.legal_texts_phrase}"
     },

@@ -575,7 +575,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       partner_link_url: item.partner_link_url ?? "",
       source_kind: item.source_kind,
       age_gate_21: item.age_gate_21,
-      no_alcohol_served: item.no_alcohol_served ?? null,
+      no_alcohol_served: item.no_alcohol_served === true ? true : null,
       giveaway: item.giveaway ?? false,
       branch_id: item.branch_id ? String(item.branch_id) : "",
       media_id: item.media_id ?? null,

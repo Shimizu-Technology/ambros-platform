@@ -59,7 +59,9 @@ module Api
           return nil if MediaSlots.refusal_reasons(asset, slot).any?
 
           payload = asset.public_payload
-          payload && { url: payload[:url], alt_text: payload[:alt_text] }
+          return nil if payload&.dig(:url).blank?
+
+          { url: payload[:url], alt_text: payload[:alt_text] }
         end
 
 

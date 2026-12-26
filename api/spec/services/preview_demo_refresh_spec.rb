@@ -374,10 +374,30 @@ RSpec.describe PreviewDemoRefresh do
     refresh.call("2026-12-31T05:00:00+10:00")
     expect(tonight.reload).not_to be_active
     expect(nye.reload).to be_active
-    refresh.call("2027-01-01T05:00:00+10:00")
+    refresh.call("2026-12-31T14:05:00Z") # Jan 1 at 00:05 in Guam
+    expect(nye.reload).to be_active
+    expect(nye.ends_at).to eq(Time.iso8601("2027-01-01T01:00:00+10:00"))
+    expect(tonight.reload).to be_active
+    refresh.call("2027-01-01T01:01:00+10:00")
     expect(nye.reload).not_to be_active
     expect(tonight.reload.starts_at).to eq(Time.iso8601("2027-01-01T19:00:00+10:00"))
     expect(tonight).to be_active
+  end
+
+  it "builds the fallback from the configured bucket and leaves an existing staff photo untagged" do
+    staff_photo = MediaAsset.create!(object_key: "poc-v1/current-guam/merch/fokai-umbrella.jpg", alt_text: "Staff umbrella",
+                                     usage_scope: "current_guam", license_status: "needs_rights")
+    described_class.call(now: Time.iso8601("2026-12-26T05:00:00+10:00"), out: out,
+                         env: { "SKIP_MEMBER" => "1", "AWS_S3_MEDIA_BUCKET" => "spec-media", "AWS_S3_MEDIA_REGION" => "ap-southeast-1" })
+    towel = CuratedEvent.find_by!(slug: "current-guam-merch-giveaway").media
+    expect(towel.public_url).to eq("https://spec-media.s3.ap-southeast-1.amazonaws.com/poc-v1/current-guam/merch/fokai-towel.jpg")
+    expect(CuratedEvent.find_by!(slug: "tumon-beach-sessions").media).to eq(staff_photo)
+    expect(SampleRecord.ids_for(MediaAsset)).to eq([ towel.id ])
+  end
+
+  it "leaves public_url unset when the CDN resolves catalog keys" do
+    run("MEDIA_CDN_BASE_URL" => "https://media.example.test", "AWS_S3_MEDIA_BUCKET" => "spec-media")
+    expect(CuratedEvent.find_by!(slug: "current-guam-merch-giveaway").media.public_url).to be_nil
   end
 
   describe "holiday weeks in Guam (B-01)" do

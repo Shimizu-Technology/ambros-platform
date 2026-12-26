@@ -257,6 +257,11 @@ class PreviewDemoRefresh
     nye = guam_today.end_of_year
     schedule << [ TONIGHT, guam_today ] unless guam_today == nye
     schedule << [ COUNTDOWN, nye ] if nye < guam_today + THIS_WEEK_DAYS
+
+    # The nightly refresh can run while the previous year's countdown is still underway.
+    previous_nye = guam_today.beginning_of_year - 1
+    ends_at = guam_time(previous_nye, COUNTDOWN.fetch(:hour)) + COUNTDOWN.fetch(:hours).hours
+    schedule << [ COUNTDOWN, previous_nye ] if guam_now < ends_at
     schedule
   end
 
@@ -265,17 +270,27 @@ class PreviewDemoRefresh
   def event_photo(slug)
     item = SampleRewardCatalog::ITEMS.find { |entry| entry[:slug] == slug }
     key = "poc-v1/current-guam/#{item.fetch(:image_path)}"
-    photo = MediaAsset.find_or_create_by!(object_key: key) do |asset|
-      asset.alt_text = item.fetch(:image_alt)
-      asset.usage_scope = "current_guam"
-      asset.license_status = "needs_rights"
-      asset.depicts_alcohol_or_tobacco = true
-      asset.needs_supplier_clearance = true
-      if ENV["MEDIA_CDN_BASE_URL"].blank?
-        asset.public_url = "https://ambros-media-preview.s3.ap-southeast-1.amazonaws.com/#{key}"
+    photo = MediaAsset.transaction do
+      asset = MediaAsset.find_or_create_by!(object_key: key) do |record|
+        record.alt_text = item.fetch(:image_alt)
+        record.usage_scope = "current_guam"
+        record.license_status = "needs_rights"
+        record.depicts_alcohol_or_tobacco = true
+        record.needs_supplier_clearance = true
+        record.public_url = event_photo_fallback(key)
       end
+      SampleRecord.tag!(asset) if asset.previously_new_record?
+      asset
     end
     photo if MediaSlots.refusal_reasons(photo, "event_21").empty?
+  end
+
+  def event_photo_fallback(key)
+    bucket = @env["AWS_S3_MEDIA_BUCKET"].to_s.strip
+    return if @env["MEDIA_CDN_BASE_URL"].present? || bucket.empty?
+
+    region = @env["AWS_S3_MEDIA_REGION"].to_s.strip.presence || @env["AWS_REGION"].to_s.strip.presence || PublicMediaStorage::DEFAULT_REGION
+    "https://#{bucket}.s3.#{region}.amazonaws.com/#{key}"
   end
 
   # B-01. Made through the CuratedEvent model with is_sample, like an admin event, and rewritten in

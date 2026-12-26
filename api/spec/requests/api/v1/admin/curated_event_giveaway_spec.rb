@@ -34,5 +34,11 @@ RSpec.describe "Admin curated event giveaway flag", type: :request do
     get "/api/v1/admin/curated_events", headers: h
     listed = response.parsed_body["curated_events"].find { |e| e["slug"] == "cg-giveaway-night" }
     expect(listed).to include("giveaway" => false, "no_alcohol_served" => nil)
+
+    event.update!(no_alcohol_served: true)
+    patch "/api/v1/admin/curated_events/#{event.id}", params: { curated_event: { no_alcohol_served: false } }.to_json, headers: h
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("curated_event")).to include("no_alcohol_served" => nil)
+    expect(event.reload.no_alcohol_served).to be_nil
   end
 end
