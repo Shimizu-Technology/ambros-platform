@@ -241,8 +241,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     }
     return UNSURE;
   }
-  const openJoin = () =>
-    sheet.replace(<JoinFlow pending={{ type: "item", itemId: item.id }} />, "Join Rewards");
+  const openJoin = () => sheet.open(<JoinFlow pending={{ type: "item" }} />, "Join Rewards");
 
   async function redeem() {
     if (!app.isMember) return openJoin();
@@ -375,7 +374,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     // A returning member's session is still coming back (the buttons are disabled meanwhile).
     if (!words.key || app.restoringMember) return;
     if (!app.isMember) {
-      sheet.replace(<JoinFlow pending={{ type: "notify", ...words }} />, "Join Rewards");
+      sheet.open(<JoinFlow pending={{ type: "notify", ...words }} />, "Join Rewards");
       return;
     }
     setError("");
@@ -581,7 +580,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">
             {app.points === 0 ? "You have 0 points so far. " : ""}You need {formatPoints(shortBy)}{" "}
             more points.{" "}
-            <Link className="linkbtn" to="/scan" onClick={sheet.close}>
+            <Link className="linkbtn" to="/scan">
               Scan a code
             </Link>
           </p>
@@ -625,12 +624,15 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             description: item.description,
             drawWhen,
             demo: demoRaffle,
-            storeCount: app.data.stores.length,
+            storeCount: app.data.stores.length === 1 ? null : app.data.stores.length,
             perMemberLimit: item.perMemberLimit,
             holdMissed: app.data.catalog.holdMissed,
           });
+    const stores = app.data.stores;
+    const pickupLine = pickupWhereLine(stores.length);
+    const pickupAt = !raffle && stores.length ? text.lastIndexOf(pickupLine) : -1;
     return (
-      <div key="detail" data-testid="item-detail">
+      <div key="detail" data-testid="item-detail" className="item-detail">
         <ItemSheetTop
           photo={itemCardPhoto(item)}
           soldOut={soldOut}
@@ -666,9 +668,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               ) : null}
             </div>
           ) : null}
-          <p className="p-text">{text}</p>
         </ItemSheetTop>
-        {item.hasSizes ? (
+        {item.hasSizes && !soldOut ? (
           <>
             <p className="lbl">Size</p>
             <ChipRow label="Size" className="sizes" activeKey={size}>
@@ -686,6 +687,40 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             </ChipRow>
           </>
         ) : null}
+        <div className="p-in item-copy">
+          {pickupAt < 0 ? (
+            <p className="p-text">{text}</p>
+          ) : (
+            <>
+              {pickupAt > 0 ? <p className="p-text">{text.slice(0, pickupAt)}</p> : null}
+              <details className="pickup-locations">
+                <summary>{pickupLine}</summary>
+                <dl>
+                  {stores.map((s) => (
+                    <div key={s.id}>
+                      <dt>
+                        {s.name}
+                        {s.area ? ` · ${s.area}` : ""}
+                      </dt>
+                      <dd>
+                        {hasTimes(s) ? (
+                          <>
+                            {storeDaysLabel(s)}
+                            <br />
+                            {(s.windows ?? pickup.windows()).map((w) => w.label).join(", ")}
+                          </>
+                        ) : (
+                          "No times available"
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+              <p className="p-text">{text.slice(pickupAt + pickupLine.length)}</p>
+            </>
+          )}
+        </div>
         {raffle && app.isMember ? (
           <>
             <p className="lbl">Entries</p>

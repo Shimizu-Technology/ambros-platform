@@ -724,3 +724,81 @@ test("promotion and reward detail titles survive data loading", async ({ page })
     await expect(page).toHaveTitle("Reward item · Current Guam");
   }
 });
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+  [1280, 800],
+  [1536, 960],
+] as const) {
+  test(`Back keeps the list, item selection and Join context at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/events");
+    const row = page.getByTestId("event-row-202");
+    await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    const y = await page.evaluate(() => scrollY);
+    await row.click();
+    await expect(page.getByTestId("event-sheet")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/events$/);
+    await expect(row).toBeFocused();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+    await page.goForward();
+    await expect(page.getByTestId("event-sheet")).toBeVisible();
+    await page.goBack();
+    await expect(row).toBeFocused();
+
+    // Exercise the full photo height even though the suite blocks real media.
+    await page.route("**/merch/bl-summer-tee.webp*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#ddd"/></svg>',
+      }),
+    );
+    await page.goto("/rewards/shop/shirts");
+    const shirt = page.getByTestId("tile-bl-summer-tee");
+    await shirt.click();
+    const size = page.getByRole("button", { name: "M", exact: true });
+    await expect(size).toBeVisible();
+    const photo = page.locator(".item-detail .p-mat img");
+    await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBe(900);
+    if (width >= 390) {
+      const bounds = (await size.boundingBox())!;
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(
+        (await page.locator(".pbody .pfoot").boundingBox())!.y,
+      );
+    }
+    await size.click();
+    await page.locator(".pickup-locations summary").click();
+    const locations = page.locator(".pickup-locations dl");
+    await expect(locations).toContainText("Tamuning Pickup Point · Tamuning");
+    await expect(locations).toContainText("10 AM – 12 PM");
+    await locations.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    const itemScroll = await page.locator(".pbody").evaluate((el) => el.scrollTop);
+    expect(itemScroll).toBeGreaterThan(0);
+    const join = page.getByRole("button", { name: "Join Rewards to redeem" });
+    await join.click();
+    await expect(page.locator("#suPhone")).toBeFocused();
+    await page.locator("#dobY").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#suAttest")).toBeFocused();
+    await expect(async () => {
+      const label = (await page.locator("label:has(#suAttest)").boundingBox())!;
+      const close = (await page.locator(".pclose").boundingBox())!;
+      expect(label.y).toBeGreaterThanOrEqual(close.y + close.height);
+      expect(label.y + label.height).toBeLessThanOrEqual(
+        (await page.locator(".pbody .pfoot").boundingBox())!.y,
+      );
+    }).toPass({ timeout: 3000 });
+    await page.goBack();
+    await expect(join).toBeFocused();
+    await expect(size).toHaveAttribute("aria-pressed", "true");
+    expect(await page.locator(".pbody").evaluate((el) => el.scrollTop)).toBe(itemScroll);
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/rewards\/shop\/shirts$/);
+    await expect(shirt).toBeFocused();
+  });
+}

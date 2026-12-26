@@ -1,0 +1,42 @@
+/* Reserve a solid strip above the scroller for the 44px close control. */
+.panel .pbody {
+  margin-top: 32px;
+}
+@media (min-width: 1024px) {
+  .panel .pbody {
+    margin-top: 60px;
+  }
+}
+.panel .pbody .pagree {
+  position: static;
+  padding-bottom: 12px;
+}
+.item-detail .item-copy {
+  padding-top: 0;
+}
+.item-detail:has(.sizes) .p-mat :is(img, .ph-empty) {
+  max-height: 24dvh;
+  object-fit: contain;
+}
+.item-detail .lbl {
+  padding-top: 0;
+}
+.pickup-locations summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pickup-locations dl,
+.pickup-locations dd {
+  margin: 0;
+}
+.pickup-locations dl > div {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pickup-locations dt {
+  font-weight: 700;
+}
