@@ -334,6 +334,7 @@ class CmsSeedBundleLoader
       record.supplier_approval_note = attrs["supplier_approval_note"] if attrs.key?("supplier_approval_note")
       record.defer_attached_slot_guard = true
       AmbrosReviewFacts.correct(record)
+      AmbrosReviewData.correct(record)
       originals = record.persisted? ? record.changed_attributes.to_h : {}
       record.save!
       # A photo listed twice keeps its values from before the first save.
@@ -516,6 +517,7 @@ class CmsSeedBundleLoader
       )
       AmbrosReviewContent.correct(record)
       AmbrosReviewFacts.correct(record, market_redirect: redirect)
+      AmbrosReviewData.correct(record)
       record.save!
       counts["brands"] += 1
     end
@@ -619,6 +621,7 @@ class CmsSeedBundleLoader
       )
       AmbrosReviewContent.correct(record)
       AmbrosReviewFacts.correct(record)
+      AmbrosReviewData.correct(record)
       record.save!
       counts["community_initiatives"] += 1
     end
