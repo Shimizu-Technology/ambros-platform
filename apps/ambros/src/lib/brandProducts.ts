@@ -1,3 +1,5 @@
+import type { PublicBrandItem } from "./brands";
+
 // Enrich the public API's slugs only. These are product categories, never stock
 // or format guarantees. Keep search synonyms out of the visible product line.
 function product(type: string, terms = "") {
@@ -26,7 +28,7 @@ const bySlug = new Map(
     "bud-light-orange": light,
     "bud-light-platinum": light,
     "bud-light-seltzer": seltzer,
-    "budweiser-zero": product("Non-alcoholic beer", "zero alcohol free nonalcoholic"),
+    "budweiser-zero": product("Non-alcoholic beer"),
     busch: lager,
     "busch-ice": lager,
     "busch-light": light,
@@ -55,7 +57,7 @@ const bySlug = new Map(
     ironstone: wine,
     "jp-chenet": wine,
     "leaping-horse-vineyards": wine,
-    "martini-and-rossi": product("Vermouth", "fortified wine"),
+    "martini-and-rossi": product("Vermouth and sparkling wine", "fortified wine asti prosecco"),
     "mogen-david": wine,
     osmosis: wine,
     "rutherford-wine-company": wine,
@@ -83,7 +85,7 @@ const bySlug = new Map(
     "ito-en": product("Green tea", "oi ocha"),
     "lucky-energy": product("Energy drinks", "energy beverages"),
     "aloha-wai": water,
-    pokka: product("Green tea"),
+    pokka: product("Canned coffee and tea", "green tea ready to drink coffee"),
     qure: water,
     "royal-mills": product("Coffee"),
 
@@ -105,16 +107,48 @@ const bySlug = new Map(
     scott: product("Toilet paper and paper towels", "bath tissue"),
     "scrubbing-bubbles": product("Bathroom cleaner", "bath shower cleaner"),
     shout: product("Laundry stain remover", "clothes stain treatment"),
-    "u-by-kotex": product("Menstrual pads", "period sanitary pads napkins feminine hygiene"),
+    "u-by-kotex": product(
+      "Period care",
+      "menstrual sanitary pads napkins tampons liners feminine hygiene",
+    ),
     "werner-gourmet": product("Jerky", "snacks"),
 
     diversey: product("Commercial cleaning supplies", "floor cleaner sanitation janitorial"),
-    "kimberly-clark-professional": product("Gloves and paper towels", "protective gloves"),
+    "kimberly-clark-professional": product(
+      "Workplace paper, hygiene and safety products",
+      "protective gloves paper towels",
+    ),
     "heritage-bag": product("Trash bags", "garbage bags bin liners can liners refuse sacks"),
     taski: product("Floor cleaning equipment", "floor cleaner janitorial"),
   }),
 );
 
-export function brandProduct(slug: string | null) {
-  return slug ? bySlug.get(slug) : undefined;
+// Keep word boundaries for "ice" vs "spiced", but also compare closed-up names
+// so that e.g. "itoen", "pull ups" and "wind-ex" work.
+export function brandWords(text: string): string[] {
+  return (
+    text
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/['’]/g, "")
+      .replace(/\band\b/g, " ")
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  );
+}
+
+// Index the same keys without punctuation, accents or the optional "and".
+// A stable slug wins when staff edit a display name, and vice versa.
+const byName = new Map([...bySlug].map(([slug, item]) => [brandWords(slug).join(""), item]));
+
+export function brandProduct(brand: Pick<PublicBrandItem, "slug" | "name">) {
+  return bySlug.get(brand.slug ?? "") ?? byName.get(brandWords(brand.name).join(""));
+}
+
+const productWords = new Set(
+  [...bySlug.values()].flatMap(({ type, terms }) => brandWords(type + " " + terms)),
+);
+
+export function isProductWord(word: string) {
+  return productWords.has(word);
 }

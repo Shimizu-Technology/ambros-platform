@@ -320,7 +320,7 @@ export function BrandDetailPage({
               </h1>
 
               <p className="m-0 text-lg font-semibold text-ink" data-testid="brand-product">
-                {brandProduct(brand.slug)?.type ?? divisionName}
+                {brandProduct(brand)?.type ?? divisionName}
               </p>
               <p className="lede [overflow-wrap:anywhere]" data-testid="brand-detail-lede">
                 {realSummary ?? brandFactLede({ ...detail, territories: [], service_markets: [] })}

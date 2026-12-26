@@ -518,23 +518,6 @@ test.describe("Ambros mobile navigation and link targets", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await expect(page.getByRole("link", { name: "How to order" })).toBeInViewport();
       await saveScreenshot(page, `product-line-${width}`);
-      if (SCREENSHOT_DIR) {
-        const metrics = await page.evaluate(() => ({
-          overflow: document.documentElement.scrollWidth - innerWidth,
-          menu: [...document.querySelectorAll(".menu-btn")].filter(
-            (el) => el.getClientRects().length,
-          ).length,
-          orderTop: document.querySelector(".bd-actions a")!.getBoundingClientRect().top,
-          height: innerHeight,
-          gap:
-            document.querySelector(".bd-facts")!.getBoundingClientRect().top -
-            document.querySelector("main .page-band")!.getBoundingClientRect().bottom,
-        }));
-        fs.writeFileSync(
-          path.join(SCREENSHOT_DIR, `product-line-${width}.json`),
-          JSON.stringify(metrics),
-        );
-      }
       await page.goBack();
       await expect(search).toHaveValue("adult diap");
       await expect(card).toBeVisible();

@@ -1,65 +1,53 @@
-import { brandProduct } from "./brandProducts";
+import { brandProduct, brandWords, isProductWord } from "./brandProducts";
 import { isPlaceholderBrandSummary, type PublicBrandItem } from "./brands";
 
-// Keep word boundaries for "ice" vs "spiced", but also compare closed-up names
-// so that e.g. "itoen", "pull ups" and "wind-ex" work.
-function words(text: string): string[] {
-  return (
-    text
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .replace(/['’]/g, "")
-      .replace(/\band\b/g, " ")
-      .match(/[\p{L}\p{N}]+/gu) ?? []
+// Normalize the full qualifier before splitting phrases. Otherwise the word
+// "alcoholic" also matches a product explicitly described as non-alcoholic.
+function words(text: string) {
+  return brandWords(
+    text.replace(
+      /\b(?:non[\s-]*alcoholic|zero[\s-]+alcohol|alcohol[\s-]+free)\b/gi,
+      "nonalcoholic",
+    ),
   );
 }
 
-// Only explicit variants can return cards automatically. A close spelling of
-// any other name can offer a correction, never silently change the search.
+const connectors = new Set(["for", "from", "in", "a", "of", "the", "with"]);
+
+// A public division can group different products. For example, a beer
+// doesn't become a seltzer just because they share a division.
+const divisions: Record<PublicBrandItem["category_slug"], string[]> = {
+  beer: ["beer"],
+  wine: ["wine"],
+  liquor: ["liquor", "spirits"],
+  "non-alcoholic": ["nonalcoholic", "beverages"],
+  "sweets-snacks": ["household", "family"],
+  "specialty-other": ["industrial", "solutions"],
+  tobacco: [],
+};
+
+// Abbreviations, phonetic spellings and short forms outside the typo rules.
 const variants = new Map(
   Object.entries({
     ob: "Oriental Brewery",
     obbeer: "Oriental Brewery",
     budlite: "Bud Light",
     budzero: "Budweiser Zero",
-    budwiser: "Budweiser",
-    budweisr: "Budweiser",
-    budwieser: "Budweiser",
     budlightplatnum: "Bud Light Platinum",
     michultra: "Michelob Ultra",
     michelobulta: "Michelob Ultra",
-    michelobe: "Michelob",
     micheb: "Michelob",
-    micelob: "Michelob",
-    michlob: "Michelob",
-    stela: "Stella",
-    stelaartois: "Stella Artois",
-    stellaartoys: "Stella Artois",
     petron: "Patrón",
-    baccardi: "Bacardi",
-    bacradi: "Bacardi",
-    saphire: "Sapphire",
-    fransia: "Franzia",
-    bacardy: "Bacardi",
     baccadi: "Bacardi",
     graygoose: "Grey Goose",
     alohamade: "Aloha Maid",
-    hugies: "Huggies",
-    huggeis: "Huggies",
-    cottonellee: "Cottonelle",
     huggys: "Huggies",
-    kleenx: "Kleenex",
-    windez: "Windex",
-    kleeneks: "Kleenex",
-    kleenix: "Kleenex",
-    ziplok: "Ziploc",
-    ziplock: "Ziploc",
   }),
 );
 
 // Fold only known product nouns, never an arbitrary brand ending in s.
 const pluralProducts = new Set([
+  "adults",
   "bags",
   "beers",
   "beverages",
@@ -87,7 +75,11 @@ function productTerm(term: string) {
 }
 
 function matchesWords(terms: string[], fields: string[]) {
-  return terms.every((term) => fields.some((word) => word.startsWith(term)));
+  return terms.every((term) =>
+    fields.some(
+      (word) => word.startsWith(term) || (term === "drink" && word.startsWith("beverage")),
+    ),
+  );
 }
 
 function rank(brand: PublicBrandItem, terms: string[], query: string, literal: string) {
@@ -100,20 +92,11 @@ function rank(brand: PublicBrandItem, terms: string[], query: string, literal: s
   if (compact.startsWith(query)) return 1;
   if (name.some((_, i) => name.slice(i).join("").startsWith(query))) return 2;
 
-  // A division label can group different products. "Beer & Seltzers"
-  // identifies the division, but doesn't make every beer a seltzer.
-  if (
-    words(brand.category_name).join("") === query ||
-    words(brand.category_slug).join("") === query
-  )
-    return 3;
-  const product = brandProduct(brand.slug);
-  const fields = [...name, brand.category_slug];
+  const product = brandProduct(brand);
+  const fields = [...name, ...(divisions[brand.category_slug] ?? [])];
   if (product) fields.push(...words(product.type), ...words(product.terms));
-  if (brand.category_slug === "liquor") fields.push("spirits");
-  if (brand.category_slug === "non-alcoholic") fields.push("beverages");
-  if (brand.category_slug === "sweets-snacks") fields.push("household");
-  if (brand.category_slug === "specialty-other") fields.push("industrial");
+  if (words(brand.category_name).join("") === query && brand.category_name !== brand.category_slug)
+    return 3;
   if (matchesWords(terms, fields)) return 3;
 
   const summary = isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
@@ -129,21 +112,74 @@ function rank(brand: PublicBrandItem, terms: string[], query: string, literal: s
   return Infinity;
 }
 
-// Edit distance is only used on an empty result set, with bounded input.
+// Bounded edit distance, counting an adjacent letter swap as one typo.
 function distance(a: string, b: string) {
+  let beforePrevious: number[] = [];
   let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 0; i < a.length; i++) {
     const row = [i + 1];
     for (let j = 0; j < b.length; j++) {
-      row.push(Math.min(row[j]! + 1, previous[j + 1]! + 1, previous[j]! + (a[i] === b[j] ? 0 : 1)));
+      let cost = Math.min(
+        row[j]! + 1,
+        previous[j + 1]! + 1,
+        previous[j]! + (a[i] === b[j] ? 0 : 1),
+      );
+      if (i && j && a[i] === b[j - 1] && a[i - 1] === b[j]) {
+        cost = Math.min(cost, beforePrevious[j - 1]! + 1);
+      }
+      row.push(cost);
     }
+    beforePrevious = previous;
     previous = row;
   }
   return previous[b.length]!;
 }
 
+// Ordinary words that occur in or close to directory names need literal
+// matching. In particular "patrol" is one edit from a tequila brand.
+const ordinaryWords = new Set(
+  `
+  alpha angels black bread brewery brewing bunch butter butch calves company
+  concierge cupcake depend diverse diversely drank energy family fantastic
+  glade golden goose gourmet grade glare heritage horse hugging island larceny
+  leaping light lucky natural orange patron patrol pledge polka ranch rolling
+  royal scout shout spiced stone valley velvet water winded winder winery
+`
+    .trim()
+    .split(/\s+/),
+);
+
+function nameTypo(term: string, word: string) {
+  if (term.length < 5 || word.length < 5 || !word.startsWith(term.slice(0, 2))) return false;
+  if (
+    ordinaryWords.has(term) ||
+    ordinaryWords.has(word) ||
+    isProductWord(term) ||
+    isProductWord(word)
+  )
+    return false;
+  // Allow two edits in longer words, or a displaced middle letter when
+  // both ends of a seven-letter name are intact.
+  const limit =
+    Math.max(term.length, word.length) >= 8 || (word.length >= 7 && term.endsWith(word.slice(-2)))
+      ? 2
+      : 1;
+  return Math.abs(term.length - word.length) <= limit && distance(term, word) <= limit;
+}
+
+function matchesMisspelledName(brand: PublicBrandItem, terms: string[]) {
+  const name = words(brand.name);
+  // Buyers sometimes split a single name into two words. Compare that spelling
+  // to one name word only, never to a concatenation of products or metadata.
+  if (terms.length > 1 && name.some((word) => nameTypo(terms.join(""), word))) return true;
+  return terms.every((term) =>
+    name.some((word) => word.startsWith(term) || term === word + "s" || nameTypo(term, word)),
+  );
+}
+
 function closestName(brands: PublicBrandItem[], query: string) {
-  if (query.length < 5 || query.length > 64) return null;
+  if (query.length < 5 || query.length > 64 || ordinaryWords.has(query) || isProductWord(query))
+    return null;
   let best = query.length >= 7 ? 2 : 1;
   let suggestion: string | null = null;
   for (const brand of brands) {
@@ -171,14 +207,17 @@ export function searchBrands(brands: PublicBrandItem[], text: string) {
     ? words(variant)
     : input.flatMap((term) => words(variants.get(term) ?? term));
   const query = terms.join("");
-  // Allow connectors inside a phrase, while keeping a standalone word searchable.
-  const foldedTerms = terms
-    .filter((term, i) => term !== "from" || i === 0 || i === terms.length - 1)
-    .map(productTerm);
+  const meaningful = terms.filter((term) => !connectors.has(term));
+  const foldedTerms = (meaningful.length ? meaningful : terms).map(productTerm);
   const matches = eligible
     .map((brand) => ({ brand, score: rank(brand, foldedTerms, query, literal) }))
     .filter((item) => Number.isFinite(item.score))
     .sort((a, b) => a.score - b.score)
     .map((item) => item.brand);
+  // Only recover typos after literal, product and supplier matching fails.
+  // Never edit a product description, supplier, division or free text.
+  if (!matches.length && query.length <= 64) {
+    matches.push(...eligible.filter((brand) => matchesMisspelledName(brand, foldedTerms)));
+  }
   return { matches, beerFormat, suggestion: matches.length ? null : closestName(eligible, query) };
 }
