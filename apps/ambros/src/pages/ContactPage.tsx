@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Globe,
   Handshake,
   Info,
@@ -21,6 +22,7 @@ import {
 import {
   INQUIRY_DOORS,
   getInquiryDoorMeta,
+  inquiryDesk,
   normalizeInquiryDoor,
   submitPublicInquiry,
   type InquiryKind,
@@ -28,7 +30,7 @@ import {
   type SubmitPublicInquiryResponse,
 } from "../lib/inquiries";
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicBranch } from "../lib/oceania";
-import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { telHref, useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { ContactDeskDirectory } from "../components/ContactDeskDirectory";
 import {
   forgetTurnstileScript,
@@ -38,11 +40,11 @@ import {
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
 import { askForDesk } from "../lib/brandDesks";
-import { inquiryMessage } from "../lib/brandInquiry";
+import { cleanTopic, inquiryMessage } from "../lib/brandInquiry";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary } from "../components/FormErrorSummary";
 
-export const CONTACT_DRAFT_STORAGE_KEY = "ambros_contact_draft_v1";
+export const CONTACT_DRAFT_PREFIX = "ambros_contact_draft_v2:";
 
 interface ContactPageProps {
   apiBaseUrl?: string;
@@ -55,6 +57,7 @@ interface BranchOption {
   slug: string;
   name: string;
   territoryCode: string;
+  phone?: string | null;
 }
 
 const FALLBACK_BRANCH_OPTIONS: BranchOption[] = [
@@ -125,10 +128,47 @@ const INITIAL_DRAFT: FormDraft = {
 
 type FieldErrors = Partial<Record<string, string>>;
 
-function readStoredDraft(): FormDraft {
+function draftKey(params: URLSearchParams, door: InquiryKind, branch: string) {
+  const context = new URLSearchParams({ door, branch });
+  for (const field of ["market", "brand", "q"]) {
+    const value = cleanTopic(params.get(field));
+    if (value) context.set(field, value);
+  }
+  return CONTACT_DRAFT_PREFIX + context.toString();
+}
+
+// Restore the original destination along with the text, never transplant a
+// message into a new form. Only drafts edited by the visitor are stored.
+function earlierDraft(current: string) {
+  try {
+    let latest = 0;
+    let earlier: URLSearchParams | undefined;
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key === current || !key.startsWith(CONTACT_DRAFT_PREFIX)) continue;
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) continue;
+      const saved = JSON.parse(raw);
+      if (typeof saved?.savedAt !== "number" || saved.savedAt <= latest) continue;
+      latest = saved.savedAt;
+      earlier = new URLSearchParams(key.slice(CONTACT_DRAFT_PREFIX.length));
+      if (typeof saved.desk === "string") earlier.set("desk", saved.desk);
+    }
+    if (!earlier) return;
+    const topic = getInquiryDoorMeta(normalizeInquiryDoor(earlier.get("door"))).shortLabel;
+    const island =
+      earlier.get("market") ||
+      OCEANIA_HUB_LINKS.find((hub) => hub.slug === earlier.get("branch"))?.label;
+    const subject = earlier.get("brand") || earlier.get("q");
+    return { params: earlier, label: [subject, island, topic].filter(Boolean).join(" · ") };
+  } catch {
+    return;
+  }
+}
+
+function readStoredDraft(key: string): FormDraft {
   if (typeof window === "undefined") return INITIAL_DRAFT;
   try {
-    const raw = window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return INITIAL_DRAFT;
     const parsed = JSON.parse(raw) as Partial<Record<keyof FormDraft, unknown>>;
     if (!parsed || typeof parsed !== "object") return INITIAL_DRAFT;
@@ -159,19 +199,19 @@ function readStoredDraft(): FormDraft {
   }
 }
 
-function writeStoredDraft(draft: FormDraft): void {
+function writeStoredDraft(key: string, draft: FormDraft, desk: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(CONTACT_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    window.sessionStorage.setItem(key, JSON.stringify({ ...draft, desk, savedAt: Date.now() }));
   } catch {
     // Ignore storage quota or private-mode errors
   }
 }
 
-function clearStoredDraft(): void {
+function clearStoredDraft(key: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.removeItem(CONTACT_DRAFT_STORAGE_KEY);
+    window.sessionStorage.removeItem(key);
   } catch {
     // Ignore storage errors
   }
@@ -210,6 +250,7 @@ export function ContactPage({
         slug: branch.slug,
         name: branch.name,
         territoryCode: branch.territory_code,
+        phone: branch.phone,
       }));
     }
     return FALLBACK_BRANCH_OPTIONS;
@@ -221,30 +262,42 @@ export function ContactPage({
   // The path links keep the chosen door and island in the URL while jumping to a section.
   const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const activeDoorMeta = getInquiryDoorMeta(activeDoor);
-  const selectedBranchSlug = useMemo(
-    () => normalizeBranchSlug(searchParams.get("branch"), branchOptions),
-    [searchParams, branchOptions],
-  );
+  const market = cleanTopic(searchParams.get("market"));
+  const selectedBranchSlug = market
+    ? "guam-hq"
+    : normalizeBranchSlug(searchParams.get("branch"), branchOptions);
   const selectedBranch =
-    branchOptions.find((branch) => branch.slug === selectedBranchSlug) ?? branchOptions[0]!;
+    branchOptions.find((branch) => branch.slug === selectedBranchSlug) ??
+    FALLBACK_BRANCH_OPTIONS[0]!;
 
-  const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft());
-  const requestedDesk = contactDesks.desks.find(
-    (desk) =>
-      desk.slug === searchParams.get("desk") &&
-      (!desk.branch || desk.branch.slug === selectedBranchSlug),
-  );
-  const brandQuestion =
-    activeDoor === "general" && Boolean(inquiryMessage(searchParams, selectedBranchSlug));
-
-  // Keep generated text out of saved drafts. A new search can start a fresh
-  // question, but a message the visitor wrote always wins.
+  const key = draftKey(searchParams, activeDoor, selectedBranchSlug);
+  const [currentKey, setCurrentKey] = useState(key);
+  const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft(key));
+  const earlier = useMemo(() => earlierDraft(key), [key]);
+  const deskSlug = searchParams.get("desk");
+  const requestedDesk = inquiryDesk(contactDesks.desks, selectedBranchSlug, activeDoor, deskSlug);
+  const destination = requestedDesk?.name ?? selectedBranch.name;
+  const officePhone = telHref(selectedBranch.phone);
+  const context = [requestedDesk?.name, market].filter(Boolean).join(" · ");
+  const messageLimit = 4000 - (context ? Array.from(context).length + 2 : 0);
+  const prefill = inquiryMessage(searchParams, selectedBranchSlug);
+  const brandQuestion = activeDoor === "general" && Boolean(prefill);
   const [usePrefill, setUsePrefill] = useState(!draft.message);
-  const message = usePrefill ? inquiryMessage(searchParams, selectedBranchSlug) : draft.message;
+  const message = usePrefill ? prefill : draft.message;
+  // Adjust during render so an island/topic change cannot paint or save
+  // the previous question under the new key. Keep focus on the same control.
+  if (currentKey !== key) {
+    const next = readStoredDraft(key);
+    setCurrentKey(key);
+    setDraft(next);
+    setUsePrefill(!next.message);
+  }
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formBannerError, setFormBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmation, setConfirmation] = useState<SubmitPublicInquiryResponse | null>(null);
+  const [confirmation, setConfirmation] = useState<
+    (SubmitPublicInquiryResponse & { destination: string }) | null
+  >(null);
   const [turnstileToken, setTurnstileToken] = useState<string>("");
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -270,6 +323,7 @@ export function ContactPage({
           slug: branch.slug,
           name: branch.name,
           territoryCode: branch.territory_code,
+          phone: branch.phone,
         })),
       );
     });
@@ -279,14 +333,6 @@ export function ContactPage({
       controller.abort();
     };
   }, [apiBaseUrl, skipRemoteFetch, initialBranches]);
-
-  useEffect(() => {
-    if (confirmation || isDraftPristine(draft)) {
-      clearStoredDraft();
-    } else {
-      writeStoredDraft(draft);
-    }
-  }, [draft, confirmation]);
 
   useEffect(() => {
     if (!turnstileSiteKey || !turnstileRef.current) return;
@@ -342,34 +388,31 @@ export function ContactPage({
     const next = new URLSearchParams(searchParams);
     next.set("door", nextDoor);
     next.set("branch", nextBranch);
+    if (nextBranch !== selectedBranchSlug) next.delete("market");
     setSearchParams(next, { replace: true });
   }
 
   function handleDoorSelect(door: InquiryKind) {
     setFormBannerError(null);
-    setFieldErrors((prev) => {
-      const next = { ...prev };
-      delete next.attested_21_plus;
-      delete next.sponsorship_scope;
-      delete next.eventDate;
-      delete next.estimatedHeadcount;
-      delete next.estimatedCases;
-      return next;
-    });
+    setFieldErrors({});
     updateSearchParam(door, selectedBranchSlug);
   }
 
   function handleBranchSelect(branchSlug: string) {
     setFormBannerError(null);
+    setFieldErrors({});
     updateSearchParam(activeDoor, branchSlug);
   }
 
-  function updateField<K extends keyof FormDraft>(key: K, value: FormDraft[K]) {
-    setDraft((prev) => ({ ...prev, [key]: value }));
+  function updateField<K extends keyof FormDraft>(field: K, value: FormDraft[K]) {
+    const updated = { ...draft, [field]: value };
+    setDraft(updated);
+    if (isDraftPristine(updated)) clearStoredDraft(key);
+    else writeStoredDraft(key, updated, deskSlug);
     setFieldErrors((prev) => {
-      if (!prev[key]) return prev;
+      if (!prev[field]) return prev;
       const next = { ...prev };
-      delete next[key];
+      delete next[field];
       return next;
     });
   }
@@ -390,6 +433,8 @@ export function ContactPage({
 
     if (message.trim().length < 3) {
       errors.message = "Add a brief message so the right island team can help you.";
+    } else if (Array.from(message.trim()).length > messageLimit) {
+      errors.message = `Please shorten your message to ${messageLimit} characters or fewer.`;
     }
 
     if (activeDoor === "bulk_event" && !draft.attested21Plus) {
@@ -496,6 +541,8 @@ export function ContactPage({
       }
     }
 
+    // Include the published destination in the staff message. Internal team
+    // routing remains determined by kind and branch.
     setSubmitting(true);
     const result = await submitPublicInquiry(
       {
@@ -505,7 +552,7 @@ export function ContactPage({
         contact_email: draft.contactEmail.trim(),
         contact_phone: draft.contactPhone.trim() || undefined,
         organization_name: draft.organizationName.trim() || undefined,
-        message: message.trim(),
+        message: context ? `${context}\n\n${message.trim()}` : message.trim(),
         attested_21_plus: activeDoor === "bulk_event" ? draft.attested21Plus : false,
         sponsorship_scope: activeDoor === "sponsorship" ? draft.sponsorshipScope : undefined,
         details_json: details,
@@ -550,16 +597,16 @@ export function ContactPage({
       return;
     }
 
-    clearStoredDraft();
+    clearStoredDraft(key);
     setDraft(INITIAL_DRAFT);
     setTurnstileToken("");
     setFieldErrors({});
     setFormBannerError(null);
-    setConfirmation(result.data);
+    setConfirmation({ ...result.data, destination });
   }
 
   function handleResetForNewInquiry() {
-    clearStoredDraft();
+    clearStoredDraft(key);
     setConfirmation(null);
     setUsePrefill(false);
     setDraft(INITIAL_DRAFT);
@@ -599,7 +646,7 @@ export function ContactPage({
                 data-testid="contact-path-desks"
               >
                 <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-                <span>Call or message a desk</span>
+                <span>Find a desk phone number</span>
                 <ArrowDown className="contact-path-arrow" aria-hidden="true" />
               </Link>
             ) : null}
@@ -649,6 +696,7 @@ export function ContactPage({
                         <button
                           key={door.kind}
                           type="button"
+                          disabled={submitting}
                           aria-pressed={isSelected}
                           data-testid={`door-chip-${door.kind}`}
                           onClick={() => handleDoorSelect(door.kind)}
@@ -700,7 +748,7 @@ export function ContactPage({
 
                   {!confirmation.preview_mode && (
                     <p className="m-0 text-[15.5px] leading-[1.6] text-ink">
-                      {confirmation.confirmation_message}
+                      Thank you. We received your inquiry.
                     </p>
                   )}
 
@@ -715,10 +763,10 @@ export function ContactPage({
                     </div>
                     <div>
                       <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-                        Routed team
+                        Requested desk or office
                       </dt>
                       <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
-                        {confirmation.assigned_team_label ?? activeDoorMeta.teamLabel}
+                        {confirmation.destination}
                       </dd>
                     </div>
                     <div>
@@ -763,20 +811,30 @@ export function ContactPage({
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                       style={{ color: "var(--red-ink)" }}
                     >
-                      Goes to: {activeDoorMeta.teamLabel}
+                      Goes to: {destination}
                     </p>
                     <span className="text-[13px] font-semibold text-ink-2">
-                      {selectedBranch.name}
+                      {[market, requestedDesk && selectedBranch.name].filter(Boolean).join(" · ")}
                     </span>
                   </div>
                   <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,1.9rem)] font-bold uppercase leading-tight text-ink">
                     {activeDoorMeta.title}
                   </h3>
                   <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
+                    {market && officePhone && (
+                      <>
+                        <a
+                          href={officePhone}
+                          className="text-link inline-flex min-h-11 items-center"
+                        >
+                          Call Guam {selectedBranch.phone}
+                        </a>{" "}
+                      </>
+                    )}
                     {brandQuestion
                       ? requestedDesk
-                        ? `Calling your island’s main line? ${askForDesk(requestedDesk.name)}`
-                        : "You can also call your island’s main line and ask the operator to connect you."
+                        ? askForDesk(requestedDesk.name)
+                        : "Call the main line and ask the operator to connect you."
                       : activeDoorMeta.summary}
                   </p>
                 </div>
@@ -803,19 +861,26 @@ export function ContactPage({
                   >
                     Island company <span className="text-red-ink">*</span>
                   </label>
-                  <select
-                    id={`${formIdPrefix}-branch`}
-                    name="branch_slug"
-                    value={selectedBranchSlug}
-                    onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink"
-                  >
-                    {branchOptions.map((branch) => (
-                      <option key={branch.slug} value={branch.slug}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      id={`${formIdPrefix}-branch`}
+                      name="branch_slug"
+                      disabled={submitting}
+                      value={selectedBranchSlug}
+                      onChange={(e) => handleBranchSelect(e.target.value)}
+                      className="block h-12 w-full appearance-none rounded-[10px] border border-form-boundary bg-mat px-3.5 pr-10 text-[16px] text-ink focus:border-ink"
+                    >
+                      {branchOptions.map((branch) => (
+                        <option key={branch.slug} value={branch.slug}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2"
+                    />
+                  </div>
                 </div>
 
                 {/* Door-Specific Fields: Sponsorship scope */}
@@ -830,7 +895,7 @@ export function ContactPage({
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
-                      still received and flagged for review by the {activeDoorMeta.teamLabel} desk.
+                      still received and flagged for review.
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1243,6 +1308,20 @@ export function ContactPage({
                     }
                     className="form-input block w-full rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
                   />
+                  {earlier && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      className="text-link min-h-11 max-w-full text-left [overflow-wrap:anywhere]"
+                      onClick={() => {
+                        setFieldErrors({});
+                        setFormBannerError(null);
+                        setSearchParams(earlier.params, { replace: true });
+                      }}
+                    >
+                      Restore your earlier message about {earlier.label}?
+                    </button>
+                  )}
                   {fieldErrors.message && (
                     <p id={`${formIdPrefix}-message-error`} className="field-error">
                       {fieldErrors.message}

@@ -225,7 +225,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     );
 
     // Category totals stay independent of the search and exclude the corporate listings.
-    expect(screen.getByText(/^4 brands across seven divisions/)).toBeTruthy();
+    expect(screen.getByText(/^4 brands in six divisions, plus tobacco/)).toBeTruthy();
     // Single-row horizontal scroll filter bars (UI-01)
     const scrollRows = document.querySelectorAll("[data-scroll-row]");
     expect(scrollRows.length).toBeGreaterThanOrEqual(2);
@@ -284,6 +284,27 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     const chips = screen.getByTestId("brands-division-filters");
     expect(chips.textContent).not.toContain("21+");
     expectNoGate(appRoot);
+  });
+
+  it("hides brand totals after an island choice and keeps the availability reminder", () => {
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={SAMPLE_BRANDS}
+        />
+      </MemoryRouter>,
+    );
+    const directory = screen.getByTestId("brands-directory-page");
+    expect(directory.textContent).toContain("4 brands in six divisions");
+    fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
+    expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
+    expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
+    expect(directory.textContent).toContain("Ask if it’s available on your island.");
+    expect(screen.getByRole("button", { name: /Beer & Malt Beverages/ }).textContent).toMatch(/1$/);
+    fireEvent.click(screen.getByRole("button", { name: "All islands" }));
+    expect(directory.textContent).toContain("4 brands in six divisions");
   });
 
   it("opens the /brands/beer division directly with logos", () => {

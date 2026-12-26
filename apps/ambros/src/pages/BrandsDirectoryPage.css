@@ -1,0 +1,52 @@
+/* Keep the fade inside the gutter, including the narrow inset beside the desktop arrows. */
+.b-tools .chip-row.tabs-chips[data-fade-start][data-fade-end] {
+  --chip-mask: linear-gradient(
+    90deg,
+    var(--fade-left, #000),
+    #000 6px,
+    #000 calc(100% - 6px),
+    var(--fade-right, #000)
+  );
+  -webkit-mask-image: var(--chip-mask);
+  mask-image: var(--chip-mask);
+}
+.b-tools .tabs-chips[data-fade-start="true"] {
+  --fade-left: transparent;
+}
+.b-tools .tabs-chips[data-fade-end="true"] {
+  --fade-right: transparent;
+}
+@media (max-width: 640px) {
+  .b-tools .tab {
+    font-size: 13px;
+    line-height: 1.15;
+    gap: 4px;
+    padding: 4px 8px;
+    max-width: calc(50% - 4px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .b-tools .tab .n {
+    font-size: 13px;
+  }
+  .b-tools .tab-sep {
+    display: none;
+  }
+}
+@media (max-width: 374px) {
+  .b-tools .tab:has(.n) {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding-inline: 5px;
+  }
+}
+.b-tools .skip:not(:focus) {
+  clip-path: inset(50%);
+}
+/* The document already reserves the header. Leave space for the sticky
+   search and filters when the skip link moves focus. */
+.brand-results:focus,
+.brand-results .logo:focus {
+  scroll-margin-top: 260px;
+}

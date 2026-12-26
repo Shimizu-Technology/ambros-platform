@@ -46,7 +46,7 @@ function getImpactPlateCopy(initiative: PublicCommunityInitiative): {
     };
   }
   return {
-    metric: cmsMetric || "EST. 1949",
+    metric: cmsMetric || "Community",
     label: cmsLabel || initiative.title,
     eyebrow: "Island stewardship",
   };

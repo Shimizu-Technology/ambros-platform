@@ -87,7 +87,7 @@ const OCEANIA_PILLS: readonly {
   year: string;
 }[] = [
   { key: "saipan", arrow: "↑", label: "Saipan", year: "1974" },
-  { key: "micronesia", arrow: "→", label: "FSM / RMI", year: "1977–83" },
+  { key: "micronesia", arrow: "→", label: "Micronesia", year: "1977–83" },
   { key: "palau", arrow: "↙", label: "Palau", year: "1990" },
   { key: "american_samoa", arrow: "↘", label: "Am. Samoa", year: "2014" },
 ] as const;

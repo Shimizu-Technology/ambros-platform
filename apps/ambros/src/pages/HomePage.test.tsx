@@ -414,13 +414,17 @@ describe("HomePage from data (W2)", () => {
     expect(hero.nextElementSibling).toBe(screen.getByTestId("brands-door"));
   });
 
-  it("counts the brands live, keeps the seven divisions, and never shows a stale number", () => {
+  it("counts the brands live, separates tobacco, and never shows a stale number", () => {
     renderHome({ brand_count: 112 });
-    expect(screen.getByRole("heading", { name: "112 brands. Seven divisions." })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "112 brands in six divisions, plus tobacco." }),
+    ).toBeTruthy();
     cleanup();
 
     renderHome({ brand_count: null });
-    expect(screen.getByRole("heading", { name: "Seven divisions." })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Brands in six divisions, plus tobacco." }),
+    ).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/97 brands/);
   });
 

@@ -62,7 +62,11 @@ module AmbrosReviewContent
 
   # Return a status per field so the operator can distinguish a staff edit from a prior run.
   def correct(record)
-    changes_for(record).to_h do |field, (expected, replacement)|
+    apply_changes(record, changes_for(record))
+  end
+
+  def apply_changes(record, changes)
+    changes.to_h do |field, (expected, replacement)|
       value = record[field]
       status = if value == replacement
         "already-corrected"
