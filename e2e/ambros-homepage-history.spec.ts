@@ -307,6 +307,41 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       });
     }
 
+    test("Home and Community use plates for stories without a matching photo", async ({ page }) => {
+      const water = {
+        id: 1,
+        slug: "emergency-typhoon-water-relief",
+        title: "Emergency water",
+        metric_highlight: "100,000+ Water Cans",
+        body: "Water delivery.",
+        sort_order: 10,
+        media: null,
+      };
+      const veterans = {
+        id: 2,
+        slug: "veteran-island-community-support",
+        title: "Veterans and island heritage",
+        metric_highlight: null,
+        body: "Fishing tournament.",
+        sort_order: 20,
+        media: null,
+      };
+      await page.route("**/api/v1/public/community_initiatives", (route) =>
+        route.fulfill({ json: { community_initiatives: [water, veterans] } }),
+      );
+      for (const path of ["/", "/community"]) {
+        await page.goto(path);
+        for (const story of [water, veterans]) {
+          const card = page.getByTestId(`community-card-${story.slug}`);
+          await expect(card.getByTestId("impact-plate")).toBeVisible();
+          await expect(card.locator("img, figcaption")).toHaveCount(0);
+          await expect(card.getByText(story.title, { exact: true })).toHaveCount(1);
+        }
+        await expect(page.getByText("100,000+", { exact: true })).toHaveCount(1);
+        await noSidewaysScroll(page);
+      }
+    });
+
     test("the main menu reaches the island directory and a short brand list", async ({ page }) => {
       const branch = {
         id: 1,

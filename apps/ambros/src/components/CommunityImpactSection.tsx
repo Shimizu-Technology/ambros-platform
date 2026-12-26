@@ -42,7 +42,7 @@ function getImpactPlateCopy(initiative: PublicCommunityInitiative): {
   if (slug.includes("veteran") || slug.includes("youth")) {
     return {
       metric: cmsMetric || "Guam",
-      label: cmsLabel || initiative.title,
+      label: cmsLabel,
       eyebrow: "Island Heritage & Veterans",
     };
   }
@@ -226,7 +226,9 @@ export function CommunityImpactSection({
                             <div className="plate" data-testid="impact-plate">
                               <span className="label">{plate.eyebrow}</span>
                               <strong className="plate-big">{plate.metric}</strong>
-                              <span className="plate-small">{plate.label}</span>
+                              {plate.label ? (
+                                <span className="plate-small">{plate.label}</span>
+                              ) : null}
                             </div>
                           </div>
                         )}
@@ -235,10 +237,10 @@ export function CommunityImpactSection({
                         <figcaption className="print-cap">{initiative.media.alt_text}</figcaption>
                       ) : null}
                     </figure>
-                    {initiative.metric_highlight ? (
+                    {initiative.media?.url && initiative.metric_highlight ? (
                       <p className="give-metric">
                         <span className="num">{plate.metric}</span>
-                        {plate.label !== initiative.title ? (
+                        {plate.label && plate.label !== initiative.title ? (
                           <span className="label">{plate.label}</span>
                         ) : null}
                       </p>
