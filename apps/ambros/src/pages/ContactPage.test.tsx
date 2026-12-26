@@ -82,6 +82,29 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(sidebar.textContent).not.toMatch(/cutoffs|holiday alerts/i);
   });
 
+  it("never fills or offers a legacy draft with no inquiry context", () => {
+    sessionStorage.setItem(
+      "ambros_contact_draft_v1",
+      JSON.stringify({
+        contactName: "Earlier buyer",
+        message: "Earlier question about a different brand",
+        savedAt: Date.now(),
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/contact?door=general&brand=Tea&branch=guam-hq"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBranches={SAMPLE_BRANCHES} />
+      </MemoryRouter>,
+    );
+
+    expect((screen.getByLabelText(/Your name/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/How can we help/i) as HTMLTextAreaElement).value).toBe(
+      "Can you tell me if Tea is available on Guam?",
+    );
+    expect(screen.queryByText(/Restore your earlier message/i)).toBeNull();
+    expect(savedDrafts()).toHaveLength(0);
+  });
+
   it("prefills a brand, follows island changes and leaves edited drafts alone", () => {
     const show = (path: string) =>
       render(

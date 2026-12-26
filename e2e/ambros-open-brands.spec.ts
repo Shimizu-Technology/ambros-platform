@@ -684,7 +684,7 @@ test.describe("Export inquiries", () => {
           },
         }),
       );
-      await page.route("**/api/v1/public/brands", (route) =>
+      await page.route(`**/api/v1/public/brands?service_market_id=${id}`, (route) =>
         route.fulfill({ json: { brands: [{ ...LAGER, service_market_ids: [11, 12] }] } }),
       );
       await page.goto("/brands");
@@ -696,6 +696,7 @@ test.describe("Export inquiries", () => {
       await market.tap();
       await expect(row.locator('[aria-pressed="true"]')).toHaveText(name);
       await expect(page).toHaveURL(new RegExp(`/brands[?]market=${id}$`));
+      await expect(row).toHaveCSS("mask-image", /\b6px\b/);
       await expect
         .poll(() =>
           market.evaluate((el) => {

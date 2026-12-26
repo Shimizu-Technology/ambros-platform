@@ -1,14 +1,14 @@
 /* Keep the fade inside the gutter, including the narrow inset beside the desktop arrows. */
-.b-tools .chip-row.tabs-chips {
-  --fade-left: #000;
-  --fade-right: #000;
-  mask-image: linear-gradient(
+.b-tools .chip-row.tabs-chips[data-fade-start][data-fade-end] {
+  --chip-mask: linear-gradient(
     90deg,
-    var(--fade-left),
+    var(--fade-left, #000),
     #000 6px,
     #000 calc(100% - 6px),
-    var(--fade-right)
+    var(--fade-right, #000)
   );
+  -webkit-mask-image: var(--chip-mask);
+  mask-image: var(--chip-mask);
 }
 .b-tools .tabs-chips[data-fade-start="true"] {
   --fade-left: transparent;

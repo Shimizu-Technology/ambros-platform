@@ -286,6 +286,27 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expectNoGate(appRoot);
   });
 
+  it("hides brand totals after an island choice and keeps the availability reminder", () => {
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={SAMPLE_BRANDS}
+        />
+      </MemoryRouter>,
+    );
+    const directory = screen.getByTestId("brands-directory-page");
+    expect(directory.textContent).toContain("4 brands in six divisions");
+    fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
+    expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
+    expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
+    expect(directory.textContent).toContain("Ask if it’s available on your island.");
+    expect(screen.getByRole("button", { name: /Beer & Malt Beverages/ }).textContent).toMatch(/1$/);
+    fireEvent.click(screen.getByRole("button", { name: "All islands" }));
+    expect(directory.textContent).toContain("4 brands in six divisions");
+  });
+
   it("opens the /brands/beer division directly with logos", () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
     render(

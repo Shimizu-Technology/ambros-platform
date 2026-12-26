@@ -158,8 +158,8 @@ export function BrandsDirectoryPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialCategories, categoriesAttempt]);
 
-  // Load the searchable portfolio once so every chip can count its division even
-  // when another division is selected. The API omits the separate tobacco list.
+  // Ask for every division in the selected market so the chip counts stay
+  // accurate. Division selection and ranked text search happen locally.
   useEffect(() => {
     if (initialBrands) {
       setBrands(initialBrands);
@@ -178,7 +178,15 @@ export function BrandsDirectoryPage({
     setBrandsLoading(true);
     setBrandsError(null);
 
-    void fetchPublicBrands({}, apiBaseUrl, controller.signal).then((result) => {
+    void fetchPublicBrands(
+      {
+        territory: activeTerritory,
+        serviceMarketId: activeMarketId,
+        newArrivals: onlyNewArrivals,
+      },
+      apiBaseUrl,
+      controller.signal,
+    ).then((result) => {
       if (!active) return;
       if (result.status === "ok") {
         setBrands(result.brands);
@@ -192,7 +200,16 @@ export function BrandsDirectoryPage({
       active = false;
       controller.abort();
     };
-  }, [ready, apiBaseUrl, skipRemoteFetch, initialBrands, brandsAttempt]);
+  }, [
+    ready,
+    activeTerritory,
+    activeMarketId,
+    onlyNewArrivals,
+    apiBaseUrl,
+    skipRemoteFetch,
+    initialBrands,
+    brandsAttempt,
+  ]);
 
   function updateFilters(patch: {
     q?: string;
@@ -430,9 +447,8 @@ export function BrandsDirectoryPage({
 
   return (
     <div data-testid="brands-directory-page">
-      {/* The intro only changes with the page itself (/brands/<division>), never with a chip
-          tap, so the chip row below never moves when a visitor picks a division (UI-07). The
-          picked division's name and note show under the chips instead. */}
+      {/* A division chip updates the results below the controls. The portfolio
+          total belongs only on the all-islands view. */}
       <div className="wrap page-intro">
         <p className="kicker">
           {fixedCategoryMeta ? `Our brands · ${fixedCategoryMeta.name}` : "Our brands"}
@@ -443,7 +459,9 @@ export function BrandsDirectoryPage({
         <p className="lede">
           {fixedCategoryMeta?.description ||
             brandsDirectoryLede(
-              browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
+              destination
+                ? null
+                : browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
             )}
         </p>
       </div>
