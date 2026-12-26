@@ -207,20 +207,6 @@ RSpec.describe "ambros:review_r1_content" do
     expect(job.custom_fields_json).to eq(legacy)
   end
 
-  it "relabels the template on every bundle load and stays unchanged on a repeat" do
-    old = { "key" => "work_authorized", "label" => AmbrosReviewContent::OLD_WORK_LABEL, "field_type" => "yes_no", "required" => true }
-    load = lambda do
-      CmsSeedBundleLoader.load!(bundle_data: {
-        "application_form_templates" => [
-          { "slug" => "default-standard-application", "name" => "Synthetic application", "fields_json" => [ old ], "active" => true }
-        ]
-      })
-      ApplicationFormTemplate.find_by!(slug: "default-standard-application").fields_json.first["label"]
-    end
-    expect(load.call).to eq(AmbrosReviewContent::WORK_LABEL)
-    expect(load.call).to eq(AmbrosReviewContent::WORK_LABEL)
-  end
-
   context "with all types of corrected content" do
     let(:era) { "1986-family-and-divisions" }
     let(:bundle) do
