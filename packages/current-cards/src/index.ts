@@ -14,6 +14,7 @@ export {
   PICKUP_HOLD,
   PICKUP_HOLD_MISSED,
   pickupHoldText,
+  memberLimitText,
   shopItemKicker,
   shopItemText,
 } from "./copy";

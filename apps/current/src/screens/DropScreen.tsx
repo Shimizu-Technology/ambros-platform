@@ -1,3 +1,4 @@
+import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
 import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
@@ -362,9 +363,9 @@ export function DropScreen() {
               className="line"
               data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
             >
-              Ambros brings you rewards and events on Guam. Scan codes from participating 12-packs
-              for <b className="price-points">{POINTS_PER_PACK} pts</b> per pack. Trade points for
-              hats, shirts and more.
+              Ambros brings you rewards and events on Guam. Scan codes from {CURRENT_PACKS} for{" "}
+              <b className="price-points">{POINTS_PER_PACK} pts</b> per pack. Trade points for hats,
+              shirts and more.
             </p>
             <Link className="btn btn-primary" to="/rewards">
               Browse Rewards <IconChevron />

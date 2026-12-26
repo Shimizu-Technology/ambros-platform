@@ -157,7 +157,8 @@ RSpec.describe PreviewDemoRefresh do
       end
       words = ours.map { |event| [ event.title, event.venue, event.summary ].join(" ") }.join(" ")
       expect(words).not_to match(/sample|demo|synthetic|budweiser|bud light|michelob|country club/i)
-      expect(ours.where(age_gate_21: true).pluck(:venue)).to all(match(/events center|event tent|golf course/))
+      expect(ours.find_by!(source_kind: "hafagolf").venue).to eq("Guam")
+      expect(ours.where(age_gate_21: true, source_kind: "curated").pluck(:venue)).to all(match(/events center|event tent/))
       expect(ours.where(age_gate_21: false).pluck(:venue)).to all(match(/Beach Park|Chamorro Village/))
       race = ours.find_by!(slug: "tumon-bay-sunrise-5k")
       expect(race.starts_at.in_time_zone("Pacific/Guam").strftime("%H:%M")).to eq("06:15")

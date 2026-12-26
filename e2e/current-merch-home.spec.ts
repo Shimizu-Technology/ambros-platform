@@ -33,6 +33,9 @@ test.describe("between drops on a 3x phone", () => {
       return route.fulfill({ path: `e2e/fixtures${file}` });
     });
     await page.goto("/?drop=over");
+    await expect(page.getByTestId("drop-hero")).toContainText(
+      "Bud Family and Michelob Ultra 12-packs",
+    );
     const hero = page.getByTestId("drop-hero").locator("img");
     await expect
       .poll(() => hero.evaluate((img: HTMLImageElement) => img.naturalWidth))
@@ -53,6 +56,7 @@ test.describe("between drops on a 3x phone", () => {
 test("six rewards fit in a single ascending row at narrow desktop widths", async ({ page }) => {
   await stubCatalog(page);
   await page.goto("/rewards");
+  await expect(page.getByText("Save points, then trade them for gear.")).toBeVisible();
   const cards = page.getByTestId("ladder").getByRole("button");
   await expect(cards).toHaveCount(6);
   await page.evaluate(() => document.fonts.ready);

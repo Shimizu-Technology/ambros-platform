@@ -64,7 +64,7 @@ class PreviewDemoRefresh
       venue: "Start line: Ypao Beach Park entrance, Tumon", age_gate_21: false, giveaway: false,
       summary: "An easy 5K along Tumon Bay at sunrise. Walkers welcome, and water at the finish." },
     { slug: "current-guam-golf-day", old_slug: "sample-hafagolf-invitational", title: "Current Guam Golf Day", hour: 7, hours: 5,
-      venue: "South golf course, first tee, Yona", age_gate_21: true, giveaway: false, source_kind: "hafagolf",
+      venue: "Guam", age_gate_21: true, giveaway: false, source_kind: "hafagolf",
       summary: "Get your foursome together for a morning round. Book your tee time on HafaGolf." },
     { slug: "holiday-night-market", old_slug: "sample-holiday-lights-night-market", title: "Holiday Night Market", hour: 18, hours: 3,
       venue: "Chamorro Village, Hagåtña", age_gate_21: false, giveaway: false,

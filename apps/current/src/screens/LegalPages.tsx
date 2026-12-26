@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { drawingStatus } from "../lib/ladder";
+import { useAppState, useNow } from "../state/AppState";
 import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
@@ -45,6 +47,20 @@ function useLegalPage(key: LegalPageKey) {
   return { state, retry };
 }
 
+function DrawingStatus() {
+  const { data } = useAppState();
+  const now = useNow();
+  const live = data.catalog.items.some((item) => drawingStatus(item, now) === "live");
+  return (
+    <p className="line">
+      {data.status === "ready" && !live ? "No prize drawings are running now. " : null}
+      <Link className="linkbtn" to="/rewards">
+        How points work
+      </Link>
+    </p>
+  );
+}
+
 function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
   const { title } = PAGES[pageKey];
   const { state, retry } = useLegalPage(pageKey);
@@ -57,6 +73,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
       </Link>
       <p className="k">Current Guam{rewardsMode() === "off" ? "" : " · Rewards"}</p>
       <h1 className="dh">{title}</h1>
+      {pageKey === "official_rules" && rewardsMode() === "native" ? <DrawingStatus /> : null}
       {state.status === "loading" ? (
         <p className="line" aria-busy="true" data-testid="legal-loading">
           Loading…

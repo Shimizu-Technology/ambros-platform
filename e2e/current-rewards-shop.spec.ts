@@ -432,7 +432,8 @@ for (const vp of VIEWPORTS) {
       ];
       await stubCatalog(page, () => body);
       await signedIn(page, 0);
-      await page.goto("/rewards");
+      // Between drops the umbrella uses its catalog limit, without the demo drop banner.
+      await page.goto("/rewards?drop=over");
       const account = page.locator(".foot-acct");
       for (const control of [
         account.getByRole("link", { name: "Preferences" }),
@@ -461,6 +462,11 @@ for (const vp of VIEWPORTS) {
       await expect(grid.getByTestId("tile-fokai-umbrella")).toBeVisible();
       await expect(grid.locator("[data-testid^='tile-']")).toHaveCount(1);
       await expectNoSidewaysScroll(page);
+
+      await grid.getByTestId("tile-fokai-umbrella").click();
+      await expect(page.locator(".item-detail .p-pts + .p-limit")).toHaveText("Limit 1 per member");
+      await page.goto("/rewards/shop/new");
+      await expect(page.getByText("A few picks from the shop.")).toBeVisible();
 
       // Holiday is hidden: its stein isn't moved to another row, it's under All.
       await page.goto("/rewards/shop/all");

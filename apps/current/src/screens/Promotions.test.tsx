@@ -99,13 +99,14 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     ).toMatch(/merch\/fokai-towel.jpg$/);
     expect(hero.textContent).toContain("40 pts · 4 twelve-packs");
     expect(hero.textContent).toContain("Guam residents · 21+");
-    expect(hero.textContent).toContain("participating 12-packs");
+    expect(hero.textContent).toContain("Bud Family and Michelob Ultra 12-packs for 10 pts");
     expect(hero.textContent).toContain("Trade points for hats, shirts and more.");
     expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /^Join/ })).toHaveLength(1);
     fireEvent.click(within(hero).getByRole("link", { name: "Browse Rewards" }));
     const ladder = await screen.findByTestId("ladder");
+    expect(screen.getByText("Save points, then trade them for gear.")).toBeTruthy();
     expect(ladder.tagName).toBe("OL");
     expect(
       within(ladder)

@@ -36,9 +36,10 @@ RSpec.describe RefreshStaleLegalDefaults do
       .to include("sealed envelope to Ambros Inc., 1 Synthetic Way, Tamuning, GU 96913, postmarked")
     expect(setting.current_official_rules_markdown).not_to include("[Mailing")
     expect(setting.current_terms_markdown).to include("# Contact us", "mailto:info@ambrosguam.com")
-    # What a new row gets today is the same wording.
-    expect(setting.current_terms_markdown).to eq(LegalPageDefaults.current_terms)
-    expect(setting.current_official_rules_markdown).to eq(LegalPageDefaults.current_official_rules)
+    # The migration preserves the wording published at the time.
+    support = LegalPageDefaults.support_paragraph(setting.member_support)
+    expect(setting.current_terms_markdown).to eq("#{described_class::TERMS_BODY}\n\n# Contact us\n\n#{support}\n\n#{described_class::TERMS_CHANGES}")
+    expect(setting.current_official_rules_markdown).to eq("#{described_class::RULES_BEFORE} #{HeadquartersMailingAddress.for_rules}#{described_class::RULES_AFTER}")
     expect(setting.current_terms_updated_at).to be > stamp
     expect(AuditLog.where(action: described_class::ACTION).count).to eq(1)
     after_up = setting.updated_at
