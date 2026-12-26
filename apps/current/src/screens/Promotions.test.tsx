@@ -121,6 +121,15 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("opens the full events list from the weekend preview", async () => {
+    renderAt("/", betweenDrops());
+    const preview = await screen.findByRole("region", { name: "This weekend" });
+    const link = within(preview).getByRole("link", { name: "All events" });
+    expect(link.getAttribute("href")).toBe("/events");
+    fireEvent.click(link);
+    expect((await screen.findAllByTestId(/^event-row-/)).length).toBeGreaterThan(0);
+  });
+
   it("follows a changed first prize and rounds its pack count up", async () => {
     const source = betweenDrops();
     const catalog = await source.catalog.getCatalog();

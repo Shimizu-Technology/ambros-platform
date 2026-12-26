@@ -529,7 +529,7 @@ export function DropScreen() {
             <h2 className="sh" id="h-wk">
               This weekend
             </h2>
-            <Link className="more" to="/events?filter=weekend">
+            <Link className="more" to="/events">
               All events <IconChevron />
             </Link>
           </div>
