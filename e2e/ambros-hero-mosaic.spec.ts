@@ -22,6 +22,7 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
     hero_now_label: "Harmon · Today",
     hero_then_media: null,
     hero_now_media: null,
+    hero_mosaic_caption: "Synthetic headquarters",
     hero_mosaic: {
       target:
         target === "none"
@@ -51,7 +52,7 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
   };
 }
 
-async function installRoutes(page: Page, tiles = 6, target: "safe" | "none" = "safe") {
+async function installRoutes(page: Page, tiles = 30, target: "safe" | "none" = "safe") {
   await page.route("**/api/v1/public/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = path.endsWith("/site_settings")
@@ -122,7 +123,7 @@ test.describe("Mosaic hero (p1.13)", () => {
       await page.getByTestId("mosaic-hero-photo").evaluate((el) => getComputedStyle(el).opacity),
     ).toBe("1");
     await expect(hero.locator(".tile")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Play the mosaic/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Play mosaic/ })).toHaveCount(0);
     await context.close();
   });
 
@@ -136,7 +137,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
     const hero = page.getByTestId("mosaic-hero");
     await expect(hero).toHaveAttribute("data-hero-state", "running");
-    await expect(hero.locator(".tile")).toHaveCount(60);
+    await expect(hero.locator(".tile")).toHaveCount(24);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
     ).toBe(false);
@@ -163,14 +164,26 @@ test.describe("Mosaic hero (p1.13)", () => {
     await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
     const hero = page.getByTestId("mosaic-hero");
     await expect(hero).toHaveAttribute("data-hero-state", "running");
-    await expect(hero.locator(".tile")).toHaveCount(48);
+    await expect(hero.locator(".tile")).toHaveCount(12);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
     ).toBe(false);
 
-    await page.getByRole("button", { name: /Play the mosaic/ }).click();
+    await expect(hero.locator(".hero-cap")).toContainText("Scroll");
+    await page.getByRole("button", { name: "Play mosaic" }).press("Enter");
     await expect(hero).toHaveClass(/is-formed/, { timeout: 6000 });
+    await expect(page.getByTestId("mosaic-hero-frame")).toBeFocused();
+    await expect(hero.locator(".hero-cap")).toHaveText("Synthetic headquarters");
     await context.close();
+  });
+
+  test("a tap on the photos starts the same reveal", async ({ page }) => {
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero.locator(".play")).toBeVisible();
+    await hero.locator(".hero-frame").click();
+    await expect(hero).toHaveClass(/is-formed/, { timeout: 6000 });
   });
 
   test("an API with no open-safe tiles settles straight on the photo", async ({ page }) => {

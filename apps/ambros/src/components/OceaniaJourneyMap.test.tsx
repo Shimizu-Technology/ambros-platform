@@ -189,6 +189,32 @@ describe("Heritage road Oceania journey", () => {
     expect(screen.getByTestId("heritage-journey-map").getAttribute("data-reduced")).toBe("true");
   });
 
+  it("shows archive media and withdraws the picture caption if the image fails", () => {
+    const item = stop(8, "sample", "1986", "Anigua", {
+      map_stop: "anigua",
+      media: PHOTO,
+      body: "A visit. Pictured in 1986: a group.",
+    });
+    render(<HeritageRoadTimeline initialMilestones={[item]} reducedMotionOverride />);
+    const panel = screen.getByTestId("heritage-active-card");
+    const image = within(panel).getByAltText(PHOTO.alt_text);
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(panel.textContent).not.toContain("Pictured");
+    fireEvent.load(image);
+    expect(panel.textContent).toContain("Pictured");
+    fireEvent.error(image);
+    expect(panel.textContent).not.toContain("Pictured");
+    expect(panel.textContent).toContain("A visit.");
+    expect(screen.queryByTestId("heritage-stop-photo")).toBeNull();
+    expect(screen.getByText(/ANIGUA · OPENED 1984/)).toBeTruthy();
+  });
+
+  it("distinguishes the move years from the date of the current stop", () => {
+    const item = stop(1, "sample", "1973", "Tamuning", { map_stop: "tamuning" });
+    render(<HeritageRoadTimeline initialMilestones={[item]} reducedMotionOverride />);
+    expect(screen.getByText("YPAO RD · 1962–1965")).toBeTruthy();
+  });
+
   it("shows the small milestone photo and the company facts in the stop panel", () => {
     render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
     const photo = screen.getByTestId("heritage-stop-photo").querySelector("img");

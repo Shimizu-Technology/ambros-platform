@@ -92,12 +92,7 @@ const TEA = {
   category_name: "Non-Alcoholic Beverages",
   summary: "Open refreshment beverage.",
   is_tobacco_corporate_only: false,
-  logo_media: media(
-    13,
-    "brands/synthetic-tea-logo.svg",
-    "Synthetic Island Tea logo",
-    "open_corporate",
-  ),
+  logo_media: null,
   is_new_arrival: false,
   territory_slugs: ["guam-hq"],
   service_market_ids: [],
@@ -376,6 +371,11 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect
         .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
         .toBeGreaterThan(0);
+      const wordmark = page.getByTestId(`brand-card-${TEA.slug}`).locator(".logo-wordmark");
+      await expect(wordmark).toHaveText(TEA.name);
+      expect(
+        await wordmark.evaluate((el) => el.scrollHeight <= el.parentElement!.clientHeight),
+      ).toBe(true);
       await expect(page.getByTestId("division-tile-tobacco")).toBeVisible();
       await expectNoAgeGate(page, "/brands");
       expect(
@@ -420,6 +420,11 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect(page.getByTestId("tobacco-statutory-notice")).toContainText("11 GCA Ch. 6");
       await expect(page.getByTestId("tobacco-manufacturers-list")).toContainText(TOBACCO.name);
       await expect(tobacco.locator("img")).toHaveCount(0);
+      await expect(tobacco.getByRole("link", { name: "contact Ambros" })).toHaveAttribute(
+        "href",
+        "/contact",
+      );
+      await expect(tobacco).not.toContainText("Corporate only");
       await expect(page.locator('meta[property="og:image"]')).toHaveCount(0);
       await expectNoAgeGate(page, "/brands/tobacco");
       await saveScreenshot(page, `tobacco-${viewport.width}`);

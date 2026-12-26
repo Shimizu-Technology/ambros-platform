@@ -77,6 +77,7 @@ export function HomePage({
   const [jobs, setJobs] = useState<PublicJobSummary[]>(initialJobs ?? []);
   usePageTitle(undefined);
   // The comparison and its drag instructions need both photos.
+  const [failedComparison, setFailedComparison] = useState<string | null>(null);
   const thenPhoto = comparisonPhoto(siteSettings.hero_then_media);
   const nowPhoto = comparisonPhoto(siteSettings.hero_now_media);
 
@@ -145,38 +146,43 @@ export function HomePage({
         />
       </FounderStorySection>
 
-      {thenPhoto && nowPhoto && (
-        <section className="section band" id="then-now" aria-labelledby="tn-title">
-          <div className="wrap">
-            <Reveal className="sec-head">
-              <p className="kicker">Then and now</p>
-              <h2 className="h2" id="tn-title" data-testid="then-now-heading">
-                {siteSettings.then_now_heading}
-              </h2>
-              <p className="lede">{siteSettings.then_now_lede}</p>
-            </Reveal>
-          </div>
-          <div className="tn-wrap">
-            <ThenNowSplit
-              thenLabel={siteSettings.hero_then_label}
-              nowLabel={siteSettings.hero_now_label}
-              thenMedia={thenPhoto}
-              nowMedia={nowPhoto}
-              reducedMotionOverride={reducedMotionOverride}
-            />
-            <div className="wrap tn-caps" data-testid="then-now-captions">
-              <p>
-                <b>{siteSettings.then_caption_title}</b>
-                {siteSettings.then_caption_text}
-              </p>
-              <p>
-                <b>{siteSettings.now_caption_title}</b>
-                {siteSettings.now_caption_text}
-              </p>
+      {thenPhoto &&
+        nowPhoto &&
+        thenPhoto.url !== nowPhoto.url &&
+        failedComparison !== thenPhoto.url &&
+        failedComparison !== nowPhoto.url && (
+          <section className="section band" id="then-now" aria-labelledby="tn-title">
+            <div className="wrap">
+              <Reveal className="sec-head">
+                <p className="kicker">Then and now</p>
+                <h2 className="h2" id="tn-title" data-testid="then-now-heading">
+                  {siteSettings.then_now_heading}
+                </h2>
+                <p className="lede">{siteSettings.then_now_lede}</p>
+              </Reveal>
             </div>
-          </div>
-        </section>
-      )}
+            <div className="tn-wrap">
+              <ThenNowSplit
+                thenLabel={siteSettings.hero_then_label}
+                nowLabel={siteSettings.hero_now_label}
+                onPhotoError={setFailedComparison}
+                thenMedia={thenPhoto}
+                nowMedia={nowPhoto}
+                reducedMotionOverride={reducedMotionOverride}
+              />
+              <div className="wrap tn-caps" data-testid="then-now-captions">
+                <p>
+                  <b>{siteSettings.then_caption_title}</b>
+                  {siteSettings.then_caption_text}
+                </p>
+                <p>
+                  <b>{siteSettings.now_caption_title}</b>
+                  {siteSettings.now_caption_text}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
 
       {/* 4. Heritage road */}
       <section className="section" id="road" aria-labelledby="heritage-road-heading">

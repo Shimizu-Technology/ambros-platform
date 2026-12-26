@@ -67,7 +67,10 @@ function stop(id: number, year: string, place: string, mapStop: string | null) {
 
 // A brand-new stop (2027, Dededo) that no old slug guess knew, marked on the map by staff.
 const MILESTONES = [
-  stop(1, "1949", "East Hagåtña, Guam", "east_hagatna"),
+  {
+    ...stop(1, "1949", "East Hagåtña, Guam", "east_hagatna"),
+    media: { ...comparisonPhotos.hero_then_media, usage_scope: "archival_corporate" },
+  },
   stop(2, "1974", "Saipan, CNMI", "saipan"),
   stop(3, "2027", "Dededo, Guam", SAVED_MAP_STOP),
 ];
@@ -106,7 +109,7 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280, 1536]) {
   test.describe(`Homepage and History from data at ${width}px`, () => {
     test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
 
@@ -132,11 +135,64 @@ for (const width of [390, 1280]) {
       await noSidewaysScroll(page);
     });
 
+    test("the main menu reaches the island directory and a short brand list", async ({ page }) => {
+      const branch = {
+        id: 1,
+        slug: "guam-hq",
+        name: "Synthetic Island Distribution Company — Guam Headquarters",
+        territory_code: "GU",
+        timezone: "Pacific/Guam",
+        announcements: [],
+        hours_json: {},
+        service_markets: [],
+      };
+      await page.route("**/api/v1/public/branches", (route) =>
+        route.fulfill({ json: { branches: [branch] } }),
+      );
+      await page.route("**/api/v1/public/branches/guam-hq", (route) =>
+        route.fulfill({ json: { branch } }),
+      );
+      await page.route("**/api/v1/public/brands?*", (route) =>
+        route.fulfill({
+          json: {
+            brands: Array.from({ length: 93 }, (_, i) => ({
+              id: i + 1,
+              slug: "sample-" + i,
+              name: "Sample " + i,
+              category_name: "Household",
+              category_slug: "specialty-other",
+            })),
+          },
+        }),
+      );
+      await page.goto("/about");
+      const menu =
+        width < 900
+          ? page.getByTestId("mobile-menu")
+          : page.getByRole("navigation", { name: "Primary" });
+      if (width < 900) await page.getByRole("button", { name: "Open navigation menu" }).click();
+      await menu.getByRole("link", { name: /Island companies/ }).click();
+      const card = page.getByTestId("branch-card-guam-hq");
+      await expect(card).toBeVisible();
+      await noSidewaysScroll(page);
+      await card.getByRole("link", { name: /Visit/ }).click();
+      await expect(page.getByText("No special alerts posted.")).toBeVisible();
+      await expect(page.getByTestId(/^branch-brand-open-/)).toHaveCount(8);
+      await expect(page.getByRole("link", { name: "See all brands" })).toHaveAttribute(
+        "href",
+        "/brands?territory=guam-hq",
+      );
+      await noSidewaysScroll(page);
+    });
+
     test("a stop marked on the map lights up its island on the History road", async ({ page }) => {
       await page.goto("/about");
       const map = page.getByTestId("heritage-journey-map");
       const pills = page.getByTestId("oceania-pills");
       const newStop = page.getByRole("tab", { name: /2027/ });
+      await expect(page.getByTestId("heritage-stop-photo").locator("img")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Previous milestone" })).toHaveCount(1);
+      await expect(page.getByRole("button", { name: "Next milestone" })).toHaveCount(1);
       await pills.scrollIntoViewIfNeeded();
       await expect(map).toHaveAttribute("data-journey-kind", "guam");
       // Only the islands a stop is marked on can be jumped to: Saipan and the new Palau stop.

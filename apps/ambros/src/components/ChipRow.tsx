@@ -18,7 +18,7 @@ import {
  * scrolled into view, and the row bleeds to the gutter so the first item lines up with the
  * page text while the last item can peek past the edge.
  *
- * With a mouse or trackpad (CSS `pointer: fine`), a small scroll button sits over each edge that
+ * With a mouse or trackpad (CSS `pointer: fine`), a scroll button sits beside each edge that
  * has more to scroll, so a desktop visitor who can't swipe still sees and reaches every item.
  * Touch screens hide them and keep the swipe and the fade.
  *

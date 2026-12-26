@@ -144,28 +144,58 @@ describe("MosaicHero settled state", () => {
     expect(screen.getByTestId("mosaic-hero").getAttribute("data-hero-state")).toBe("settled");
   });
 
+  it("uses each archive photo once and excludes the building and the target", () => {
+    stubMatchMedia();
+    const tiles = [
+      ...MOSAIC.tiles,
+      MOSAIC.tiles[0]!,
+      { ...MOSAIC.tiles[0]!, id: 3, url: PHOTO.url },
+      {
+        ...MOSAIC.tiles[0]!,
+        id: 4,
+        url: "https://media.example.test/harmon-hq-front.jpg",
+        object_key: "archive/harmon-hq-front.jpg",
+      },
+    ];
+    renderHero({ mosaic: { target: null, tiles }, caption: "Headquarters" });
+    const hero = screen.getByTestId("mosaic-hero");
+    expect(hero.querySelectorAll(".tile")).toHaveLength(2);
+    expect(screen.getByTestId("mosaic-hero-caption").textContent).toMatch(/scroll/i);
+    expect(screen.getByRole("button", { name: "Play mosaic" })).toBeTruthy();
+  });
+
   it("builds the scroll-scrubbed mosaic after first paint, with fewer tiles on phones", () => {
     stubMatchMedia({ phone: false });
-    const desktop = renderHero({ reducedMotionOverride: false });
+    const mosaic = {
+      target: null,
+      tiles: Array.from({ length: 30 }, (_, id) => ({
+        ...MOSAIC.tiles[0]!,
+        id,
+        url: "https://media.example.test/media/2026/" + id + "-large.webp",
+        object_key: "media/2026/" + id + "-large.webp",
+      })),
+    };
+    const desktop = renderHero({ reducedMotionOverride: false, mosaic });
     const hero = screen.getByTestId("mosaic-hero");
     expect(hero.getAttribute("data-hero-state")).toBe("running");
     expect(hero.className).toContain("is-pinned");
     const desktopTiles = hero.querySelectorAll(".tile").length;
     expect(desktopTiles).toBe(MOSAIC_GRID.desktop.cols * MOSAIC_GRID.desktop.rows);
-    // Every tile uses an API-provided (already read-time filtered) photo.
     const urls = new Set(
-      Array.from(hero.querySelectorAll<HTMLElement>(".t-mem")).map(
-        (el) => el.style.backgroundImage,
-      ),
+      Array.from(hero.querySelectorAll<HTMLImageElement>(".t-mem img"), (el) => el.src),
     );
-    for (const url of urls) {
-      expect(MOSAIC.tiles.some((tile) => url.includes(tile.url))).toBe(true);
-    }
+    expect(urls.size).toBe(desktopTiles);
+    for (const url of urls) expect(mosaic.tiles.some((tile) => tile.url === url)).toBe(true);
     expect(screen.getByRole("button", { name: /Play/i })).toBeTruthy();
     desktop.unmount();
 
     stubMatchMedia({ phone: true });
-    renderHero({ reducedMotionOverride: false });
+    renderHero({ reducedMotionOverride: false, mosaic });
+    const image = document.querySelector<HTMLImageElement>(".t-mem img")!;
+    expect(image.srcset).toContain("-thumb.webp 480w");
+    expect(image.sizes).toMatch(/vw/);
+    fireEvent.error(image);
+    expect(image.srcset).toBe("");
     const phoneTiles = screen.getByTestId("mosaic-hero").querySelectorAll(".tile").length;
     expect(phoneTiles).toBe(MOSAIC_GRID.phone.cols * MOSAIC_GRID.phone.rows);
     expect(phoneTiles).toBeLessThan(desktopTiles);

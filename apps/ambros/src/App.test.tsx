@@ -667,6 +667,31 @@ describe("apps/ambros flagship shell & routes", () => {
     ]);
   });
 
+  it("shows a short selection and a directory link without claiming deliveries are on time", () => {
+    const initialBrands = Array.from({ length: 12 }, (_, id) => ({
+      id,
+      slug: "sample-" + id,
+      name: "Sample " + id,
+      category_slug: "sweets-snacks" as const,
+      category_name: "Snacks",
+      is_tobacco_corporate_only: false,
+      is_new_arrival: false,
+      territory_slugs: ["guam-hq"],
+      service_market_ids: [],
+      featured: false,
+      sort_order: id,
+    }));
+    renderAtRoute("/oceania/guam-hq", { initialBranch: FIXTURE_BRANCHES[0], initialBrands });
+    expect(screen.getByTestId("branch-announcements-section").textContent).toMatch(
+      /No special alerts posted/,
+    );
+    expect(screen.getAllByTestId(/^branch-brand-open-/)).toHaveLength(8);
+    expect(screen.getByRole("link", { name: "See all brands" }).getAttribute("href")).toBe(
+      "/brands?territory=guam-hq",
+    );
+    expect(screen.getByText(/delivery cutoffs/)).toBeTruthy();
+  });
+
   it("shows plain-English error state with Retry (never fake placeholder hours) when Oceania API fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("API unavailable")));
 
@@ -757,10 +782,16 @@ describe("apps/ambros flagship shell & routes", () => {
     const navLinkLabels = within(primaryNav)
       .getAllByRole("link")
       .map((el) => el.textContent?.replace(/\s+/g, " ").trim() ?? "");
-    expect(navLinkLabels.slice(0, 4)).toEqual(["Our story", "Brands", "Careers", "Contact"]);
-    expect(navLinkLabels[4]).toMatch(/^Current Guam ↗$/);
+    expect(navLinkLabels.slice(0, 5)).toEqual([
+      "Our story",
+      "Brands",
+      "Island companies",
+      "Careers",
+      "Contact",
+    ]);
+    expect(navLinkLabels[5]).toMatch(/^Current Guam ↗$/);
     expect(navLinkLabels).not.toContain("Events");
-    // Oceania hubs are reached from the companies row and the footer
+    // Individual island pages remain in the companies row and footer.
     expect(
       screen.getByTestId("company-saipan-marpac").querySelector('a[href="/oceania/saipan-marpac"]'),
     ).toBeTruthy();
@@ -781,7 +812,12 @@ describe("apps/ambros flagship shell & routes", () => {
     renderAtRoute("/events?filter=signature", { initialEvents: events });
     expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
     expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
+    if (!events.length) {
+      expect(screen.getByText("No upcoming events")).toBeTruthy();
+      expect(screen.queryByTestId("events-community-card-irecycle-guam")).toBeNull();
+    } else {
+      expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
+    }
   });
 
   it("links Community to the signature filter when an all-ages event is published", async () => {
@@ -2285,9 +2321,11 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // One request to /history_milestones (the road); the portrait comes from the site settings.
     expect(milestoneFetchCount).toBe(1);
-    const founderImg = screen.getByAltText(
-      "Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc.",
-    ) as HTMLImageElement;
+    const founderImg = screen.getByAltText("Synthetic founder portrait");
+    expect(document.getElementById("founder-story-heading")).toBeNull();
+    expect(
+      screen.getAllByTestId("award-plaque").some((node) => node.textContent?.includes("2008")),
+    ).toBe(false);
     expect(founderImg.getAttribute("src")).toBe("https://media.example.test/ambrosio.jpg");
 
     // Selecting stop 2 stays on stop 2 without any secondary parent fetch resetting activeIndex

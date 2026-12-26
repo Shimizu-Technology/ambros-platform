@@ -173,7 +173,7 @@ export function EventDetailPage({
             </div>
           ) : null}
 
-          <h1 className="ambros-display m-0 mt-4 text-[clamp(2.3rem,5.8vw,4.6rem)] font-bold uppercase leading-[0.92] text-ink">
+          <h1 className="ambros-display m-0 mt-4 text-[clamp(2.3rem,5.8vw,4.6rem)] font-bold uppercase leading-[1.06] [overflow-wrap:anywhere] text-ink">
             {event.title}
           </h1>
 

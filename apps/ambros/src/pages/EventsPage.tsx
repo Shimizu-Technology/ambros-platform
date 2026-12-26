@@ -104,7 +104,9 @@ export function EventsPage({
   };
 
   const showEventsSection = activeFilter !== "community";
-  const showInitiativesSection = activeFilter === "all" || activeFilter === "community";
+  const noUpcoming = !eventsLoading && !eventsError && events.length === 0;
+  const showInitiativesSection =
+    (activeFilter === "all" && !noUpcoming) || activeFilter === "community";
 
   const visibleInitiatives = useMemo(() => {
     if (showInitiativesSection) {
@@ -144,12 +146,12 @@ export function EventsPage({
           </p>
           <h1
             id="events-page-heading"
-            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.8rem)] font-bold uppercase leading-[0.9] text-ink"
+            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.8rem)] font-bold uppercase leading-[1.06] text-ink"
           >
             Events across our islands.
           </h1>
           <p className="mt-4 max-w-[58ch] text-[16.5px] leading-[1.55] text-ink-2">
-            Community impact programs, island tournaments, and signature gatherings.
+            Find dates, places and details for our next events.
           </p>
         </div>
       </section>
@@ -189,10 +191,22 @@ export function EventsPage({
             className="rounded-[10px] border border-line bg-paper-2 p-10 text-center"
           >
             <p className="ambros-display m-0 text-[22px] font-bold uppercase text-ink">
-              No items in this category yet
+              {noUpcoming && showEventsSection
+                ? "No upcoming events"
+                : "No items in this category yet"}
             </p>
             <p className="mt-2 mb-0 text-[15.5px] text-ink-2">
-              Try selecting another filter or check back soon for upcoming island events.
+              {noUpcoming && showEventsSection ? (
+                <>
+                  Check back for new dates or{" "}
+                  <Link className="text-link" to="/community">
+                    see our community projects
+                  </Link>
+                  .
+                </>
+              ) : (
+                "Try another filter or check back soon."
+              )}
             </p>
             {activeFilter !== "all" ? (
               <button

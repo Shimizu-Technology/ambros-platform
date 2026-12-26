@@ -1,5 +1,6 @@
+import { Link } from "react-router-dom";
 import { AwardPlaque } from "../components/ArchivalMediaFrame";
-import { FounderStorySection } from "../components/FounderStorySection";
+import { LeadershipRow } from "../components/LeadershipRow";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import type { PublicSiteSettings } from "../lib/siteSettings";
@@ -15,16 +16,6 @@ const HERITAGE_HONORS = [
     year: "1998",
     organization: "Guam Chamber of Commerce",
     title: "Business Hall of Fame · Ambrosio T. Shimizu",
-  },
-  {
-    year: "2008",
-    organization: "Kimberly-Clark Consumer",
-    title: "Highest Sales Performance",
-  },
-  {
-    year: "2008",
-    organization: "Wente Family Vineyards",
-    title: "Exporter of the Year",
   },
   {
     year: "2010",
@@ -58,61 +49,46 @@ export function AboutStubPage({
 
   return (
     <div>
-      {/* About hero: the brand line on the left; on desktop the story summary and the network
-          fill the right half instead of leaving it empty. */}
       <section aria-labelledby="about-heritage-heading" className="page-band text-ink">
-        <div className="ambros-wrap grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-end lg:gap-14">
-          <div>
-            <p className="ambros-display m-0 mb-3 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em] text-kraft-ink">
-              <span
-                className="inline-block h-[2px] w-4 shrink-0"
-                style={{ backgroundColor: "var(--red-ink)" }}
-                aria-hidden="true"
-              />
-              <span>About Ambros Inc.</span>
-            </p>
-            <h1
-              id="about-heritage-heading"
-              className="ambros-display m-0 max-w-[16ch] text-[clamp(2.5rem,6.5vw,5rem)] font-bold uppercase leading-[0.92] text-ink"
-            >
-              Generations serving Micronesia.
-            </h1>
+        <div className="wrap">
+          <div className="flex flex-wrap items-center gap-8">
+            {founderMedia?.url && (
+              <figure className="print m-0 w-36 sm:w-48">
+                <div className="print-mat">
+                  <img src={founderMedia.url} alt={founderMedia.alt_text} />
+                </div>
+              </figure>
+            )}
+            <div className="grid min-w-0 flex-1 basis-80 justify-items-start gap-4">
+              <p className="kicker">About Ambros Inc.</p>
+              <h1 id="about-heritage-heading" className="h1">
+                Generations serving Micronesia.
+              </h1>
+              <p className="lede">
+                Ambros began in East Hagåtña in 1949. Follow the truck from our first stop on Guam
+                to our island companies today.
+              </p>
+              <Link className="text-link text-link--cta" to="/oceania">
+                Meet the island companies →
+              </Link>
+            </div>
           </div>
-          <div className="grid gap-4 lg:border-l lg:border-line lg:pl-10">
-            <p className="m-0 max-w-[58ch] text-[17px] leading-[1.6] text-ink-2">
-              From a tin shack in East Hagåtña in August 1949 to our headquarters in Harmon
-              Industrial Park, the story of Ambrosio T. Shimizu and four generations of family
-              stewardship.
-            </p>
-            <p className="m-0 max-w-[58ch] text-[15.5px] leading-[1.6] text-ink-2">
-              Today we are four island companies across the Pacific: Guam, Saipan, Palau and
-              American Samoa.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Founding Family Story */}
-      <FounderStorySection founderMedia={founderMedia} showKeyFigures headingLevel="h2" />
-
-      {/* Full-Width Guam Village Route & Heritage Delivery Timeline */}
-      <section
-        aria-labelledby="heritage-road-heading"
-        className="border-t py-14 sm:py-20"
-        style={{
-          backgroundColor: "var(--ambros-stone)",
-          borderColor: "var(--ambros-hairline)",
-        }}
-      >
-        <div className="ambros-wrap">
-          <HeritageRoadTimeline
+          <LeadershipRow
             apiBaseUrl={apiBaseUrl}
             skipRemoteFetch={skipRemoteFetch}
-            initialMilestones={initialMilestones}
-            reducedMotionOverride={reducedMotionOverride}
             headingLevel="h2"
           />
         </div>
+      </section>
+
+      <section className="section" aria-labelledby="heritage-road-heading">
+        <HeritageRoadTimeline
+          apiBaseUrl={apiBaseUrl}
+          skipRemoteFetch={skipRemoteFetch}
+          initialMilestones={initialMilestones}
+          reducedMotionOverride={reducedMotionOverride}
+          headingLevel="h2"
+        />
       </section>
 
       {/* Recognition & Honors Row (Typographic AwardPlaques — never cropped PNGs) */}
@@ -122,7 +98,7 @@ export function AboutStubPage({
         style={{ borderColor: "var(--ambros-hairline)" }}
       >
         <div className="ambros-wrap space-y-8">
-          <div className="space-y-2.5">
+          <div className="grid gap-3">
             <p
               className="ambros-display m-0 flex items-center gap-2.5 text-[12.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
@@ -136,13 +112,13 @@ export function AboutStubPage({
             </p>
             <h2
               id="heritage-recognition-heading"
-              className="ambros-display m-0 text-[clamp(2rem,4.5vw,3.4rem)] font-bold uppercase leading-[0.94] text-ink"
+              className="ambros-display m-0 text-[clamp(2rem,4.5vw,3.4rem)] font-bold uppercase leading-[1.06] text-ink"
             >
-              Milestones of trust.
+              Awards and honors.
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {HERITAGE_HONORS.map((honor) => (
               <AwardPlaque
                 key={`${honor.year}-${honor.organization}`}

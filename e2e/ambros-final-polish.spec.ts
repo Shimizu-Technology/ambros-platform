@@ -442,6 +442,8 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     });
     await expect(end).toBeVisible();
     const box = (await end.boundingBox())!;
+    const strip = (await row.boundingBox())!;
+    expect(strip.x + strip.width).toBeLessThanOrEqual(box.x);
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
 
