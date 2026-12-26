@@ -6,6 +6,15 @@ export function packsTo(points: number): number {
   return Math.max(0, Math.ceil(points / POINTS_PER_PACK));
 }
 
+/** Count whole packs from zero, independent of the member’s current balance. */
+export function packBalanceText(points: number): string {
+  const packs = packsTo(points);
+  const earned = packs * POINTS_PER_PACK;
+  const left = earned - points;
+  if (!left) return "Pack count starts at zero points.";
+  return `From zero, ${packs} ${packs === 1 ? "pack earns" : "packs earn"} ${earned.toLocaleString("en-US")} pts. You’ll have ${left} ${left === 1 ? "pt" : "pts"} left.`;
+}
+
 /** Spec §3: a pickup is held 7 days past its window; expiry or cancel refunds the points. */
 export const PICKUP_HOLD =
   "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";

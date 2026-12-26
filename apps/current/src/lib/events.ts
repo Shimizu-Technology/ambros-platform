@@ -7,13 +7,13 @@ import { DAY_MS, guamDaysBetween, startOfGuamDay, weekdayShort, weekendFriday } 
  */
 export type EventFilter = "all" | "tonight" | "weekend" | "hafapass" | "hafagolf" | "giveaways";
 
-export const FILTER_OPTIONS: { id: EventFilter; label: string; title: string }[] = [
-  { id: "all", label: "All", title: "This week on Guam" },
-  { id: "tonight", label: "Tonight", title: "Tonight" },
-  { id: "weekend", label: "This Weekend", title: "This weekend" },
-  { id: "hafapass", label: "HåfaPass 21+", title: "HåfaPass 21+" },
-  { id: "hafagolf", label: "HafaGolf", title: "HafaGolf" },
-  { id: "giveaways", label: "Giveaways", title: "Giveaways" },
+export const FILTER_OPTIONS: { id: EventFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "tonight", label: "Tonight" },
+  { id: "weekend", label: "This Weekend" },
+  { id: "hafapass", label: "HåfaPass 21+" },
+  { id: "hafagolf", label: "HafaGolf" },
+  { id: "giveaways", label: "Giveaways" },
 ];
 
 const FILTER_IDS = new Set<string>(FILTER_OPTIONS.map((o) => o.id));

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -386,6 +386,9 @@ test.describe("the human check", () => {
     [390, 844],
     [390, 584], // what a keypad leaves
     [320, 308],
+    [320, 568],
+    [1280, 800],
+    [1536, 864],
   ] as const) {
     for (const method of ["phone", "email"] as const) {
       test(`says it's checking, fails and recovers with nothing moving: ${method}, ${width}x${height}`, async ({
@@ -396,8 +399,12 @@ test.describe("the human check", () => {
         await page.addInitScript(() => {
           const w = window as unknown as { turnstile: unknown; check: unknown };
           w.turnstile = {
-            render: (_el: HTMLElement, opts: unknown) => {
+            render: (el: HTMLElement, opts: unknown) => {
               w.check = opts;
+              const challenge = document.createElement("button");
+              challenge.type = "button";
+              challenge.textContent = "Synthetic challenge";
+              el.replaceChildren(challenge);
               return "held";
             },
             reset() {},
@@ -421,19 +428,31 @@ test.describe("the human check", () => {
         await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
         await expect(status).toHaveText("Checking you’re human…");
+        // On short screens, scroll to the check before comparing its states. Otherwise
+        // tapping Retry scrolls the fields, even when their layout hasn't changed.
+        await page
+          .locator(".ts")
+          .evaluate((check) => check.scrollIntoView({ block: "start", behavior: "instant" }));
+        await page.getByRole("button", { name: "Synthetic challenge" }).click({ trial: true });
         const checking = await boxes(page);
 
         await answer("error-callback");
-        await expect(button).toHaveText("Check didn’t work. Try again");
+        await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
+        await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
-        await expect(status).toContainText("We couldn’t check that you’re human.");
+        await expect(status).toHaveText(
+          "We couldn’t check that you’re human. Check your connection or ad blocker, then try again.",
+        );
+        const retry = page.getByRole("button", { name: "Try the check again" });
+        const hint = (await status.boundingBox())!;
+        expect((await retry.boundingBox())!.y - hint.y - hint.height).toBeGreaterThanOrEqual(8);
         expect(await boxes(page)).toEqual(checking);
         // One line, and the reason fits the room kept for the check.
         expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
           0,
         );
 
-        await button.click();
+        await retry.click();
         await expect(button).toHaveText("Checking you’re human…");
         await answer("callback", "tok-after-retry");
         await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
@@ -451,7 +470,7 @@ test.describe("the human check", () => {
     await page.route(BLOCKED, (route) => route.abort());
     await openJoin(page);
     await fillJoin(page, "phone");
-    const retry = page.getByRole("button", { name: "Check didn’t work. Try again" });
+    const retry = page.getByRole("button", { name: "Try the check again" });
     await expect(retry).toBeEnabled();
 
     await page.unroute(BLOCKED);
@@ -500,7 +519,7 @@ test.describe("a hung check script", () => {
     await fillJoin(page, "phone");
     await expect.poll(() => asked.length).toBe(1);
     await page.clock.fastForward(15_000);
-    await page.getByRole("button", { name: "Check didn’t work. Try again" }).click();
+    await page.getByRole("button", { name: "Try the check again" }).click();
     await expect.poll(() => asked.length).toBe(2);
     await expect(sendButton(page, "phone")).toBeEnabled();
     await arrive(asked[0]!).catch(() => undefined); // the first one turns up after all
@@ -517,7 +536,7 @@ test.describe("a hung check script", () => {
     await openJoin(page);
     await expect.poll(() => asked.length).toBe(1);
     await page.clock.fastForward(15_000);
-    await expect(page.getByRole("button", { name: "Check didn’t work. Try again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try the check again" })).toBeVisible();
     await page.getByRole("button", { name: "Close" }).click();
     await openJoinAgain(page);
     await expect.poll(() => asked.length).toBe(2);
@@ -1166,6 +1185,10 @@ test.describe("every Join error is in view without scrolling", () => {
   }
 });
 
+// On macOS WebKit, Option-Tab includes checkboxes, buttons and links in the tab order.
+const tabKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
 async function settledBox(target: Locator) {
   await expect(target).toBeFocused();
   return target.evaluate(async (el) => {
@@ -1189,6 +1212,7 @@ for (const [width, height, covered] of [
 ] as const) {
   test(`Join keyboard focus clears the dock at ${width}px (overlay keypad: ${covered})`, async ({
     page,
+    browserName,
   }) => {
     await stubJoinApi(page);
     await page.setViewportSize({ width, height });
@@ -1201,43 +1225,54 @@ for (const [width, height, covered] of [
     const fields = page.locator(".su .dob input, .su .check input, .su a, #suEmail, .su > button");
     expect(await fields.count()).toBeGreaterThanOrEqual(12);
     for (const field of await fields.all()) {
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(tabKey(browserName));
       const box = await settledBox(field);
       expect(box.top).toBeGreaterThanOrEqual((await body.boundingBox())!.y);
       const pinned = (await dock.boundingBox())!;
       expect(box.bottom).toBeLessThanOrEqual(pinned.y);
       expect(pinned.y + pinned.height).toBeLessThanOrEqual(height - (covered ? KEYPAD : 0));
     }
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tabKey(browserName));
     const terms = await settledBox(page.locator(".pagree a[href='/terms']"));
     expect(Math.min(terms.width, terms.height)).toBeGreaterThanOrEqual(44);
     expect(terms.bottom).toBeLessThanOrEqual((await page.locator(".pfoot").boundingBox())!.y);
   });
 }
 
-test("Rewards footer focus clears the fixed tabs", async ({ page }) => {
-  await stubJoinApi(page);
-  await page.goto("/rewards");
-  const links = page.locator(".foot > p:first-child a");
-  await expect(links).toHaveCount(4);
-  await links.first().focus();
-  for (const [i, link] of (await links.all()).entries()) {
-    if (i) await page.keyboard.press("Tab");
-    const box = await settledBox(link);
-    expect(box.top).toBeGreaterThanOrEqual(0);
-    expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-  }
-});
+for (const live of [false, true]) {
+  test(`Rewards footer focus clears the fixed tabs with ${live ? "a live drawing" : "no live drawing"}`, async ({
+    page,
+    browserName,
+  }) => {
+    await stubJoinApi(page);
+    const items = catalogItems().map((item) =>
+      item.kind === "raffle" ? { ...item, entries_open: live, raffle_notice: null } : item,
+    );
+    await stubCatalog(page, () => catalogBody(items));
+    await page.goto("/rewards");
+    await expect(page.getByTestId("rung-raffle-canopy")).toBeVisible();
+    const links = page.locator(".foot > p:first-child a");
+    await expect(links).toHaveCount(live ? 4 : 3);
+    await expect(links.filter({ hasText: "Official Rules" })).toHaveCount(live ? 1 : 0);
+    await links.first().focus();
+    for (const [i, link] of (await links.all()).entries()) {
+      if (i) await page.keyboard.press(tabKey(browserName));
+      const box = await settledBox(link);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
 
-test("Shift+Tab keeps Rewards links below the sticky header", async ({ page }) => {
+test("Shift+Tab keeps Rewards links below the sticky header", async ({ page, browserName }) => {
   await stubJoinApi(page);
   await page.goto("/rewards");
   const categories = page.getByTestId("shop-categories").getByRole("link");
   await categories.nth(1).focus();
   await categories.first().evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 8));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+" + tabKey(browserName));
   const box = await settledBox(categories.first());
   const headerBottom = await page
     .locator(".top")

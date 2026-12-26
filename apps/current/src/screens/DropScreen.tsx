@@ -1,4 +1,4 @@
-import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
+import { fullPacks as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { itemPhotoClass, POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
 import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
