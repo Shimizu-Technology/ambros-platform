@@ -37,6 +37,7 @@ import {
   resetTurnstileWidget,
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
+import { askForDesk } from "../lib/brandDesks";
 import { inquiryMessage } from "../lib/brandInquiry";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary } from "../components/FormErrorSummary";
@@ -228,6 +229,12 @@ export function ContactPage({
     branchOptions.find((branch) => branch.slug === selectedBranchSlug) ?? branchOptions[0]!;
 
   const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft());
+  const requestedDesk = contactDesks.desks.find(
+    (desk) => desk.slug === searchParams.get("desk") && desk.branch?.slug === selectedBranchSlug,
+  );
+  const brandQuestion =
+    activeDoor === "general" && Boolean(searchParams.get("brand") || searchParams.get("q"));
+
   // Keep generated text out of saved drafts. A new search can start a fresh
   // question, but a message the visitor wrote always wins.
   const [usePrefill, setUsePrefill] = useState(!draft.message);
@@ -764,7 +771,11 @@ export function ContactPage({
                     {activeDoorMeta.title}
                   </h3>
                   <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
-                    {activeDoorMeta.summary}
+                    {brandQuestion
+                      ? requestedDesk
+                        ? `Calling your island’s main line? ${askForDesk(requestedDesk.name)}`
+                        : "You can also call your island’s main line and ask the operator to connect you."
+                      : activeDoorMeta.summary}
                   </p>
                 </div>
 
@@ -817,7 +828,7 @@ export function ContactPage({
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
-                      still received and flagged for review by our Marketing &amp; Community desk.
+                      still received and flagged for review by the Events &amp; Sponsorships desk.
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1293,8 +1304,7 @@ export function ContactPage({
                   <span>Island companies</span>
                 </p>
                 <p className="m-0 text-[14.5px] leading-[1.55] text-ink-2">
-                  Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
-                  message? Visit your island company page.
+                  Call your island office for delivery times and warehouse hours.
                 </p>
                 <ul
                   className="rule-links"

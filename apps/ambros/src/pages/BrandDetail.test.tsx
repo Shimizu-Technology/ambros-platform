@@ -306,7 +306,7 @@ describe("brand detail page", () => {
     );
     expect(screen.queryByTestId("brand-related")).toBeNull();
     expect(screen.getByRole("link", { name: "Ask about this brand" }).getAttribute("href")).toBe(
-      "/contact?door=general&brand=Synthetic+Reef+Lager&branch=guam-hq#inquiry-form",
+      "/contact?door=general&brand=Synthetic+Reef+Lager&branch=guam-hq&desk=synthetic-beer-desk#inquiry-form",
     );
   });
 

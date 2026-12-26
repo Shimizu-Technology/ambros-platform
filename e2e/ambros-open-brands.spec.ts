@@ -472,6 +472,16 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await page.goto("/brands?territory=guam-hq");
       await waitForApp(page);
       const search = page.getByRole("searchbox");
+      const status = page.locator(
+        '[data-testid="brands-directory-page"] [role="status"][aria-atomic="true"]',
+      );
+      await search.fill("Synthetic Island Lagerr");
+      await expect(status).toContainText("Did you mean Synthetic Island Lager?");
+      await page.getByRole("button", { name: "Did you mean Synthetic Island Lager?" }).click();
+      await expect(search).toBeFocused();
+      await expect(status).toContainText("1 brand for");
+      await page.getByRole("button", { name: "Clear search" }).click();
+      await expect(search).toBeFocused();
       await search.fill("beer");
       const card = page.getByTestId(`brand-card-${LAGER.slug}`).getByRole("link");
       await expect(card).toBeVisible();
@@ -488,24 +498,14 @@ test.describe("Ambros mobile navigation and link targets", () => {
       );
       await expect(hubs.locator('a[href^="tel:"]')).toHaveCount(2);
       expect(await overflow()).toBe(0);
-      if (SCREENSHOT_DIR) {
-        fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-        const metrics = await page.evaluate(() => ({
-          overflow: document.documentElement.scrollWidth - innerWidth,
-          toggles: [...document.querySelectorAll(".menu-btn")].filter(
-            (el) => el.getClientRects().length,
-          ).length,
-          orderTop: document.querySelector(".bd-actions a")!.getBoundingClientRect().top,
-          viewport: innerHeight,
-          gap:
-            document.querySelector(".bd-facts")!.getBoundingClientRect().top -
-            document.querySelector("main .page-band")!.getBoundingClientRect().bottom,
-        }));
-        fs.writeFileSync(
-          path.join(SCREENSHOT_DIR, `metrics-${width}.json`),
-          JSON.stringify(metrics),
-        );
-      }
+      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 640 ? 1 : 0);
+      await expect(page.getByRole("link", { name: "How to order" })).toBeInViewport();
+      const gap = await page.evaluate(
+        () =>
+          document.querySelector(".bd-facts")!.getBoundingClientRect().top -
+          document.querySelector("main .page-band")!.getBoundingClientRect().bottom,
+      );
+      expect(gap).toBeGreaterThan(0);
       await saveScreenshot(page, `brand-inquiry-${width}`);
       await hubs.getByRole("link", { name: "Ask about this brand on Saipan" }).click();
       const message = page.locator('textarea[name="message"]');
@@ -520,7 +520,12 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(position);
       await search.fill("unlisted & rare");
       const empty = page.getByTestId("brands-empty-state");
-      await expect(empty.locator('a[href^="tel:"]')).toHaveCount(1);
+      await expect(status).toContainText("No brands match");
+      const call = empty.locator('a[href^="tel:"]');
+      await expect(call).toHaveCount(1);
+      expect(await call.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(
+        44,
+      );
       expect(await overflow()).toBe(0);
       await empty.getByRole("link", { name: "Contact us" }).click();
       await expect(message).toHaveValue("Can you tell me if unlisted & rare is available on Guam?");

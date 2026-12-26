@@ -62,9 +62,11 @@ const products = new Map(
     "bombay sapphire": "gin",
     "angels envy": "whiskey bourbon",
     dewars: "whiskey whisky scotch",
-    franzia: "boxed red wine chardonnay",
-    "bread butter": "red wine chardonnay",
-    "cupcake vineyards": "red wine chardonnay",
+    "elijah craig": "whiskey bourbon",
+    larceny: "whiskey bourbon",
+    "evan williams": "whiskey bourbon",
+    "black velvet": "whiskey whisky",
+    franzia: "boxed wine",
     "fiji water": "bottled water",
     qure: "bottled water",
     "aloha wai": "bottled water",
@@ -84,15 +86,32 @@ const products = new Map(
     ziploc: "bags",
     off: "bug spray",
     raid: "bug spray roach",
-    "werner gourmet meat snacks": "jerky",
-    "werner snacks": "jerky",
-    werner: "jerky",
+    "werner gourmet": "jerky snacks",
     "heritage bag": "trash bags",
     "kimberly clark professional": "gloves paper towels",
     diversey: "floor cleaner",
     taski: "floor cleaner",
   }),
 );
+
+// Fold only known product nouns, never an arbitrary brand ending in s.
+const pluralProducts = new Set([
+  "bags",
+  "beers",
+  "cleaners",
+  "diapers",
+  "drinks",
+  "gloves",
+  "seltzers",
+  "snacks",
+  "tissues",
+  "towels",
+  "wines",
+]);
+
+function singular(term: string) {
+  return pluralProducts.has(term) ? term.slice(0, -1) : term;
+}
 
 function rank(brand: PublicBrandItem, terms: string[], query: string) {
   const name = words(brand.name);
@@ -101,9 +120,19 @@ function rank(brand: PublicBrandItem, terms: string[], query: string) {
   if (compact.startsWith(query)) return 1;
   if (name.some((_, i) => name.slice(i).join("").startsWith(query))) return 2;
 
-  const category = words(brand.category_name);
+  // A division label can group different products. "Beer & Seltzers"
+  // identifies the division, but doesn't make every beer a seltzer.
+  if (
+    words(brand.category_name).join("") === query ||
+    words(brand.category_slug).join("") === query
+  )
+    return 3;
   const product = words(products.get(name.join(" ")) ?? "");
-  const fields = [...name, ...product, ...category, brand.category_slug];
+  const fields = [...name, ...product, brand.category_slug].map(singular);
+  if (brand.category_slug === "liquor") fields.push("spirits");
+  if (brand.category_slug === "non-alcoholic") fields.push("beverages");
+  if (brand.category_slug === "sweets-snacks") fields.push("household");
+  if (brand.category_slug === "specialty-other") fields.push("industrial");
   if (terms.every((term) => fields.includes(term))) return 3;
 
   const summary = isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
@@ -111,7 +140,7 @@ function rank(brand: PublicBrandItem, terms: string[], query: string) {
     : brand.summary;
   for (const field of [brand.supplier_name, brand.brand_family_id, summary, brand.tasting_notes]) {
     if (!field) continue;
-    const tokens = words(field);
+    const tokens = words(field).map(singular);
     if (tokens.join("").startsWith(query) || terms.every((term) => tokens.includes(term))) return 4;
   }
   // A compound name such as Cutwater follows actual water brands.
@@ -158,8 +187,9 @@ export function searchBrands(brands: PublicBrandItem[], text: string) {
   const variant = beerFormat ? "beer" : variants.get(input.join(""));
   const terms = variant ? words(variant) : input;
   const query = terms.join("");
+  const foldedTerms = terms.map(singular);
   const matches = eligible
-    .map((brand) => ({ brand, score: rank(brand, terms, query) }))
+    .map((brand) => ({ brand, score: rank(brand, foldedTerms, query) }))
     .filter((item) => Number.isFinite(item.score))
     .sort((a, b) => a.score - b.score)
     .map((item) => item.brand);

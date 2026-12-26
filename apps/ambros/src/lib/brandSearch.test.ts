@@ -70,8 +70,6 @@ describe("directory vocabulary", () => {
     ["pull ups", "Pull-Ups"],
     ["Ale", "Kona Brewing Co."],
     ["lite beer", "Bud Light"],
-    ["red wine", "Bread & Butter"],
-    ["chardonnay", "Cupcake Vineyards"],
     ["boxed wine", "Franzia"],
     ["bacardi rum", "Bacardi"],
     ["rum", "Bacardi Spiced"],
@@ -96,7 +94,7 @@ describe("directory vocabulary", () => {
     ["ziploc bags", "Ziploc"],
     ["bug spray", "Off!"],
     ["raid roach", "Raid"],
-    ["jerky", "Werner Gourmet Meat Snacks"],
+    ["jerky", "Werner Gourmet"],
     ["trash bags", "Heritage Bag"],
     ["gloves", "Kimberly-Clark Professional"],
     ["floor cleaner", "Diversey"],
@@ -104,6 +102,52 @@ describe("directory vocabulary", () => {
   ])("finds %s under %s", (query, name) => {
     const item = brand(name);
     expect(searchBrands([brand("Example"), item], query).matches).toEqual([item]);
+  });
+
+  it.each([
+    ["diaper", "Huggies"],
+    ["paper towel", "Scott"],
+    ["ziploc bag", "Ziploc"],
+    ["glove", "Kimberly-Clark Professional"],
+    ["energy drink", "Lucky Energy"],
+    ["floor cleaner", "TASKI"],
+    ["seltzer", "Bud Light Seltzer"],
+    ["seltzer", "NÜTRL"],
+  ])("matches singular and plural forms of %s for %s", (term, name) => {
+    const item = brand(name);
+    for (const query of [term, term + "s"])
+      expect(searchBrands([item], query).matches).toEqual([item]);
+  });
+
+  it.each(["beer", "wine"] as const)("matches singular and plural %s division queries", (slug) => {
+    const item = brand("Sample", { category_slug: slug });
+    for (const query of [slug, slug + "s"])
+      expect(searchBrands([item], query).matches).toEqual([item]);
+  });
+
+  it("distinguishes whiskey from bourbon within the same supplier", () => {
+    const items = ["Elijah Craig", "Larceny", "Evan Williams", "Black Velvet", "Deep Eddy"].map(
+      (name) =>
+        brand(name, {
+          category_slug: "liquor",
+          category_name: "Spirits & Liquor",
+          supplier_name: "Heaven Hill",
+        }),
+    );
+    expect(searchBrands(items, "whiskey").matches).toEqual(items.slice(0, 4));
+    expect(searchBrands(items, "bourbon").matches).toEqual(items.slice(0, 3));
+  });
+
+  it.each(["red wine", "chardonnay"])("requires explicit product text for %s", (term) => {
+    const plain = brand("Cupcake Vineyards", {
+      category_slug: "wine",
+      category_name: "Wine",
+      supplier_name: "The Wine Group",
+    });
+    const specific = { ...plain, name: "Sample", summary: `A California ${term}.` };
+    expect(searchBrands([plain, specific], "wines").matches).toEqual([plain, specific]);
+    expect(searchBrands([plain, specific], term).matches).toEqual([specific]);
+    expect(searchBrands([plain], term).matches).toEqual([]);
   });
 
   it.each(["beer", "draft beer", "keg"])("shows the beer division for %s", (query) => {
@@ -170,6 +214,7 @@ describe("directory vocabulary", () => {
     );
     expect(searchBrands(items, "ob").matches).toEqual([items[1]]);
     expect(searchBrands(items, "seltzer").matches).toEqual([items[2]]);
+    expect(searchBrands(items, "seltzers").matches).toEqual([items[2]]);
   });
   it("only suggests an eligible name when there are no matches", () => {
     const items = [

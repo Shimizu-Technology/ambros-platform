@@ -26,7 +26,7 @@ import { ChipRow } from "../components/ChipRow";
 import { BrandPlate } from "../components/BrandPlate";
 import { brandFactLede, islandCoverage } from "../lib/brandDetail";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
-import { telHref } from "@ambros/contact-links";
+import { brandContacts, needsOperator } from "../lib/brandDesks";
 
 export interface BrandDetailPageProps {
   slugOverride?: string;
@@ -264,11 +264,24 @@ export function BrandDetailPage({
   const divisionName = division?.name ?? brand.category_name;
   const divisionHref = `/brands/${brand.category_slug}`;
   // The territory list isn't a stock record. Offer every island desk.
-  const islands = islandCoverage([]);
-  const selectedIsland = islands.find((row) => row.slug === searchParams.get("territory"))?.slug;
-  const branch = selectedIsland ?? "guam-hq";
-  const brandPath = (slug: string) =>
-    `/brands/${slug}${selectedIsland ? `?territory=${selectedIsland}` : ""}`;
+  const islands = islandCoverage([]).map((row) => {
+    const { phone, href, desks } = brandContacts(branches, deskState.desks, row.slug);
+    const assigned = needsOperator(brand)
+      ? []
+      : desks.filter((desk) => desk.brand_category_slugs.includes(brand.category_slug));
+    return {
+      ...row,
+      phone,
+      href,
+      desks: assigned,
+      inquiry: brandInquiryUrl({ brand: brand.name, desk: assigned[0]?.slug }, row.slug),
+    };
+  });
+  const territory = searchParams.get("territory")?.trim().toLowerCase();
+  const selectedIsland = islands.find((row) => row.slug === territory);
+  const branch = selectedIsland ?? islands[0]!;
+  const islandSearch = selectedIsland ? `?territory=${selectedIsland.slug}` : "";
+  const brandPath = (slug: string) => `/brands/${slug}${islandSearch}`;
   const supplier = (brand.supplier_name ?? "").trim();
   const related = (detail.related_brands ?? []).filter(
     (item) => item.slug && item.category_slug !== "tobacco",
@@ -311,10 +324,7 @@ export function BrandDetailPage({
 
               <div className="bd-actions">
                 <Link
-                  to={{
-                    search: selectedIsland ? `?territory=${selectedIsland}` : "",
-                    hash: "#how-to-order",
-                  }}
+                  to={{ search: islandSearch, hash: "#how-to-order" }}
                   className="ambros-btn ambros-btn--red"
                 >
                   <span>How to order</span>
@@ -420,13 +430,12 @@ export function BrandDetailPage({
             ) : null}
 
             <section className="space-y-4" aria-labelledby="brand-islands-title">
-              <h2 id="brand-islands-title" className="h3 m-0">
+              <h2 id="brand-islands-title" className="h3 m-0 scroll-mt-24">
                 Ask about availability on your island
               </h2>
               <ul className="bd-islands" data-testid="brand-availability-hubs">
                 {islands.map((row) => {
-                  const phone = branches.find((item) => item.slug === row.slug)?.phone;
-                  const href = telHref(phone);
+                  const { phone, href } = row;
                   return (
                     <li key={row.slug} className="bd-island">
                       <Link to={`/oceania/${row.slug}`} className="bd-island-name">
@@ -446,7 +455,7 @@ export function BrandDetailPage({
                         </a>
                       )}
                       <Link
-                        to={brandInquiryUrl({ brand: brand.name }, row.slug)}
+                        to={row.inquiry}
                         className="text-link"
                         aria-label={`Ask about this brand on ${row.island}`}
                       >
@@ -470,14 +479,27 @@ export function BrandDetailPage({
                 How to order {brand.name}
               </h2>
               <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
-                Ask the sales team about wholesale pricing, case packs and orders for your business.
+                {deskState.status === "ok" && !branch.desks.length ? (
+                  <>
+                    Call your{" "}
+                    <Link
+                      className="text-link"
+                      to={{ search: islandSearch, hash: "#brand-islands-title" }}
+                    >
+                      island’s main line
+                    </Link>{" "}
+                    and ask the operator to connect you.
+                  </>
+                ) : (
+                  "Contact your island office for wholesale pricing, case packs and orders."
+                )}
               </p>
             </div>
             {brand.category_slug !== "tobacco" ? (
               <>
                 <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
                 <DivisionDesks
-                  desks={deskState.desks}
+                  desks={branch.desks}
                   categorySlugs={[brand.category_slug]}
                   testId="brand-detail-desk"
                   headingLevel="h3"
@@ -485,14 +507,11 @@ export function BrandDetailPage({
               </>
             ) : null}
             <div className="flex flex-col gap-3 pt-1">
-              <Link
-                to={brandInquiryUrl({ brand: brand.name }, branch)}
-                className="ambros-btn ambros-btn--red w-full"
-              >
+              <Link to={branch.inquiry} className="ambros-btn ambros-btn--red w-full">
                 <span>Ask about this brand</span>
               </Link>
               <Link
-                to={brandInquiryUrl({ brand: brand.name }, branch, "new_account")}
+                to={brandInquiryUrl({ brand: brand.name }, branch.slug, "new_account")}
                 className="ambros-btn ambros-btn--line w-full"
               >
                 <span>Open a wholesale account</span>

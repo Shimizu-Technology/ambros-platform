@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
@@ -14,7 +14,7 @@ import {
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import { searchBrands } from "../lib/brandSearch";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
-import { telHref } from "@ambros/contact-links";
+import { brandContacts, needsOperator } from "../lib/brandDesks";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
@@ -85,9 +85,13 @@ export function BrandsDirectoryPage({
     .flatMap((branch) => branch.service_markets ?? [])
     .sort((x, y) => x.sort_order - y.sort_order);
   const island = OCEANIA_HUB_LINKS.find((hub) => hub.slug === activeTerritory);
-  const phone = branches.find((branch) => branch.slug === (island?.slug ?? "guam-hq"))?.phone;
-  const phoneLink = telHref(phone);
+  const {
+    phone,
+    href: phoneLink,
+    desks,
+  } = brandContacts(branches, deskState.desks, island?.slug ?? "guam-hq");
 
+  const searchInput = useRef<HTMLInputElement>(null);
   const [searchDraft, setSearchDraft] = useState(urlQuery);
   // A link or Back changes the box. The visitor's own typing (a REPLACE) must not come back from
   // the URL, which is trimmed and a step behind: it would undo a space or the newest letters.
@@ -349,6 +353,28 @@ export function BrandsDirectoryPage({
     );
   };
 
+  const hasUnassigned = displayedBrands.some(needsOperator);
+  const operatorOnly = hasUnassigned && displayedBrands.every(needsOperator);
+  const deskCategory = activeCategory || (beerFormat ? "beer" : "");
+  const operatorNote = "For infant formula or jerky, ask the operator to connect you.";
+  const mainLine = phoneLink && (
+    <a
+      href={phoneLink}
+      className="text-link inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-1"
+    >
+      <span>Call the {island?.label ?? "Guam"} main line</span>
+      <span>{phone}</span>
+    </a>
+  );
+  const countLabel = `${displayedBrands.length} ${displayedBrands.length === 1 ? "brand" : "brands"}`;
+  const emptyLabel = urlQuery.trim()
+    ? `No brands match “${urlQuery.trim()}”`
+    : onlyNewArrivals
+      ? "No new arrivals right now"
+      : "No brands listed for this filter";
+  const announcement = displayedBrands.length
+    ? `${countLabel}${urlQuery.trim() ? ` for “${urlQuery.trim()}”` : ""}.`
+    : `${emptyLabel}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`;
   const resultsHeading = urlQuery.trim()
     ? `Results for “${urlQuery.trim()}”`
     : onlyNewArrivals
@@ -371,7 +397,9 @@ export function BrandsDirectoryPage({
         </h1>
         <p className="lede">
           {fixedCategoryMeta?.description ||
-            brandsDirectoryLede(categories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0))}
+            brandsDirectoryLede(
+              browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
+            )}
         </p>
       </div>
 
@@ -383,6 +411,7 @@ export function BrandsDirectoryPage({
               Search brands by name, product, division or supplier
             </label>
             <input
+              ref={searchInput}
               id="brands-search-input"
               type="search"
               value={searchDraft}
@@ -401,6 +430,7 @@ export function BrandsDirectoryPage({
                 onClick={() => {
                   setSearchDraft("");
                   updateFilters({ q: "" });
+                  searchInput.current?.focus();
                 }}
                 aria-label="Clear search"
                 className="absolute top-1/2 right-0.5 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2"
@@ -507,6 +537,9 @@ export function BrandsDirectoryPage({
         </div>
       </div>
 
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {brandsLoading || categoriesLoading || brandsError || categoriesError ? "" : announcement}
+      </p>
       <div className="wrap grid gap-16 pt-10 pb-[var(--space)]">
         <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
         {brandsLoading || categoriesLoading ? (
@@ -548,6 +581,11 @@ export function BrandsDirectoryPage({
           </div>
         ) : isBrowseAll && hasBrowseContent ? (
           <>
+            {mainLine && (
+              <p className="m-0 text-ink-2">
+                {mainLine}. {operatorNote}
+              </p>
+            )}
             {browseCategories.map((cat) => {
               const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);
               if (inDivision.length === 0) return null;
@@ -565,7 +603,7 @@ export function BrandsDirectoryPage({
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
                   <DivisionDesks
-                    desks={deskState.desks}
+                    desks={desks}
                     categorySlugs={[cat.slug]}
                     testId={`division-desk-${cat.slug}`}
                   />
@@ -604,18 +642,16 @@ export function BrandsDirectoryPage({
             ) : null}
           </>
         ) : (
-          <section aria-labelledby="brands-results-heading">
+          <section aria-labelledby="brands-results-heading" className="min-w-0">
             <div className="b-div-head">
               <h2 id="brands-results-heading" className="h3 min-w-0 [overflow-wrap:anywhere]">
                 {resultsHeading}
               </h2>
-              <span className="num">
-                {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
-              </span>
+              <span className="num">{countLabel}</span>
             </div>
             {beerFormat && displayedBrands.length > 0 && (
               <p className="b-note mt-3">
-                Showing beer brands. Ask the sales team which are available on draft or in kegs.
+                Showing beer brands. Call to check which are available on draft or in kegs.
               </p>
             )}
             {!fixedCategory && activeCategoryMeta?.description && !urlQuery.trim() ? (
@@ -623,26 +659,37 @@ export function BrandsDirectoryPage({
                 {activeCategoryMeta.description}
               </p>
             ) : null}
-            {activeCategory && activeCategory !== "tobacco" ? (
+            {displayedBrands.length > 0 && (deskCategory || hasUnassigned) && (
+              <div className="mt-3">
+                {mainLine}
+                {hasUnassigned && <p>{operatorNote}</p>}
+              </div>
+            )}
+            {displayedBrands.length > 0 &&
+            !operatorOnly &&
+            deskCategory &&
+            deskCategory !== "tobacco" ? (
               <DivisionDesks
-                desks={deskState.desks}
-                categorySlugs={[activeCategory]}
-                testId={`division-desk-${activeCategory}`}
+                desks={desks}
+                categorySlugs={[deskCategory]}
+                testId={`division-desk-${deskCategory}`}
               />
             ) : null}
 
             {displayedBrands.length === 0 ? (
               <div
                 data-testid="brands-empty-state"
-                className="grid gap-3 border-b border-line py-8"
+                className="grid grid-cols-1 gap-3 border-b border-line py-8"
               >
-                <p className="h3 m-0 [overflow-wrap:anywhere]">
-                  {urlQuery.trim()
-                    ? `No brands match “${urlQuery.trim()}”`
-                    : onlyNewArrivals
-                      ? "No new arrivals right now"
-                      : "No brands listed for this filter"}
-                </p>
+                <p className="h3 m-0 [overflow-wrap:anywhere]">{emptyLabel}</p>
+                {/^(red wine|chardonnay)$/i.test(urlQuery.trim()) && (
+                  <Link
+                    to="/brands/wine"
+                    className="text-link inline-flex min-h-11 items-center justify-self-start"
+                  >
+                    Browse all wine brands
+                  </Link>
+                )}
                 {suggestion && (
                   <button
                     type="button"
@@ -650,6 +697,7 @@ export function BrandsDirectoryPage({
                     onClick={() => {
                       setSearchDraft(suggestion);
                       updateFilters({ q: suggestion });
+                      searchInput.current?.focus();
                     }}
                   >
                     Did you mean {suggestion}?
@@ -673,11 +721,7 @@ export function BrandsDirectoryPage({
                   >
                     Contact us
                   </Link>
-                  {phoneLink && (
-                    <a href={phoneLink} className="text-link min-h-11 self-center">
-                      Call {island?.label ?? "Guam"} {phone}
-                    </a>
-                  )}
+                  {mainLine}
                 </div>
               </div>
             ) : (

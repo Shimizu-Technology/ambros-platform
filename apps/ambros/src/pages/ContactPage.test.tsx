@@ -65,6 +65,17 @@ afterEach(() => {
 beforeAll(preloadAllPages);
 
 describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
+  it("directs delivery questions to the island office without promising posted cutoffs", () => {
+    render(
+      <MemoryRouter initialEntries={["/contact"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBranches={SAMPLE_BRANCHES} />
+      </MemoryRouter>,
+    );
+    const sidebar = screen.getByTestId("contact-island-companies");
+    expect(sidebar.textContent).toContain("Call your island office for delivery times");
+    expect(sidebar.textContent).not.toMatch(/cutoffs|holiday alerts/i);
+  });
+
   it("prefills a brand, follows island changes and leaves edited drafts alone", () => {
     const show = (path: string) =>
       render(
@@ -372,6 +383,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByText(/flagged for review by the Events & Sponsorships desk/)).toBeTruthy();
     expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Individual team request/i));
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
