@@ -86,7 +86,8 @@ it.each(["Terms", "Privacy Policy"])(
   "returns from %s to the filled Join form, then the selected item",
   async (link) => {
     const go = visit("/rewards/items/bl-summer-tee");
-    const size = await screen.findByRole("button", { name: "M" });
+    const detail = await screen.findByTestId("item-detail");
+    const size = within(detail).getByRole("button", { name: "M" });
     fireEvent.click(size);
     const join = screen.getByRole("button", { name: "Join Rewards to redeem" });
     join.focus();

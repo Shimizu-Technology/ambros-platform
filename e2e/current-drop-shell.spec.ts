@@ -749,14 +749,19 @@ for (const [width, height] of [
   [1280, 800],
   [1536, 960],
 ] as const) {
-  test(`Back keeps the list, item selection and Join context at ${width}px`, async ({ page }) => {
+  test(`Back keeps the list, item selection and Join context at ${width}px`, async ({
+    page,
+    browserName,
+  }) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/events");
     const row = page.getByTestId("event-row-202");
     await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
     const y = await page.evaluate(() => scrollY);
-    await row.click();
+    // WebKit doesn't focus buttons on click. Use keyboard activation there to test focus return.
+    if (browserName === "webkit") await row.press("Enter");
+    else await row.click();
     await expect(page.getByTestId("event-sheet")).toBeVisible();
     await expect(page).toHaveURL(/\/events\/synthetic-202$/);
     await page.goBack();
@@ -778,7 +783,8 @@ for (const [width, height] of [
     );
     await page.goto("/rewards/shop/shirts");
     const shirt = page.getByTestId("tile-bl-summer-tee");
-    await shirt.click();
+    if (browserName === "webkit") await shirt.press("Enter");
+    else await shirt.click();
     const size = page.getByRole("button", { name: "M", exact: true });
     await expect(size).toBeVisible();
     const photo = page.locator(".item-detail .p-mat img");
@@ -798,10 +804,14 @@ for (const [width, height] of [
     const itemScroll = await page.locator(".pbody").evaluate((el) => el.scrollTop);
     expect(itemScroll).toBeGreaterThan(0);
     const join = page.getByRole("button", { name: "Join Rewards to redeem" });
-    await join.click();
+    if (browserName === "webkit") await join.press("Enter");
+    else await join.click();
     await expect(page.locator("#suPhone")).toBeFocused();
     await page.locator("#dobY").focus();
-    await page.keyboard.press("Tab");
+    // On macOS WebKit, Option-Tab includes checkboxes in keyboard navigation.
+    await page.keyboard.press(
+      browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+    );
     await expect(page.locator("#suAttest")).toBeFocused();
     await expect(async () => {
       const label = (await page.locator("label:has(#suAttest)").boundingBox())!;
@@ -872,3 +882,64 @@ test("Tab reaches pickup times before a size is picked on a framed shirt", async
     "scale-down",
   );
 });
+
+for (const width of [320, 390, 1280, 1536]) {
+  test(`filtered prices, pickup maps and returning from Join at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Demo past drops hide the original 175-point hat from the shop.
+    const items = catalogItems();
+    items.find((item) => item.id === "bad-day-hat")!.id = "synthetic-hat";
+    await stubCatalog(page, () => catalogBody(items));
+    for (const [category, id, packs, total] of [
+      ["Shirts", "mich-golf-tee", 17, 170],
+      ["Hats", "synthetic-hat", 18, 180],
+      ["Outdoor", "mich-umbrella", 19, 190],
+    ] as const) {
+      await page.goto("/rewards/shop/" + category.toLowerCase());
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(category);
+      await page.getByTestId("tile-" + id).click();
+      const detail = page.getByTestId("item-detail");
+      await expect(detail).toContainText(
+        `From zero, ${packs} packs earn ${total} pts. You’ll have 5 pts left.`,
+      );
+      const locations = detail.locator(".pickup-locations");
+      await expect(locations.locator("summary")).toHaveText("See the 7 pickup stores and hours");
+      await locations.locator("summary").click();
+      await expect(locations.getByRole("link")).toHaveCount(7);
+      await expect(locations.getByRole("link", { name: /Tamuning Pickup Point/ })).toHaveAttribute(
+        "href",
+        "https://www.google.com/maps/search/?api=1&query=Tamuning%20Pickup%20Point%2C%20Guam",
+      );
+      expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    await page.getByRole("button", { name: "Join Rewards to redeem" }).click();
+    const form = page.getByTestId("join-form");
+    await expect(form).toContainText("After joining, you’ll return to this item.");
+    await expect(form.getByRole("checkbox", { name: /^Optional/ })).toHaveCount(2);
+    await page.goBack();
+    await expect(page.getByTestId("item-detail")).toBeVisible();
+  });
+
+  test(`camera refusal explains how to restore access at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia: async () => {
+            throw new DOMException("Denied", "NotAllowedError");
+          },
+        },
+      });
+    });
+    await page.goto("/scan");
+    await page.getByRole("button", { name: "Scan with camera" }).click();
+    const msg = page.getByTestId("scan-cam-failed");
+    await expect(msg).toContainText(
+      /Safari.*Website Settings.*Android Chrome.*Permissions.*Camera/,
+    );
+    expect(await msg.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await page.getByRole("button", { name: "Type the code instead" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+}

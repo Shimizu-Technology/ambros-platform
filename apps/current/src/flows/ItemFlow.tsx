@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   LowStockLine,
   memberLimitText,
+  packBalanceText,
   pickupHoldText,
   shopItemKicker,
   shopItemText,
@@ -19,6 +20,7 @@ import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { PickupStore, RewardItem } from "../data/types";
 import { drawingStatus } from "../lib/ladder";
 import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
+import { guamMap } from "../lib/guamMap";
 import { pickupWhereLine, storeDaysLabel } from "../lib/pickup";
 import { pickedDay, useVisitDays, visitDayLabels, windowStillOpen } from "../lib/visitDays";
 import { VisitDayOptions, VisitWindowOptions } from "../components/VisitPicker";
@@ -648,6 +650,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           points={formatPoints(item.points)}
           drawing={raffle}
         >
+          {!raffle ? <p className="hint">{packBalanceText(item.points)}</p> : null}
           {isLead && drop ? (
             <p className="p-limit">
               <span>{drop.perMemberLimit} per member</span>
@@ -705,13 +708,24 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             <>
               {pickupAt > 0 ? <p className="p-text">{text.slice(0, pickupAt)}</p> : null}
               <details className="pickup-locations">
-                <summary>{pickupLine}</summary>
+                <summary>
+                  {stores.length === 1
+                    ? "See the pickup store and hours"
+                    : `See the ${stores.length} pickup stores and hours`}
+                </summary>
                 <dl>
                   {stores.map((s) => (
                     <div key={s.id}>
                       <dt>
-                        {s.name}
-                        {s.area ? ` · ${s.area}` : ""}
+                        <a
+                          className="linkbtn"
+                          href={guamMap(s.name)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {s.name}
+                          {s.area ? ` · ${s.area}` : ""}
+                        </a>
                       </dt>
                       <dd>
                         {hasTimes(s) ? (

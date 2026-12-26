@@ -11,6 +11,7 @@ export type { ItemSheetTopProps, ItemTileProps } from "./ItemCards";
 export {
   POINTS_PER_PACK,
   packsTo,
+  packBalanceText,
   drawDateLabel,
   PICKUP_HOLD,
   PICKUP_HOLD_MISSED,

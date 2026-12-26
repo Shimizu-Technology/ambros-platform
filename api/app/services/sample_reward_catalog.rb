@@ -15,7 +15,7 @@ class SampleRewardCatalog
     { slug: "bud-stein", title: "Budweiser 150th Holiday Stein", short_name: "holiday stein", category: "holiday",
       points_cost: 120, stock_qty: 20, is_new: true, on_ladder: true, image_path: "merch/bud-stein-r1.webp", image_alt: "Budweiser holiday stein" },
     { slug: "bud-winter-hat", title: "Budweiser Winter 2026 Hat", short_name: "winter hat", category: "hats",
-      points_cost: 130, stock_qty: 20, is_new: true, image_path: "merch/bud-winter-hat-r1.webp", image_alt: "Cream and red Budweiser snapback" },
+      points_cost: 130, stock_qty: 20, is_new: true, image_path: "merch/bud-winter-hat-r1.webp", image_alt: "Cream Budweiser cap with a red brim" },
     { slug: "bl-summer-tee", title: "Bud Light Easy To Drink T-Shirt", short_name: "Bud Light tee", category: "shirts",
       points_cost: 130, stock_qty: 25, sizes: %w[S M L XL 2XL], image_path: "merch/bl-summer-tee.webp", image_alt: "Bud Light T-shirt" },
     { slug: "bl-nfl-hat", title: "Bud Light × NFL Snapback Hat", short_name: "NFL snapback", category: "hats",

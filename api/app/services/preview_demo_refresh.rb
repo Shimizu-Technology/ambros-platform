@@ -102,7 +102,7 @@ class PreviewDemoRefresh
       hours_text: "Pickups 2 – 4 PM", window: nil },
     { slug: "hafa-adai-market", name: "Hafa Adai Market", village: "Yigo", weekdays: [ 5 ], hours_text: "Pickups 4 – 6 PM",
       window: "pm" },
-    { slug: "agat-kimchee-store", name: "Agat Kimchee Store", village: "Agat", weekdays: [ 1 ], hours_text: "Pickups 4 – 6 PM",
+    { slug: "agat-kimchee-store", name: "Agat Kimchee Store", village: "Hågat", weekdays: [ 1 ], hours_text: "Pickups 4 – 6 PM",
       window: "pm" }
   ].freeze
 

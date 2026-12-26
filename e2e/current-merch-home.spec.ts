@@ -34,7 +34,7 @@ test.describe("between drops on a 3x phone", () => {
     });
     await page.goto("/?drop=over");
     await expect(page.getByTestId("drop-hero")).toContainText(
-      "Bud Family and Michelob Ultra 12-packs",
+      "Budweiser, Bud Light and Michelob Ultra 12-packs",
     );
     const hero = page.getByTestId("drop-hero").locator("img");
     await expect
@@ -56,7 +56,9 @@ test.describe("between drops on a 3x phone", () => {
 test("six rewards fit in a single ascending row at narrow desktop widths", async ({ page }) => {
   await stubCatalog(page);
   await page.goto("/rewards");
-  await expect(page.getByText("Save points, then trade them for gear.")).toBeVisible();
+  await expect(page.getByTestId("points-guide")).toContainText(
+    "Choose your gear and a pickup time.",
+  );
   const cards = page.getByTestId("ladder").getByRole("button");
   await expect(cards).toHaveCount(6);
   await page.evaluate(() => document.fonts.ready);
@@ -186,6 +188,7 @@ test("a missing photo fills the featured reward area with the light placeholder"
 for (const width of [320, 390, 1280, 1536]) {
   test(`between drops, the featured reward opens from photo and price at ${width}px`, async ({
     page,
+    browserName,
   }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
@@ -230,7 +233,17 @@ for (const width of [320, 390, 1280, 1536]) {
       await page.goBack();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page).toHaveURL(/\/\?drop=over$/);
-      await expect(hero.locator(".merch-feature")).toBeFocused();
+      // WebKit clicks don't focus a button, so Sheet falls back to the main landmark.
+      await expect(
+        browserName === "webkit" ? page.locator("#main") : hero.locator(".merch-feature"),
+      ).toBeFocused();
+    }
+    if (browserName === "webkit") {
+      const feature = hero.locator(".merch-feature");
+      await feature.press("Enter");
+      await expect(page.getByTestId("item-detail")).toBeVisible();
+      await page.goBack();
+      await expect(feature).toBeFocused();
     }
     const upcoming = page.getByRole("region", { name: "Coming up" });
     await expect(upcoming.getByRole("button")).toHaveCount(2);

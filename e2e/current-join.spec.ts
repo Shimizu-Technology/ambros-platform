@@ -386,6 +386,9 @@ test.describe("the human check", () => {
     [390, 844],
     [390, 584], // what a keypad leaves
     [320, 308],
+    [320, 568],
+    [1280, 800],
+    [1536, 864],
   ] as const) {
     for (const method of ["phone", "email"] as const) {
       test(`says it's checking, fails and recovers with nothing moving: ${method}, ${width}x${height}`, async ({
@@ -396,8 +399,12 @@ test.describe("the human check", () => {
         await page.addInitScript(() => {
           const w = window as unknown as { turnstile: unknown; check: unknown };
           w.turnstile = {
-            render: (_el: HTMLElement, opts: unknown) => {
+            render: (el: HTMLElement, opts: unknown) => {
               w.check = opts;
+              const challenge = document.createElement("button");
+              challenge.type = "button";
+              challenge.textContent = "Synthetic challenge";
+              el.replaceChildren(challenge);
               return "held";
             },
             reset() {},
@@ -421,10 +428,17 @@ test.describe("the human check", () => {
         await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
         await expect(status).toHaveText("Checking you’re human…");
+        // On short screens, scroll to the check before comparing its states. Otherwise
+        // tapping Retry scrolls the fields, even when their layout hasn't changed.
+        await page
+          .locator(".ts")
+          .evaluate((check) => check.scrollIntoView({ block: "start", behavior: "instant" }));
+        await page.getByRole("button", { name: "Synthetic challenge" }).click({ trial: true });
         const checking = await boxes(page);
 
         await answer("error-callback");
-        await expect(button).toHaveText("Check didn’t work. Try again");
+        await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
+        await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
         await expect(status).toContainText("We couldn’t check that you’re human.");
         expect(await boxes(page)).toEqual(checking);
@@ -433,7 +447,7 @@ test.describe("the human check", () => {
           0,
         );
 
-        await button.click();
+        await page.getByRole("button", { name: "Try the check again" }).click();
         await expect(button).toHaveText("Checking you’re human…");
         await answer("callback", "tok-after-retry");
         await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
@@ -451,7 +465,7 @@ test.describe("the human check", () => {
     await page.route(BLOCKED, (route) => route.abort());
     await openJoin(page);
     await fillJoin(page, "phone");
-    const retry = page.getByRole("button", { name: "Check didn’t work. Try again" });
+    const retry = page.getByRole("button", { name: "Try the check again" });
     await expect(retry).toBeEnabled();
 
     await page.unroute(BLOCKED);
@@ -500,7 +514,7 @@ test.describe("a hung check script", () => {
     await fillJoin(page, "phone");
     await expect.poll(() => asked.length).toBe(1);
     await page.clock.fastForward(15_000);
-    await page.getByRole("button", { name: "Check didn’t work. Try again" }).click();
+    await page.getByRole("button", { name: "Try the check again" }).click();
     await expect.poll(() => asked.length).toBe(2);
     await expect(sendButton(page, "phone")).toBeEnabled();
     await arrive(asked[0]!).catch(() => undefined); // the first one turns up after all
@@ -517,7 +531,7 @@ test.describe("a hung check script", () => {
     await openJoin(page);
     await expect.poll(() => asked.length).toBe(1);
     await page.clock.fastForward(15_000);
-    await expect(page.getByRole("button", { name: "Check didn’t work. Try again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try the check again" })).toBeVisible();
     await page.getByRole("button", { name: "Close" }).click();
     await openJoinAgain(page);
     await expect.poll(() => asked.length).toBe(2);

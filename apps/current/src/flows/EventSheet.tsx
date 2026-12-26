@@ -3,7 +3,8 @@ import { Photo } from "../components/Media";
 import type { CurrentEvent } from "../data/types";
 import { eventWhere } from "../lib/events";
 import { rewardsMode } from "../lib/rewardsMode";
-import { dayLong, guamDay, weekdayShort } from "../lib/time";
+import { guamMap } from "../lib/guamMap";
+import { dayLong } from "../lib/time";
 
 /** One marker per row. 21+ always wins, so an alcohol event never hides its age marker. */
 export function EventMarker({ event }: { event: CurrentEvent }) {
@@ -66,13 +67,12 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
           <Photo media={event.photo} />
         </div>
       ) : (
-        <div className="p-date">
-          <span className="k">{weekdayShort(at)}</span>
-          <b className="num">{guamDay(at).day}</b>
+        <div className="p-date" style={{ background: "var(--teal)", color: "var(--ink)" }}>
+          <span className="sh">{dayLong(at)}</span>
         </div>
       )}
       <div className="p-in">
-        <p className="k">{dayLong(at)}</p>
+        {event.photo ? <p className="k">{dayLong(at)}</p> : null}
         <h2 className="p-title">{event.title}</h2>
         <ul className="facts">
           <li>
@@ -81,7 +81,18 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
           </li>
           <li>
             <IconPin />
-            <span>{eventWhere(event)}</span>
+            {event.venue === "Guam" ? (
+              <span>{eventWhere(event)}</span>
+            ) : (
+              <a
+                className="linkbtn"
+                href={guamMap(eventWhere(event))}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {eventWhere(event)}
+              </a>
+            )}
           </li>
           {event.priceLabel || event.link.type !== "calendar" ? (
             <li>

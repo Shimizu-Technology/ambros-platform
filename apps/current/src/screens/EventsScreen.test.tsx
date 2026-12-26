@@ -76,14 +76,14 @@ describe.each([
   const live = () =>
     clientsWith(now, { source: "live", listEvents: async () => eventsFor(Date.now()) });
 
-  it("shows the six filters and keeps the chosen one in the URL", async () => {
+  it("hides partners without events and keeps the chosen one in the URL", async () => {
     renderAt("/events", live());
     const chips = await screen.findByTestId("events-chips");
     expect(
       within(chips)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["All", "Tonight", "This Weekend", "HåfaPass 21+", "HafaGolf", "Giveaways"]);
+    ).toEqual(["All", "Tonight", "This Weekend", "HafaGolf", "Giveaways"]);
     expect(within(chips).getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
@@ -107,10 +107,10 @@ describe.each([
     expect(screen.queryByTestId("event-row-golf")).toBeNull();
   });
 
-  it("describes member giveaways and clears the filter with All events", async () => {
+  it("describes member giveaways and clears the filter with All", async () => {
     renderAt("/events?filter=giveaways", live());
     expect(await screen.findByText(/Free merch while it lasts. Members only./)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "All events" }));
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByTestId("location").textContent).toBe("/events");
     expect(screen.getByTestId("event-row-golf")).toBeTruthy();
   });
@@ -187,6 +187,7 @@ describe.each([
       const sheet = await screen.findByTestId("event-sheet");
       expect(sheet.textContent?.includes("No alcohol served")).toBe(flag === true);
       expect(sheet.querySelector(".p-date")).toBeTruthy();
+      expect(sheet.querySelector(".p-in > .k")).toBeNull();
     },
   );
 
@@ -204,6 +205,12 @@ describe.each([
     const sheet = await screen.findByTestId("event-sheet");
     expect(within(sheet).getByAltText("Beach").getAttribute("src")).toBe(cleanupEvent.photo?.url);
     expect(sheet.querySelector(".p-date")).toBeNull();
+    expect(sheet.querySelector(".p-in > .k")).toBeTruthy();
+    expect(
+      within(sheet)
+        .getByRole("link", { name: /Park\s+West/ })
+        .getAttribute("href"),
+    ).toBe("https://www.google.com/maps/search/?api=1&query=Park%0AWest%2C%20Guam");
     const link = within(sheet).getByRole("link", { name: "Add to calendar" });
     expect(link.getAttribute("download")).toMatch(/\.ics$/);
     const ics = decodeURIComponent(link.getAttribute("href")!.split(",")[1]!);
@@ -224,6 +231,7 @@ describe.each([
     );
     const empty = await screen.findByTestId("events-empty");
     expect(empty.textContent).toContain("Quiet night");
+    expect(within(screen.getByTestId("events-chips")).getAllByRole("button")).toHaveLength(3);
     expect(screen.queryByText(/Nothing yet/)).toBeNull();
     fireEvent.click(within(empty).getByRole("button", { name: "See This Weekend" }));
     expect(screen.getByTestId("location").textContent).toBe("/events?filter=weekend");

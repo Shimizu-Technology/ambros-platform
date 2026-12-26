@@ -114,7 +114,7 @@ const ITEMS: RewardItem[] = [
     points: 130,
     category: "hats",
     isNew: true,
-    image: { path: "merch/bud-winter-hat.webp", alt: "Budweiser knit winter hat" },
+    image: { path: "merch/bud-winter-hat.webp", alt: "Cream Budweiser cap with a red brim" },
   },
   {
     id: "bl-summer-tee",
@@ -217,10 +217,10 @@ export const DEMO_STORES: PickupStore[] = [
   { id: "parks", name: "Park’s Market", weekdays: [1, 3, 5, 6] },
   { id: "ncs", name: "NCS Market", weekdays: [2, 4, 6] },
   { id: "maxi", name: "Maxi Mart", weekdays: [1, 2, 3, 4, 5] },
-  { id: "papa-niyoc", name: "Papa Niyoc", area: "Inarajan", weekdays: [3, 6] },
+  { id: "papa-niyoc", name: "Papa Niyoc", area: "Inalåhan", weekdays: [3, 6] },
   { id: "hafa-adai", name: "Hafa Adai Market", weekdays: [4, 5, 6, 0] },
   { id: "day-buy-day", name: "Day Buy Day", area: "Piti", weekdays: [1, 3, 5] },
-  { id: "kimchee", name: "Agat Kimchee Store", area: "Agat", weekdays: [2, 5, 0] },
+  { id: "kimchee", name: "Agat Kimchee Store", area: "Hågat", weekdays: [2, 5, 0] },
 ];
 
 export const PICKUP_WINDOWS: PickupWindow[] = [

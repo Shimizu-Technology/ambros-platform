@@ -69,6 +69,17 @@ function fill(form: HTMLElement, dob: [string, string, string], phone = "6710000
 const submit = (form: HTMLElement) =>
   fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
 
+it("describes the winter cap on the item sheet", async () => {
+  render(
+    <MemoryRouter initialEntries={["/rewards/items/bud-winter-hat"]}>
+      <App clients={createFixtureClients()} rewardsApi={fakeApi()} />
+    </MemoryRouter>,
+  );
+  const detail = await screen.findByTestId("item-detail", {}, { timeout: 5000 });
+  expect(within(detail).getByAltText("Cream Budweiser cap with a red brim")).toBeTruthy();
+  expect(detail.textContent).toContain("Pack count starts at zero points.");
+});
+
 it("lets visitors check pickup days and windows and keeps their shirt size through Join", async () => {
   render(
     <MemoryRouter initialEntries={["/rewards/items/bl-summer-tee"]}>
@@ -76,17 +87,21 @@ it("lets visitors check pickup days and windows and keeps their shirt size throu
     </MemoryRouter>,
   );
   const detail = await screen.findByTestId("item-detail");
-  const toggle = within(detail).getByText("Pick it up at one of 7 stores.");
+  const toggle = within(detail).getByText("See the 7 pickup stores and hours");
   fireEvent.click(toggle);
   const list = toggle.closest("details")!;
   expect(list.open).toBe(true);
   expect(list.querySelectorAll("dt")).toHaveLength(7);
+  expect(list.querySelectorAll("dt a")).toHaveLength(7);
+  expect(list.textContent).toContain("Hågat");
+  expect(list.textContent).toContain("Inalåhan");
   expect(list.textContent).toContain("Piti");
   expect(list.textContent).toContain("Mon, Wed, Fri");
   expect(list.textContent).toContain("10 AM – 12 PM");
   fireEvent.click(within(detail).getByRole("button", { name: "M" }));
   fireEvent.click(within(detail).getByRole("button", { name: "Join Rewards to redeem" }));
   const form = await screen.findByTestId("join-form");
+  expect(form.textContent).toContain("After joining, you’ll return to this item.");
   fill(form, ["01", "15", "1990"]);
   submit(form);
   fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "123456" } });
@@ -119,6 +134,8 @@ describe("Join: DOB input", () => {
     const form = await openJoin(api);
     expect(form.textContent).toContain("phone number or email and your birth date");
     expect(form.textContent).not.toContain("Scan with camera");
+    expect(form.textContent).not.toContain("about a minute");
+    expect(within(form).getAllByRole("checkbox", { name: /^Optional/ })).toHaveLength(2);
     fill(form, ["06", "15", "2015"]);
     expect(within(form).getByRole("alert").textContent).toBe(
       "Rewards are for adults 21 and older.",

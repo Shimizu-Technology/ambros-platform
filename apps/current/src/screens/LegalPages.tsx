@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { drawingStatus } from "../lib/ladder";
-import { useAppState, useNow } from "../state/AppState";
+import { useAppState } from "../state/AppState";
 import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
 import { Footer } from "../components/Shell";
+import { useLiveDrawing } from "../state/useLiveDrawing";
 import { loadLegalPages, type LegalPageKey, type LegalPageText } from "../data/legal";
 
 /**
@@ -47,10 +47,8 @@ function useLegalPage(key: LegalPageKey) {
   return { state, retry };
 }
 
-function DrawingStatus() {
+function DrawingStatus({ live }: { live: boolean }) {
   const { data } = useAppState();
-  const now = useNow();
-  const live = data.catalog.items.some((item) => drawingStatus(item, now) === "live");
   return (
     <p className="line">
       {data.status === "ready" && !live ? "No prize drawings are running now. " : null}
@@ -64,16 +62,21 @@ function DrawingStatus() {
 function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
   const { title } = PAGES[pageKey];
   const { state, retry } = useLegalPage(pageKey);
-  const others = (Object.keys(PAGES) as LegalPageKey[]).filter((key) => key !== pageKey);
+  const live = useLiveDrawing();
+  const others = (Object.keys(PAGES) as LegalPageKey[]).filter(
+    (key) => key !== pageKey && (key !== "official_rules" || live),
+  );
   return (
     <div className="wrap legal">
       <Link className="back" to="/">
         <IconBack />
-        Drop
+        Go home
       </Link>
       <p className="k">Current Guam{rewardsMode() === "off" ? "" : " · Rewards"}</p>
       <h1 className="dh">{title}</h1>
-      {pageKey === "official_rules" && rewardsMode() === "native" ? <DrawingStatus /> : null}
+      {pageKey === "official_rules" && rewardsMode() === "native" ? (
+        <DrawingStatus live={live} />
+      ) : null}
       {state.status === "loading" ? (
         <p className="line" aria-busy="true" data-testid="legal-loading">
           Loading…
@@ -101,7 +104,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
         </>
       )}
       <p className="legal-x">
-        {rewardsMode() === "off"
+        {!live
           ? null
           : "Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official Rules for prize drawings. "}
         See also{" "}
@@ -135,15 +138,10 @@ export function NotFoundPage() {
     <div className="wrap legal">
       <p className="k">Current Guam</p>
       <h1 className="dh">Not here</h1>
-      <p className="line">
-        That page doesn’t exist.{" "}
-        {rewardsMode() === "native"
-          ? "The drop, events and your points are a tap away."
-          : "Check the latest drop or browse events."}
-      </p>
+      <p className="line">That page doesn’t exist. Check the address or start again from home.</p>
       <p>
         <Link className="btn btn-primary" to="/">
-          Go to the drop
+          Go home
         </Link>
       </p>
       <Footer />

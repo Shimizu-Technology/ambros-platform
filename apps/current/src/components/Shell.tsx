@@ -5,6 +5,7 @@ import { formatPoints } from "../lib/points";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { loadLegalPages } from "../data/legal";
 import { telHref, useMemberSupport } from "../lib/memberSupport";
+import { useLiveDrawing } from "../state/useLiveDrawing";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -250,6 +251,7 @@ function SupportLine() {
 }
 
 export function Footer() {
+  const liveDrawing = useLiveDrawing();
   const { demoData, scanClient } = useAppState();
   const native = rewardsMode() === "native";
   return (
@@ -262,7 +264,7 @@ export function Footer() {
             responsibility.org
           </a>
           <Link to="/terms">Terms</Link> <Link to="/privacy">Privacy</Link>
-          <Link to="/rules">Official Rules</Link>
+          {liveDrawing ? <Link to="/rules">Official Rules</Link> : null}
         </span>
       </p>
       <SupportLine />

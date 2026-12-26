@@ -344,6 +344,7 @@ RSpec.describe PreviewDemoRefresh do
 
   it "corrects stored catalog and address defaults without replacing other staff edits" do
     run
+    expect(PickupStore.find_by!(slug: "agat-kimchee-store").village).to eq("Hågat")
     store = PickupStore.find_by!(slug: "ncs-market")
     store.update!(address: "Y-Sensong Rd, Astumbo, Guam")
     hat = RewardItem.find_by!(slug: "bud-winter-hat")
@@ -353,7 +354,7 @@ RSpec.describe PreviewDemoRefresh do
     stein.update!(image_path: "merch/bud-stein.webp")
     run
     expect(store.reload.address).to eq("Y-Sengsong Rd, Astumbo, Guam")
-    expect(hat.reload).to have_attributes(image_alt: "Cream and red Budweiser snapback", description: "A cream and red snapback.",
+    expect(hat.reload).to have_attributes(image_alt: "Cream Budweiser cap with a red brim", description: "A cream and red snapback.",
                                          stock_qty: 11, image_path: "merch/bud-winter-hat-r1.webp")
     expect(stein.reload.image_path).to eq("merch/bud-stein-r1.webp")
     store.update!(address: "New location")
