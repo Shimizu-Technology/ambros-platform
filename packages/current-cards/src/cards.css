@@ -161,17 +161,8 @@
   width: auto;
   max-width: 100%;
   max-height: 34dvh;
-  object-fit: contain;
-}
-
-:where(.cg-cards) .p-mat.fr {
-  padding: 0;
-}
-
-:where(.cg-cards) .p-mat.fr img {
-  width: 100%;
-  max-height: 40dvh;
-  object-fit: cover;
+  align-self: center;
+  object-fit: scale-down;
 }
 
 :where(.cg-cards) .p-in {

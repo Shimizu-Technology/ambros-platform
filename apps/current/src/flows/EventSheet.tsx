@@ -13,6 +13,49 @@ export function EventMarker({ event }: { event: CurrentEvent }) {
   return null;
 }
 
+// iCalendar uses UTC instants, escaped text and lines folded at 75 octets (RFC 5545).
+function calendarUrl(event: CurrentEvent) {
+  const stamp = (at: Date) =>
+    at
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}/, "");
+  const text = (value: string) => value.replace(/([\\,;])/g, "\\$1").replace(/\r\n?|\n/g, "\\n");
+  const encoder = new TextEncoder();
+  function fold(line: string) {
+    let result = "";
+    let length = 0;
+    for (const char of line) {
+      const bytes = encoder.encode(char).length;
+      if (length + bytes > 75) {
+        result += "\r\n ";
+        length = 1;
+      }
+      result += char;
+      length += bytes;
+    }
+    return result;
+  }
+  const calendar = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Current Guam//Events//EN",
+    "BEGIN:VEVENT",
+    "UID:current-guam-event-" + text(event.id),
+    "DTSTAMP:" + stamp(new Date()),
+    "DTSTART:" + stamp(new Date(event.startsAt)),
+    ...(event.endsAt ? ["DTEND:" + stamp(new Date(event.endsAt))] : []),
+    "SUMMARY:" + text(event.title),
+    "LOCATION:" + text(eventWhere(event)),
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ]
+    .map(fold)
+    .join("\r\n");
+  return "data:text/calendar;charset=utf-8," + encodeURIComponent(calendar);
+}
+
 export function EventSheet({ event }: { event: CurrentEvent }) {
   const at = Date.parse(event.startsAt);
   const external = event.link.type !== "calendar" && event.link.url;
@@ -80,9 +123,10 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
         ) : (
           <p className="note21">
             <span className="mk mk-free">All ages</span>
-            <span>No alcohol served. Everyone’s welcome.</span>
+            <span>Everyone’s welcome.</span>
           </p>
         )}
+        {event.noAlcoholServed === true ? <p className="p-text">No alcohol served.</p> : null}
         <p className="p-text">{event.body}</p>
       </div>
       <div className="pfoot">
@@ -94,6 +138,14 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
             rel="noopener noreferrer"
           >
             {event.link.label} <IconOut />
+          </a>
+        ) : event.source === "curated" && event.link.type === "calendar" ? (
+          <a
+            className="btn btn-primary btn-block"
+            href={calendarUrl(event)}
+            download="current-guam-event.ics"
+          >
+            {event.link.label}
           </a>
         ) : (
           <p className="hint">Details may change. Check back before you head out.</p>

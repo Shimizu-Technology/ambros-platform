@@ -970,7 +970,16 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
       within(rows)
         .getAllByRole("link")
         .map((a) => a.querySelector("b")?.textContent),
-    ).toEqual(["New this week", "Beach Gear", "Shirts", "All"]);
+    ).toEqual(["Featured", "Beach Gear", "Shirts", "All"]);
+    cleanup();
+
+    renderApp("/rewards/shop", { session: DEMO, clients });
+    const chips = await screen.findByTestId("shop-chips");
+    expect(within(chips).getByRole("link", { name: /^All/ }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    fireEvent.click(within(chips).getByRole("link", { name: /^Featured/ }));
+    expect(await screen.findByRole("heading", { name: "Featured" })).toBeTruthy();
     cleanup();
 
     renderApp("/rewards/shop/beach-gear", { session: DEMO, clients });

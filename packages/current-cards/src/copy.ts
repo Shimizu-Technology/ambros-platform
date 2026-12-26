@@ -40,7 +40,7 @@ export function shopItemKicker({
   isNew?: boolean;
 }): string {
   if (drawing) return drawWhen ? `Prize drawing · drawn ${drawWhen}` : "Prize drawing";
-  return isNew ? "New this week" : "Rewards";
+  return isNew ? "Featured" : "Rewards";
 }
 
 /**

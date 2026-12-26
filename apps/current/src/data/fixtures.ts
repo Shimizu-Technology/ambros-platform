@@ -468,7 +468,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
     ladderIds: ["raffle-canopy", "fokai-towel", "bl-trucker", "bud-stein", "bud-corduroy-hat"],
     raffleIds: ["raffle-canopy", "raffle-cooler", "raffle-speaker"],
     categories: [
-      { id: "new", label: "New this week" },
+      { id: "new", label: "Featured" },
       { id: "hats", label: "Hats" },
       { id: "shirts", label: "Shirts" },
       { id: "outdoor", label: "Outdoor" },

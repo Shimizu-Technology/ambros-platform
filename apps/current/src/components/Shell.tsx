@@ -198,11 +198,13 @@ function SignOutLine() {
   if (session.status !== "member" || session.kind !== "live") return null;
   return (
     <p className="foot-acct">
-      Signed in as {session.account.phone_masked ?? session.account.email ?? "a Rewards member"} ·{" "}
-      <Link to="/rewards/preferences">Preferences</Link> ·{" "}
-      <button type="button" className="linkbtn" onClick={() => void signOut()}>
-        Sign out
-      </button>
+      Signed in as {session.account.phone_masked ?? session.account.email ?? "a Rewards member"}
+      <span className="foot-links">
+        <Link to="/rewards/preferences">Preferences</Link>
+        <button type="button" className="linkbtn" onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </span>
     </p>
   );
 }
@@ -255,11 +257,13 @@ export function Footer() {
       <p>
         <b>21+ · Enjoy responsibly.</b>{" "}
         {rewardsMode() !== "off" ? "Rewards are for Guam residents 21 and older. " : null}
-        <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
-          responsibility.org
-        </a>{" "}
-        · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> ·{" "}
-        <Link to="/rules">Official Rules</Link>
+        <span className="foot-links">
+          <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
+            responsibility.org
+          </a>
+          <Link to="/terms">Terms</Link> <Link to="/privacy">Privacy</Link>
+          <Link to="/rules">Official Rules</Link>
+        </span>
       </p>
       <SupportLine />
       {native ? <SignOutLine /> : null}
