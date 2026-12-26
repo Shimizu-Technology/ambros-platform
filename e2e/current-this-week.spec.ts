@@ -75,7 +75,17 @@ test.describe("This Week filters in Pacific/Guam", () => {
       await page.getByTestId("event-row-302").click();
       const sheet = page.getByTestId("event-sheet");
       await expect(sheet.locator(".p-date, .p-in > .k")).toHaveCount(1);
-      await expect(sheet.getByRole("link", { name: "Synthetic Hall, Tumon" })).toHaveAttribute(
+      const venue = sheet.getByRole("link", { name: "Synthetic Hall, Tumon" });
+      // Read both rectangles in the same frame while the sheet slides into view.
+      const { height, offset } = await venue.evaluate((link) => {
+        const pin = link.closest("li")!.querySelector("svg")!.getBoundingClientRect();
+        const text = link.getBoundingClientRect();
+        return { height: text.height, offset: text.y + text.height / 2 - pin.y - pin.height / 2 };
+      });
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(offset)).toBeLessThan(2);
+      await expect(sheet.locator(".p-date")).not.toHaveCSS("padding-inline-start", "0px");
+      await expect(venue).toHaveAttribute(
         "href",
         "https://www.google.com/maps/search/?api=1&query=Synthetic%20Hall%2C%20Tumon%2C%20Guam",
       );

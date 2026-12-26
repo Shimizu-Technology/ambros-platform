@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -440,14 +440,19 @@ test.describe("the human check", () => {
         await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
         await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
-        await expect(status).toContainText("We couldn’t check that you’re human.");
+        await expect(status).toHaveText(
+          "We couldn’t check that you’re human. Check your connection or ad blocker, then try again.",
+        );
+        const retry = page.getByRole("button", { name: "Try the check again" });
+        const hint = (await status.boundingBox())!;
+        expect((await retry.boundingBox())!.y - hint.y - hint.height).toBeGreaterThanOrEqual(8);
         expect(await boxes(page)).toEqual(checking);
         // One line, and the reason fits the room kept for the check.
         expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
           0,
         );
 
-        await page.getByRole("button", { name: "Try the check again" }).click();
+        await retry.click();
         await expect(button).toHaveText("Checking you’re human…");
         await answer("callback", "tok-after-retry");
         await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
@@ -1180,6 +1185,10 @@ test.describe("every Join error is in view without scrolling", () => {
   }
 });
 
+// On macOS WebKit, Option-Tab includes checkboxes, buttons and links in the tab order.
+const tabKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
 async function settledBox(target: Locator) {
   await expect(target).toBeFocused();
   return target.evaluate(async (el) => {
@@ -1203,6 +1212,7 @@ for (const [width, height, covered] of [
 ] as const) {
   test(`Join keyboard focus clears the dock at ${width}px (overlay keypad: ${covered})`, async ({
     page,
+    browserName,
   }) => {
     await stubJoinApi(page);
     await page.setViewportSize({ width, height });
@@ -1215,43 +1225,54 @@ for (const [width, height, covered] of [
     const fields = page.locator(".su .dob input, .su .check input, .su a, #suEmail, .su > button");
     expect(await fields.count()).toBeGreaterThanOrEqual(12);
     for (const field of await fields.all()) {
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(tabKey(browserName));
       const box = await settledBox(field);
       expect(box.top).toBeGreaterThanOrEqual((await body.boundingBox())!.y);
       const pinned = (await dock.boundingBox())!;
       expect(box.bottom).toBeLessThanOrEqual(pinned.y);
       expect(pinned.y + pinned.height).toBeLessThanOrEqual(height - (covered ? KEYPAD : 0));
     }
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tabKey(browserName));
     const terms = await settledBox(page.locator(".pagree a[href='/terms']"));
     expect(Math.min(terms.width, terms.height)).toBeGreaterThanOrEqual(44);
     expect(terms.bottom).toBeLessThanOrEqual((await page.locator(".pfoot").boundingBox())!.y);
   });
 }
 
-test("Rewards footer focus clears the fixed tabs", async ({ page }) => {
-  await stubJoinApi(page);
-  await page.goto("/rewards");
-  const links = page.locator(".foot > p:first-child a");
-  await expect(links).toHaveCount(4);
-  await links.first().focus();
-  for (const [i, link] of (await links.all()).entries()) {
-    if (i) await page.keyboard.press("Tab");
-    const box = await settledBox(link);
-    expect(box.top).toBeGreaterThanOrEqual(0);
-    expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-  }
-});
+for (const live of [false, true]) {
+  test(`Rewards footer focus clears the fixed tabs with ${live ? "a live drawing" : "no live drawing"}`, async ({
+    page,
+    browserName,
+  }) => {
+    await stubJoinApi(page);
+    const items = catalogItems().map((item) =>
+      item.kind === "raffle" ? { ...item, entries_open: live, raffle_notice: null } : item,
+    );
+    await stubCatalog(page, () => catalogBody(items));
+    await page.goto("/rewards");
+    await expect(page.getByTestId("rung-raffle-canopy")).toBeVisible();
+    const links = page.locator(".foot > p:first-child a");
+    await expect(links).toHaveCount(live ? 4 : 3);
+    await expect(links.filter({ hasText: "Official Rules" })).toHaveCount(live ? 1 : 0);
+    await links.first().focus();
+    for (const [i, link] of (await links.all()).entries()) {
+      if (i) await page.keyboard.press(tabKey(browserName));
+      const box = await settledBox(link);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
 
-test("Shift+Tab keeps Rewards links below the sticky header", async ({ page }) => {
+test("Shift+Tab keeps Rewards links below the sticky header", async ({ page, browserName }) => {
   await stubJoinApi(page);
   await page.goto("/rewards");
   const categories = page.getByTestId("shop-categories").getByRole("link");
   await categories.nth(1).focus();
   await categories.first().evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 8));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+" + tabKey(browserName));
   const box = await settledBox(categories.first());
   const headerBottom = await page
     .locator(".top")

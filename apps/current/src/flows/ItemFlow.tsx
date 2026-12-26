@@ -650,7 +650,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           points={formatPoints(item.points)}
           drawing={raffle}
         >
-          {!raffle ? <p className="hint">{packBalanceText(item.points)}</p> : null}
+          {!raffle ? <p className="fine">{packBalanceText(item.points)}</p> : null}
           {isLead && drop ? (
             <p className="p-limit">
               <span>{drop.perMemberLimit} per member</span>
@@ -719,7 +719,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
                       <dt>
                         <a
                           className="linkbtn"
-                          href={guamMap(s.name)}
+                          href={guamMap(s.name, s.area)}
                           target="_blank"
                           rel="noopener noreferrer"
                         >

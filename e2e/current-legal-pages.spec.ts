@@ -84,7 +84,18 @@ for (const width of [320, 390, 1280, 1536]) {
       const guide = page.getByTestId("points-guide");
       await expect(guide).toContainText("Budweiser, Bud Light and Michelob Ultra 12-packs");
       await expect(guide.getByRole("listitem")).toHaveCount(3);
-      await guide.getByRole("link").click();
+      const scan = guide.getByRole("link");
+      const list = guide.getByRole("list");
+      await expect(list).toHaveCSS("margin-top", "8px");
+      await expect(list).toHaveCSS("margin-bottom", "0px");
+      const step = guide.getByRole("listitem").nth(1);
+      const lineHeight = await step.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+      const stepHeight = (await step.boundingBox())!.height;
+      expect(Math.abs(stepHeight / lineHeight - Math.round(stepHeight / lineHeight))).toBeLessThan(
+        0.05,
+      );
+      expect((await scan.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await scan.click();
       await expect(page).toHaveURL(/\/scan$/);
       await page.goto("/unknown-page");
       await page.getByRole("link", { name: "Go home" }).click();

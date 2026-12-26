@@ -210,7 +210,7 @@ describe.each([
       within(sheet)
         .getByRole("link", { name: /Park\s+West/ })
         .getAttribute("href"),
-    ).toBe("https://www.google.com/maps/search/?api=1&query=Park%0AWest%2C%20Guam");
+    ).toBe("https://www.google.com/maps/search/?api=1&query=Park%20West%2C%20Guam");
     const link = within(sheet).getByRole("link", { name: "Add to calendar" });
     expect(link.getAttribute("download")).toMatch(/\.ics$/);
     const ics = decodeURIComponent(link.getAttribute("href")!.split(",")[1]!);

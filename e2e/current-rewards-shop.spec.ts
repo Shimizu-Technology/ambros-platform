@@ -464,7 +464,7 @@ for (const vp of VIEWPORTS) {
       await expectNoSidewaysScroll(page);
 
       await grid.getByTestId("tile-fokai-umbrella").click();
-      await expect(page.locator(".item-detail .p-pts + .p-limit")).toHaveText("Limit 1 per member");
+      await expect(page.locator(".item-detail .p-pts ~ .p-limit")).toHaveText("Limit 1 per member");
       await page.goto("/rewards/shop/new");
       await expect(page.getByText("A few picks from the shop.")).toBeVisible();
 

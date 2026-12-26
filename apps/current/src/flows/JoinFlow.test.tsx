@@ -93,6 +93,11 @@ it("lets visitors check pickup days and windows and keeps their shirt size throu
   expect(list.open).toBe(true);
   expect(list.querySelectorAll("dt")).toHaveLength(7);
   expect(list.querySelectorAll("dt a")).toHaveLength(7);
+  expect(
+    within(list)
+      .getByRole("link", { name: /Day Buy Day/ })
+      .getAttribute("href"),
+  ).toBe("https://www.google.com/maps/search/?api=1&query=Day%20Buy%20Day%2C%20Piti%2C%20Guam");
   expect(list.textContent).toContain("Hågat");
   expect(list.textContent).toContain("Inalåhan");
   expect(list.textContent).toContain("Piti");

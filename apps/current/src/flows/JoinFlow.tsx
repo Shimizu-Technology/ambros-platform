@@ -405,7 +405,7 @@ export function JoinFlow({
   const holdLabel =
     turnstile.phase === "interactive" ? "Verify you’re human first" : "Checking you’re human…";
   const checkStatus = checkFailed
-    ? "We couldn’t check that you’re human."
+    ? "We couldn’t check that you’re human. Check your connection or ad blocker, then try again."
     : checkHolds
       ? holdLabel
       : waited && doneIsNews
