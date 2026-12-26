@@ -472,6 +472,7 @@ class CmsSeedBundleLoader
 
   def upsert_brands!(rows, categories_by_slug, markets_by_slug, media_by_key, counts)
     counts["brands"] = 0
+    redirect = AmbrosReviewFacts.majuro_redirect unless rows.empty?
 
     rows.each do |attrs|
       slug = attrs.fetch("slug").to_s.strip.downcase
@@ -514,7 +515,7 @@ class CmsSeedBundleLoader
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
       AmbrosReviewContent.correct(record)
-      AmbrosReviewFacts.correct(record)
+      AmbrosReviewFacts.correct(record, market_redirect: redirect)
       record.save!
       counts["brands"] += 1
     end

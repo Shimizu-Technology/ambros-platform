@@ -11,7 +11,6 @@ namespace :ambros do
     facts = AmbrosReviewFacts
     markets = facts::MARKET_DESCRIPTIONS.keys + [ facts::LEGACY_MAJURO, "fsm-kosrae" ]
     scopes = [
-      Brand.where(slug: facts::SUPPLIERS.keys),
       ServiceMarket.where(slug: markets),
       JobPosting.where(slug: facts::MARKETING_JOB),
       CommunityInitiative.where(slug: facts::SUPPORT),
@@ -19,10 +18,14 @@ namespace :ambros do
     ]
     changes = []
     ActiveRecord::Base.transaction(requires_new: true) do
+      redirect = facts.majuro_redirect(lock: !dry_run)
+      brands = Brand.where(slug: facts::SUPPLIERS.keys)
+      redirect.each_key { |id| brands = brands.or(Brand.for_service_market(id)) }
+      scopes.unshift(brands)
       scopes.each do |scope|
         scope = scope.lock unless dry_run
         scope.order(:id).each do |record|
-          fields = facts.correct(record)
+          fields = facts.correct(record, market_redirect: redirect)
           next if fields.empty?
 
           label = "#{record.class.name} id=#{record.id}"

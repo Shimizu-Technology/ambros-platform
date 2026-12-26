@@ -12,6 +12,7 @@ module AmbrosReviewFacts
   }.freeze
   LEGACY_MAJURO = "rmi-majuro-ebeye".freeze
   MAJURO = "rmi-majuro".freeze
+  MAJURO_NAMES = [ "Majuro & Ebeye (Marshall Islands)", "Majuro (Marshall Islands)" ].freeze
   MARKET_DESCRIPTIONS = {
     "fsm-yap" => "Scheduled Western Carolines sea-freight distribution from Guam HQ.",
     "fsm-pohnpei" => "Containerized beverage and consumer goods export managed by Guam HQ.",
@@ -80,8 +81,25 @@ module AmbrosReviewFacts
 
   module_function
 
-  def correct(record)
-    AmbrosReviewContent.apply_changes(record, changes_for(record))
+  # Resolve once per run, including an already retired row left by an earlier repair.
+  def majuro_redirect(lock: false)
+    markets = ServiceMarket.where(slug: [ LEGACY_MAJURO, MAJURO ]).order(:id).lock(lock).index_by(&:slug)
+    legacy = markets[LEGACY_MAJURO]
+    canonical = markets[MAJURO]
+    return {} unless legacy && canonical && MAJURO_NAMES.include?(legacy.name)
+
+    { legacy.id => canonical.id }
+  end
+
+  def correct(record, market_redirect: {})
+    changes = changes_for(record)
+    if record.is_a?(Brand) && market_redirect.any?
+      ids = record.service_market_ids
+      if ids.any? { |id| market_redirect.key?(id) }
+        changes[:service_market_ids] = [ ids, ids.map { |id| market_redirect.fetch(id, id) }.uniq ]
+      end
+    end
+    AmbrosReviewContent.apply_changes(record, changes)
   end
 
   def changes_for(record)
@@ -121,13 +139,12 @@ module AmbrosReviewFacts
 
     changes = { description: [ description, nil ] }
     if slug == MAJURO
-      names = [ "Majuro & Ebeye (Marshall Islands)", "Majuro (Marshall Islands)" ]
       # A newer seed may already have its own Majuro entry. Keep both IDs intact in that case.
-      if market.slug == LEGACY_MAJURO && names.include?(market.name) && ServiceMarket.exists?(slug: MAJURO)
+      if market.slug == LEGACY_MAJURO && MAJURO_NAMES.include?(market.name) && ServiceMarket.exists?(slug: MAJURO)
         return { active: [ true, false ] }
       end
-      changes[:name] = names
-      changes[:slug] = [ LEGACY_MAJURO, MAJURO ] if names.include?(market.name)
+      changes[:name] = MAJURO_NAMES
+      changes[:slug] = [ LEGACY_MAJURO, MAJURO ] if MAJURO_NAMES.include?(market.name)
     end
     changes
   end

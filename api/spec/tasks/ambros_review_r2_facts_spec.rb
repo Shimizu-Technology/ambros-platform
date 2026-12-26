@@ -108,13 +108,63 @@ RSpec.describe "ambros:review_r2_facts" do
     expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
   end
 
-  it "hides the obsolete entry when Majuro already has its own record" do
-    canonical = market(facts::MAJURO, "Majuro", "marshall_islands")
-    legacy = market(facts::LEGACY_MAJURO, old_market, "marshall_islands")
-    run_task
-    expect(canonical.reload).to be_active
-    expect(legacy.reload).not_to be_active
-    expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
+  context "when both Majuro entries exist" do
+    let!(:canonical) { market(facts::MAJURO, "Majuro", "marshall_islands") }
+    let!(:legacy) { market(facts::LEGACY_MAJURO, old_market, "marshall_islands") }
+    let(:yap) { market("fsm-yap", "Yap") }
+    let(:brand) { reward_brand }
+
+    before { brand.update!(service_market_ids: [ yap.id, legacy.id ]) }
+
+    it "previews the reference change without writing, then keeps brands in the Majuro filter" do
+      both = reward_brand(slug: "both-markets")
+      both.update!(service_market_ids: [ canonical.id, legacy.id, yap.id ])
+      ENV["DRY_RUN"] = "1"
+      expect { run_task }.to output(/Would update Brand id=#{brand.id} service_market_ids/).to_stdout
+      expect(legacy.reload).to be_active
+      expect(brand.reload.service_market_ids).to eq([ yap.id, legacy.id ])
+
+      ENV["DRY_RUN"] = "0"
+      expect { run_task }.to output(/Updated Brand id=#{brand.id} service_market_ids/).to_stdout
+      expect(canonical.reload).to be_active
+      expect(legacy.reload).not_to be_active
+      expect(brand.reload.service_market_ids).to eq([ yap.id, canonical.id ])
+      expect(both.reload.service_market_ids).to eq([ canonical.id, yap.id ])
+      expect(Brand.for_service_market(canonical.id)).to include(brand, both)
+      expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
+    end
+
+    it "repairs stranded references after an earlier run and ignores a renamed market" do
+      legacy.update!(name: "Edited market")
+      run_task
+      expect(legacy.reload).to be_active
+      expect(brand.reload.service_market_ids).to eq([ yap.id, legacy.id ])
+      legacy.update!(name: old_market, active: false)
+      run_task
+      expect(brand.reload.service_market_ids).to eq([ yap.id, canonical.id ])
+    end
+
+    it "rolls back brand and market writes when a later correction fails" do
+      job = JobPosting.create!(job_attributes.merge(branch: branch))
+      allow_any_instance_of(JobPosting).to receive(:update_columns) do
+        expect(brand.reload.service_market_ids).to eq([ yap.id, canonical.id ])
+        expect(legacy.reload).not_to be_active
+        raise ActiveRecord::StatementInvalid, "synthetic write failure"
+      end
+      expect { run_task }.to raise_error(ActiveRecord::StatementInvalid)
+      expect(legacy.reload).to be_active
+      expect(brand.reload.service_market_ids).to eq([ yap.id, legacy.id ])
+      expect(job.reload.qualifications).to eq(facts::OLD_REQUIREMENTS)
+    end
+
+    it "keeps old bundle references on the canonical market by slug and by ID" do
+      legacy.update!(active: false)
+      attrs = { slug: brand.slug, name: brand.name, brand_category_slug: brand.brand_category.slug }
+      CmsSeedBundleLoader.load!(bundle_data: { brands: [ attrs.merge(service_market_slugs: [ facts::LEGACY_MAJURO ]) ] })
+      expect(brand.reload.service_market_ids).to eq([ canonical.id ])
+      CmsSeedBundleLoader.load!(bundle_data: { brands: [ attrs.merge(service_market_ids: [ legacy.id, yap.id ]) ] })
+      expect(brand.reload.service_market_ids).to eq([ canonical.id, yap.id ])
+    end
   end
 
   it "guards alt text by object key and original text, and leaves unrelated job fields alone" do
