@@ -23,6 +23,7 @@ module Api
         private
 
         def serialize(event)
+          photo = media_payload(event)
           {
             id: event.id,
             slug: event.slug,
@@ -38,7 +39,10 @@ module Api
             is_sample: event.is_sample,
             # Partner links go through the click counter, never straight to the stored URL.
             outbound_path: outbound_path(event),
-            media: media_payload(event),
+            media: photo,
+            imageUrl: photo&.dig(:url),
+            imageAlt: photo&.dig(:alt_text),
+            noAlcoholServed: event.no_alcohol_served,
             # Lowest all-in ticket price, copied from the HåfaPass listing when staff promoted it.
             price_from_cents: event.price_from_cents
           }

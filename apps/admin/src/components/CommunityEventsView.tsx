@@ -121,6 +121,7 @@ interface EventFormState {
   partner_link_url: string;
   source_kind: EventSourceKind;
   age_gate_21: boolean;
+  no_alcohol_served: boolean | null;
   giveaway: boolean;
   branch_id: string;
   media_id: number | null;
@@ -151,6 +152,7 @@ const EMPTY_EVENT_FORM: EventFormState = {
   partner_link_url: "",
   source_kind: "curated",
   age_gate_21: false,
+  no_alcohol_served: null,
   giveaway: false,
   branch_id: "",
   media_id: null,
@@ -573,6 +575,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       partner_link_url: item.partner_link_url ?? "",
       source_kind: item.source_kind,
       age_gate_21: item.age_gate_21,
+      no_alcohol_served: item.no_alcohol_served ?? null,
       giveaway: item.giveaway ?? false,
       branch_id: item.branch_id ? String(item.branch_id) : "",
       media_id: item.media_id ?? null,
@@ -604,6 +607,7 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
       partner_link_url: eventForm.partner_link_url.trim() || null,
       source_kind: eventForm.source_kind,
       age_gate_21: eventForm.age_gate_21,
+      no_alcohol_served: eventForm.no_alcohol_served,
       giveaway: eventForm.giveaway,
       branch_id: eventForm.branch_id ? Number.parseInt(eventForm.branch_id, 10) : null,
       media_id: eventForm.media_id,
@@ -1062,6 +1066,18 @@ export function CommunityEventsView({ api, me }: CommunityEventsViewProps) {
               onChange={(e) => setEventForm((prev) => ({ ...prev, age_gate_21: e.target.checked }))}
             />
             <span>Adults 21 and over only (who may attend; the Ambros site has no age gate)</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">
+            <input
+              type="checkbox"
+              checked={eventForm.no_alcohol_served === true}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setEventForm((prev) => ({ ...prev, no_alcohol_served: checked ? true : null }));
+              }}
+            />
+            <span>No alcohol served (show on Current Guam)</span>
           </label>
 
           <label className="inline-flex items-center gap-2 text-sm font-medium text-neutral-800">

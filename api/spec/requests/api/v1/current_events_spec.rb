@@ -70,18 +70,19 @@ RSpec.describe "Current Guam This Week public API", type: :request do
       photo = MediaAsset.create!(object_key: "events/cg-w4-open.jpg", public_url: "https://media.shimizu-technology.com/events/cg-w4-open.jpg",
                                  alt_text: "Crowd at a synthetic beach concert", license_status: "ambros_official",
                                  depicts_alcohol_or_tobacco: false, needs_supplier_clearance: false, usage_scope: "open_corporate")
-      internal.update!(media: photo, price_from_cents: 1500)
+      internal.update!(media: photo, price_from_cents: 1500, no_alcohol_served: true)
 
       get "/api/v1/public/current_events"
       row = response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" }
       expect(row["media"]).to eq("url" => photo.public_url, "alt_text" => "Crowd at a synthetic beach concert")
-      expect(row["price_from_cents"]).to eq(1500)
-      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-golf" }).to include("media" => nil, "price_from_cents" => nil)
+      expect(row).to include("price_from_cents" => 1500, "noAlcoholServed" => true, "imageUrl" => photo.public_url, "imageAlt" => photo.alt_text)
+      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-golf" }).to include("media" => nil, "price_from_cents" => nil, "noAlcoholServed" => nil)
 
       # A photo whose flags changed after it was attached stops showing.
       photo.update_columns(shows_minors: true)
       get "/api/v1/public/current_events"
-      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" }["media"]).to be_nil
+      expect(response.parsed_body["events"].find { |e| e["slug"] == "cg-internal-night" })
+        .to include("media" => nil, "imageUrl" => nil, "imageAlt" => nil)
     end
 
     def photo!(key, **attrs)
