@@ -3327,6 +3327,8 @@ h3.ambros-display {
 /* Desktop scroll buttons follow the chip row. Touch keeps the swipe and edge fade. */
 .chip-row-frame {
   position: relative;
+  /* Let a grid item shrink so the chips scroll inside the row, not the page. */
+  min-width: 0;
 }
 .chip-row-scroll {
   display: none;
