@@ -1370,6 +1370,10 @@ select:not([multiple], .appearance-none) {
   --truck-w: clamp(140px, 13vw, 190px);
   --truck-sink: 9px;
 }
+.road-view--compact {
+  margin-top: 16px;
+  --road-h: 208px;
+}
 .road-world {
   position: relative;
   height: var(--road-h);
@@ -1554,15 +1558,18 @@ select:not([multiple], .appearance-none) {
 }
 .road-ui {
   display: flex;
-  align-items: center;
+  align-items: start;
   justify-content: space-between;
   gap: 16px;
   margin-top: 18px;
 }
-.road-hint {
+.road-preview {
+  align-self: center;
   margin: 0;
-  font-size: 15px;
-  color: var(--ink-2);
+  font-weight: 600;
+}
+.road-ui .step-btns {
+  margin-inline-start: auto;
 }
 .step-btns {
   display: flex;
@@ -1612,8 +1619,11 @@ select:not([multiple], .appearance-none) {
   color: var(--ink-2);
 }
 @media (max-width: 639px) {
-  .road-hint {
-    display: none;
+  .road-ui {
+    flex-direction: column-reverse;
+  }
+  .road-preview {
+    align-self: start;
   }
   .road-ui .step-btns {
     width: 100%;
@@ -1888,6 +1898,9 @@ select:not([multiple], .appearance-none) {
   padding: 0;
   list-style: none;
 }
+.give:first-child {
+  margin-top: 0;
+}
 @media (min-width: 900px) {
   .give {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1964,6 +1977,11 @@ select:not([multiple], .appearance-none) {
   background: rgba(28, 25, 22, 0.56);
   z-index: 1;
 }
+@media (max-width: 767.98px) {
+  .door::before {
+    background: rgba(20, 17, 15, 0.72);
+  }
+}
 .door-in {
   position: relative;
   z-index: 2;
@@ -2010,18 +2028,19 @@ select:not([multiple], .appearance-none) {
 .team {
   margin: var(--space) 0 0;
 }
-/* The band never crops a landscape group photo at the sides: it takes the photo's own shape
-   (3:2 until it loads) and only trims top and bottom once that would pass the band's height. The
-   cap (62vw) sits just under a 3:2 photo's own height, so a 3:2 group photo loses about 5% of its
-   height, mostly sky and wall, never a head; it stops growing at 900px on very wide screens. */
+/* Keep both rows of faces (27–60% down the photo) in view. Limit the width on
+   very wide or short screens so the crop never becomes a narrow slit. */
 .team img {
+  --team-height: clamp(280px, 50vh, 540px);
   display: block;
   width: 100%;
+  max-width: calc(3.4 * var(--team-height));
+  margin-inline: auto;
   height: auto;
   aspect-ratio: auto 3 / 2;
-  max-height: clamp(320px, 62vw, 900px);
+  max-height: var(--team-height);
   object-fit: cover;
-  object-position: 50% 62%;
+  object-position: 50% 40%;
   border-radius: 0;
 }
 .team figcaption {

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -33,6 +34,7 @@ interface HeritageRoadTimelineProps {
   initialMilestones?: PublicHistoryMilestone[];
   onMilestonesLoaded?: (milestones: PublicHistoryMilestone[]) => void;
   reducedMotionOverride?: boolean;
+  compact?: boolean;
   headingLevel?: "h2" | "h3";
   eyebrow?: string;
   heading?: string;
@@ -380,10 +382,11 @@ export function HeritageRoadTimeline({
   initialMilestones,
   onMilestonesLoaded,
   reducedMotionOverride,
+  compact = false,
   headingLevel = "h2",
   eyebrow = "The road · 1949 to today",
-  heading = "From a tin shack to four island companies.",
-  lede = "Tap a stop or use the arrows, and the truck drives you there.",
+  heading = "Milestones along the way.",
+  lede = "Tap a stop, use the arrows, or swipe the road.",
   crestMedia,
 }: HeritageRoadTimelineProps) {
   const hydrated = useHydrated();
@@ -397,7 +400,7 @@ export function HeritageRoadTimeline({
     return () => controller.abort();
   }, [apiBaseUrl, crestMedia, skipRemoteFetch]);
   const crests = crestMedia ?? fetchedCrests;
-  const [milestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
+  const [allMilestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
     initialMilestones !== undefined ? initialMilestones : [],
   );
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(() =>
@@ -423,10 +426,9 @@ export function HeritageRoadTimeline({
     truckX: 0,
     travelled: 0,
     cam: 0,
-    entered: false,
     moveTimer: 0,
-    // The stop the truck is driving to (or parked at); -1 before the first drive.
-    dest: -1,
+    // The stop the truck is driving to (or parked at).
+    dest: 0,
   });
   const [sceneryCopies, setSceneryCopies] = useState(1);
   const [wheelDeg, setWheelDeg] = useState(0);
@@ -461,6 +463,7 @@ export function HeritageRoadTimeline({
       setMilestones(initialMilestones);
       setStatus("loaded");
       setErrorMessage(null);
+      motion.current.dest = 0;
       setActiveIndex(0);
       onMilestonesLoadedRef.current?.(initialMilestones);
       return;
@@ -490,6 +493,7 @@ export function HeritageRoadTimeline({
         setStatus("error");
         setErrorMessage(result.error);
       }
+      motion.current.dest = 0;
       setActiveIndex(0);
     });
 
@@ -499,6 +503,18 @@ export function HeritageRoadTimeline({
     };
   }, [apiBaseUrl, initialMilestones, skipRemoteFetch, reloadCount]);
 
+  // Home already introduces the founding. Show the first later stop for each company
+  // in the order published by staff. About keeps the entire route.
+  const milestones = useMemo(() => {
+    if (!compact) return allMilestones;
+    const seen = new Set<CompanyKey>();
+    return allMilestones.filter((stop) => {
+      const company = companyForMilestone(stop);
+      if (stop.year_label === "1949" || seen.has(company)) return false;
+      seen.add(company);
+      return true;
+    });
+  }, [allMilestones, compact]);
   const count = milestones.length;
   const safeIndex = count > 0 ? Math.min(activeIndex, count - 1) : 0;
   const activeMilestone = milestones[safeIndex] ?? null;
@@ -578,30 +594,12 @@ export function HeritageRoadTimeline({
     });
   }, [count, milestones]);
 
-  // Initial layout: the truck waits just off the left edge until the road is in view.
-  useLayoutEffect(() => {
-    if (status !== "loaded" || count === 0) return;
-    layout();
-    const reducedOrNoIo = prefersReduced || typeof IntersectionObserver === "undefined";
-    if (reducedOrNoIo || motion.current.entered) {
-      motion.current.entered = true;
-      motion.current.dest = safeIndex;
-      motion.current.truckX = geo.current.xs[safeIndex] ?? 0;
-      place(motion.current.truckX, camFor(safeIndex), 0);
-      setTruckCrest(companyForMilestone(milestones[safeIndex] ?? null));
-      return;
-    }
-    motion.current.truckX = -geo.current.truckW * 0.7;
-    place(motion.current.truckX, 0, 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, count, layout]);
-
   const driveTo = useCallback(
     (k: number, opts: { instant?: boolean } = {}) => {
       // Selecting the stop the truck is already driving to (or parked at) keeps the current
       // move and its arrival timer; restarting it would swap the crest early or leave the
       // truck marked as moving after the map has settled.
-      if (k === motion.current.dest && motion.current.entered && !opts.instant) return;
+      if (k === motion.current.dest && !opts.instant) return;
       motion.current.dest = k;
       const x = geo.current.xs[k] ?? 0;
       const dx = x - motion.current.truckX;
@@ -610,7 +608,6 @@ export function HeritageRoadTimeline({
         prefersReduced || opts.instant ? 0 : Math.round(clamp(700 + dist * 1.2, 1000, 2600));
       motion.current.travelled += dx;
       motion.current.truckX = x;
-      motion.current.entered = true;
       place(x, camFor(k), dur);
       setMapMoveMs(dur);
       setWheelTransition(dur ? `transform ${dur}ms ${ROAD_EASE}` : "none");
@@ -632,71 +629,27 @@ export function HeritageRoadTimeline({
     [camFor, place, prefersReduced, wheelDegFor, milestones],
   );
 
-  // Drive in once the road scrolls into view.
-  useEffect(() => {
+  // Park at the first stop before paint, even if the road starts below the fold.
+  // Only a visitor choosing another stop starts a drive.
+  useLayoutEffect(() => {
     if (status !== "loaded" || count === 0) return;
-    if (prefersReduced || typeof IntersectionObserver === "undefined") return;
-    if (motion.current.entered) return;
-    const view = viewRef.current;
-    if (!view) return;
-    let entryFrame = 0;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries[0]?.isIntersecting) return;
-        io.disconnect();
-        if (motion.current.entered) return;
-        entryFrame = requestAnimationFrame(() => {
-          entryFrame = 0;
-          // The visitor may have picked a stop in the meantime; never override that.
-          if (motion.current.entered) return;
-          driveTo(0);
-        });
-      },
-      { threshold: 0.45 },
-    );
-    io.observe(view);
-    return () => {
-      io.disconnect();
-      if (entryFrame) cancelAnimationFrame(entryFrame);
+    const trip = motion.current;
+    const park = () => {
+      layout();
+      driveTo(Math.min(trip.dest, count - 1), { instant: true });
     };
-  }, [status, count, prefersReduced, driveTo]);
-
-  // Re-layout on resize without animating.
-  useEffect(() => {
-    if (status !== "loaded" || count === 0) return;
-    let timer = 0;
     const onResize = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        layout();
-        const entered = motion.current.entered;
-        motion.current.truckX = entered
-          ? (geo.current.xs[safeIndex] ?? 0)
-          : -geo.current.truckW * 0.7;
-        place(motion.current.truckX, entered ? camFor(safeIndex) : 0, 0);
-      }, 120);
+      // Mobile browser toolbars change viewport height without moving the stops.
+      if (viewRef.current?.clientWidth === geo.current.V) return;
+      park();
     };
+    park();
     window.addEventListener("resize", onResize);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener("resize", onResize);
+      window.clearTimeout(trip.moveTimer);
     };
-  }, [status, count, layout, place, camFor, safeIndex]);
-
-  useEffect(() => () => window.clearTimeout(motion.current.moveTimer), []);
-
-  // Switching to reduced motion mid-drive snaps the truck to its stop (static route).
-  useEffect(() => {
-    if (!prefersReduced || status !== "loaded" || count === 0) return;
-    window.clearTimeout(motion.current.moveTimer);
-    motion.current.entered = true;
-    motion.current.truckX = geo.current.xs[safeIndex] ?? 0;
-    place(motion.current.truckX, camFor(safeIndex), 0);
-    setMoving(false);
-    setWheelTransition("none");
-    setTruckCrest(companyForMilestone(milestones[safeIndex] ?? null));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefersReduced]);
+  }, [status, count, layout, driveTo]);
 
   const selectIndex = (next: number, options: { focusTab?: boolean } = {}) => {
     if (count === 0) return;
@@ -783,7 +736,7 @@ export function HeritageRoadTimeline({
             </button>
           </div>
         </div>
-      ) : count === 0 ? (
+      ) : count === 0 && compact ? null : count === 0 ? (
         <div className="wrap">
           <div
             data-testid="heritage-empty-state"
@@ -801,7 +754,7 @@ export function HeritageRoadTimeline({
         <>
           <div
             ref={viewRef}
-            className="road-view"
+            className={compact ? "road-view road-view--compact" : "road-view"}
             data-testid={prefersReduced ? "heritage-static-track" : "heritage-road-stage"}
             onScroll={(e) => {
               // Focus can scroll an overflow container; the camera owns that position.
@@ -882,7 +835,17 @@ export function HeritageRoadTimeline({
 
           <div className="wrap">
             <div className="road-ui">
-              <p className="road-hint">Use the arrows, tap a stop, or swipe the road.</p>
+              {compact && activeMilestone && (
+                <p
+                  className="road-preview"
+                  role="tabpanel"
+                  id={`heritage-panel-${activeMilestone.era_slug}`}
+                  aria-labelledby={`heritage-tab-${activeMilestone.era_slug}`}
+                  aria-live="polite"
+                >
+                  {activeMilestone.title}
+                </p>
+              )}
               <div className="step-btns">
                 <button
                   type="button"
@@ -930,74 +893,76 @@ export function HeritageRoadTimeline({
 
             {/* One combined panel per stop: the facts on the left, the Guam/Oceania map on the
                 right (stacked facts-first on phones). */}
-            <div className="card stop-panel" data-testid="heritage-stop-panel">
-              {activeMilestone && activePlate ? (
-                <article
-                  key={activeMilestone.era_slug}
-                  className="stop-facts stop-card-in"
-                  role="tabpanel"
-                  id={`heritage-panel-${activeMilestone.era_slug}`}
-                  aria-labelledby={`heritage-tab-${activeMilestone.era_slug}`}
-                  data-testid="heritage-active-card"
-                  aria-live="polite"
-                >
-                  <CompanyCrestBadge company={activeCompany} crestMedia={crests} />
-                  <div className="card-meta">
-                    {activePlate.big !== activeMilestone.year_label ? (
-                      <span className="yr">{activeMilestone.year_label}</span>
-                    ) : null}
-                    <span>{activeMilestone.stop_location}</span>
-                  </div>
-                  <p className="stop-big">
-                    <strong className="plate-big">{activePlate.big}</strong>
-                    {activePlate.small && activePlate.small !== activeMilestone.title ? (
-                      <span className="plate-small">{activePlate.small}</span>
-                    ) : null}
-                  </p>
-                  <CardHeadingTag className="h3">{activeMilestone.title}</CardHeadingTag>
-                  {story && <p className="stop-body">{story}</p>}
-                  {activePhotoUrl && activePhoto ? (
-                    <figure className="print stop-photo" data-testid="heritage-stop-photo">
-                      <div className="print-mat">
-                        <div className="archival">
-                          <img
-                            src={activePhotoUrl}
-                            alt={activePhoto.alt_text}
-                            onLoad={() => setLoadedPhoto(activePhotoUrl)}
-                            onError={() => setFailedPhoto(activePhotoUrl)}
-                            loading="lazy"
-                            decoding="async"
-                          />
+            {!compact && (
+              <div className="card stop-panel" data-testid="heritage-stop-panel">
+                {activeMilestone && activePlate ? (
+                  <article
+                    key={activeMilestone.era_slug}
+                    className="stop-facts stop-card-in"
+                    role="tabpanel"
+                    id={`heritage-panel-${activeMilestone.era_slug}`}
+                    aria-labelledby={`heritage-tab-${activeMilestone.era_slug}`}
+                    data-testid="heritage-active-card"
+                    aria-live="polite"
+                  >
+                    <CompanyCrestBadge company={activeCompany} crestMedia={crests} />
+                    <div className="card-meta">
+                      {activePlate.big !== activeMilestone.year_label ? (
+                        <span className="yr">{activeMilestone.year_label}</span>
+                      ) : null}
+                      <span>{activeMilestone.stop_location}</span>
+                    </div>
+                    <p className="stop-big">
+                      <strong className="plate-big">{activePlate.big}</strong>
+                      {activePlate.small && activePlate.small !== activeMilestone.title ? (
+                        <span className="plate-small">{activePlate.small}</span>
+                      ) : null}
+                    </p>
+                    <CardHeadingTag className="h3">{activeMilestone.title}</CardHeadingTag>
+                    {story && <p className="stop-body">{story}</p>}
+                    {activePhotoUrl && activePhoto ? (
+                      <figure className="print stop-photo" data-testid="heritage-stop-photo">
+                        <div className="print-mat">
+                          <div className="archival">
+                            <img
+                              src={activePhotoUrl}
+                              alt={activePhoto.alt_text}
+                              onLoad={() => setLoadedPhoto(activePhotoUrl)}
+                              onError={() => setFailedPhoto(activePhotoUrl)}
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          </div>
                         </div>
-                      </div>
-                      {caption && loadedPhoto === activePhotoUrl && (
-                        <figcaption>{caption}</figcaption>
-                      )}
-                    </figure>
-                  ) : null}
-                  {activeFacts.length > 0 ? (
-                    <ul
-                      className="stop-facts-list"
-                      aria-label={`About ${COMPANY_NAMES[activeCompany]}`}
-                      data-testid="heritage-stop-facts"
-                    >
-                      {activeFacts.map((fact) => (
-                        <li key={fact}>{fact}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </article>
-              ) : null}
-              <div className="stop-map">
-                <HeritageJourneyMap
-                  milestones={milestones}
-                  activeMilestone={activeMilestone}
-                  onSelectMilestone={(idx) => selectIndex(idx)}
-                  prefersReduced={prefersReduced}
-                  moveMs={mapMoveMs}
-                />
+                        {caption && loadedPhoto === activePhotoUrl && (
+                          <figcaption>{caption}</figcaption>
+                        )}
+                      </figure>
+                    ) : null}
+                    {activeFacts.length > 0 ? (
+                      <ul
+                        className="stop-facts-list"
+                        aria-label={`About ${COMPANY_NAMES[activeCompany]}`}
+                        data-testid="heritage-stop-facts"
+                      >
+                        {activeFacts.map((fact) => (
+                          <li key={fact}>{fact}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </article>
+                ) : null}
+                <div className="stop-map">
+                  <HeritageJourneyMap
+                    milestones={milestones}
+                    activeMilestone={activeMilestone}
+                    onSelectMilestone={(idx) => selectIndex(idx)}
+                    prefersReduced={prefersReduced}
+                    moveMs={mapMoveMs}
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </>
       )}

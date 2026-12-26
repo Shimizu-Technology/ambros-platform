@@ -21,6 +21,8 @@ export const MOSAIC_GRID = {
 } as const;
 const MOSAIC_SEED = 1949;
 const PLAY_MS = 3200;
+const PHOTO_FADE_START = 0.93;
+const PHOTO_OPAQUE = 0.98;
 /** How long the hero waits for mosaic data before settling on the photo. */
 const DATA_WAIT_MS = 2500;
 
@@ -371,11 +373,18 @@ export function MosaicHero({
     };
 
     let lastP = -1;
+    let lastDone: boolean | undefined;
     const draw = (p: number) => {
       if (p === lastP) return;
       lastP = p;
-      const done = p >= 0.985;
-      photoEl.style.opacity = String(clamp((p - 0.93) / 0.05));
+      const done = p >= PHOTO_OPAQUE;
+      photoEl.style.opacity = String(
+        clamp((p - PHOTO_FADE_START) / (PHOTO_OPAQUE - PHOTO_FADE_START)),
+      );
+      if (done !== lastDone) {
+        lastDone = done;
+        setFormed(done);
+      }
       layer.style.visibility = done ? "hidden" : "visible";
       root.dataset.progress = p.toFixed(3);
       root.classList.toggle("is-formed", done);
@@ -413,15 +422,6 @@ export function MosaicHero({
     let jumpedTo: number | null = null;
     const play = playRef.current;
 
-    let lastDone: boolean | undefined;
-    const mark = (p: number) => {
-      // Hide Play once the photo has formed; scroll-driven progress can rest just short of 1.
-      const done = p >= 0.985;
-      if (done !== lastDone) {
-        lastDone = done;
-        setFormed(done);
-      }
-    };
     const tick = (time: number) => {
       const dt = last ? Math.min(64, time - last) : 16;
       last = time;
@@ -434,7 +434,6 @@ export function MosaicHero({
         if (Math.abs(target - current) < 0.0005) current = target;
       }
       draw(current);
-      mark(current);
       raf = run || current !== target ? requestAnimationFrame(tick) : 0;
       if (!raf) last = 0;
     };
@@ -470,7 +469,7 @@ export function MosaicHero({
       kick();
     };
     const onPlay = () => {
-      if (run || current >= 0.985) return;
+      if (run || current >= PHOTO_OPAQUE) return;
       run = { from: current, t0: performance.now(), ms: PLAY_MS * (1 - current) + 200 };
       target = 1;
       // Move to the end of the pinned stretch, where a scrolled run would finish. The stage is
@@ -488,7 +487,6 @@ export function MosaicHero({
     };
 
     draw(current);
-    mark(current);
     frame.addEventListener("click", onPlay);
     play?.addEventListener("click", onPlay);
     setPlayable(true);

@@ -298,6 +298,9 @@ describe("HomePage from data (W2)", () => {
     expect(document.getElementById("then-now")).toBeNull();
     expect(screen.queryByRole("slider")).toBeNull();
     expect(document.getElementById("road")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Explore the full timeline" }).getAttribute("href"),
+    ).toBe("/about#road");
   });
 
   it("reads the comparison photos from the API like the other open-page photos", async () => {
@@ -495,6 +498,7 @@ describe("HomePage from data (W2)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("founder-plate")).toBeTruthy();
+    expect(document.getElementById("road")!.textContent).not.toContain("1949");
     expect(screen.queryByText(/500 cases sold out in two days/)).toBeNull();
     expect(screen.getByText("Read the full story").getAttribute("href")).toBe("/about#story");
     expect(document.body.textContent).not.toContain("at the company since.");

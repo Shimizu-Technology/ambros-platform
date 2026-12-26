@@ -17,6 +17,7 @@ export interface CommunityImpactSectionProps {
   initialInitiatives?: PublicCommunityInitiative[];
   initialEvents?: PublicEventItem[];
   compact?: boolean;
+  labelledBy?: string;
   showEventsPreview?: boolean;
 }
 
@@ -75,6 +76,7 @@ export function CommunityImpactSection({
   initialInitiatives,
   initialEvents,
   compact = false,
+  labelledBy,
   showEventsPreview = false,
 }: CommunityImpactSectionProps) {
   const [initiatives, setInitiatives] = useState<PublicCommunityInitiative[]>(
@@ -130,27 +132,31 @@ export function CommunityImpactSection({
     ? events.filter((event) => !event.age_gate_21).slice(0, 3)
     : [];
 
+  const StoryHeading = labelledBy ? "h2" : "h3";
+  const stateCard = labelledBy ? "card" : "card mt-10";
   return (
     <section
       id="community"
-      aria-labelledby="community-impact-heading"
+      aria-labelledby={labelledBy ?? "community-impact-heading"}
       className={compact ? "section" : "section section--tight"}
     >
       <div className="wrap">
-        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
-          <Reveal className="sec-head">
-            <p className="kicker">Community</p>
-            <h2 id="community-impact-heading" className="h2">
-              We live here too.
-            </h2>
-          </Reveal>
-          {compact ? (
-            <Link to="/community" className="text-link text-link--cta">
-              <span>All community work</span>
-              <span aria-hidden="true">→</span>
-            </Link>
-          ) : null}
-        </div>
+        {!labelledBy && (
+          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+            <Reveal className="sec-head">
+              <p className="kicker">Community</p>
+              <h2 id="community-impact-heading" className="h2">
+                We live here too.
+              </h2>
+            </Reveal>
+            {compact ? (
+              <Link to="/community" className="text-link text-link--cta">
+                <span>All community work</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            ) : null}
+          </div>
+        )}
 
         {loading ? (
           <div role="status" aria-live="polite" className="give">
@@ -165,11 +171,11 @@ export function CommunityImpactSection({
             ))}
           </div>
         ) : error ? (
-          <div role="alert" className="card mt-10 p-6 text-ink">
+          <div role="alert" className={`${stateCard} p-6 text-ink`}>
             <p className="m-0 font-semibold">{error}</p>
           </div>
         ) : displayedInitiatives.length === 0 ? (
-          <div className="card mt-10 p-8 text-center">
+          <div className={`${stateCard} p-8 text-center`}>
             <p className="m-0 text-[16px] text-ink-2">
               Community initiatives will be posted here soon.
             </p>
@@ -239,7 +245,7 @@ export function CommunityImpactSection({
                         ) : null}
                       </p>
                     ) : null}
-                    <h3 className="h3">{initiative.title}</h3>
+                    <StoryHeading className="h3">{initiative.title}</StoryHeading>
                     <p>{initiative.body}</p>
                   </article>
                 </Reveal>

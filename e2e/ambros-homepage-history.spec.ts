@@ -21,6 +21,8 @@ function siteSettings() {
     hero_then_label: "Synthetic Road · 1960s",
     hero_now_label: "Synthetic Park · Today",
     ...comparisonPhotos,
+    team_media: comparisonPhotos.hero_then_media,
+    brands_door_media: comparisonPhotos.hero_now_media,
     hero_mosaic: { target: null, tiles: [] },
     then_now_heading: SAVED_HEADING,
     then_now_lede: "Synthetic line under the heading.",
@@ -109,6 +111,18 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
+async function expectCommunityGap(page: Page, selector: string) {
+  const content = page.locator("#community").locator(selector);
+  await expect(content).toBeVisible();
+  const { gap, padding } = await content.evaluate((el) => ({
+    gap:
+      el.getBoundingClientRect().top -
+      document.querySelector(".page-band")!.getBoundingClientRect().bottom,
+    padding: parseFloat(getComputedStyle(el.closest("#community")!).paddingTop),
+  }));
+  expect(gap).toBeCloseTo(padding, 1);
+}
+
 for (const width of [320, 390, 768, 1280, 1536]) {
   test.describe(`Homepage and History from data at ${width}px`, () => {
     test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
@@ -117,6 +131,106 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await installRoutes(page);
+    });
+
+    if (width < 768) {
+      test("the brands door copy passes AA even over a white highlight", async ({ page }) => {
+        await page.goto("/");
+        const door = page.getByTestId("brands-door");
+        await expect(door.locator("img")).toHaveCount(1);
+        const ratios = await door.evaluate((el) => {
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          const paint = (color: string) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r = 0, g = 0, b = 0] = Array.from(
+              ctx.getImageData(0, 0, 1, 1).data,
+              (channel) => {
+                const c = channel / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              },
+            );
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          return Array.from(el.querySelectorAll("p, h2"), (line) => {
+            paint("white");
+            const background = paint(getComputedStyle(el, "::before").backgroundColor);
+            const text = paint(getComputedStyle(line).color);
+            return (text + 0.05) / (background + 0.05);
+          });
+        });
+        expect(ratios).toHaveLength(3);
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+
+    test("the team band keeps both rows of faces in view", async ({ page }) => {
+      await page.setViewportSize({
+        width,
+        height: width === 1280 ? 800 : width === 768 ? 1024 : 844,
+      });
+      await page.route(comparisonPhotos.hero_then_media.url, (route) =>
+        route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1442"/>',
+        }),
+      );
+      await page.goto("/");
+      const team = page.locator(".team img");
+      await team.scrollIntoViewIfNeeded();
+      await expect(team).toHaveJSProperty("naturalWidth", 2200);
+      await expect.soft(team).toHaveCSS("object-position", "50% 40%");
+      const box = (await team.boundingBox())!;
+      expect(box.height).toBeLessThanOrEqual(Math.min(540, page.viewportSize()!.height / 2));
+      // Protect the full width and the band between 27% and 60% of the source height.
+      const scaled = (box.width * 1442) / 2200;
+      const trim = scaled - box.height;
+      expect(trim).toBeGreaterThanOrEqual(-1);
+      expect(trim * 0.4).toBeLessThan(scaled * 0.27);
+      expect(trim * 0.4 + box.height).toBeGreaterThan(scaled * 0.6);
+    });
+
+    test("the truck is parked inside the road before scrolling on both pages", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      for (const path of ["/", "/about"]) {
+        await page.goto(path);
+        const truck = page.getByTestId("ambros-delivery-truck-svg");
+        const inset = await truck.evaluate((svg) => {
+          const box = svg.getBoundingClientRect();
+          const road = svg.closest(".road-view")!.getBoundingClientRect();
+          return Math.min(
+            box.left - road.left,
+            road.right - box.right,
+            box.top - road.top,
+            road.bottom - box.bottom,
+          );
+        });
+        expect.soft(inset, path).toBeGreaterThanOrEqual(0);
+      }
+    });
+
+    test("Home links its short road to the full interactive history", async ({ page }) => {
+      await page.goto("/");
+      const road = page.locator("#road");
+      await expect(road.getByRole("tab")).toHaveCount(2);
+      await expect(road).not.toContainText("1949");
+      await expect(road.getByTestId("heritage-journey-map")).toHaveCount(0);
+      await road.getByRole("button", { name: "Next milestone" }).click();
+      await expect(road.getByRole("tabpanel")).toHaveText("Synthetic stop 2027");
+      await noSidewaysScroll(page);
+      if (process.env.E2E_SCREENSHOT_DIR && (width === 390 || width === 1280)) {
+        await road.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/road-${width}.png` });
+      }
+      await road.getByRole("link", { name: "Explore the full timeline" }).click();
+      await expect(page).toHaveURL(/\/about#road$/);
+      await expect(road.getByRole("tab")).toHaveCount(3);
+      await expect(road.getByRole("tab", { selected: true })).toHaveAccessibleName(/1949/);
+      await expect(road.getByTestId("heritage-journey-map")).toBeVisible();
+      await expect(road.getByText(/swipe the road/i)).toHaveCount(1);
+      await expect(road.locator(".sec-head")).toContainText(
+        "Tap a stop, use the arrows, or swipe the road.",
+      );
+      await noSidewaysScroll(page);
     });
 
     test("the homepage shows the Then and now heading staff saved, the live brand count and the HQ contact", async ({
@@ -148,8 +262,50 @@ for (const width of [320, 390, 768, 1280, 1536]) {
     test("community support uses dated examples", async ({ page }) => {
       await page.goto("/community");
       await expect(page.getByText(/In 2007, Ambros helped start/)).toContainText("In 2023");
+      await expectCommunityGap(page, ".card");
       await noSidewaysScroll(page);
     });
+
+    if (width === 390 || width === 1280) {
+      test("community stories keep just the section padding while loading, loaded or unavailable", async ({
+        page,
+      }) => {
+        const endpoint = "**/api/v1/public/community_initiatives";
+        let publish!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          publish = resolve;
+        });
+        await page.route(
+          endpoint,
+          async (route) => {
+            await ready;
+            await route.fulfill({
+              json: {
+                community_initiatives: [
+                  { id: 1, slug: "sample", title: "Sample project", body: "Synthetic example." },
+                ],
+              },
+            });
+          },
+          { times: 1 },
+        );
+        await page.goto("/community");
+        try {
+          await expectCommunityGap(page, '[role="status"]');
+        } finally {
+          publish();
+        }
+        await expectCommunityGap(page, "ul.give");
+        if (process.env.E2E_SCREENSHOT_DIR) {
+          await page.screenshot({
+            path: `${process.env.E2E_SCREENSHOT_DIR}/community-${width}.png`,
+          });
+        }
+        await page.route(endpoint, (route) => route.fulfill({ status: 503 }));
+        await page.reload();
+        await expectCommunityGap(page, '[role="alert"]');
+      });
+    }
 
     test("Home and Community use plates for stories without a matching photo", async ({ page }) => {
       const water = {
@@ -351,7 +507,11 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       const map = page.getByTestId("heritage-journey-map");
       const pills = page.getByTestId("oceania-pills");
       const newStop = page.getByRole("tab", { name: /2027/ });
-      await expect(page.getByTestId("heritage-stop-photo").locator("img")).toBeVisible();
+      const photo = page.getByTestId("heritage-stop-photo");
+      // WebKit defers the lazy photo until the stop approaches the viewport.
+      await photo.scrollIntoViewIfNeeded();
+      await expect(photo.locator("img")).toHaveJSProperty("naturalWidth", 640);
+      await expect(photo.locator("img")).toBeVisible();
       await expect(page.getByRole("button", { name: "Previous milestone" })).toHaveCount(1);
       await expect(page.getByRole("button", { name: "Next milestone" })).toHaveCount(1);
       await pills.scrollIntoViewIfNeeded();

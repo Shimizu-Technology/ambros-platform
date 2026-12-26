@@ -23,7 +23,7 @@ export function CommunityPage({
   const hasSignatureEvents = events.some(isSignatureEvent);
   return (
     <div>
-      <section aria-labelledby="community-page-heading" className="page-band text-ink">
+      <header className="page-band text-ink">
         <div className="ambros-wrap">
           <p
             className="ambros-display m-0 mb-3 inline-flex items-center gap-2 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
@@ -70,13 +70,13 @@ export function CommunityPage({
             )}
           </div>
         </div>
-      </section>
+      </header>
 
       <CommunityImpactSection
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
         initialInitiatives={initialInitiatives}
-        compact={false}
+        labelledBy="community-page-heading"
         showEventsPreview={false}
       />
     </div>

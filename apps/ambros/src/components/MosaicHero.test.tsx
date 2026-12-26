@@ -180,6 +180,9 @@ describe("MosaicHero settled state", () => {
       (el) => el.src,
     );
     expect(images).toContain(tiles[23]!.url);
+    expect(screen.getByRole("button", { name: "Play mosaic" }).parentElement).toBe(
+      screen.getByTestId("mosaic-hero-caption").parentElement,
+    );
     expect(document.querySelector<HTMLImageElement>(".tile--portrait img")?.src).toBe(
       tiles[23]!.url,
     );
