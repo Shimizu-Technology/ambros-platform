@@ -19,6 +19,9 @@ const TOBACCO_NOTICE =
 const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
+  { width: 320, height: 700 },
+  { width: 1280, height: 800 },
+  { width: 1536, height: 900 },
 ];
 
 function category(id: number, slug: string, name: string, brandCount: number, regulated = false) {
@@ -92,12 +95,7 @@ const TEA = {
   category_name: "Non-Alcoholic Beverages",
   summary: "Open refreshment beverage.",
   is_tobacco_corporate_only: false,
-  logo_media: media(
-    13,
-    "brands/synthetic-tea-logo.svg",
-    "Synthetic Island Tea logo",
-    "open_corporate",
-  ),
+  logo_media: null,
   is_new_arrival: false,
   territory_slugs: ["guam-hq"],
   service_market_ids: [],
@@ -376,6 +374,11 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect
         .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
         .toBeGreaterThan(0);
+      const wordmark = page.getByTestId(`brand-card-${TEA.slug}`).locator(".logo-wordmark");
+      await expect(wordmark).toHaveText(TEA.name);
+      expect(
+        await wordmark.evaluate((el) => el.scrollHeight <= el.parentElement!.clientHeight),
+      ).toBe(true);
       await expect(page.getByTestId("division-tile-tobacco")).toBeVisible();
       await expectNoAgeGate(page, "/brands");
       expect(
@@ -419,6 +422,14 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect(tobacco).toBeVisible();
       await expect(page.getByTestId("tobacco-statutory-notice")).toContainText("11 GCA Ch. 6");
       await expect(page.getByTestId("tobacco-manufacturers-list")).toContainText(TOBACCO.name);
+      const gap = await page
+        .getByTestId("tobacco-manufacturers-list")
+        .evaluate(
+          (el) =>
+            el.getBoundingClientRect().top -
+            el.previousElementSibling!.getBoundingClientRect().bottom,
+        );
+      expect(gap).toBeGreaterThanOrEqual(16);
       await expect(tobacco.getByRole("link", { name: "(671) 477-1826" })).toHaveAttribute(
         "href",
         "tel:+16714771826",
@@ -427,6 +438,11 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
         tobacco.getByRole("link", { name: /ask the operator for tobacco trade inquiries/i }),
       ).toHaveAttribute("href", "/contact#who-to-contact");
       await expect(tobacco.locator("img")).toHaveCount(0);
+      await expect(tobacco.getByRole("link", { name: "contact Ambros" })).toHaveAttribute(
+        "href",
+        "/contact",
+      );
+      await expect(tobacco).not.toContainText("Corporate only");
       await expect(page.locator('meta[property="og:image"]')).toHaveCount(0);
       await expectNoAgeGate(page, "/brands/tobacco");
       await saveScreenshot(page, `tobacco-${viewport.width}`);

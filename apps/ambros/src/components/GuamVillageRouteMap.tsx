@@ -41,39 +41,39 @@ export const GUAM_VILLAGE_STOPS: readonly VillageStopMeta[] = [
   {
     key: "east_hagatna",
     label: "EAST HAGÅTÑA · 1949",
-    pillWidth: 112,
+    pillWidth: 142,
     loc: { x: 90.1, y: 110.7 },
     cor: { x: 113.4, y: 109.1 },
-    pill: { x: 106, y: 70, align: "middle" },
+    pill: { x: 85, y: 70, align: "middle" },
   },
   {
     key: "asan",
     label: "ASAN · 1950",
-    pillWidth: 74,
+    pillWidth: 96,
     loc: { x: 68.0, y: 113.6 },
     cor: { x: 37.8, y: 119.3 },
     pill: { x: 14, y: 80, align: "start" },
   },
   {
     key: "tamuning",
-    label: "YPAO RD · 1962",
-    pillWidth: 88,
+    label: "TAMUNING",
+    pillWidth: 150,
     loc: { x: 106.1, y: 99.1 },
     cor: { x: 168.2, y: 69.4 },
-    pill: { x: 114, y: 34, align: "middle" },
+    pill: { x: 104, y: 19, align: "middle" },
   },
   {
     key: "anigua",
-    label: "ANIGUA · 1984",
-    pillWidth: 84,
+    label: "ANIGUA",
+    pillWidth: 150,
     loc: { x: 81.9, y: 112.0 },
     cor: { x: 85.5, y: 113.8 },
-    pill: { x: 68, y: 74, align: "middle" },
+    pill: { x: 81, y: 74, align: "middle" },
   },
   {
     key: "harmon",
     label: "HARMON HQ · 2014",
-    pillWidth: 104,
+    pillWidth: 140,
     loc: { x: 116.0, y: 91.5 },
     cor: { x: 202.4, y: 43.5 },
     pill: { x: 134, y: 20, align: "middle" },
@@ -131,6 +131,24 @@ function findMilestoneIndexForVillage(
   return milestones.findIndex((m) => resolveMilestoneMapTarget(m).guamStops.includes(stopKey));
 }
 
+// Later events can share a pin. Date the move from its own milestone, never
+// from the currently selected event or the storm at the start of the range.
+function villageLabel(stop: VillageStopMeta, milestones: PublicHistoryMilestone[]): string {
+  if (stop.key === "tamuning") {
+    const move = milestones.find((m) => m.map_stop === "tamuning" && /ypao/i.test(m.stop_location));
+    const by = move?.year_label.match(/^\d{4}\s*[–—-]\s*(\d{4})$/)?.[1];
+    if (by) return `YPAO RD · BY ${by}`;
+  }
+  if (stop.key === "anigua") {
+    const opening = milestones.find(
+      (m) => m.map_stop === "anigua" && /\bopen(?:s|ed)\b/i.test(m.body),
+    );
+    if (opening && /^\d{4}$/.test(opening.year_label))
+      return `ANIGUA · OPENED ${opening.year_label}`;
+  }
+  return stop.label;
+}
+
 function findMilestoneIndexForOceania(
   milestones: PublicHistoryMilestone[],
   pillKey: OceaniaPillKey,
@@ -186,7 +204,7 @@ export function GuamVillageRouteMap({
       className="space-y-3"
     >
       {/* Header metadata bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-kraft-ink ambros-display">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-semibold uppercase tracking-[0.16em] text-kraft-ink ambros-display">
         <span>Guam villages &amp; island route</span>
         <span className="text-ink tabular-nums">
           {activeMilestone
@@ -201,10 +219,10 @@ export function GuamVillageRouteMap({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-stretch">
         {/* Left: Whole-island Guam locator silhouette */}
         <div className="relative flex items-center justify-center p-3">
-          <span className="ambros-display pointer-events-none absolute top-2.5 left-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
+          <span className="ambros-display pointer-events-none absolute top-2.5 left-3 text-[12px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
             Guam · 13°28&prime;N
           </span>
-          <span className="ambros-display pointer-events-none absolute top-2.5 right-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-kraft-ink">
+          <span className="ambros-display pointer-events-none absolute top-2.5 right-3 text-[12px] font-semibold uppercase tracking-[0.12em] text-kraft-ink">
             N ↑
           </span>
 
@@ -261,10 +279,10 @@ export function GuamVillageRouteMap({
         {/* Right: Edge-to-edge magnified Asan–Harmon coastal corridor (no box-in-box letterboxing) */}
         <div className="relative flex flex-col overflow-hidden border-t border-line pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
           <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
-            <span className="ambros-display text-[10px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
+            <span className="ambros-display text-[12px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
               Asan → Harmon Corridor<span className="hidden sm:inline"> (Zoomed)</span>
             </span>
-            <span className="ambros-display shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-2">
+            <span className="ambros-display shrink-0 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-2">
               5 Guam Homes
             </span>
           </div>
@@ -293,13 +311,13 @@ export function GuamVillageRouteMap({
 
               {/* Sea label positioned cleanly clear of all active village callout pills */}
               <text
-                x="12"
-                y="56"
+                x="8"
+                y="49"
                 fill="#A9875A"
                 fontFamily="Oswald, 'Arial Narrow', sans-serif"
-                fontSize="8.5"
+                fontSize="12"
                 fontWeight="500"
-                letterSpacing="2"
+                letterSpacing="1"
               >
                 PHILIPPINE SEA
               </text>
@@ -387,9 +405,9 @@ export function GuamVillageRouteMap({
                         ? activeStopMeta.pill.x
                         : activeStopMeta.pill.x - activeStopMeta.pillWidth / 2
                     }
-                    y={activeStopMeta.pill.y - 9}
+                    y={activeStopMeta.pill.y - 11}
                     width={activeStopMeta.pillWidth}
-                    height="18"
+                    height="22"
                     rx="2"
                     fill="#1C1916"
                   />
@@ -399,15 +417,15 @@ export function GuamVillageRouteMap({
                         ? activeStopMeta.pill.x + activeStopMeta.pillWidth / 2
                         : activeStopMeta.pill.x
                     }
-                    y={activeStopMeta.pill.y + 3.5}
+                    y={activeStopMeta.pill.y + 4.5}
                     textAnchor="middle"
                     fill="#FBF8F2"
                     fontFamily="Oswald, 'Arial Narrow', sans-serif"
                     fontWeight="500"
-                    fontSize="9.5"
+                    fontSize="12"
                     letterSpacing="0.8"
                   >
-                    {activeStopMeta.label}
+                    {villageLabel(activeStopMeta, milestones)}
                   </text>
                 </g>
               )}
@@ -438,42 +456,43 @@ export function OceaniaPillRow({
   onSelectMilestone: (index: number) => void;
 }) {
   return (
-    <ChipRow
-      label="Jump to an island"
-      inset="18px"
-      className="mt-3"
-      testId="oceania-pills"
-      activeKey={activeTarget.oceaniaPills.join(",")}
-    >
-      {OCEANIA_PILLS.map((pill) => {
-        const isActive = activeTarget.oceaniaPills.includes(pill.key);
-        const targetIdx = findMilestoneIndexForOceania(milestones, pill.key);
-        return (
-          <button
-            key={pill.key}
-            type="button"
-            disabled={targetIdx < 0}
-            onClick={() => {
-              if (targetIdx >= 0) onSelectMilestone(targetIdx);
-            }}
-            aria-pressed={isActive}
-            className={`ambros-display ambros-press flex min-h-11 items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
-              isActive
-                ? "border-red-ink bg-red-ink text-white"
-                : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"
-            } disabled:cursor-default disabled:opacity-60`}
-          >
-            <span className="whitespace-nowrap">
-              {pill.arrow} {pill.label}
-            </span>
-            <span
-              className={`shrink-0 tabular-nums ${isActive ? "text-white/95" : "text-kraft-ink"}`}
+    <div className="mt-3">
+      <ChipRow
+        label="Jump to an island"
+        inset="18px"
+        testId="oceania-pills"
+        activeKey={activeTarget.oceaniaPills.join(",")}
+      >
+        {OCEANIA_PILLS.map((pill) => {
+          const isActive = activeTarget.oceaniaPills.includes(pill.key);
+          const targetIdx = findMilestoneIndexForOceania(milestones, pill.key);
+          return (
+            <button
+              key={pill.key}
+              type="button"
+              disabled={targetIdx < 0}
+              onClick={() => {
+                if (targetIdx >= 0) onSelectMilestone(targetIdx);
+              }}
+              aria-pressed={isActive}
+              className={`ambros-display ambros-press flex min-h-11 items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2 text-left text-[12px] font-semibold uppercase tracking-[0.1em] transition-colors duration-150 ${
+                isActive
+                  ? "border-red-ink bg-red-ink text-white"
+                  : "border-line bg-mat text-ink-2 hover:border-ink hover:text-ink"
+              } disabled:cursor-default disabled:opacity-60`}
             >
-              {pill.year}
-            </span>
-          </button>
-        );
-      })}
-    </ChipRow>
+              <span className="whitespace-nowrap">
+                {pill.arrow} {pill.label}
+              </span>
+              <span
+                className={`shrink-0 tabular-nums ${isActive ? "text-white/95" : "text-kraft-ink"}`}
+              >
+                {pill.year}
+              </span>
+            </button>
+          );
+        })}
+      </ChipRow>
+    </div>
   );
 }

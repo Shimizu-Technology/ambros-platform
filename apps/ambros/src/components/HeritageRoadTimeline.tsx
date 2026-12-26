@@ -23,6 +23,7 @@ import {
 } from "../lib/companies";
 import { useHydrated } from "../lib/hydration";
 import { fetchPublicBranches } from "../lib/oceania";
+import { inferMediaFraming } from "./ArchivalMediaFrame";
 import { AmbrosCrestMark } from "./BrandMarks";
 import { HeritageJourneyMap } from "./OceaniaJourneyMap";
 
@@ -503,10 +504,21 @@ export function HeritageRoadTimeline({
   const activeMilestone = milestones[safeIndex] ?? null;
   const activeCompany = companyForMilestone(activeMilestone);
   const activePlate = activeMilestone ? plateFor(activeMilestone) : null;
-  const activePhotoUrl =
-    activeMilestone?.photo?.url && /^https:\/\//i.test(activeMilestone.photo.url)
-      ? activeMilestone.photo.url
-      : null;
+  // The public endpoint filters both slots. Prefer the dedicated stop photograph.
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const [loadedPhoto, setLoadedPhoto] = useState<string | null>(null);
+  const activePhoto = [activeMilestone?.photo, activeMilestone?.media].find((item) => {
+    if (!item?.url || !/^https:\/\//i.test(item.url)) return false;
+    if (item.usage_scope !== "open_corporate" && item.usage_scope !== "archival_corporate")
+      return false;
+    const { presentation } = inferMediaFraming(item.object_key || item.url);
+    return presentation === "photo" || presentation === "print";
+  });
+  const activePhotoUrl = activePhoto?.url !== failedPhoto ? activePhoto?.url : null;
+  // Some older entries end with a picture credit in the story itself.
+  const body = activeMilestone?.body ?? "";
+  const caption = body.match(/(?:^|[.!?\n]\s*)(Pictured\b[^\n]*)/i)?.[1];
+  const story = caption ? body.replace(caption, "").trim() : body;
   const activeFacts = (activeMilestone?.facts ?? [])
     .filter((fact): fact is string => typeof fact === "string" && fact.trim().length > 0)
     .slice(0, 3);
@@ -943,19 +955,24 @@ export function HeritageRoadTimeline({
                     ) : null}
                   </p>
                   <CardHeadingTag className="h3">{activeMilestone.title}</CardHeadingTag>
-                  <p className="stop-body">{activeMilestone.body}</p>
-                  {activePhotoUrl && activeMilestone.photo ? (
+                  {story && <p className="stop-body">{story}</p>}
+                  {activePhotoUrl && activePhoto ? (
                     <figure className="print stop-photo" data-testid="heritage-stop-photo">
                       <div className="print-mat">
                         <div className="archival">
                           <img
                             src={activePhotoUrl}
-                            alt={activeMilestone.photo.alt_text}
+                            alt={activePhoto.alt_text}
+                            onLoad={() => setLoadedPhoto(activePhotoUrl)}
+                            onError={() => setFailedPhoto(activePhotoUrl)}
                             loading="lazy"
                             decoding="async"
                           />
                         </div>
                       </div>
+                      {caption && loadedPhoto === activePhotoUrl && (
+                        <figcaption>{caption}</figcaption>
+                      )}
                     </figure>
                   ) : null}
                   {activeFacts.length > 0 ? (

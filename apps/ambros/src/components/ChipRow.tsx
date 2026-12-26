@@ -18,8 +18,8 @@ import {
  * scrolled into view, and the row bleeds to the gutter so the first item lines up with the
  * page text while the last item can peek past the edge.
  *
- * With a mouse or trackpad (CSS `pointer: fine`), a small scroll button sits over each edge that
- * has more to scroll, so a desktop visitor who can't swipe still sees and reaches every item.
+ * With a mouse or trackpad (CSS `pointer: fine`), scroll buttons follow the row so visitors
+ * who can't swipe can still reach every item without obscuring the chips.
  * Touch screens hide them and keep the swipe and the fade.
  *
  * `inset` is the padding the row bleeds into: the page gutter by default, or a card's own

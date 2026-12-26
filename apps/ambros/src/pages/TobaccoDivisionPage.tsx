@@ -79,24 +79,21 @@ export function TobaccoDivisionPage({
   return (
     <div data-testid="tobacco-corporate-page">
       <section className="page-band text-ink">
-        <div className="ambros-wrap space-y-4">
+        <div className="ambros-wrap grid justify-items-start gap-4">
           <Link to="/brands" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All brands</span>
           </Link>
 
-          <p
-            className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.18em]"
-            style={{ color: "var(--red-ink)" }}
-          >
-            Corporate distribution directory
-          </p>
-          <h1 className="ambros-display m-0 text-[clamp(2.2rem,5.2vw,4.1rem)] font-bold uppercase leading-[0.94] text-ink">
+          <h1 className="ambros-display m-0 text-[clamp(2.2rem,5.2vw,4.1rem)] font-bold uppercase leading-[1.06] text-ink">
             Tobacco division.
           </h1>
           <p className="m-0 max-w-[62ch] text-[16px] leading-[1.6] text-ink-2">
-            Plain-text corporate manufacturer directory for wholesale trade reference only. No
-            product imagery, logos, or promotional copy are displayed.
+            For wholesale inquiries,{" "}
+            <Link className="text-link" to="/contact">
+              contact Ambros
+            </Link>
+            .
           </p>
         </div>
       </section>
@@ -113,7 +110,7 @@ export function TobaccoDivisionPage({
             style={{ color: "var(--red-ink)" }}
             aria-hidden="true"
           />
-          <div className="space-y-1">
+          <div className="grid gap-1">
             <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
               Statutory notice
             </p>
@@ -152,19 +149,19 @@ export function TobaccoDivisionPage({
             className="rounded-[10px] border border-line bg-paper-2 p-8 text-center"
           >
             <p className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
-              No corporate tobacco listings published
+              No manufacturers listed
             </p>
             <p className="mt-2 mb-0 text-[15px] text-ink-2">
               Licensed trade accounts may contact Ambros Inc. directly for wholesale inquiries.
             </p>
           </div>
         ) : (
-          <section aria-labelledby="tobacco-mfr-heading" className="space-y-4">
+          <section aria-labelledby="tobacco-mfr-heading" className="grid gap-4">
             <h2
               id="tobacco-mfr-heading"
               className="ambros-display m-0 text-[22px] font-bold uppercase text-ink"
             >
-              Represented corporate manufacturers
+              Manufacturers
             </h2>
             <ul
               data-testid="tobacco-manufacturers-list"
@@ -175,11 +172,8 @@ export function TobaccoDivisionPage({
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
                 >
-                  <span className="text-[16px] font-semibold text-ink">
+                  <span className="text-[16px] font-semibold text-ink [overflow-wrap:anywhere]">
                     {item.corporate_name || item.supplier_name || item.name}
-                  </span>
-                  <span className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-2">
-                    Corporate only
                   </span>
                 </li>
               ))}

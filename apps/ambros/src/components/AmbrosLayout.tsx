@@ -18,6 +18,7 @@ const RESPONSIBILITY_URL = "https://www.responsibility.org/";
 const PRIMARY_NAV = [
   { to: "/about", label: "Our story" },
   { to: "/brands", label: "Brands" },
+  { to: "/oceania", label: "Island companies" },
   { to: "/careers", label: "Careers" },
   { to: "/contact", label: "Contact" },
 ] as const;

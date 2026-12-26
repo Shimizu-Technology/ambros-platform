@@ -91,23 +91,22 @@ export function OceaniaDirectoryPage({
   }, [branches]);
 
   return (
-    <div>
+    <div className="island-directory">
       <section className="page-band text-ink">
         <div className="ambros-wrap">
-          <div className="max-w-3xl space-y-4">
+          <div className="grid max-w-3xl gap-4">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
             >
-              Island companies · Guam · Saipan · Palau · American Samoa
+              Ambros Inc.
             </p>
-            <h1 className="ambros-display m-0 text-[clamp(2.4rem,5.5vw,4.4rem)] font-bold uppercase leading-[0.94] text-ink">
+            <h1 className="ambros-display m-0 text-[clamp(2.4rem,5.5vw,4.4rem)] font-bold uppercase leading-[1.06] text-ink">
               Four island companies.
             </h1>
             <p className="m-0 max-w-[60ch] text-[17px] leading-[1.6] text-ink-2">
-              Four island companies across the Pacific: Guam, Saipan, Palau and American Samoa. Each
-              runs its own warehouse and delivery team, and Guam also ships to the Federated States
-              of Micronesia and the Marshall Islands.
+              Choose Guam, Saipan, Palau or American Samoa for local hours, contact details and job
+              openings.
             </p>
           </div>
         </div>
@@ -137,13 +136,13 @@ export function OceaniaDirectoryPage({
           {state.status === "error" && (
             <div
               data-testid="oceania-error-state"
-              className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4 max-w-2xl"
+              className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 flex flex-col items-start gap-4 max-w-2xl"
             >
               <h2 className="ambros-display m-0 text-[22px] font-bold uppercase text-ink">
                 {state.message}
               </h2>
               <p className="m-0 text-[15px] leading-[1.6] text-ink-2">
-                We could not load live island branch profiles and schedules. Try again in a moment.
+                We couldn’t load the island details. Try again in a moment.
               </p>
               <button
                 type="button"
@@ -171,7 +170,7 @@ export function OceaniaDirectoryPage({
                     <article
                       key={branch.slug}
                       data-testid={`branch-card-${branch.slug}`}
-                      className="flex flex-col justify-between rounded-[10px] border border-line bg-mat p-6 transition-colors hover:border-ink/40"
+                      className="flex min-w-0 flex-col justify-between rounded-[10px] border border-line bg-mat p-6 transition-colors hover:border-ink/40"
                     >
                       <div className="space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
@@ -191,7 +190,7 @@ export function OceaniaDirectoryPage({
                           </div>
                         </div>
 
-                        <div className="space-y-2">
+                        <div className="grid gap-3">
                           <h2 className="ambros-display m-0 text-[26px] font-bold uppercase leading-[1.06] text-ink">
                             {branch.name}
                           </h2>
@@ -218,18 +217,22 @@ export function OceaniaDirectoryPage({
                               <dd className="m-0 tabular-nums">{branch.phone}</dd>
                             </div>
                           )}
-                          {firstWarehouseRow && (
-                            <div className="flex items-start gap-2">
-                              <Clock
-                                className="mt-0.5 h-4 w-4 shrink-0 text-ink-2"
-                                aria-hidden="true"
-                              />
-                              <dd className="m-0">
-                                <span className="font-semibold text-ink">Warehouse:</span>{" "}
-                                {firstWarehouseRow.days} · {firstWarehouseRow.hours}
-                              </dd>
-                            </div>
-                          )}
+                          <div className="flex items-start gap-2">
+                            <Clock
+                              className="mt-0.5 h-4 w-4 shrink-0 text-ink-2"
+                              aria-hidden="true"
+                            />
+                            <dd className="m-0">
+                              {firstWarehouseRow ? (
+                                <>
+                                  <span className="font-semibold text-ink">Warehouse:</span>{" "}
+                                  {firstWarehouseRow.days} · {firstWarehouseRow.hours}
+                                </>
+                              ) : (
+                                "Call for hours"
+                              )}
+                            </dd>
+                          </div>
                         </dl>
 
                         {Array.isArray(branch.announcements) && branch.announcements.length > 0 && (
@@ -277,29 +280,29 @@ export function OceaniaDirectoryPage({
                 serviceMarketsByGroup.marshall_islands.length > 0) && (
                 <div className="hair-section space-y-6">
                   <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
-                    <div className="space-y-1.5">
+                    <div className="flex flex-col gap-1.5">
                       <p
                         className="ambros-display m-0 inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.16em]"
                         style={{ color: "var(--red-ink)" }}
                       >
                         <Globe className="h-4 w-4" aria-hidden="true" />
-                        <span>Regional export markets</span>
+                        <span>Export inquiries</span>
                       </p>
                       <h2 className="ambros-display m-0 text-[28px] font-bold uppercase leading-[1.02] text-ink">
-                        FSM &amp; Marshall Islands distribution.
+                        FSM &amp; Marshall Islands
                       </h2>
                     </div>
                     <Link
                       to="/oceania/guam-hq"
                       className="ambros-btn ambros-btn--line h-[40px] px-4 text-[13.5px]"
                     >
-                      <span>Guam HQ Export Desk</span>
+                      <span>Contact Guam</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Link>
                   </div>
 
                   <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                    <div className="space-y-3">
+                    <div className="flex flex-col gap-3">
                       <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                         Federated States of Micronesia (FSM)
                       </h3>
@@ -307,7 +310,7 @@ export function OceaniaDirectoryPage({
                         {serviceMarketsByGroup.fsm.map((market) => (
                           <div
                             key={market.slug}
-                            className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
+                            className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                           >
                             <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
                             {market.description && (
@@ -320,7 +323,7 @@ export function OceaniaDirectoryPage({
                       </div>
                     </div>
 
-                    <div className="space-y-3">
+                    <div className="flex flex-col gap-3">
                       <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                         Republic of the Marshall Islands (RMI)
                       </h3>
@@ -328,7 +331,7 @@ export function OceaniaDirectoryPage({
                         {serviceMarketsByGroup.marshall_islands.map((market) => (
                           <div
                             key={market.slug}
-                            className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
+                            className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                           >
                             <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
                             {market.description && (

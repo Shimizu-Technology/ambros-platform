@@ -286,6 +286,7 @@ describe("HomePage from data (W2)", () => {
   }
 
   it.each([
+    { then: media("now"), now: media("now") },
     { then: null, now: media("now") },
     { then: { ...media("then"), url: null }, now: media("now") },
     { then: media("then"), now: null },
@@ -319,6 +320,12 @@ describe("HomePage from data (W2)", () => {
     expect(good?.hero_then_media).toEqual(media("then"));
     expect(good?.hero_now_media).toEqual(media("now"));
     vi.unstubAllGlobals();
+  });
+
+  it("removes the comparison if a saved photo cannot load", () => {
+    renderHome({ hero_then_media: media("then"), hero_now_media: media("now") });
+    fireEvent.error(screen.getByAltText("Synthetic then"));
+    expect(document.getElementById("then-now")).toBeNull();
   });
 
   it("shows the Then and now heading, line and captions staff saved", () => {

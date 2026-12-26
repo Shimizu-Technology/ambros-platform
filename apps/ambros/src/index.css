@@ -754,7 +754,7 @@ h3.ambros-display {
   .nav {
     display: flex;
     align-items: center;
-    gap: 30px;
+    gap: clamp(14px, 2vw, 30px);
   }
   .hdr .c21 {
     display: inline-flex;
@@ -808,11 +808,12 @@ h3.ambros-display {
 
 /* ---------- Hero (shared settled state) ---------- */
 .hero {
+  --stage-height: max(calc(100svh - var(--hdr)), 528px);
   position: relative;
 }
 .hero-stage {
   position: relative;
-  height: max(calc(100svh - var(--hdr)), 560px);
+  height: var(--stage-height);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -848,10 +849,25 @@ h3.ambros-display {
     padding-bottom: 6px;
   }
 }
+@media (max-width: 699px) and (max-height: 720px) {
+  .hero-copy {
+    gap: 12px;
+    padding-block: 16px;
+  }
+  .hero-side {
+    gap: 12px;
+  }
+  .hero-lede {
+    font-size: 1rem;
+  }
+  .hero .hero-strip {
+    min-height: 40px;
+  }
+}
 .hero-frame {
   position: relative;
   flex: 1 1 auto;
-  min-height: 220px;
+  min-height: 140px;
   margin: 0;
   overflow: hidden;
   background: var(--paper-2);
@@ -926,6 +942,12 @@ h3.ambros-display {
   width: 10px;
   height: 10px;
 }
+.hero.is-pinned:not(.is-formed) .hero-frame {
+  cursor: pointer;
+}
+.hero-frame:focus-visible {
+  outline-offset: -4px;
+}
 .hero-frame .play {
   position: absolute;
   right: 16px;
@@ -946,7 +968,7 @@ h3.ambros-display {
   display: none;
 }
 .hero.is-pinned {
-  height: calc(max(calc(100svh - var(--hdr)), 560px) + var(--pin, 90svh));
+  height: calc(var(--stage-height) + var(--pin, 90svh));
 }
 .hero.is-pinned .hero-stage {
   position: sticky;
@@ -979,8 +1001,14 @@ h3.ambros-display {
   inset: 0;
   background-repeat: no-repeat;
 }
+.t-mem img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 3px solid var(--mat);
+}
 .t-mem {
-  background-size: cover;
+  background: var(--mat);
   box-shadow:
     inset 0 0 0 3px var(--mat),
     0 0 0 1px rgba(28, 25, 22, 0.16);
@@ -1402,7 +1430,7 @@ h3.ambros-display {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-width: 104px;
+  min-width: 132px;
   min-height: 44px;
   height: calc(var(--lane) + var(--asphalt));
   padding: 0 6px;
@@ -1444,6 +1472,7 @@ h3.ambros-display {
     0 0 0 6px rgba(227, 38, 39, 0.35);
 }
 .stop-year {
+  white-space: nowrap;
   font-family: var(--label);
   font-weight: 500;
   font-size: 22px;
@@ -1465,6 +1494,7 @@ h3.ambros-display {
   color: var(--ink-2);
 }
 .stop.is-active .stop-year {
+  white-space: nowrap;
   color: var(--red-ink);
 }
 .stop.is-active .stop-place {
@@ -1694,6 +1724,9 @@ h3.ambros-display {
 }
 @media (min-width: 900px) {
   .stop-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
     border-top: 0;
     border-left: 1px solid var(--line);
     padding: 22px;
@@ -2460,11 +2493,51 @@ h3.ambros-display {
   min-height: 0;
   object-fit: contain;
 }
+.island-directory .ambros-btn {
+  max-width: 100%;
+  height: auto;
+  padding-block: 12px;
+  white-space: normal;
+  line-height: 1.35;
+  text-align: left;
+}
+.island-directory,
+.island-brand {
+  overflow-wrap: anywhere;
+}
+.island-directory .ambros-btn svg {
+  flex-shrink: 0;
+}
+.island-brand {
+  display: grid;
+  gap: 8px;
+  align-content: center;
+  min-height: 112px;
+  padding: 14px;
+  text-decoration: none;
+  text-align: center;
+}
+.island-brand small {
+  color: var(--kraft-ink);
+  font-family: var(--label);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.logo .logo-img:has(.logo-wordmark) {
+  aspect-ratio: auto;
+  min-height: 96px;
+  grid-template-rows: auto;
+  padding: 14px;
+  background: var(--grain), var(--paper);
+}
+.island-brand span,
 .logo .logo-wordmark {
   font-family: var(--serif);
   font-weight: 600;
-  font-size: 1.2rem;
-  line-height: 1.15;
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+  line-height: 1.2;
+  text-wrap: balance;
   text-align: center;
   overflow-wrap: anywhere;
 }
@@ -2946,11 +3019,21 @@ h3.ambros-display {
   max-width: 260px;
 }
 .stop-photo .print-mat {
+  width: fit-content;
+  max-width: 100%;
   padding: 8px;
 }
+.founder img,
 .stop-photo img {
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+  height: auto;
+  max-height: 26rem;
+  object-fit: contain;
+  object-position: center top;
+}
+.stop-photo img {
+  width: auto;
+  max-width: 100%;
+  max-height: 13rem;
 }
 .stop-photo figcaption {
   margin-top: 6px;
@@ -3104,7 +3187,7 @@ h3.ambros-display {
   white-space: nowrap;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   line-height: 1.2;
@@ -3116,7 +3199,7 @@ h3.ambros-display {
 }
 .oc-label small {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--kraft-ink);
 }
@@ -3145,7 +3228,7 @@ h3.ambros-display {
   position: absolute;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--kraft);
@@ -3153,7 +3236,7 @@ h3.ambros-display {
 }
 .oc-credit {
   margin: 8px 0 0;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--kraft-ink);
 }
@@ -3241,18 +3324,33 @@ h3.ambros-display {
 .tabs-chips {
   margin-top: 10px;
 }
-/* Desktop scroll buttons (ChipRow): over the edge that has more to scroll, mouse and trackpad
-   only. Touch keeps the swipe and the edge fade. */
+/* Desktop scroll buttons follow the chip row. Touch keeps the swipe and edge fade. */
 .chip-row-frame {
   position: relative;
+  /* Let a grid item shrink so the chips scroll inside the row, not the page. */
+  min-width: 0;
 }
 .chip-row-scroll {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
+  /* Keep both arrow slots at the trailing edge so the first chip aligns with the text
+     and the row stays the same width as either arrow appears or disappears. */
+  .chip-row-frame:has(.chip-row-scroll) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    gap: 4px;
+    align-items: center;
+    margin-inline: -6px;
+  }
+  .chip-row-frame:has(.chip-row-scroll) .chip-row {
+    grid-area: 1 / 1;
+    margin-inline: 0;
+    padding-inline: 6px;
+    scroll-padding-inline: 6px;
+  }
   .chip-row-scroll {
-    position: absolute;
-    top: 50%;
+    grid-row: 1;
     z-index: 1;
     display: inline-flex;
     align-items: center;
@@ -3268,7 +3366,6 @@ h3.ambros-display {
       inset 0 0 0 1px var(--line-strong),
       0 2px 8px rgba(28, 25, 22, 0.12);
     cursor: pointer;
-    transform: translateY(-50%);
     transition: background-color 160ms ease;
   }
   .chip-row-scroll:hover {
@@ -3279,10 +3376,10 @@ h3.ambros-display {
     outline-offset: 2px;
   }
   .chip-row-scroll--start {
-    left: 0;
+    grid-column: 2;
   }
   .chip-row-scroll--end {
-    right: 0;
+    grid-column: 3;
   }
 }
 

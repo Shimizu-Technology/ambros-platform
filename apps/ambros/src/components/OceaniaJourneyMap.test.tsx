@@ -189,6 +189,78 @@ describe("Heritage road Oceania journey", () => {
     expect(screen.getByTestId("heritage-journey-map").getAttribute("data-reduced")).toBe("true");
   });
 
+  it("shows archive media and withdraws the picture caption if the image fails", () => {
+    const item = stop(8, "sample", "1986", "Anigua", {
+      map_stop: "anigua",
+      media: PHOTO,
+      body: "A visit. Pictured in 1986: a group.",
+    });
+    render(<HeritageRoadTimeline initialMilestones={[item]} reducedMotionOverride />);
+    const panel = screen.getByTestId("heritage-active-card");
+    const image = within(panel).getByAltText(PHOTO.alt_text);
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(panel.textContent).not.toContain("Pictured");
+    fireEvent.load(image);
+    expect(panel.textContent).toContain("Pictured");
+    fireEvent.error(image);
+    expect(panel.textContent).not.toContain("Pictured");
+    expect(panel.textContent).toContain("A visit.");
+    expect(screen.queryByTestId("heritage-stop-photo")).toBeNull();
+  });
+
+  it.each(["marpac-logo.png", "award-2010.png"])("keeps %s out of the photo frame", (key) => {
+    const mark = { ...PHOTO, object_key: key, url: "https://media.ambros-e2e.invalid/" + key };
+    const item = { ...ROAD[1]!, media: mark, body: "A stop. Pictured here." };
+    render(<HeritageRoadTimeline initialMilestones={[item]} reducedMotionOverride />);
+    expect(screen.queryByTestId("heritage-stop-photo")).toBeNull();
+    expect(screen.getByTestId("heritage-active-card").textContent).not.toContain("Pictured");
+  });
+
+  it("uses the end of the move range and the opening year across later stops", () => {
+    const stops = [
+      stop(1, "move", "1962–1965", "Ypao Road, Tamuning", { map_stop: "tamuning" }),
+      stop(2, "later", "1973", "Tamuning", { map_stop: "tamuning" }),
+      stop(3, "opening", "1984", "Anigua", {
+        map_stop: "anigua",
+        body: "The office opened in 1984.",
+      }),
+      stop(4, "visit", "1986", "Anigua", { map_stop: "anigua" }),
+    ];
+    render(<HeritageRoadTimeline initialMilestones={stops} reducedMotionOverride />);
+    fireEvent.click(screen.getByRole("tab", { name: /1973/ }));
+    expect(screen.getByText("YPAO RD · BY 1965")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /1986/ }));
+    expect(screen.getByText("ANIGUA · OPENED 1984")).toBeTruthy();
+  });
+
+  it("reads present-tense opening copy too", () => {
+    const stops = [
+      stop(1, "opening", "1984", "Anigua", {
+        map_stop: "anigua",
+        body: "Ambros opens its new Anigua office.",
+      }),
+      stop(2, "visit", "1986", "Anigua", { map_stop: "anigua" }),
+    ];
+    render(<HeritageRoadTimeline initialMilestones={stops} reducedMotionOverride />);
+    fireEvent.click(screen.getByRole("tab", { name: /1986/ }));
+    expect(screen.getByText("ANIGUA · OPENED 1984")).toBeTruthy();
+  });
+
+  it("does not invent dates for missing moves or openings", () => {
+    render(
+      <HeritageRoadTimeline
+        initialMilestones={[
+          stop(1, "visit", "1973", "Tamuning", { map_stop: "tamuning" }),
+          stop(2, "visit-two", "1986", "Anigua", { map_stop: "anigua" }),
+        ]}
+        reducedMotionOverride
+      />,
+    );
+    expect(screen.getByText("TAMUNING")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /1986/ }));
+    expect(screen.getByText("ANIGUA")).toBeTruthy();
+  });
+
   it("shows the small milestone photo and the company facts in the stop panel", () => {
     render(<HeritageRoadTimeline initialMilestones={ROAD} reducedMotionOverride />);
     const photo = screen.getByTestId("heritage-stop-photo").querySelector("img");

@@ -67,7 +67,10 @@ function stop(id: number, year: string, place: string, mapStop: string | null) {
 
 // A brand-new stop (2027, Dededo) that no old slug guess knew, marked on the map by staff.
 const MILESTONES = [
-  stop(1, "1949", "East Hagåtña, Guam", "east_hagatna"),
+  {
+    ...stop(1, "1949", "East Hagåtña, Guam", "east_hagatna"),
+    media: { ...comparisonPhotos.hero_then_media, usage_scope: "archival_corporate" },
+  },
   stop(2, "1974", "Saipan, CNMI", "saipan"),
   stop(3, "2027", "Dededo, Guam", SAVED_MAP_STOP),
 ];
@@ -106,7 +109,7 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280, 1536]) {
   test.describe(`Homepage and History from data at ${width}px`, () => {
     test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
 
@@ -134,11 +137,153 @@ for (const width of [390, 1280]) {
       await noSidewaysScroll(page);
     });
 
+    test("the main menu reaches the island directory and a short brand list", async ({ page }) => {
+      const branch = {
+        id: 1,
+        slug: "guam-hq",
+        name: "Synthetic Island Distribution Company — Guam Headquarters",
+        territory_code: "GU",
+        timezone: "Pacific/Guam",
+        announcements: [],
+        hours_json: {},
+        service_markets: [],
+      };
+      await page.route("**/api/v1/public/branches", (route) =>
+        route.fulfill({ json: { branches: [branch] } }),
+      );
+      await page.route("**/api/v1/public/branches/guam-hq", (route) =>
+        route.fulfill({ json: { branch } }),
+      );
+      await page.route("**/api/v1/public/brands?*", (route) =>
+        route.fulfill({
+          json: {
+            brands: Array.from({ length: 93 }, (_, i) => ({
+              id: i + 1,
+              slug: "sample-" + i,
+              name: "Sample " + i,
+              category_name: "Household",
+              category_slug: "specialty-other",
+            })),
+          },
+        }),
+      );
+      await page.goto("/about");
+      const menu =
+        width < 900
+          ? page.getByTestId("mobile-menu")
+          : page.getByRole("navigation", { name: "Primary" });
+      if (width < 900) await page.getByRole("button", { name: "Open navigation menu" }).click();
+      await menu.getByRole("link", { name: /Island companies/ }).click();
+      const card = page.getByTestId("branch-card-guam-hq");
+      await expect(card).toBeVisible();
+      await expect(card.getByText("Call for hours")).toBeVisible();
+      await noSidewaysScroll(page);
+      await card.getByRole("link", { name: /Visit/ }).click();
+      await expect(page.getByText("No special alerts posted.")).toBeVisible();
+      await expect(page.getByTestId(/^branch-brand-open-/)).toHaveCount(8);
+      await expect(page.getByText("Call for hours", { exact: true })).toHaveCount(2);
+      await expect(page.getByRole("heading", { name: "Selected brands" })).toBeVisible();
+      for (const section of await page.getByTestId(/^branch-(hours|location)-section$/).all()) {
+        expect(
+          await section.evaluate((el) => {
+            const title = el.querySelector("h3")!;
+            return (
+              title.nextElementSibling!.getBoundingClientRect().top -
+              title.getBoundingClientRect().bottom
+            );
+          }),
+        ).toBeGreaterThanOrEqual(12);
+      }
+      await expect(page.getByRole("link", { name: /8 of 93 brands/ })).toHaveAttribute(
+        "href",
+        "/brands?territory=guam-hq",
+      );
+      await noSidewaysScroll(page);
+    });
+
+    test("the Guam callout clears the sea label and the photo frame fits its contents", async ({
+      page,
+    }) => {
+      const portrait = {
+        ...comparisonPhotos.hero_then_media,
+        object_key: "archive/portrait.svg",
+        url: "https://media.ambros-e2e.invalid/archive/portrait.svg",
+      };
+      await page.route(portrait.url, (route) =>
+        route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="160"/>',
+        }),
+      );
+      const history_milestones = [
+        MILESTONES[0],
+        stop(2, "1950", "Asan", "asan"),
+        { ...stop(3, "1962–1965", "Ypao Road, Tamuning", "tamuning"), media: portrait },
+        stop(4, "1973", "Tamuning", "tamuning"),
+        {
+          ...stop(5, "1974", "Saipan", "saipan"),
+          media: { ...portrait, object_key: "archive/marpac-logo.png" },
+        },
+        stop(6, "1977–1983", "Guam & Chuuk", "micronesia"),
+        { ...stop(7, "1984", "Anigua", "anigua"), body: "The warehouse opened in 1984." },
+      ];
+      await page.route("**/api/v1/public/history_milestones", (route) =>
+        route.fulfill({ json: { history_milestones } }),
+      );
+      await page.goto("/about");
+      const map = page.getByTestId("guam-village-route-map");
+      const photo = page.getByTestId("heritage-stop-photo");
+      const next = page.getByRole("button", { name: "Next milestone" });
+      await next.click();
+      await next.click();
+      await photo.scrollIntoViewIfNeeded();
+      await expect(photo.locator("img")).toHaveJSProperty("naturalWidth", 80);
+      await expect(photo.locator("img")).toHaveCSS("width", "80px");
+      await expect(photo.locator(".print-mat")).toHaveCSS("width", "96px");
+      for (const year of ["1962", "1973", "1974", "1977", "1984"]) {
+        if (year !== "1962") await next.click();
+        await expect(page.getByRole("tab", { selected: true })).toHaveAccessibleName(
+          new RegExp(year),
+        );
+        if (year === "1974") {
+          await expect(photo).toHaveCount(0);
+          continue;
+        }
+        if (year === "1977") {
+          // The regional view opens first. Switch to the Guam side of this stop.
+          await page.getByRole("button", { name: "Tamuning, Guam" }).click();
+        }
+        await expect(page.getByTestId("heritage-journey-map")).toHaveAttribute(
+          "data-journey-layer",
+          "guam",
+        );
+        const pill = map.locator("g > rect[rx]");
+        await expect(map.locator("text").last()).toHaveText(
+          year === "1984" ? "ANIGUA · OPENED 1984" : "YPAO RD · BY 1965",
+        );
+        const gap = await pill.evaluate((el) => {
+          const sea = el.closest("svg")!.querySelector("text")!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return Math.max(sea.top - box.bottom, box.top - sea.bottom);
+        });
+        expect(gap).toBeGreaterThan(2);
+        if (process.env.E2E_SCREENSHOT_DIR && (width === 390 || width === 1280)) {
+          await page
+            .getByTestId("heritage-journey-map")
+            .screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/map-${year}-${width}.png` });
+        }
+      }
+      await noSidewaysScroll(page);
+    });
+
     test("a stop marked on the map lights up its island on the History road", async ({ page }) => {
       await page.goto("/about");
       const map = page.getByTestId("heritage-journey-map");
       const pills = page.getByTestId("oceania-pills");
       const newStop = page.getByRole("tab", { name: /2027/ });
+      await expect(page.getByTestId("heritage-stop-photo").locator("img")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Previous milestone" })).toHaveCount(1);
+      await expect(page.getByRole("button", { name: "Next milestone" })).toHaveCount(1);
       await pills.scrollIntoViewIfNeeded();
       await expect(map).toHaveAttribute("data-journey-kind", "guam");
       // Only the islands a stop is marked on can be jumped to: Saipan and the new Palau stop.

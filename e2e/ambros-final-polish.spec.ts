@@ -422,10 +422,32 @@ test.describe("p1.16 final Phase 1 polish", () => {
 // controls, then let it start. (They live here because a new spec file would have to be named in
 // package.json, which rebuilds all three sites on Netlify.)
 // Pre-review fix: the /brands filter rows stay one scrolling row at every width (chip groups never
-// wrap). With a mouse, a 44px scroll button sits over each edge that has more to scroll; a
-// keyboard user reaches it and pages to the end; touch screens hide it and keep the swipe.
+// wrap). Desktop users can page with the buttons beside the row. Touch screens keep the swipe.
 test.describe("brands filter rows: desktop scroll buttons", () => {
   test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
+
+  for (const width of [320, 390, 1280, 1536]) {
+    test(`chips start flush with page text at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installRoutes(page);
+      for (const route of ["/brands", "/events"]) {
+        await page.goto(route);
+        const rows = page.locator("main [data-chip-row]");
+        await expect(rows.first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const row of await rows.all()) {
+          const inset = await row.evaluate((el) => {
+            const parent = el.parentElement!.parentElement!;
+            const left =
+              parent.getBoundingClientRect().left +
+              parseFloat(getComputedStyle(parent).paddingLeft);
+            return el.firstElementChild!.getBoundingClientRect().left - left;
+          });
+          expect(Math.abs(inset)).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  }
 
   test("a mouse user pages the island row to its end with the keyboard", async ({ browser }) => {
     // A narrow desktop window: a mouse, no touch, and more islands than fit (synthetic data).
@@ -442,6 +464,8 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     });
     await expect(end).toBeVisible();
     const box = (await end.boundingBox())!;
+    const strip = (await row.boundingBox())!;
+    expect(strip.x + strip.width).toBeLessThanOrEqual(box.x);
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
 

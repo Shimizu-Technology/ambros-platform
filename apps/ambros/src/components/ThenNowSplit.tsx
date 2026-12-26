@@ -12,6 +12,7 @@ import type { ComparisonPhoto } from "../lib/siteSettings";
 interface ThenNowSplitProps {
   thenLabel: string;
   nowLabel: string;
+  onPhotoError?: (url: string) => void;
   /** Both photos are required: without one there is nothing to compare (HomePage omits it). */
   thenMedia: ComparisonPhoto;
   nowMedia: ComparisonPhoto;
@@ -41,6 +42,7 @@ export function ThenNowSplit({
   thenLabel,
   nowLabel,
   thenMedia,
+  onPhotoError,
   nowMedia,
   reducedMotionOverride,
   className,
@@ -211,6 +213,7 @@ export function ThenNowSplit({
     <img
       className="tn-then"
       src={thenMedia.url}
+      onError={() => onPhotoError?.(thenMedia.url)}
       alt={thenMedia.alt_text}
       loading="lazy"
       decoding="async"
@@ -221,6 +224,7 @@ export function ThenNowSplit({
     <img
       className="tn-now"
       src={nowMedia.url}
+      onError={() => onPhotoError?.(nowMedia.url)}
       alt={nowMedia.alt_text}
       loading="lazy"
       decoding="async"
