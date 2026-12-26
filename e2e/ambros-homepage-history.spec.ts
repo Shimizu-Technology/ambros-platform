@@ -130,7 +130,7 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await expect(page.getByText(/500 cases sold out in two days/)).toBeVisible();
       await expect(page.getByText("Same family. New address.")).toHaveCount(0);
       await expect(
-        page.getByRole("heading", { name: "42 brands. Seven divisions." }),
+        page.getByRole("heading", { name: "42 brands in six divisions, plus tobacco." }),
       ).toBeVisible();
       await expect(page.getByTestId("home-phone-link")).toHaveAttribute("href", "tel:+16710000100");
       await expect(page.getByTestId("footer-headquarters")).toContainText("Tamuning, Guam 96913");

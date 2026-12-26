@@ -5,7 +5,13 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { AmbrosAppRoutes } from "../App";
 import { preloadAllPages } from "./index";
 import type { PublicBranch } from "../lib/oceania";
-import { CONTACT_DRAFT_STORAGE_KEY } from "./ContactPage";
+import { CONTACT_DRAFT_PREFIX } from "./ContactPage";
+
+function savedDrafts() {
+  return Object.keys(sessionStorage)
+    .filter((key) => key.startsWith(CONTACT_DRAFT_PREFIX))
+    .map((key) => sessionStorage.getItem(key));
+}
 
 const SAMPLE_BRANCHES: PublicBranch[] = [
   {
@@ -76,6 +82,29 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(sidebar.textContent).not.toMatch(/cutoffs|holiday alerts/i);
   });
 
+  it("never fills or offers a legacy draft with no inquiry context", () => {
+    sessionStorage.setItem(
+      "ambros_contact_draft_v1",
+      JSON.stringify({
+        contactName: "Earlier buyer",
+        message: "Earlier question about a different brand",
+        savedAt: Date.now(),
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/contact?door=general&brand=Tea&branch=guam-hq"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBranches={SAMPLE_BRANCHES} />
+      </MemoryRouter>,
+    );
+
+    expect((screen.getByLabelText(/Your name/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/How can we help/i) as HTMLTextAreaElement).value).toBe(
+      "Can you tell me if Tea is available on Guam?",
+    );
+    expect(screen.queryByText(/Restore your earlier message/i)).toBeNull();
+    expect(savedDrafts()).toHaveLength(0);
+  });
+
   it("prefills a brand, follows island changes and leaves edited drafts alone", () => {
     const show = (path: string) =>
       render(
@@ -87,16 +116,21 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     const message = screen.getByLabelText(/How can we help/i) as HTMLTextAreaElement;
     const island = screen.getByLabelText(/^Island company/i);
     expect(message.value).toBe("Can you tell me if Tea & Ice is available on Saipan?");
-    expect(window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(savedDrafts()).toHaveLength(0);
     fireEvent.change(island, { target: { value: "guam-hq" } });
     expect(message.value).toContain("on Guam?");
     fireEvent.change(message, { target: { value: "My own question" } });
     fireEvent.change(island, { target: { value: "saipan-marpac" } });
+    expect(message.value).toContain("on Saipan?");
+    expect(
+      screen.getByRole("button", { name: /Restore your earlier message about Tea & Ice · Guam/ }),
+    ).toBeTruthy();
+    fireEvent.change(island, { target: { value: "guam-hq" } });
     expect(message.value).toBe("My own question");
     view.unmount();
     show("/contact?door=general&q=another+search");
     expect((screen.getByLabelText(/How can we help/i) as HTMLTextAreaElement).value).toBe(
-      "My own question",
+      "Can you tell me if another search is available on Guam?",
     );
   });
 
@@ -196,11 +230,12 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     fireEvent.click(screen.getByTestId("door-chip-new_account"));
-    expect(screen.getByText("Goes to: New Accounts")).toBeTruthy();
+    expect(screen.getByText("Goes to: Saipan Branch")).toBeTruthy();
     expect(screen.getByTestId("location-search").textContent).toBe(
       "/contact?door=new_account&branch=saipan-marpac",
     );
-    expect((screen.getByLabelText(/Your Name/i) as HTMLInputElement).value).toBe("Synthetic Buyer");
+    expect((screen.getByLabelText(/How Can We Help/i) as HTMLTextAreaElement).value).toBe("");
+    expect((screen.getByLabelText(/Your Name/i) as HTMLInputElement).value).toBe("");
 
     // Change branch and verify URL updates
     fireEvent.change(branchSelect, { target: { value: "guam-hq" } });
@@ -208,6 +243,13 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       "/contact?door=new_account&branch=guam-hq",
     );
 
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Restore your earlier message about Saipan · Brand partner/,
+      }),
+    );
+    expect(branchSelect.value).toBe("saipan-marpac");
+    expect((screen.getByLabelText(/Your Name/i) as HTMLInputElement).value).toBe("Synthetic Buyer");
     // Submit and receive 422 -> preserves user draft and renders inline error BELOW submit button (UI-07)
     fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
     await waitFor(() => {
@@ -257,7 +299,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "events@example.test" },
     });
-    expect(screen.getByText("Goes to: Events & Sponsorships")).toBeTruthy();
+    expect(screen.getByText("Goes to: Guam Headquarters")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Estimated cases/i), {
       target: { value: "30" },
     });
@@ -341,9 +383,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       target: { value: "Draft message that must survive reload/back." },
     });
 
-    expect(window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY)).toContain(
-      "Persistent Draft User",
-    );
+    expect(savedDrafts()[0]).toContain("Persistent Draft User");
 
     // Unmount and remount to simulate reload / navigating away and back
     firstRender.unmount();
@@ -373,7 +413,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     await waitFor(() => {
       expect(screen.getByTestId("inquiry-confirmation")).toBeTruthy();
     });
-    expect(window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(savedDrafts()).toHaveLength(0);
   });
 
   it("captures sponsorship individual_team scope flag and wires pre-selected branch links on /oceania/:slug", async () => {
@@ -404,9 +444,9 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/flagged for review by the Events & Sponsorships desk/)).toBeTruthy();
+    expect(screen.getByText(/flagged for review/)).toBeTruthy();
     expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
-    expect(screen.getByText("Goes to: Events & Sponsorships")).toBeTruthy();
+    expect(screen.getByText("Goes to: Saipan Branch")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Individual team request/i));
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Team Coach" },

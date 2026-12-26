@@ -212,10 +212,11 @@ describe("brand detail page", () => {
     expect(screen.getByTestId("brand-related-synthetic-reef-lime").getAttribute("href")).toBe(
       "/brands/synthetic-reef-lime",
     );
-    // A related brand without a logo gets the division mark, not an empty image.
+    // A related brand without a logo shows its name once.
     const limeCard = screen.getByTestId("brand-related-synthetic-reef-lime");
     expect(limeCard.querySelector("img")).toBeNull();
-    expect(limeCard.querySelector('[data-plate="mark"]')?.textContent).toBe("SR");
+    expect(limeCard.textContent?.match(/Synthetic Reef Lime/g)).toHaveLength(1);
+    expect(limeCard.querySelector("[data-plate]")).toBeNull();
     // The card's link text names the brand, so its logo is decorative (empty alt), and lazy.
     const harborLogo = screen
       .getByTestId("brand-related-synthetic-harbor-ale")
@@ -230,25 +231,16 @@ describe("brand detail page", () => {
     ).toBe("/brands/beer");
   });
 
-  it("gives a brand with no logo a typographic mark in its division's tone", () => {
+  it("uses the full heading alone when there is no logo", () => {
     renderDetail(detail({ brand: { logo_media: null, name: "Synthetic Bay Ice" } }));
-    const plate = screen.getByTestId("brand-detail-plate");
-    expect(plate.dataset.plate).toBe("mark");
-    expect(plate.getAttribute("aria-hidden")).toBe("true");
-    expect(plate.querySelector("img")).toBeNull();
-    expect(plate.textContent).toContain("SB");
-    expect(plate.textContent).toContain("Beer & Seltzers");
-    expect(plate.textContent).toContain("Synthetic Bay Ice");
-    expect(plate.getAttribute("style")).toContain("--bp-tone: #8A4512");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Synthetic Bay Ice");
+    expect(screen.queryByTestId("brand-detail-plate")).toBeNull();
   });
 
-  it("swaps a logo that fails to load for the mark", () => {
+  it("removes a failed logo without adding initials or repeating the name", () => {
     renderDetail(detail({}));
-    const plate = screen.getByTestId("brand-detail-plate");
-    fireEvent.error(within(plate).getByRole("img"));
-    const after = screen.getByTestId("brand-detail-plate");
-    expect(after.dataset.plate).toBe("mark");
-    expect(after.querySelector("img")).toBeNull();
+    fireEvent.error(within(screen.getByTestId("brand-detail-plate")).getByRole("img"));
+    expect(screen.queryByTestId("brand-detail-plate")).toBeNull();
   });
 
   it("writes a factual lede and shows the division when the brand has no description", () => {

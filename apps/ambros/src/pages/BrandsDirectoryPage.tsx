@@ -1,7 +1,9 @@
+import "./BrandsDirectoryPage.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useNavigationType } from "react-router-dom";
+import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
+  brandDestination,
   brandsDirectoryLede,
   fetchPublicBrandCategories,
   fetchPublicBrands,
@@ -15,7 +17,12 @@ import { OCEANIA_HUB_LINKS } from "../lib/oceania";
 import { searchBrands } from "../lib/brandSearch";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
 import { brandContacts, needsOperator } from "../lib/brandDesks";
-import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import {
+  desksForCategory,
+  telHref,
+  useContactDesks,
+  type PublicContactDesk,
+} from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 import { usePageSearchParams } from "../lib/pageSearchParams";
@@ -33,6 +40,10 @@ function CardBadges({ isNew }: { isNew: boolean }) {
     </span>
   );
 }
+
+// The scroll manager restores the page position separately. Associate focus with the
+// history entry so a fresh visit to the same URL doesn't take focus away from search.
+const returnCards = new Map<string, number>();
 
 const wantsNew = (params: URLSearchParams) => ["1", "true"].includes(params.get("new") ?? "");
 
@@ -59,6 +70,8 @@ export function BrandsDirectoryPage({
   initialContactDesks,
 }: BrandsDirectoryPageProps) {
   const navigate = useNavigate();
+  const { key: locationKey } = useLocation();
+  const results = useRef<HTMLDivElement>(null);
   // Text-only desks per division (spec §2 item 11a); never gated, never imagery.
   // The island-row control the visitor just used, so its ChipRow scrolls to that control
   // (several toggles in the row can be pressed at once).
@@ -74,16 +87,14 @@ export function BrandsDirectoryPage({
   const urlCategoryRaw = (searchParams.get("category") ?? "").trim().toLowerCase();
   const activeCategory: BrandDivisionSlug | "" =
     fixedCategory ?? (isBrandDivisionSlug(urlCategoryRaw) ? urlCategoryRaw : "");
-  const activeTerritory = (searchParams.get("territory") ?? "").trim().toLowerCase();
+  const { territory: activeTerritory, marketId: activeMarketId } = brandDestination(searchParams);
   const onlyNewArrivals = wantsNew(searchParams);
-  const rawMarket = (searchParams.get("market") ?? "").trim();
-  const activeMarketId = /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
-
   // FSM and Marshall Islands export markets (served from Guam) come from the branches API.
   const branches = useBrandBranches(apiBaseUrl, skipRemoteFetch);
   const serviceMarkets = branches
     .flatMap((branch) => branch.service_markets ?? [])
     .sort((x, y) => x.sort_order - y.sort_order);
+  const market = serviceMarkets.find((m) => m.id === activeMarketId);
   const island = OCEANIA_HUB_LINKS.find((hub) => hub.slug === activeTerritory);
   const {
     phone,
@@ -95,7 +106,8 @@ export function BrandsDirectoryPage({
   const [searchDraft, setSearchDraft] = useState(urlQuery);
   // A link or Back changes the box. The visitor's own typing (a REPLACE) must not come back from
   // the URL, which is trimmed and a step behind: it would undo a space or the newest letters.
-  const typed = useNavigationType() === "REPLACE";
+  const navigationType = useNavigationType();
+  const typed = navigationType === "REPLACE";
   useEffect(() => {
     if (!typed) setSearchDraft(urlQuery);
   }, [urlQuery, typed]);
@@ -146,8 +158,8 @@ export function BrandsDirectoryPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialCategories, categoriesAttempt]);
 
-  // Load brands matching the active URL filters (zero hardcoded fallback arrays). The search
-  // text stays on this side: the list is filtered below so accents and punctuation don't matter.
+  // Ask for every division in the selected market so the chip counts stay
+  // accurate. Division selection and ranked text search happen locally.
   useEffect(() => {
     if (initialBrands) {
       setBrands(initialBrands);
@@ -168,9 +180,8 @@ export function BrandsDirectoryPage({
 
     void fetchPublicBrands(
       {
-        category: activeCategory || undefined,
-        territory: activeTerritory || undefined,
-        serviceMarketId: activeMarketId ?? undefined,
+        territory: activeTerritory,
+        serviceMarketId: activeMarketId,
         newArrivals: onlyNewArrivals,
       },
       apiBaseUrl,
@@ -190,11 +201,10 @@ export function BrandsDirectoryPage({
       controller.abort();
     };
   }, [
-    activeCategory,
+    ready,
     activeTerritory,
     activeMarketId,
     onlyNewArrivals,
-    ready,
     apiBaseUrl,
     skipRemoteFetch,
     initialBrands,
@@ -234,11 +244,13 @@ export function BrandsDirectoryPage({
     }
 
     if (patch.territory !== undefined) {
+      next.delete("market");
       if (patch.territory) next.set("territory", patch.territory);
       else next.delete("territory");
     }
 
     if (patch.market !== undefined) {
+      next.delete("territory");
       if (patch.market) next.set("market", patch.market);
       else next.delete("market");
     }
@@ -260,28 +272,45 @@ export function BrandsDirectoryPage({
     }
   }
 
+  const portfolio = useMemo(
+    () =>
+      brands.filter(
+        (brand) =>
+          !brand.is_tobacco_corporate_only &&
+          brand.category_slug !== "tobacco" &&
+          (!activeTerritory || brand.territory_slugs.includes(activeTerritory)) &&
+          (activeMarketId === null || brand.service_market_ids.includes(activeMarketId)) &&
+          (!onlyNewArrivals || brand.is_new_arrival),
+      ),
+    [brands, activeTerritory, activeMarketId, onlyNewArrivals],
+  );
+
   const {
     matches: displayedBrands,
     suggestion,
     beerFormat,
-  } = useMemo(() => {
-    const filtered = brands.filter((brand) => {
-      if (activeCategory && brand.category_slug !== activeCategory) {
-        return false;
-      }
-      if (activeTerritory && !brand.territory_slugs.includes(activeTerritory)) {
-        return false;
-      }
-      if (activeMarketId !== null && !brand.service_market_ids.includes(activeMarketId)) {
-        return false;
-      }
-      if (onlyNewArrivals && !brand.is_new_arrival) {
-        return false;
-      }
-      return true;
-    });
-    return searchBrands(filtered, urlQuery);
-  }, [brands, urlQuery, activeCategory, activeTerritory, activeMarketId, onlyNewArrivals]);
+  } = useMemo(
+    () =>
+      searchBrands(
+        activeCategory
+          ? portfolio.filter((brand) => brand.category_slug === activeCategory)
+          : portfolio,
+        urlQuery,
+      ),
+    [portfolio, activeCategory, urlQuery],
+  );
+
+  useEffect(() => {
+    if (!ready || navigationType !== "POP" || brandsLoading || categoriesLoading) return;
+    const id = returnCards.get(locationKey);
+    if (id === undefined) return;
+    returnCards.delete(locationKey);
+    if (document.activeElement === document.body) {
+      results.current
+        ?.querySelector<HTMLElement>(`[data-brand-id="${id}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  }, [locationKey, navigationType, ready, brandsLoading, categoriesLoading]);
 
   const activeCategoryMeta = categories.find((cat) => cat.slug === activeCategory) ?? null;
   const fixedCategoryMeta = fixedCategory
@@ -307,46 +336,77 @@ export function BrandsDirectoryPage({
     tobaccoCategory !== null ||
     browseCategories.some((cat) => displayedBrands.some((b) => b.category_slug === cat.slug));
 
+  const destination = activeMarketId
+    ? `?market=${activeMarketId}`
+    : island
+      ? `?territory=${island.slug}`
+      : "";
+  const office = island?.label ?? "Guam";
+  const deskCategory = activeCategory || (beerFormat ? "beer" : "");
   const renderBrandCard = (brand: PublicBrandItem) => {
     const logoUrl = brand.logo_media?.url ?? null;
+    const summary =
+      brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
+        ? brand.summary
+        : null;
+    const desk = needsOperator(brand) ? undefined : desksForCategory(desks, brand.category_slug)[0];
+    const contactNumber = [desk?.phone, desk?.main_line_phone, phone].find((number) =>
+      telHref(number),
+    );
+    const contactHref = telHref(contactNumber);
     const body = (
       <>
         <span className="logo-img">
           {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt={brand.logo_media?.alt_text ?? `${brand.name} logo`}
-              loading="lazy"
-              decoding="async"
-            />
+            <img src={logoUrl} alt="" loading="lazy" decoding="async" />
           ) : (
             <span className="logo-wordmark">{brand.name}</span>
           )}
         </span>
-        <span className="logo-name">
-          <span>{brand.name}</span>
-          {brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name) ? (
-            <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">
-              {brand.summary}
-            </span>
-          ) : null}
-          <CardBadges isNew={brand.is_new_arrival} />
-        </span>
+        {(logoUrl || summary || brand.is_new_arrival) && (
+          <span className="logo-name">
+            {logoUrl && <span>{brand.name}</span>}
+            {summary ? (
+              <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">{summary}</span>
+            ) : null}
+            <CardBadges isNew={brand.is_new_arrival} />
+          </span>
+        )}
       </>
     );
 
     return (
       <li key={brand.slug ?? brand.id}>
-        <article data-testid={`brand-card-${brand.slug ?? brand.id}`} className="h-full">
+        <article
+          data-testid={`brand-card-${brand.slug ?? brand.id}`}
+          className="flex h-full min-w-0 flex-col"
+        >
           {brand.slug ? (
             <Link
-              to={`/brands/${brand.slug}${island ? `?territory=${island.slug}` : ""}`}
-              className="card logo h-full"
+              to={`/brands/${brand.slug}${destination}`}
+              data-brand-id={brand.id}
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                if (returnCards.size >= 50) returnCards.delete(returnCards.keys().next().value!);
+                returnCards.set(locationKey, brand.id);
+              }}
+              className="card logo grow"
             >
               {body}
             </Link>
           ) : (
-            <div className="card logo h-full">{body}</div>
+            <div className="card logo grow">{body}</div>
+          )}
+          {!isBrowseAll && !deskCategory && contactHref && (
+            <a
+              className="text-link mt-2 grid min-h-11 content-center text-[14px] [overflow-wrap:anywhere]"
+              href={contactHref}
+            >
+              <span>
+                {desk ? desk.name : "Main line"} · {office}
+              </span>
+              <span>{contactNumber}</span>
+            </a>
           )}
         </article>
       </li>
@@ -355,7 +415,6 @@ export function BrandsDirectoryPage({
 
   const hasUnassigned = displayedBrands.some(needsOperator);
   const operatorOnly = hasUnassigned && displayedBrands.every(needsOperator);
-  const deskCategory = activeCategory || (beerFormat ? "beer" : "");
   const operatorNote = "For infant formula or jerky, ask the operator to connect you.";
   const mainLine = phoneLink && (
     <a
@@ -372,8 +431,9 @@ export function BrandsDirectoryPage({
     : onlyNewArrivals
       ? "No new arrivals right now"
       : "No brands listed for this filter";
+  const showCount = !destination || Boolean(activeCategory || urlQuery.trim());
   const announcement = displayedBrands.length
-    ? `${countLabel}${urlQuery.trim() ? ` for “${urlQuery.trim()}”` : ""}.`
+    ? `${showCount ? countLabel : "Results updated"}${urlQuery.trim() ? ` for “${urlQuery.trim()}”` : ""}.`
     : `${emptyLabel}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`;
   const resultsHeading = urlQuery.trim()
     ? `Results for “${urlQuery.trim()}”`
@@ -381,13 +441,14 @@ export function BrandsDirectoryPage({
       ? "New arrivals"
       : activeCategoryMeta
         ? activeCategoryMeta.name
-        : "All brands";
+        : destination
+          ? "Brand results"
+          : "All brands";
 
   return (
     <div data-testid="brands-directory-page">
-      {/* The intro only changes with the page itself (/brands/<division>), never with a chip
-          tap, so the chip row below never moves when a visitor picks a division (UI-07). The
-          picked division's name and note show under the chips instead. */}
+      {/* A division chip updates the results below the controls. The portfolio
+          total belongs only on the all-islands view. */}
       <div className="wrap page-intro">
         <p className="kicker">
           {fixedCategoryMeta ? `Our brands · ${fixedCategoryMeta.name}` : "Our brands"}
@@ -398,7 +459,9 @@ export function BrandsDirectoryPage({
         <p className="lede">
           {fixedCategoryMeta?.description ||
             brandsDirectoryLede(
-              browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
+              destination
+                ? null
+                : browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
             )}
         </p>
       </div>
@@ -424,6 +487,20 @@ export function BrandsDirectoryPage({
               }}
               placeholder="Search brands or products"
             />
+            <a
+              href="#brand-results"
+              className="skip"
+              onClick={(event) => {
+                event.preventDefault();
+                const target =
+                  results.current?.querySelector<HTMLElement>("a[data-brand-id]") ??
+                  results.current;
+                target?.focus({ preventScroll: true });
+                target?.scrollIntoView({ block: "start" });
+              }}
+            >
+              Skip to results
+            </a>
             {searchDraft.length > 0 && (
               <button
                 type="button"
@@ -463,7 +540,13 @@ export function BrandsDirectoryPage({
                 onClick={() => updateFilters({ category: cat.slug })}
               >
                 <span>{cat.name}</span>
-                <span className="n">{cat.brand_count}</span>
+                <span className="n">
+                  {cat.slug === "tobacco"
+                    ? cat.brand_count
+                    : brandsLoading || brandsError
+                      ? "…"
+                      : portfolio.filter((brand) => brand.category_slug === cat.slug).length}
+                </span>
               </button>
             ))}
           </ChipRow>
@@ -540,7 +623,12 @@ export function BrandsDirectoryPage({
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {brandsLoading || categoriesLoading || brandsError || categoriesError ? "" : announcement}
       </p>
-      <div className="wrap grid gap-16 pt-10 pb-[var(--space)]">
+      <div
+        id="brand-results"
+        ref={results}
+        tabIndex={-1}
+        className="brand-results wrap grid gap-16 pt-10 pb-[var(--space)]"
+      >
         <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
         {brandsLoading || categoriesLoading ? (
           <div
@@ -647,8 +735,12 @@ export function BrandsDirectoryPage({
               <h2 id="brands-results-heading" className="h3 min-w-0 [overflow-wrap:anywhere]">
                 {resultsHeading}
               </h2>
-              <span className="num">{countLabel}</span>
+              {showCount && <span className="num">{countLabel}</span>}
             </div>
+            {market && <p className="b-note mt-3">For {market.name}, contact our Guam office.</p>}
+            {fixedCategoryMeta?.description && destination && (
+              <p className="b-note mt-3">Ask if it’s available on your island.</p>
+            )}
             {beerFormat && displayedBrands.length > 0 && (
               <p className="b-note mt-3">
                 Showing beer brands. Call to check which are available on draft or in kegs.
@@ -659,7 +751,7 @@ export function BrandsDirectoryPage({
                 {activeCategoryMeta.description}
               </p>
             ) : null}
-            {displayedBrands.length > 0 && (deskCategory || hasUnassigned) && (
+            {displayedBrands.length > 0 && deskCategory && (
               <div className="mt-3">
                 {mainLine}
                 {hasUnassigned && <p>{operatorNote}</p>}
@@ -684,7 +776,7 @@ export function BrandsDirectoryPage({
                 <p className="h3 m-0 [overflow-wrap:anywhere]">{emptyLabel}</p>
                 {/^(red wine|chardonnay)$/i.test(urlQuery.trim()) && (
                   <Link
-                    to="/brands/wine"
+                    to={`/brands/wine${destination}`}
                     className="text-link inline-flex min-h-11 items-center justify-self-start"
                   >
                     Browse all wine brands
@@ -715,7 +807,12 @@ export function BrandsDirectoryPage({
                     </button>
                   )}
                   <Link
-                    to={brandInquiryUrl({ q: urlQuery.trim() }, activeTerritory)}
+                    to={brandInquiryUrl(
+                      { q: urlQuery.trim() },
+                      activeTerritory,
+                      "general",
+                      market?.name,
+                    )}
                     className="btn btn-secondary"
                     data-testid="brands-empty-contact"
                   >
