@@ -37,6 +37,7 @@ import {
   resetTurnstileWidget,
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
+import { inquiryMessage } from "../lib/brandInquiry";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary } from "../components/FormErrorSummary";
 
@@ -227,6 +228,10 @@ export function ContactPage({
     branchOptions.find((branch) => branch.slug === selectedBranchSlug) ?? branchOptions[0]!;
 
   const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft());
+  // Keep generated text out of saved drafts. A new search can start a fresh
+  // question, but a message the visitor wrote always wins.
+  const [usePrefill, setUsePrefill] = useState(!draft.message);
+  const message = usePrefill ? inquiryMessage(searchParams, selectedBranchSlug) : draft.message;
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formBannerError, setFormBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -374,7 +379,7 @@ export function ContactPage({
       errors.contactEmail = "Enter a valid email address (for example, name@company.com).";
     }
 
-    if (draft.message.trim().length < 3) {
+    if (message.trim().length < 3) {
       errors.message = "Add a brief message so the right island team can help you.";
     }
 
@@ -491,7 +496,7 @@ export function ContactPage({
         contact_email: draft.contactEmail.trim(),
         contact_phone: draft.contactPhone.trim() || undefined,
         organization_name: draft.organizationName.trim() || undefined,
-        message: draft.message.trim(),
+        message: message.trim(),
         attested_21_plus: activeDoor === "bulk_event" ? draft.attested21Plus : false,
         sponsorship_scope: activeDoor === "sponsorship" ? draft.sponsorshipScope : undefined,
         details_json: details,
@@ -547,6 +552,7 @@ export function ContactPage({
   function handleResetForNewInquiry() {
     clearStoredDraft();
     setConfirmation(null);
+    setUsePrefill(false);
     setDraft(INITIAL_DRAFT);
     setFieldErrors({});
     setFormBannerError(null);
@@ -1212,8 +1218,11 @@ export function ContactPage({
                     name="message"
                     rows={5}
                     required
-                    value={draft.message}
-                    onChange={(e) => updateField("message", e.target.value)}
+                    value={message}
+                    onChange={(e) => {
+                      setUsePrefill(false);
+                      updateField("message", e.target.value);
+                    }}
                     placeholder={activeDoorMeta.messagePlaceholder}
                     aria-invalid={Boolean(fieldErrors.message)}
                     aria-describedby={

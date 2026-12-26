@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
-  brandMatchesQuery,
   brandsDirectoryLede,
   fetchPublicBrandCategories,
   fetchPublicBrands,
@@ -12,7 +11,10 @@ import {
   type PublicBrandCategory,
   type PublicBrandItem,
 } from "../lib/brands";
-import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
+import { OCEANIA_HUB_LINKS } from "../lib/oceania";
+import { searchBrands } from "../lib/brandSearch";
+import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
+import { telHref } from "@ambros/contact-links";
 import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
@@ -78,17 +80,13 @@ export function BrandsDirectoryPage({
   const activeMarketId = /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
 
   // FSM and Marshall Islands export markets (served from Guam) come from the branches API.
-  const [serviceMarkets, setServiceMarkets] = useState<PublicServiceMarket[]>([]);
-  useEffect(() => {
-    if (skipRemoteFetch) return;
-    const controller = new AbortController();
-    void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
-      if (result.status !== "ok") return;
-      const markets = result.branches.flatMap((branch) => branch.service_markets ?? []);
-      setServiceMarkets(markets.sort((x, y) => x.sort_order - y.sort_order));
-    });
-    return () => controller.abort();
-  }, [apiBaseUrl, skipRemoteFetch]);
+  const branches = useBrandBranches(apiBaseUrl, skipRemoteFetch);
+  const serviceMarkets = branches
+    .flatMap((branch) => branch.service_markets ?? [])
+    .sort((x, y) => x.sort_order - y.sort_order);
+  const island = OCEANIA_HUB_LINKS.find((hub) => hub.slug === activeTerritory);
+  const phone = branches.find((branch) => branch.slug === (island?.slug ?? "guam-hq"))?.phone;
+  const phoneLink = telHref(phone);
 
   const [searchDraft, setSearchDraft] = useState(urlQuery);
   // A link or Back changes the box. The visitor's own typing (a REPLACE) must not come back from
@@ -258,13 +256,12 @@ export function BrandsDirectoryPage({
     }
   }
 
-  // Defense-in-depth client filter (also handles initialBrands in unit tests cleanly):
-  // NEVER show tobacco in open search/directory; apply local filtering when initialBrands provided.
-  const displayedBrands = useMemo(() => {
-    return brands.filter((brand) => {
-      if (brand.is_tobacco_corporate_only || brand.category_slug === "tobacco") {
-        return false;
-      }
+  const {
+    matches: displayedBrands,
+    suggestion,
+    beerFormat,
+  } = useMemo(() => {
+    const filtered = brands.filter((brand) => {
       if (activeCategory && brand.category_slug !== activeCategory) {
         return false;
       }
@@ -277,8 +274,9 @@ export function BrandsDirectoryPage({
       if (onlyNewArrivals && !brand.is_new_arrival) {
         return false;
       }
-      return brandMatchesQuery(brand, urlQuery);
+      return true;
     });
+    return searchBrands(filtered, urlQuery);
   }, [brands, urlQuery, activeCategory, activeTerritory, activeMarketId, onlyNewArrivals]);
 
   const activeCategoryMeta = categories.find((cat) => cat.slug === activeCategory) ?? null;
@@ -337,7 +335,10 @@ export function BrandsDirectoryPage({
       <li key={brand.slug ?? brand.id}>
         <article data-testid={`brand-card-${brand.slug ?? brand.id}`} className="h-full">
           {brand.slug ? (
-            <Link to={`/brands/${brand.slug}`} className="card logo h-full">
+            <Link
+              to={`/brands/${brand.slug}${island ? `?territory=${island.slug}` : ""}`}
+              className="card logo h-full"
+            >
               {body}
             </Link>
           ) : (
@@ -379,7 +380,7 @@ export function BrandsDirectoryPage({
           <div className="b-search" role="search">
             <Search aria-hidden="true" />
             <label htmlFor="brands-search-input" className="sr-only">
-              Search brands by name or supplier
+              Search brands by name, product, division or supplier
             </label>
             <input
               id="brands-search-input"
@@ -392,7 +393,7 @@ export function BrandsDirectoryPage({
                 setSearchDraft(nextValue);
                 updateFilters({ q: nextValue });
               }}
-              placeholder="Search brands, like Huggies or Fiji"
+              placeholder="Search brands or products"
             />
             {searchDraft.length > 0 && (
               <button
@@ -605,13 +606,18 @@ export function BrandsDirectoryPage({
         ) : (
           <section aria-labelledby="brands-results-heading">
             <div className="b-div-head">
-              <h2 id="brands-results-heading" className="h3">
+              <h2 id="brands-results-heading" className="h3 min-w-0 [overflow-wrap:anywhere]">
                 {resultsHeading}
               </h2>
               <span className="num">
                 {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
               </span>
             </div>
+            {beerFormat && displayedBrands.length > 0 && (
+              <p className="b-note mt-3">
+                Showing beer brands. Ask the sales team which are available on draft or in kegs.
+              </p>
+            )}
             {!fixedCategory && activeCategoryMeta?.description && !urlQuery.trim() ? (
               <p className="b-note mt-3" data-testid="brands-division-note">
                 {activeCategoryMeta.description}
@@ -630,36 +636,49 @@ export function BrandsDirectoryPage({
                 data-testid="brands-empty-state"
                 className="grid gap-3 border-b border-line py-8"
               >
-                <p className="h3 m-0">
-                  {onlyNewArrivals
-                    ? "No new arrivals right now"
-                    : urlQuery.trim()
-                      ? `No brands match “${urlQuery.trim()}”`
+                <p className="h3 m-0 [overflow-wrap:anywhere]">
+                  {urlQuery.trim()
+                    ? `No brands match “${urlQuery.trim()}”`
+                    : onlyNewArrivals
+                      ? "No new arrivals right now"
                       : "No brands listed for this filter"}
                 </p>
+                {suggestion && (
+                  <button
+                    type="button"
+                    className="text-link min-h-11 justify-self-start"
+                    onClick={() => {
+                      setSearchDraft(suggestion);
+                      updateFilters({ q: suggestion });
+                    }}
+                  >
+                    Did you mean {suggestion}?
+                  </button>
+                )}
                 <p className="m-0 max-w-[60ch] text-ink-2">
-                  {onlyNewArrivals
+                  {onlyNewArrivals && !urlQuery.trim()
                     ? "Check back soon for new launches, or browse the full portfolio."
-                    : "Try a different name, or clear the division and island filters. Looking for a brand we don’t list? Ask us, or call (671) 477-1826."}
+                    : "Try another search or ask us about availability."}
                 </p>
-                {hasAnyFilter || !onlyNewArrivals ? (
-                  <div className="flex flex-wrap gap-3 pt-2">
-                    {hasAnyFilter ? (
-                      <button type="button" onClick={clearAllFilters} className="btn btn-primary">
-                        {onlyNewArrivals ? "Show all brands" : "Clear filters"}
-                      </button>
-                    ) : null}
-                    {onlyNewArrivals ? null : (
-                      <Link
-                        to="/contact"
-                        className="btn btn-secondary"
-                        data-testid="brands-empty-contact"
-                      >
-                        Contact us
-                      </Link>
-                    )}
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap gap-3 pt-2">
+                  {hasAnyFilter && (
+                    <button type="button" onClick={clearAllFilters} className="btn btn-primary">
+                      {onlyNewArrivals ? "Show all brands" : "Clear filters"}
+                    </button>
+                  )}
+                  <Link
+                    to={brandInquiryUrl({ q: urlQuery.trim() }, activeTerritory)}
+                    className="btn btn-secondary"
+                    data-testid="brands-empty-contact"
+                  >
+                    Contact us
+                  </Link>
+                  {phoneLink && (
+                    <a href={phoneLink} className="text-link min-h-11 self-center">
+                      Call {island?.label ?? "Guam"} {phone}
+                    </a>
+                  )}
+                </div>
               </div>
             ) : (
               <ul className="logos" role="list">

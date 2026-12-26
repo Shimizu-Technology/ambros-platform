@@ -347,7 +347,13 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     fireEvent.change(searchInput, { target: { value: "zzz unknown" } });
     const empty = screen.getByTestId("brands-empty-state");
     expect(empty.textContent).toContain("No brands match \u201czzz unknown\u201d");
-    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe("/contact");
+    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe(
+      "/contact?door=general&q=zzz+unknown#inquiry-form",
+    );
+    fireEvent.change(searchInput, { target: { value: "Patronn" } });
+    fireEvent.click(screen.getByRole("button", { name: "Did you mean Patrón?" }));
+    expect((searchInput as HTMLInputElement).value).toBe("Patrón");
+    expect(screen.getByTestId("brand-card-synthetic-patron")).toBeTruthy();
   });
 
   it("shows the empty state when unfiltered browsing has no divisions or brands", () => {

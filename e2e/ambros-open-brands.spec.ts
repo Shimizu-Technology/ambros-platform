@@ -446,6 +446,87 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
 test.describe("Ambros mobile navigation and link targets", () => {
   test.skip(IS_LIVE_ENV, "Hermetic navigation checks run against the local build only.");
 
+  for (const width of [320, 390, 1280, 1536]) {
+    test(`brand inquiries keep the search and island at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await installRoutes(page);
+      await page.route("**/api/v1/public/branches", (route) =>
+        route.fulfill({
+          json: {
+            branches: [
+              BRANCH,
+              {
+                ...BRANCH,
+                id: 2,
+                slug: "saipan-marpac",
+                name: "Saipan",
+                territory_code: "MP",
+                phone: "+1 (670) 000-0101",
+              },
+            ],
+          },
+        }),
+      );
+      const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      await page.goto("/brands?territory=guam-hq");
+      await waitForApp(page);
+      const search = page.getByRole("searchbox");
+      await search.fill("beer");
+      const card = page.getByTestId(`brand-card-${LAGER.slug}`).getByRole("link");
+      await expect(card).toBeVisible();
+      await expect(card).toHaveAttribute("href", `/brands/${LAGER.slug}?territory=guam-hq`);
+      await page.evaluate(() => document.fonts.ready);
+      await card.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const position = await page.evaluate(() => scrollY);
+      expect(position).toBeGreaterThan(0);
+      await card.click();
+      const hubs = page.getByTestId("brand-availability-hubs");
+      await expect(hubs.getByRole("link", { name: /Call Saipan/ })).toHaveAttribute(
+        "href",
+        "tel:+16700000101",
+      );
+      await expect(hubs.locator('a[href^="tel:"]')).toHaveCount(2);
+      expect(await overflow()).toBe(0);
+      if (SCREENSHOT_DIR) {
+        fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+        const metrics = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          toggles: [...document.querySelectorAll(".menu-btn")].filter(
+            (el) => el.getClientRects().length,
+          ).length,
+          orderTop: document.querySelector(".bd-actions a")!.getBoundingClientRect().top,
+          viewport: innerHeight,
+          gap:
+            document.querySelector(".bd-facts")!.getBoundingClientRect().top -
+            document.querySelector("main .page-band")!.getBoundingClientRect().bottom,
+        }));
+        fs.writeFileSync(
+          path.join(SCREENSHOT_DIR, `metrics-${width}.json`),
+          JSON.stringify(metrics),
+        );
+      }
+      await saveScreenshot(page, `brand-inquiry-${width}`);
+      await hubs.getByRole("link", { name: "Ask about this brand on Saipan" }).click();
+      const message = page.locator('textarea[name="message"]');
+      await expect(message).toHaveValue(`Can you tell me if ${LAGER.name} is available on Saipan?`);
+      await expect(page.locator('select[name="branch_slug"]')).toHaveValue("saipan-marpac");
+      expect(await overflow()).toBe(0);
+      await page.goBack();
+      await expect(hubs).toBeVisible();
+      await page.goBack();
+      await expect(search).toHaveValue("beer");
+      await expect(card).toBeVisible();
+      await expect.poll(() => page.evaluate(() => scrollY)).toBe(position);
+      await search.fill("unlisted & rare");
+      const empty = page.getByTestId("brands-empty-state");
+      await expect(empty.locator('a[href^="tel:"]')).toHaveCount(1);
+      expect(await overflow()).toBe(0);
+      await empty.getByRole("link", { name: "Contact us" }).click();
+      await expect(message).toHaveValue("Can you tell me if unlisted & rare is available on Guam?");
+    });
+  }
+
   test("the mobile menu keeps keyboard focus until closed on a brand detail page", async ({
     page,
   }) => {
