@@ -74,12 +74,16 @@ function productTerm(term: string) {
   return pluralProducts.has(term) ? term.slice(0, -1) : term;
 }
 
-function matchesWords(terms: string[], fields: string[]) {
-  return terms.every((term) =>
-    fields.some(
-      (word) => word.startsWith(term) || (term === "drink" && word.startsWith("beverage")),
-    ),
+function matchesWord(term: string, fields: string[]) {
+  return fields.some(
+    (word) => word.startsWith(term) || (term === "drink" && word.startsWith("beverage")),
   );
+}
+
+function productFields(brand: PublicBrandItem) {
+  const product = brandProduct(brand);
+  const division = divisions[brand.category_slug] ?? [];
+  return product ? [...division, ...words(product.type), ...words(product.terms)] : division;
 }
 
 function rank(brand: PublicBrandItem, terms: string[], query: string, literal: string) {
@@ -92,12 +96,10 @@ function rank(brand: PublicBrandItem, terms: string[], query: string, literal: s
   if (compact.startsWith(query)) return 1;
   if (name.some((_, i) => name.slice(i).join("").startsWith(query))) return 2;
 
-  const product = brandProduct(brand);
-  const fields = [...name, ...(divisions[brand.category_slug] ?? [])];
-  if (product) fields.push(...words(product.type), ...words(product.terms));
   if (words(brand.category_name).join("") === query && brand.category_name !== brand.category_slug)
     return 3;
-  if (matchesWords(terms, fields)) return 3;
+  const fields = [...name, ...productFields(brand)];
+  if (terms.every((term) => matchesWord(term, fields))) return 3;
 
   const summary = isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
     ? ""
@@ -105,7 +107,8 @@ function rank(brand: PublicBrandItem, terms: string[], query: string, literal: s
   for (const field of [brand.supplier_name, brand.brand_family_id, summary, brand.tasting_notes]) {
     if (!field) continue;
     const tokens = words(field);
-    if (tokens.join("").startsWith(query) || matchesWords(terms, tokens)) return 4;
+    if (tokens.join("").startsWith(query) || terms.every((term) => matchesWord(term, tokens)))
+      return 4;
   }
   // A compound name such as Cutwater follows actual water brands.
   if (query.length >= 5 && compact.endsWith(query)) return 5;
@@ -168,11 +171,15 @@ function nameTypo(term: string, word: string) {
 }
 
 function matchesMisspelledName(brand: PublicBrandItem, terms: string[]) {
+  // Remove only literal product or division prefixes for this brand. At
+  // least one term must still identify the name, even if it was split.
+  const fields = productFields(brand);
+  const nameTerms = terms.filter((term) => !matchesWord(term, fields));
+  if (!nameTerms.length) return false;
+
   const name = words(brand.name);
-  // Buyers sometimes split a single name into two words. Compare that spelling
-  // to one name word only, never to a concatenation of products or metadata.
-  if (terms.length > 1 && name.some((word) => nameTypo(terms.join(""), word))) return true;
-  return terms.every((term) =>
+  if (nameTerms.length > 1 && name.some((word) => nameTypo(nameTerms.join(""), word))) return true;
+  return nameTerms.every((term) =>
     name.some((word) => word.startsWith(term) || term === word + "s" || nameTypo(term, word)),
   );
 }
@@ -184,7 +191,7 @@ function closestName(brands: PublicBrandItem[], query: string) {
   let suggestion: string | null = null;
   for (const brand of brands) {
     const name = words(brand.name).join("");
-    if (Math.abs(name.length - query.length) > best) continue;
+    if (ordinaryWords.has(name) || Math.abs(name.length - query.length) > best) continue;
     const edits = distance(query, name);
     if (edits <= best) {
       best = edits - 1;

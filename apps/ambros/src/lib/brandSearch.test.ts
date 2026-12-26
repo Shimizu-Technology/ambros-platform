@@ -307,6 +307,34 @@ const directory = [
 ];
 
 describe("buyer searches", () => {
+  it.each([
+    ["baccardi rum", ["bacardi", "bacardi-spiced"]],
+    ["ziplock bags", ["ziploc"]],
+    ["zip lock bags", ["ziploc"]],
+    ["hugies diapers", ["huggies"]],
+    ["kleenx tissue", ["kleenex"]],
+    ["budwiser beer", ["budweiser", "budweiser-zero"]],
+    ["stela beer", ["stella-artois"]],
+    ["diap hugies", ["huggies"]],
+    ["stela bee", ["stella-artois"]],
+  ] as const)(
+    "matches a misspelled name with its product or division for %s",
+    (query, expected) => {
+      expect(searchBrands(directory, query).matches.map((item) => item.slug)).toEqual(expected);
+    },
+  );
+
+  it.each(["hugies wine", "ziplock diapers", "hugies diapres", "stela beeer", "facial tisssue"])(
+    "requires literal product and division words on the same brand for %s",
+    (query) => {
+      expect(searchBrands(directory, query).matches).toEqual([]);
+    },
+  );
+
+  it.each(["stout", "glaze", "patriot"])("never suggests an ordinary name for %s", (query) => {
+    expect(searchBrands(directory, query)).toMatchObject({ matches: [], suggestion: null });
+  });
+
   it("still finds the same product after an admin changes its slug", () => {
     const renamed = brand("Werner Gourmet", { slug: "jerky" });
     expect(searchBrands([renamed], "jerky").matches).toEqual([renamed]);
