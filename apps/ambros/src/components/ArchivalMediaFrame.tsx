@@ -4,6 +4,7 @@ export interface MediaFramingHint {
   presentation: MediaPresentation;
   focalPoint?: string;
   maxWidthPx?: number;
+  islandLogo?: boolean;
   caption?: string;
 }
 
@@ -41,13 +42,10 @@ export function inferMediaFraming(objectKeyOrUrl: string | null | undefined): Me
       maxWidthPx: 163,
     };
   }
-  if (
-    key.includes("marpac-logo") ||
-    key.includes("shimbros-logo") ||
-    key.includes("sopac-logo") ||
-    key.includes("ambros-logo") ||
-    key.includes("shimbros-audio")
-  ) {
+  if (key.includes("marpac-logo") || key.includes("shimbros-logo") || key.includes("sopac-logo")) {
+    return { presentation: "mark_light", islandLogo: true };
+  }
+  if (key.includes("ambros-logo") || key.includes("shimbros-audio")) {
     return {
       presentation: "mark_light",
       maxWidthPx: 200,
@@ -175,8 +173,14 @@ export function ArchivalMediaFrame({
         src={url}
         alt={alt}
         data-testid={imgTestId}
-        className="max-h-[112px] w-auto max-w-full object-contain"
-        style={resolvedMaxWidth ? { maxWidth: `${resolvedMaxWidth}px` } : undefined}
+        className={
+          inferred.islandLogo ? "island-logo" : "max-h-[112px] w-auto max-w-full object-contain"
+        }
+        style={
+          resolvedMaxWidth && !inferred.islandLogo
+            ? { maxWidth: `${resolvedMaxWidth}px` }
+            : undefined
+        }
         loading="lazy"
       />
     </div>

@@ -50,3 +50,22 @@
 .brand-results .logo:focus {
   scroll-margin-top: 260px;
 }
+
+@media (width < 768px) {
+  /* Let the search bar stick to the page independently of the filter rows. */
+  .b-tools {
+    display: contents;
+  }
+  .b-search-bar {
+    position: sticky;
+    top: var(--hdr);
+    z-index: 20;
+    background: var(--grain), var(--paper);
+    border-bottom: 1px solid var(--line);
+    padding-block: 8px;
+  }
+  .brand-results:focus,
+  .brand-results .logo:focus {
+    scroll-margin-top: 65px;
+  }
+}

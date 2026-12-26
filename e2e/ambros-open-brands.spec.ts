@@ -274,6 +274,70 @@ async function saveScreenshot(page: Page, name: string) {
 test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic no-gate checks run against the local build only.");
 
+  for (const [width, deviceScaleFactor] of [
+    [320, 2],
+    [390, 3],
+    [1280, 1],
+  ] as const) {
+    test.describe(`island crests at ${width}px and ${deviceScaleFactor}x`, () => {
+      test.use({ viewport: { width, height: 844 }, deviceScaleFactor, reducedMotion: "reduce" });
+
+      test("keeps square and wide logos within their source dimensions on Home and island hubs", async ({
+        page,
+      }) => {
+        await installRoutes(page);
+        const branches = ["saipan-marpac", "palau-shimbros", "american-samoa-sopac"].map(
+          (slug, i) => ({
+            ...BRANCH,
+            id: i + 2,
+            slug,
+            name: "Synthetic branch",
+            crest_media: media(i + 1, `${slug}-logo.svg`, "Synthetic crest", "open_corporate"),
+          }),
+        );
+        await page.route("**/api/v1/public/branches", (route) =>
+          route.fulfill({ json: { branches } }),
+        );
+        for (const branch of branches) {
+          await page.route(`**/api/v1/public/branches/${branch.slug}`, (route) =>
+            route.fulfill({ json: { branch } }),
+          );
+          await page.route(branch.crest_media.url, (route) =>
+            route.fulfill({
+              contentType: "image/svg+xml",
+              body: svg("Crest", 80, branch.slug.endsWith("sopac") ? 44 : 80),
+            }),
+          );
+        }
+        await page.goto("/");
+        for (const branch of branches) {
+          const crest = page.getByTestId(`company-${branch.slug}`).locator("img");
+          await crest.scrollIntoViewIfNeeded();
+          await expect(crest).toHaveJSProperty("naturalWidth", 80);
+          await expect(crest).toBeVisible();
+          const size = await crest.evaluate((img: HTMLImageElement) => {
+            const rect = img.getBoundingClientRect();
+            return {
+              width: rect.width * devicePixelRatio,
+              height: rect.height * devicePixelRatio,
+              naturalWidth: img.naturalWidth,
+              naturalHeight: img.naturalHeight,
+            };
+          });
+          expect(size.width).toBeLessThanOrEqual(size.naturalWidth);
+          expect(size.height).toBeLessThanOrEqual(size.naturalHeight);
+        }
+        await page.goto("/oceania/american-samoa-sopac");
+        const hub = page.getByTestId("branch-crest-media");
+        await expect(hub).toHaveJSProperty("naturalWidth", 80);
+        await expect(hub).toBeVisible();
+        const box = (await hub.boundingBox())!;
+        expect(box.width * deviceScaleFactor).toBeLessThanOrEqual(80);
+        expect(box.height * deviceScaleFactor).toBeLessThanOrEqual(44);
+      });
+    });
+  }
+
   test("no prerendered file carries gate markup, an inert app root, age state or a gated route shell", async ({
     request,
   }) => {
@@ -376,6 +440,9 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
         .toBeGreaterThan(0);
       const wordmark = page.getByTestId(`brand-card-${TEA.slug}`).locator(".logo-wordmark");
       await expect(wordmark).toHaveText(TEA.name);
+      await expect(
+        page.getByTestId(`brand-card-${TEA.slug}`).getByRole("link"),
+      ).toHaveAccessibleName(`${TEA.name} ${TEA.summary}`);
       expect(
         await wordmark.evaluate((el) => el.scrollHeight <= el.parentElement!.clientHeight),
       ).toBe(true);
@@ -594,7 +661,9 @@ test.describe("Ambros mobile navigation and link targets", () => {
         await card.evaluate(
           (el) =>
             el.getBoundingClientRect().top -
-            document.querySelector(".b-tools")!.getBoundingClientRect().bottom,
+            document
+              .querySelector(innerWidth < 768 ? ".b-search-bar" : ".b-tools")!
+              .getBoundingClientRect().bottom,
         ),
       ).toBeGreaterThanOrEqual(0);
       await expect(card).toBeVisible();

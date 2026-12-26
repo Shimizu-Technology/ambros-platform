@@ -415,7 +415,9 @@ export function BrandsDirectoryPage({
 
   const hasUnassigned = displayedBrands.some(needsOperator);
   const operatorOnly = hasUnassigned && displayedBrands.every(needsOperator);
-  const operatorNote = "For infant formula or jerky, ask the operator to connect you.";
+  const operatorNote = (
+    <p className="b-note mt-3">For infant formula or jerky, ask the operator to connect you.</p>
+  );
   const mainLine = phoneLink && (
     <a
       href={phoneLink}
@@ -467,7 +469,7 @@ export function BrandsDirectoryPage({
       </div>
 
       <div className="b-tools">
-        <div className="wrap">
+        <div className="wrap b-search-bar">
           <div className="b-search" role="search">
             <Search aria-hidden="true" />
             <label htmlFor="brands-search-input" className="sr-only">
@@ -516,7 +518,9 @@ export function BrandsDirectoryPage({
               </button>
             )}
           </div>
+        </div>
 
+        <div className="wrap">
           <ChipRow
             label="Filter by division"
             className="tabs-chips"
@@ -669,11 +673,7 @@ export function BrandsDirectoryPage({
           </div>
         ) : isBrowseAll && hasBrowseContent ? (
           <>
-            {mainLine && (
-              <p className="m-0 text-ink-2">
-                {mainLine}. {operatorNote}
-              </p>
-            )}
+            {mainLine && <p className="m-0 text-ink-2">{mainLine}</p>}
             {browseCategories.map((cat) => {
               const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);
               if (inDivision.length === 0) return null;
@@ -690,6 +690,7 @@ export function BrandsDirectoryPage({
                     </span>
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
+                  {inDivision.some(needsOperator) && operatorNote}
                   <DivisionDesks
                     desks={desks}
                     categorySlugs={[cat.slug]}
@@ -751,12 +752,8 @@ export function BrandsDirectoryPage({
                 {activeCategoryMeta.description}
               </p>
             ) : null}
-            {displayedBrands.length > 0 && deskCategory && (
-              <div className="mt-3">
-                {mainLine}
-                {hasUnassigned && <p>{operatorNote}</p>}
-              </div>
-            )}
+            {displayedBrands.length > 0 && deskCategory && <div className="mt-3">{mainLine}</div>}
+            {(urlQuery.trim() ? operatorOnly : deskCategory && hasUnassigned) && operatorNote}
             {displayedBrands.length > 0 &&
             !operatorOnly &&
             deskCategory &&

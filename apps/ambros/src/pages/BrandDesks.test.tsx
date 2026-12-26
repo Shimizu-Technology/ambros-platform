@@ -243,6 +243,13 @@ describe("shared island lines", () => {
               name: "Werner Gourmet",
               category_slug: "sweets-snacks",
             },
+            {
+              ...OPEN_BRAND,
+              id: 4,
+              slug: "enfamil",
+              name: "Enfamil",
+              category_slug: "sweets-snacks",
+            },
           ]}
         />
       </MemoryRouter>,
@@ -250,8 +257,22 @@ describe("shared island lines", () => {
     expect(document.querySelectorAll('a[href="tel:+16710000102"]')).toHaveLength(1);
     expect(screen.getByText("Ask for the Juice & Non-Alcoholic desk.")).toBeTruthy();
     expect(screen.getByText("Ask for the Paper, Cleaning & Hygiene desk.")).toBeTruthy();
-    expect(screen.getByText(/For infant formula or jerky/)).toBeTruthy();
+    const note = /For infant formula or jerky/;
+    const household = screen.getByRole("region", { name: "Household & Family" });
+    expect(household.contains(screen.getByText(note))).toBe(true);
+    expect(screen.getByRole("link", { name: "Synthetic Tea" })).toBeTruthy();
 
+    const search = screen.getByRole("searchbox");
+    for (const value of ["infant formula", "jerky"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByText(note)).toBeTruthy();
+      expect(document.querySelectorAll('a[href="tel:+16710000102"]')).toHaveLength(1);
+    }
+    fireEvent.change(search, { target: { value: "tea" } });
+    expect(screen.queryByText(note)).toBeNull();
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Guam/ }));
+    expect(screen.queryByText(note)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Household & Family/ }));
     expect(screen.getByText(/For infant formula or jerky/)).toBeTruthy();
     expect(screen.getByText("Ask for the Paper, Cleaning & Hygiene desk.")).toBeTruthy();

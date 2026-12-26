@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { usePageTitle } from "../lib/pageTitle";
 
@@ -35,8 +35,15 @@ export function NotFoundPage() {
         <h1 className="h1 h1--page">We couldn&rsquo;t find that page.</h1>
         <p className="lede">
           The link may be old or mistyped. Nothing at{" "}
-          <code className="break-all text-[0.95em]">{location.pathname}</code> on this site. Try one
-          of these instead, or call the main line at{" "}
+          <code className="inline-block max-w-full align-bottom text-[0.95em] [overflow-wrap:anywhere]">
+            {location.pathname.split(/([/._-])/).map((part, index) => (
+              <Fragment key={index}>
+                {part}
+                {index % 2 === 1 && <wbr />}
+              </Fragment>
+            ))}
+          </code>{" "}
+          on this site. Try one of these instead, or call the main line at{" "}
           <a href="tel:+16714771826" className="text-link">
             (671) 477-1826
           </a>

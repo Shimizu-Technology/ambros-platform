@@ -200,6 +200,54 @@ async function heightOf(page: Page, selector: string) {
 test.describe("p1.16 final Phase 1 polish", () => {
   test.skip(IS_LIVE_ENV, "Hermetic: needs the stubbed API and the local preview build.");
 
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`sticky search leaves room for results at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      await page.goto("/brands");
+      await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => window.scrollTo(0, 1200));
+      const search = page.getByRole("searchbox");
+      await expect(search).toBeInViewport();
+      const header = (await page.locator("header.hdr").boundingBox())!;
+      const box = (await search.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(144);
+      if (width < 768) {
+        expect((await page.locator(".b-search-bar").boundingBox())!.height).toBeLessThanOrEqual(76);
+      }
+      for (const row of ["brands-division-filters", "brands-island-filters"]) {
+        if (width < 768) {
+          await expect(page.getByTestId(row)).not.toBeInViewport();
+        } else {
+          await expect(page.getByTestId(row)).toBeInViewport();
+        }
+      }
+    });
+  }
+
+  test("the missing address stays together when it fits and wraps long segments", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto("/does-not-exist");
+    const address = page.getByTestId("not-found-page").locator("code");
+    await expect(address).toHaveText("/does-not-exist");
+    await page.evaluate(() => document.fonts.ready);
+    expect(
+      await address.evaluate(
+        (el) => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+      ),
+    ).toBe(true);
+
+    const path = "/missing/" + "a".repeat(120);
+    await page.goto(path);
+    await expect(address).toHaveText(path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+
   test("Back restores the /brands list position even when the list loads late", async ({
     page,
   }) => {
@@ -218,9 +266,11 @@ test.describe("p1.16 final Phase 1 polish", () => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
     const href = await page.evaluate(() => {
-      // Pick a fully exposed card. Clicking through the sticky filters makes
+      // Pick a fully exposed card. Clicking through the sticky search makes
       // Playwright scroll the page before following the link.
-      const controlsBottom = document.querySelector(".b-tools")!.getBoundingClientRect().bottom;
+      const controlsBottom = document
+        .querySelector(".b-search-bar")!
+        .getBoundingClientRect().bottom;
       const link = [
         ...document.querySelectorAll<HTMLAnchorElement>('main a[href^="/brands/synthetic-"]'),
       ].find((a) => {
