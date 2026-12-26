@@ -225,7 +225,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     );
 
     // Category totals stay independent of the search and exclude the corporate listings.
-    expect(screen.getByText(/^4 brands across seven divisions/)).toBeTruthy();
+    expect(screen.getByText(/^4 brands in six divisions, plus tobacco/)).toBeTruthy();
     // Single-row horizontal scroll filter bars (UI-01)
     const scrollRows = document.querySelectorAll("[data-scroll-row]");
     expect(scrollRows.length).toBeGreaterThanOrEqual(2);

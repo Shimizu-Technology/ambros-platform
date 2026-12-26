@@ -1,3 +1,4 @@
+import type { PublicContactDesk } from "./contactDesks";
 import { getPublicApiBaseUrl } from "./siteSettings";
 
 export type InquiryKind =
@@ -9,6 +10,7 @@ export interface InquiryDoorMeta {
   kind: InquiryKind;
   shortLabel: string;
   title: string;
+  /** Topic heading on island pages. Only the published directory names desks. */
   teamLabel: string;
   summary: string;
   messagePlaceholder: string;
@@ -19,7 +21,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "new_account",
     shortLabel: "Business account",
     title: "Open a business account",
-    teamLabel: "New Accounts",
+    teamLabel: "Wholesale",
     summary:
       "Set up a wholesale trade account for your store, restaurant, hotel, bar, or island retail business.",
     messagePlaceholder:
@@ -29,7 +31,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "bulk_event",
     shortLabel: "Bulk / event order",
     title: "Bulk / event beverage order",
-    teamLabel: "Events & Sponsorships",
+    teamLabel: "Events",
     summary:
       "Coordinate high-volume beverage orders and scheduled delivery for festivals, receptions, or corporate events (21+ required).",
     messagePlaceholder:
@@ -39,7 +41,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "sponsorship",
     shortLabel: "Sponsorship",
     title: "Sponsorship / community event",
-    teamLabel: "Events & Sponsorships",
+    teamLabel: "Events",
     summary:
       "Submit an island-wide league, cultural festival, or community sponsorship proposal for review.",
     messagePlaceholder:
@@ -49,7 +51,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "brand_partner",
     shortLabel: "Brand partner",
     title: "Brand partner / supplier",
-    teamLabel: "Brand Partnerships",
+    teamLabel: "Distribution",
     summary:
       "Connect with our distribution leadership regarding supplier portfolios, regional launches, and coverage across Guam, Saipan, Palau and American Samoa.",
     messagePlaceholder:
@@ -59,12 +61,38 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "general",
     shortLabel: "General inquiry",
     title: "General island inquiry",
-    teamLabel: "Island Desk",
+    teamLabel: "Questions",
     summary:
       "Reach your local island desk for general questions, warehouse directions, or routing assistance.",
     messagePlaceholder: "How can our local island desk help you today?",
   },
 ] as const;
+
+// Internal notification queues can serve several offices. Only name a desk
+// if this office actually publishes it, using its own spelling.
+const deskTopics: Record<InquiryKind, RegExp> = {
+  new_account: /\bnew accounts?\b/i,
+  bulk_event: /\bevents?\b/i,
+  sponsorship: /\bsponsorships?\b/i,
+  brand_partner: /\b(brand partnerships?|suppliers?)\b/i,
+  general: /\bgeneral\b/i,
+};
+
+export function inquiryDesk(
+  desks: PublicContactDesk[],
+  branch: string,
+  kind: InquiryKind,
+  requested: string | null,
+) {
+  const local = desks.filter((desk) => desk.branch?.slug === branch);
+  const explicit =
+    kind === "general" && requested ? local.find((desk) => desk.slug === requested) : undefined;
+  return (
+    explicit ??
+    local.find((desk) => deskTopics[kind].test(desk.name)) ??
+    local.find((desk) => deskTopics.general.test(desk.name))
+  );
+}
 
 export const VALID_INQUIRY_KINDS = new Set<InquiryKind>(INQUIRY_DOORS.map((door) => door.kind));
 
