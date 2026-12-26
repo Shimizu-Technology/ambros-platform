@@ -98,6 +98,38 @@ test.describe("This Week filters in Pacific/Guam", () => {
 });
 
 test.describe("event sheet and partner links", () => {
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [1280, 800],
+    [1536, 960],
+  ] as const) {
+    test(`Home keeps its weekend row, scroll and focus at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open(page, "/?drop=over");
+      await expect(page.getByTestId("drop-hero")).toBeVisible();
+      const row = page.getByTestId("event-row-303");
+      await row.click({ trial: true });
+      await page.evaluate(() => document.fonts.ready);
+      await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await expect(row).toBeInViewport({ ratio: 1 });
+      const y = await page.evaluate(() => scrollY);
+      for (const action of ["close", "back"]) {
+        await row.click();
+        await expect(page.getByTestId("event-sheet")).toBeVisible();
+        await expect(page).toHaveURL(/\/\?drop=over$/);
+        await expect(page.locator("body")).toHaveAttribute("data-view", "drop");
+        if (action === "close")
+          await page.getByRole("button", { name: "Close", exact: true }).click();
+        else await page.goBack();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(row).toBeFocused();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+      }
+    });
+  }
+
   test("tapping an event opens the sheet; its HafaGolf link goes through the click counter", async ({
     page,
     context,

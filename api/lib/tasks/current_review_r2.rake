@@ -15,22 +15,26 @@ namespace :current do
     ActiveRecord::Base.transaction(requires_new: true) do
       setting = SiteSetting.lock(!dry_run).first
       if setting
-        support = LegalPageDefaults.support_paragraph(setting.member_support)
+        contact = setting.member_support
         address = HeadquartersMailingAddress.for_rules
+        old_terms = [ contact, { email: MemberSupportContact::DEFAULT_EMAIL } ].map do |entry|
+          support = LegalPageDefaults.support_paragraph(entry)
+          "#{old::TERMS_BODY}\n\n# Contact us\n\n#{support}\n\n#{old::TERMS_CHANGES}"
+        end
+        old_rules = [ address, HeadquartersMailingAddress::FALLBACK ].map do |mailing_address|
+          "#{old::RULES_BEFORE} #{mailing_address}#{old::RULES_AFTER}"
+        end
         pages = {
-          current_terms_markdown: [
-            "#{old::TERMS_BODY}\n\n# Contact us\n\n#{support}\n\n#{old::TERMS_CHANGES}",
-            LegalPageDefaults.current_terms(setting.member_support)
-          ],
-          current_official_rules_markdown: [
-            "#{old::RULES_BEFORE} #{address}#{old::RULES_AFTER}",
-            LegalPageDefaults.current_official_rules(address)
-          ]
+          current_terms_markdown: [ old_terms, LegalPageDefaults.current_terms(contact) ],
+          current_official_rules_markdown: [ old_rules, LegalPageDefaults.current_official_rules(address) ]
         }
+        # Ignore line endings and trailing spaces only. Keep indentation and internal spacing.
+        normalize = ->(text) { text.to_s.gsub(/\r\n?/, "\n").gsub(/[ \t]+$/, "").rstrip }
         attrs = {}
         pages.each do |field, (previous, corrected)|
-          next if setting[field] == corrected
-          unless setting[field] == previous
+          stored = normalize.call(setting[field])
+          next if stored == normalize.call(corrected)
+          unless previous.any? { |candidate| stored == normalize.call(candidate) }
             puts "Skipped SiteSetting #{field} (does not match the previous default)"
             next
           end

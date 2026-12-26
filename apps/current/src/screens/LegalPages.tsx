@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { isRaffle } from "../lib/ladder";
+import { drawingStatus } from "../lib/ladder";
 import { useAppState, useNow } from "../state/AppState";
 import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
@@ -49,14 +49,8 @@ function useLegalPage(key: LegalPageKey) {
 
 function DrawingStatus() {
   const { data } = useAppState();
-  const now = useNow(60_000);
-  const live = data.catalog.items.some(
-    (item) =>
-      isRaffle(item) &&
-      item.entriesOpen &&
-      item.raffleNotice === null &&
-      (!item.drawAt || Date.parse(item.drawAt) > now),
-  );
+  const now = useNow();
+  const live = data.catalog.items.some((item) => drawingStatus(item, now) === "live");
   return (
     <p className="line">
       {data.status === "ready" && !live ? "No prize drawings are running now. " : null}

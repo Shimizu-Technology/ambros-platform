@@ -37,6 +37,21 @@ function visit(path: string) {
     });
 }
 
+it("keeps Home mounted while a weekend event is open and restores focus on Back", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T10:00:00Z"));
+  const go = visit("/?drop=over");
+  const row = await screen.findByTestId("event-row-golf");
+  row.focus();
+  fireEvent.click(row);
+  await screen.findByRole("dialog");
+  expect(screen.getByText("/?drop=over")).toBeTruthy();
+  expect(document.body.dataset.view).toBe("drop");
+  expect(row.isConnected).toBe(true);
+  await go(-1);
+  expect(document.activeElement).toBe(row);
+  expect(window.scrollTo).not.toHaveBeenCalled();
+});
+
 it("Back and Forward change just the event sheet and return focus to its row", async () => {
   const go = visit("/events");
   const row = await screen.findByTestId("event-row-drop-popup");

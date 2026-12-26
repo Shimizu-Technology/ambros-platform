@@ -32,6 +32,7 @@ function renderAt(path: string, clients = createFixtureClients()) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("Current Guam legal pages", () => {
@@ -84,6 +85,27 @@ describe("Current Guam legal pages", () => {
       );
     },
   );
+
+  it("treats an open preview drawing as live when demo content is disabled", async () => {
+    vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
+    const clients = createFixtureClients();
+    const catalog = await clients.catalog.getCatalog();
+    const item = catalog.items.find((i) => i.category === "raffle")!;
+    clients.catalog.getCatalog = async () => ({
+      ...catalog,
+      items: [{ ...item, entriesOpen: true, raffleNotice: "Demo" }],
+      raffleIds: [item.id],
+    });
+    vi.stubGlobal("__DEMO_CONTENT__", false);
+    renderAt("/rules", clients);
+    await screen.findByTestId("legal-body");
+    expect(screen.queryByText(/No prize drawings are running now/)).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "How points work" }));
+    fireEvent.click(await screen.findByTestId(`rung-${item.id}`));
+    const detail = await screen.findByTestId("item-detail");
+    expect(detail.textContent).not.toContain("Demo");
+    expect(within(detail).getByRole("button", { name: /Join Rewards to enter/ })).toBeTruthy();
+  });
 
   it("does not infer an empty shop from a failed catalog", async () => {
     vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);

@@ -62,6 +62,39 @@ RSpec.describe "current:review_r2_content" do
     expect(setting.reload.updated_at).to eq(applied)
   end
 
+  it "recognizes the original fallback contact and address after settings change" do
+    old = RefreshStaleLegalDefaults
+    support = LegalPageDefaults.support_paragraph(email: MemberSupportContact::DEFAULT_EMAIL)
+    terms = "#{old::TERMS_BODY}\n\n# Contact us\n\n#{support}\n\n#{old::TERMS_CHANGES}"
+    rules = "#{old::RULES_BEFORE} #{HeadquartersMailingAddress::FALLBACK}#{old::RULES_AFTER}"
+    setting.update_columns(current_support_email: "support@example.test", current_terms_markdown: terms,
+                           current_official_rules_markdown: rules)
+    Branch.find_or_initialize_by(slug: "guam-hq").update!(name: "Synthetic HQ", territory_code: "GU",
+                                                          timezone: "Pacific/Guam", address: "1 Synthetic Way")
+    expect { run_task }.to output(/3 field\(s\) would change/).to_stdout
+    expect(setting.reload.current_terms_markdown).to eq(terms)
+    ENV["DRY_RUN"] = "0"
+    expect { run_task }.to output(/3 field\(s\) changed/).to_stdout
+    expect(setting.reload.current_terms_markdown).to eq(LegalPageDefaults.current_terms).and include("support@example.test")
+    expect(setting.current_official_rules_markdown).to eq(LegalPageDefaults.current_official_rules).and include("1 Synthetic Way")
+    expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
+  end
+
+  it "allows CRLF and trailing whitespace but preserves a staff edit within a paragraph" do
+    terms = setting.current_terms_markdown.gsub("\n", "  \r\n") + "\t\r\n"
+    rules = setting.current_official_rules_markdown.gsub("\n", "\r\n") + " \r\n"
+    setting.update_columns(current_terms_markdown: terms, current_official_rules_markdown: rules)
+    ENV["DRY_RUN"] = "0"
+    expect { run_task }.to output(/3 field\(s\) changed/).to_stdout
+    expect(setting.reload.current_terms_markdown).to eq(LegalPageDefaults.current_terms)
+    expect(setting.current_official_rules_markdown).to eq(LegalPageDefaults.current_official_rules)
+
+    edited = rules.sub("Rewards shop", "Rewards catalog")
+    setting.update_columns(current_official_rules_markdown: edited)
+    expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
+    expect(setting.reload.current_official_rules_markdown).to eq(edited)
+  end
+
   it "preserves edits anywhere in a document and a specific venue" do
     edited = "#{setting.current_terms_markdown}\n\nStaff edit."
     setting.update_columns(current_terms_markdown: edited)

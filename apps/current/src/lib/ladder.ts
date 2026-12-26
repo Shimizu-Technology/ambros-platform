@@ -4,6 +4,15 @@ import { formatPoints } from "./points";
 export const isRaffle = (item: RewardItem) =>
   item.category === "raffle" || item.category === "drop";
 
+/** Preview APIs send a notice even when the site is built without demo content. */
+export function drawingStatus(item: RewardItem, now: number) {
+  if (!isRaffle(item)) return null;
+  if (item.entriesClosedReason) return item.entriesClosedReason;
+  if (item.drawAt && Date.parse(item.drawAt) <= now) return "draw_passed";
+  if (item.entriesOpen === false) return "rules_required";
+  return __DEMO_CONTENT__ && item.raffleNotice !== null ? "demo" : "live";
+}
+
 /**
  * The ladder's rungs in point order: the always-available rungs, plus the drop's lead item while
  * the drop is upcoming or live (it leaves the ladder when the drop is over).

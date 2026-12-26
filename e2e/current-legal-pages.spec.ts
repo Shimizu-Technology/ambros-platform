@@ -83,6 +83,21 @@ for (const width of [390, 1280]) {
   });
 }
 
+test("Official Rules agrees with Rewards when an open drawing carries a demo notice", async ({
+  page,
+}) => {
+  await stub(page);
+  await stubCatalog(page, () =>
+    catalogBody(catalogItems().map((item) => ({ ...item, entries_open: true }))),
+  );
+  await page.goto("/rewards");
+  await expect(page.getByTestId("rung-raffle-canopy")).toBeVisible();
+  const demo = await page.getByTestId("raffle-rules-note").isVisible();
+  await page.getByTestId("site-footer").getByRole("link", { name: "Official Rules" }).click();
+  await expect(page.getByTestId("legal-body")).toBeVisible();
+  await expect(page.getByText(/No prize drawings are running now/)).toHaveCount(demo ? 1 : 0);
+});
+
 test("the footer names the member support contact the legal pages send", async ({ page }) => {
   await stub(page);
   await page.goto("/privacy");
