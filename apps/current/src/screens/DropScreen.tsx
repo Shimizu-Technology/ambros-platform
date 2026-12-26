@@ -2,7 +2,9 @@ import { POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
 import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { RewardsLadder } from "../components/RewardsLadder";
 import { EventRow } from "../components/EventRow";
+import { FEATURED_SIZE } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
@@ -18,7 +20,7 @@ import type { Promotion } from "../data/types";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
-import { filterEvents } from "../lib/events";
+import { comingUp, filterEvents } from "../lib/events";
 import { useReducedMotion } from "../lib/motion";
 import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
@@ -118,7 +120,7 @@ function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
 
 export function DropScreen() {
   const app = useAppState();
-  const { hero, now, dropGoal, rungs } = useDrop();
+  const { hero, now, dropGoal, rungs, goal } = useDrop();
   const sheet = useSheet();
   const openJoin = useOpenJoin();
   const mode = rewardsMode();
@@ -133,6 +135,7 @@ export function DropScreen() {
   if (data.status !== "ready") return <ScreenState status={data.status} onRetry={app.reload} />;
 
   const weekend = filterEvents(data.events, "weekend", now).slice(0, 5);
+  const upcoming = data.eventsStatus === "ready" ? comingUp(data.events, now, weekend.length) : [];
   const promos = promoRows(
     data.promotions.promotions,
     now,
@@ -144,6 +147,8 @@ export function DropScreen() {
 
   const showMerch =
     hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
+  const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
+  const first = merch.find((item) => !item.soldOut) ?? merch[0];
   let top;
   if (hero.kind === "drop") {
     const { drop, phase } = hero;
@@ -348,8 +353,7 @@ export function DropScreen() {
       </div>
     );
   } else if (showMerch) {
-    const merch = rungs.filter((item) => !isRaffle(item));
-    const first = merch.find((item) => !item.soldOut) ?? merch[0];
+    const canJoin = !app.isMember && !app.restoringMember;
     top = (
       <div className="merch-home" data-testid="drop-hero" data-phase="over">
         <section className="merch-intro" aria-labelledby="h-drop">
@@ -366,33 +370,51 @@ export function DropScreen() {
               for <b className="price-points">{POINTS_PER_PACK} pts</b> per pack. Trade points for
               hats, shirts and more.
             </p>
-            <Link className="btn btn-primary" to="/rewards">
-              Browse Rewards <IconChevron />
-            </Link>
+            <div className="merch-actions">
+              <Link className="btn btn-primary" to="/rewards">
+                Browse Rewards <IconChevron />
+              </Link>
+              {canJoin ? (
+                <button
+                  type="button"
+                  className="linkbtn"
+                  onClick={() => openJoin()}
+                  aria-describedby="join-needs"
+                >
+                  Free to join
+                </button>
+              ) : null}
+            </div>
+            {canJoin ? (
+              <p id="join-needs">Use your birth date and a mobile number or email.</p>
+            ) : null}
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
           {first ? (
-            <figure className="merch-feature">
-              {first.image.url || first.image.path ? (
-                <Photo
-                  media={first.image}
-                  priority
-                  className={first.image.framed ? "fr" : undefined}
-                  drawn="(min-width: 900px) 50vw, 100vw"
-                />
-              ) : (
-                <ItemPhoto item={first} className="merch-placeholder" />
-              )}
-              <figcaption>
+            <button
+              type="button"
+              className="merch-feature"
+              aria-haspopup="dialog"
+              onClick={() => sheet.open(<ItemFlow itemId={first.id} />, first.name)}
+            >
+              <span className="merch-photo">
+                {first.image.url || first.image.path ? (
+                  <Photo media={first.image} priority drawn={FEATURED_SIZE} />
+                ) : (
+                  <ItemPhoto item={first} className="merch-placeholder" />
+                )}
+              </span>
+              <span className="merch-caption">
                 <strong>{first.name}</strong>
                 <span>
                   <RewardPrice points={formatPoints(first.points)} />
                 </span>
                 {first.soldOut ? <b>Out of stock</b> : null}
-              </figcaption>
-            </figure>
+                <IconChevron />
+              </span>
+            </button>
           ) : __DEMO_CONTENT__ ? (
-            <div className="merch-feature">
+            <div className="merch-feature merch-photo">
               <Photo
                 media={{
                   path: "photos/fokai-umbrella-wide.jpg",
@@ -401,7 +423,6 @@ export function DropScreen() {
                   height: 533,
                 }}
                 priority
-                className="fr"
               />
             </div>
           ) : null}
@@ -430,6 +451,19 @@ export function DropScreen() {
       {/* Keep points and events reachable on a stalled feed. The placeholder's rows
           start below the fold, so mount the settled layout at its own height. */}
       <div className="wrap b-low" key={data.promotionsStatus === "loading" ? "loading" : "ready"}>
+        {showMerch && rungs.length ? (
+          <section className="rs" aria-labelledby="home-ladder">
+            <div className="sh-row">
+              <h2 className="sh" id="home-ladder">
+                The ladder
+              </h2>
+              <Link className="more" to="/rewards/shop">
+                Shop all <IconChevron />
+              </Link>
+            </div>
+            <RewardsLadder rungs={rungs} hero={hero} goal={goal} featured={first} />
+          </section>
+        ) : null}
         {showMerch ? (
           <p className="merch-notice">
             <b>The next drop is on its way.</b> A drop is limited merch, released at a set time.
@@ -556,6 +590,19 @@ export function DropScreen() {
             <p className="empty">Nothing on the list yet. Check back Thursday.</p>
           )}
         </section>
+
+        {upcoming.length ? (
+          <section className="wk" aria-labelledby="h-upcoming">
+            <h2 className="sh" id="h-upcoming">
+              Coming up
+            </h2>
+            <ul className="evs">
+              {upcoming.map((event) => (
+                <EventRow key={event.id} event={event} now={now} />
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {gone.length ? (
           <section className="rs gone-sec" aria-labelledby="h-gone">

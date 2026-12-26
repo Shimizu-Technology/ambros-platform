@@ -684,21 +684,24 @@ function ScanCardArt() {
         stroke="#27ccc0"
         strokeWidth="4"
       />
-      <rect x="18" y="22" width="66" height="8" rx="4" fill="#161616" />
-      <rect x="18" y="36" width="44" height="5" rx="2.5" fill="#0a6a63" />
-      <rect
-        x="18"
-        y="59"
-        width="144"
-        height="38"
-        rx="4"
+      <rect x="17" y="20" width="50" height="8" rx="4" fill="#161616" />
+      <rect x="17" y="34" width="34" height="5" rx="2.5" fill="#0a6a63" />
+      {/* A few printed marks under the scratched foil, never a working code. */}
+      <g transform="translate(90 28)" fill="#161616" className="scan-print">
+        <path fillRule="evenodd" d="M0 0h24v24H0zM4 4v16h16V4zM0 40h24v24H0zM4 44v16h16V44z" />
+        <path d="M8 8h8v8H8zM8 48h8v8H8zM28 0h8v4h-8zM28 8h4v8h8v4H28zM0 28h8v4h4v4H4v-4H0zM12 28h4v4h-4zM20 28h8v-4h8v8h-8v4h-8zM28 40h8v8h-4v4h-4zM28 56h4v4h8v4H28z" />
+      </g>
+      <path
+        className="scan-foil"
+        d="M130 20h28q4 0 4 4v72q0 4-4 4h-43l6-14-5 1 10-22-7 4 10-24-6 2 9-20-6 2z"
         fill="#b2b9c1"
         stroke="#626b74"
         strokeWidth="2"
+        strokeLinejoin="round"
       />
-      <path d="M32 96 54 60h12L44 96zm22 0 22-36h6L60 96zm60 0 22-36h10l-22 36z" fill="#dbe0e5" />
+      <path d="M137 22h9l-14 32-3-4zm23 0v17l-23 52-6-4zm0 32v9l-15 35h-4z" fill="#dbe0e5" />
       <path
-        d="M144 22Q103 20 96 65m-12-16 12 18 18-12"
+        d="M20 62q10 23 50 7M54 59l18 9-10 18"
         fill="none"
         stroke="#0a6a63"
         strokeWidth="6"

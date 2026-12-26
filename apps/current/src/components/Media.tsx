@@ -23,12 +23,22 @@ export function ItemPhoto({
   className,
   children,
   decorative = true,
+  drawn,
 }: {
   item: RewardItem;
   className: string;
   children?: React.ReactNode;
   decorative?: boolean;
+  drawn?: string;
 }) {
+  if (drawn && item.image.sizes?.length) {
+    return (
+      <span className={`${className}${item.image.framed ? " fr" : ""}`}>
+        <Photo media={decorative ? { ...item.image, alt: "" } : item.image} drawn={drawn} />
+        {children}
+      </span>
+    );
+  }
   return (
     <CardItemPhoto photo={itemCardPhoto(item)} className={className} decorative={decorative}>
       {children}

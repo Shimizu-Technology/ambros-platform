@@ -1,5 +1,8 @@
 import type { MediaRef } from "../data/types";
 
+/** The Home feature and its matching ladder step reuse one download. */
+export const FEATURED_SIZE = "min(420px, 74vw)";
+
 /** Where the Drop turns into two columns (app.css). */
 const WIDE = "(min-width: 1024px)";
 /**

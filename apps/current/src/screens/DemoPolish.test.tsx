@@ -79,7 +79,8 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(art!.textContent).toBe("");
     expect(art!.querySelector("text")).toBeNull();
     expect(art!.getAttribute("aria-hidden")).toBe("true");
-    expect(art!.querySelectorAll("rect")).toHaveLength(4);
+    expect(art!.querySelector(".scan-print path")).toBeTruthy();
+    expect(art!.querySelector(".scan-print + .scan-foil")).toBeTruthy();
     expect(art!.querySelector("path[stroke]")).toBeTruthy();
     const instructions = screen.getByTestId("scan-stage").textContent ?? "";
     expect(instructions).toContain("participating 12-packs");

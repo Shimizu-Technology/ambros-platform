@@ -104,9 +104,13 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /^Join/ })).toHaveLength(1);
+    const homeSteps = screen.getByTestId("ladder").textContent;
+    expect(homeSteps).toContain("40 pts · 4 twelve-packs");
     fireEvent.click(within(hero).getByRole("link", { name: "Browse Rewards" }));
+    await screen.findByTestId("shop-categories");
     const ladder = await screen.findByTestId("ladder");
     expect(ladder.tagName).toBe("OL");
+    expect(ladder.textContent).toBe(homeSteps);
     expect(
       within(ladder)
         .getAllByRole("listitem")
@@ -119,6 +123,17 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       "160 pts · 16 twelve-packs",
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("explains the contact options and opens Join from the banner", async () => {
+    renderAt("/", betweenDrops());
+    const hero = await screen.findByTestId("drop-hero");
+    const join = within(hero).getByRole("button", { name: "Free to join" });
+    expect(document.getElementById(join.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "birth date and a mobile number or email",
+    );
+    fireEvent.click(join);
+    expect(await screen.findByRole("dialog", { name: "Join Rewards" })).toBeTruthy();
   });
 
   it("opens the full events list from the weekend preview", async () => {
@@ -181,7 +196,8 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(photo.getAttribute("src")).toContain("fokai-umbrella-wide.jpg");
     expect(photo.getAttribute("width")).toBe("800");
     expect(photo.getAttribute("height")).toBe("533");
-    expect(hero.querySelector("figcaption")).toBeNull();
+    expect(hero.querySelector(".merch-caption")).toBeNull();
+    expect(screen.queryByTestId("ladder")).toBeNull();
     expect(within(hero).getByRole("link", { name: "Browse Rewards" })).toBeTruthy();
   });
 
@@ -190,6 +206,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     const strip = await screen.findByTestId("points-strip");
     expect(within(strip).getByRole("link", { name: "Scan" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Join/ })).toBeNull();
+    expect(screen.queryByText("Free to join")).toBeNull();
   });
 
   describe.each([

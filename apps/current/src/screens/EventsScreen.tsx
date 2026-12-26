@@ -8,7 +8,7 @@ import { ScreenState } from "../components/ScreenState";
 import { Footer } from "../components/Shell";
 import {
   filterEvents,
-  filterWindow,
+  comingUp,
   FILTER_OPTIONS,
   groupByDay,
   parseFilter,
@@ -100,27 +100,25 @@ export function EventsScreen() {
     );
 
   const list = degraded ? [] : filterEvents(data.events, filter, now);
-  const weekendEnd = filter === "weekend" && filterWindow(filter, now)?.[1];
-  const upcoming =
-    !degraded && weekendEnd && list.length < 3
-      ? filterEvents(data.events, "all", weekendEnd).slice(0, 3 - list.length)
-      : [];
+  const upcoming = !degraded && filter === "weekend" ? comingUp(data.events, now, list.length) : [];
   const empty = EMPTY_COPY[filter];
 
   return (
     <div className="wrap evp">
       <div className="evp-side">
-        <p className="k">
-          Guam · {monthDay(now)} – {monthDay(now + 6 * DAY_MS)}
-        </p>
-        <h1 className="dh" id="evH">
-          {option.title}
-        </h1>
-        {degraded || list.length ? (
-          <p className="line">
-            {degraded ? "This week’s list didn’t load." : lineFor(filter, list, now)}
+        <header className="evp-intro">
+          <p className="k">
+            Guam · {monthDay(now)} – {monthDay(now + 6 * DAY_MS)}
           </p>
-        ) : null}
+          <h1 className="dh" id="evH">
+            {option.title}
+          </h1>
+          {degraded || list.length ? (
+            <p className="line">
+              {degraded ? "This week’s list didn’t load." : lineFor(filter, list, now)}
+            </p>
+          ) : null}
+        </header>
         <ChipRow label="Filter events" className="chips" activeKey={filter} testId="events-chips">
           {FILTER_OPTIONS.map((o) => (
             <button

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
-import { stubEventsFeed } from "./fixtures/current-events";
+import { feedRow, guamTime, stubEventsFeed } from "./fixtures/current-events";
 import { dropPhoto, stubPromotionsFeed } from "./fixtures/current-promotions";
 
 test.beforeEach(async ({ page }) => {
@@ -74,3 +74,77 @@ test("six rewards fit in a single ascending row at narrow desktop widths", async
     }
   }
 });
+
+for (const width of [320, 390, 1280, 1536]) {
+  test(`between drops, the featured reward opens from photo and price at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
+    await stubEventsFeed(page, [
+      feedRow(1, guamTime(2026, 12, 11, 20)),
+      feedRow(2, guamTime(2026, 12, 14, 0)),
+      feedRow(3, guamTime(2026, 12, 15, 9)),
+      feedRow(4, guamTime(2026, 12, 16, 9)),
+    ]);
+    const catalog = catalogBody(catalogItems().filter((item) => item.kind === "merch"));
+    catalog.items[0]!.image.framed = true;
+    await stubCatalog(page, () => catalog);
+    await page.route("**/merch/fokai-towel.webp", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="teal"/></svg>',
+      }),
+    );
+    await page.goto("/?drop=over");
+    const hero = page.getByTestId("drop-hero");
+    const photo = hero.locator(".merch-feature img");
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
+    await page.evaluate(() => document.fonts.ready);
+    expect((await photo.boundingBox())!.width).toBeLessThanOrEqual(200);
+    const ladder = page.getByTestId("ladder").getByRole("button");
+    await expect(ladder).toHaveCount(4);
+    const first = (await ladder.first().boundingBox())!;
+    const last = (await ladder.last().boundingBox())!;
+    expect(last.x).toBeGreaterThan(first.x);
+    if (width >= 1024) expect(last.y).toBeLessThan(first.y);
+    else expect(last.y).toBeGreaterThan(first.y);
+    for (const target of [photo, hero.locator(".merch-feature .price-points")]) {
+      await target.click();
+      const detail = page.getByTestId("item-detail");
+      await expect(detail).toContainText(catalog.items[0]!.title);
+      await detail.locator(".pickup-locations summary").click();
+      await expect(detail.locator("dt").first()).toContainText(catalog.stores[0]!.name);
+      await page.goBack();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page).toHaveURL(/\/\?drop=over$/);
+      await expect(hero.locator(".merch-feature")).toBeFocused();
+    }
+    const upcoming = page.getByRole("region", { name: "Coming up" });
+    await expect(upcoming.getByRole("button")).toHaveCount(2);
+    await expect(upcoming.getByTestId("event-row-2")).toBeVisible();
+    await expect(page.getByTestId("event-row-4")).toHaveCount(0);
+    await expect(page.locator(".ev-when span").first()).toHaveText("Tonight");
+    for (const label of await page.locator(".tab:visible, .ev-when span").all()) {
+      await expect(label).toHaveCSS("font-size", "13px");
+      expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await hero.getByRole("link", { name: "Browse Rewards" }).click();
+    const categories = page.getByTestId("shop-categories");
+    await expect(categories.locator("img")).toHaveCount(6);
+    const shirts = categories.getByRole("link", { name: /^Shirts/ });
+    await expect(shirts.locator("img")).toHaveAttribute("src", /bl-summer-tee.webp$/);
+    const columns = await categories.evaluate(
+      (el) => new Set([...el.children].map((tile) => tile.getBoundingClientRect().left)).size,
+    );
+    expect(columns).toBe(width >= 1024 ? 3 : 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await shirts.click();
+    const tee = page.getByTestId("tile-bl-summer-tee");
+    await expect(tee.locator("img")).toHaveCSS("object-fit", "contain");
+    await expect(tee.locator("img")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await tee.click();
+    await expect(page.locator(".p-mat img")).toHaveCSS("border-top-width", "1px");
+  });
+}
