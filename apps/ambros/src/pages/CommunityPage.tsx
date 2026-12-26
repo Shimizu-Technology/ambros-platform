@@ -39,8 +39,8 @@ export function CommunityPage({
             Serving our islands beyond delivery.
           </h1>
           <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.55] text-ink-2">
-            From i*recycle Guam&rsquo;s school recycling network to rapid typhoon water relief and
-            veteran community partnerships, Ambros Inc. invests in the islands we call home.
+            In 2007, Ambros helped start i*recycle to raise money for Guam schools. In 2023, we
+            helped distribute emergency drinking water on Guam after Typhoon Mawar.
           </p>
           {/* The signature link loads after first paint, so it goes last, into a slot that holds its
               place until then (and stays empty without one): nothing before it moves. */}

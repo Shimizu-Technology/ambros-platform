@@ -109,7 +109,7 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-for (const width of [320, 390, 1280, 1536]) {
+for (const width of [320, 390, 768, 1280, 1536]) {
   test.describe(`Homepage and History from data at ${width}px`, () => {
     test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
 
@@ -134,6 +134,12 @@ for (const width of [320, 390, 1280, 1536]) {
       ).toBeVisible();
       await expect(page.getByTestId("home-phone-link")).toHaveAttribute("href", "tel:+16710000100");
       await expect(page.getByTestId("footer-headquarters")).toContainText("Tamuning, Guam 96913");
+      await noSidewaysScroll(page);
+    });
+
+    test("community support uses dated examples", async ({ page }) => {
+      await page.goto("/community");
+      await expect(page.getByText(/In 2007, Ambros helped start/)).toContainText("In 2023");
       await noSidewaysScroll(page);
     });
 
@@ -194,7 +200,10 @@ for (const width of [320, 390, 1280, 1536]) {
           }),
         ).toBeGreaterThanOrEqual(12);
       }
-      await expect(page.getByRole("link", { name: /8 of 93 brands/ })).toHaveAttribute(
+      const selection = page.getByTestId("branch-territory-brands-section");
+      await expect(selection).not.toContainText("93");
+      await expect(selection).toContainText("Ask if it’s available on your island.");
+      await expect(selection.getByRole("link", { name: "See all brands" })).toHaveAttribute(
         "href",
         "/brands?territory=guam-hq",
       );
@@ -231,6 +240,7 @@ for (const width of [320, 390, 1280, 1536]) {
         route.fulfill({ json: { history_milestones } }),
       );
       await page.goto("/about");
+      await expect(page.getByTestId("award-plaque")).toHaveCount(2);
       const map = page.getByTestId("guam-village-route-map");
       const photo = page.getByTestId("heritage-stop-photo");
       const next = page.getByRole("button", { name: "Next milestone" });
@@ -250,6 +260,23 @@ for (const width of [320, 390, 1280, 1536]) {
           continue;
         }
         if (year === "1977") {
+          const labels = page.getByTestId("oceania-labels");
+          await expect(labels.locator(".oc-label")).toHaveText([
+            "Guam",
+            "Palau",
+            "Yap",
+            "Chuuk",
+            "Pohnpei",
+            "Majuro",
+          ]);
+          await expect(page.getByTestId("oceania-map-svg")).toHaveAccessibleName(
+            /Palau, Yap, Chuuk, Pohnpei and Majuro/,
+          );
+          if (process.env.E2E_SCREENSHOT_DIR && (width === 390 || width === 1280)) {
+            await page
+              .getByTestId("heritage-journey-map")
+              .screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/export-${width}.png` });
+          }
           // The regional view opens first. Switch to the Guam side of this stop.
           await page.getByRole("button", { name: "Tamuning, Guam" }).click();
         }

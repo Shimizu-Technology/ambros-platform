@@ -696,8 +696,9 @@ describe("apps/ambros flagship shell & routes", () => {
     );
     expect(screen.getAllByTestId(/^branch-brand-open-/)).toHaveLength(8);
     expect(screen.getByRole("heading", { name: "Selected brands" })).toBeTruthy();
-    expect(screen.getByText("Ask about availability on your island.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /8 of 12 brands/ }).getAttribute("href")).toBe(
+    expect(screen.getByText("Ask if it’s available on your island.")).toBeTruthy();
+    expect(screen.queryByText(/of 12 brands/)).toBeNull();
+    expect(screen.getByRole("link", { name: "See all brands" }).getAttribute("href")).toBe(
       "/brands?territory=guam-hq",
     );
     expect(screen.getByText(/delivery cutoffs/)).toBeTruthy();
@@ -2153,11 +2154,38 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(sliderKnob.getAttribute("aria-valuenow")).toBe("75");
   });
 
+  it("does not use the founding year as a fallback community metric", () => {
+    render(
+      <MemoryRouter>
+        <CommunityImpactSection
+          skipRemoteFetch
+          initialInitiatives={[
+            {
+              id: 1,
+              slug: "school-project",
+              title: "School project",
+              metric_highlight: null,
+              body: "School supplies.",
+              sort_order: 1,
+              media: null,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const plate = screen.getByTestId("impact-plate");
+    expect(plate.textContent).toContain("School project");
+    expect(plate.textContent).not.toContain("1949");
+  });
+
   it("dates the partnership total, omits the giving duration and captions the actual photo", () => {
     const { rerender } = render(
       <MemoryRouter>
         <CommunityImpactSection skipRemoteFetch />
       </MemoryRouter>,
+    );
+    expect(screen.getByTestId("community-card-typhoon-emergency-relief").textContent).toContain(
+      "In 2023",
     );
     expect(screen.getByTestId("community-card-irecycle-guam").textContent).toContain(
       "across the partnership by 2016",
@@ -2167,6 +2195,9 @@ describe("apps/ambros flagship shell & routes", () => {
     ).not.toContain("75+");
     expect(screen.getByTestId("community-card-veteran-community-support").textContent).toContain(
       "veterans a discount on boat entry",
+    );
+    expect(screen.getByTestId("community-card-veteran-community-support").textContent).toContain(
+      "In 2025",
     );
     rerender(
       <MemoryRouter>
@@ -2386,6 +2417,10 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(
       screen.getAllByTestId("award-plaque").some((node) => node.textContent?.includes("2008")),
     ).toBe(false);
+    expect(screen.getAllByTestId("award-plaque").map((el) => el.textContent)).toEqual([
+      expect.stringContaining("1984"),
+      expect.stringContaining("1998"),
+    ]);
     expect(founderImg.getAttribute("src")).toBe("https://media.example.test/ambrosio.jpg");
 
     // Selecting stop 2 stays on stop 2 without any secondary parent fetch resetting activeIndex
