@@ -203,6 +203,15 @@ class SiteSetting < ApplicationRecord
     )
   end
 
+  # Add the live rule only to the response, never to staff's editable copy.
+  def public_current_terms
+    cap = rewards_daily_points_cap
+    return current_terms_markdown unless cap
+
+    "#{current_terms_markdown}\n\n# Daily redemption limit\n\n" \
+      "You can redeem up to #{cap.to_fs(:delimited)} #{'point'.pluralize(cap)} per day. The limit resets at midnight Guam time."
+  end
+
   # Current Guam's member support contact ({ email:, phone:, label: }), for the public payloads.
   def member_support
     MemberSupportContact.current(self)
@@ -289,6 +298,7 @@ class SiteSetting < ApplicationRecord
     LEGAL_TEXT_STAMPS.each do |field, stamp|
       public_send(:"#{stamp}=", now) if new_record? ? public_send(stamp).nil? : will_save_change_to_attribute?(field)
     end
+    self.current_terms_updated_at = now if will_save_change_to_rewards_daily_points_cap?
     return if new_record? || !will_save_change_to_applicant_privacy_notice?
 
     self.applicant_notice_version = self.class.next_applicant_notice_version(applicant_notice_version_in_database, at: now)

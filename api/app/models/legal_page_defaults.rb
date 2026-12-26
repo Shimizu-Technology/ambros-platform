@@ -84,7 +84,9 @@ module LegalPageDefaults
 
     # Browsing
 
-    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, we set one cookie that keeps you signed in on this device, so you don’t need a new code every visit. It holds a random sign-in key, not your details, can’t be read by the page, and isn’t used for tracking or ads. It ends when you sign out, close your account, or don’t visit for 30 days. The app also remembers on this device that you’re signed in, so it knows to check.
+    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, we set one cookie that keeps you signed in on this device, so you don’t need a new code every visit. It holds a random sign-in key, not your details, can’t be read by the page, and isn’t used for tracking or ads. It ends when you sign out, close your account, or don’t visit for 30 days. Even if you visit every day, you’ll need to sign in again after 90 days. The app also remembers on this device that you’re signed in, so it knows to check.
+
+    Join and Sign in load Cloudflare Turnstile to check that you’re human and stop bots. Cloudflare receives your IP address, information about your browser and its connection, and the site you’re visiting.
 
     # Sign-in codes, texts and emails
 

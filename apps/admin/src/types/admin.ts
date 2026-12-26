@@ -1142,6 +1142,7 @@ export interface AdminCuratedEvent {
   partner_link_url: string | null;
   source_kind: EventSourceKind;
   age_gate_21: boolean;
+  no_alcohol_served?: boolean | null;
   branch_id: number | null;
   branch_name?: string | null;
   media_id: number | null;
@@ -1167,6 +1168,7 @@ export interface AdminCuratedEventInput {
   partner_link_url?: string | null;
   source_kind?: EventSourceKind;
   age_gate_21?: boolean;
+  no_alcohol_served?: boolean | null;
   branch_id?: number | null;
   media_id?: number | null;
   is_sample?: boolean;

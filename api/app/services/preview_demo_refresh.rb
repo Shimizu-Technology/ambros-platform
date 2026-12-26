@@ -7,12 +7,12 @@ require "securerandom"
 # Every piece of content it leaves on the preview is real, or sample data made through the same
 # models and services admin uses and tagged as sample in the data (is_sample, or a SampleRecord row
 # where a table has none), so sample_data:clear can remove exactly it at go-live. Sample content
-# reads like the real thing: dates count from the run, times fit the event, venues are public
-# places, and the only sponsor named is Current Guam. No page says "sample" or "demo".
+# reads like the real thing: dates count from the run, times fit the event, venues fit the
+# audience, and the only sponsor named is Current Guam. No page says "sample" or "demo".
 #
 #   announcements  (A1)    ends any live "Preview site" announcement
 #   ambros_events  (A3)    hides the is_sample Ambros events, site scope ambros or both (HIDE_SAMPLE_AMBROS_EVENTS=0 shows them)
-#   this_week      (B-01)  6 events from 7 AM Guam time, skipping holidays and observed days
+#   this_week      (B-01)  tonight, six upcoming events and a countdown during New Year’s week
 #   leaders        (A6)    hides the leadership card the family hasn't confirmed (HIDE_UNCONFIRMED_LEADERS=0 shows it)
 #   shop                   the sample shop items (SampleRewardCatalog), made again after a clear
 #   drawings       (B-04)  hides the sample prize drawings and their shop category
@@ -42,27 +42,30 @@ class PreviewDemoRefresh
   DEMO_AUDIT_ACTIONS = %w[preview.demo_hidden preview.demo_shown].freeze
   THIS_WEEK_DAYS = 7
 
-  # B-01. In schedule order, starting tomorrow in Guam (no "Tonight" card with a morning time);
-  # mornings for the outdoor ones, evenings for the rest. Venues are public places on Guam, and no
-  # local business is named as a host. The golf card keeps the seed's slug and links to HafaGolf,
-  # where members pick their own course. Slugs are public URLs, so they match the titles; a card
-  # still under its first-run slug (or the seed's golf slug) is renamed in place, never duplicated.
+  # The six rotating events skip holidays. Tonight and New Year's Eve have their own dates.
+  TONIGHT = { slug: "tumon-beach-sessions", title: "Tumon Beach Sessions", hour: 19, hours: 4,
+              venue: "Beachfront concert tent, Tumon", age_gate_21: true, giveaway: false, photo: "fokai-umbrella",
+              summary: "Two local bands play acoustic sets by the water. Doors open at 7 PM. Bring a photo ID." }.freeze
+  COUNTDOWN = { slug: "new-years-eve-countdown", title: "New Year’s Eve Countdown", hour: 21, hours: 4,
+                venue: "Waterfront events pavilion, Hagåtña", age_gate_21: true, giveaway: false,
+                summary: "Dance to a live DJ set and count down to midnight on the waterfront. Bring a photo ID." }.freeze
+
   THIS_WEEK_EVENTS = [
     { slug: "ypao-beach-cleanup-and-cookout", old_slug: "sample-ypao-beach-cleanup", title: "Ypao Beach Cleanup and Cookout", hour: 7, minute: 30, hours: 3,
-      venue: "Ypao Beach Park, Tumon", age_gate_21: false, giveaway: false,
+      venue: "Ypao Beach Park, Tumon", no_alcohol_served: true, age_gate_21: false, giveaway: false,
       summary: "Bring gloves and a hat. Bags and water are on hand, and everyone who helps gets lunch off the grill." },
     { slug: "current-guam-trivia-night", old_slug: "sample-bud-light-trivia-night", title: "Current Guam Trivia Night", hour: 18, minute: 30, hours: 2,
-      venue: "Paseo de Susana, Hagåtña", age_gate_21: true, giveaway: false,
+      venue: "Quiz hall, Tumon events center", age_gate_21: true, giveaway: false,
       summary: "Teams of up to six. Island trivia and music rounds, with Current Guam merch for the top three teams." },
     { slug: "current-guam-merch-giveaway", old_slug: "sample-current-guam-merch-giveaway", title: "Current Guam Merch Giveaway", hour: 16, hours: 3,
-      venue: "Skinner Plaza, Hagåtña", age_gate_21: true, giveaway: true,
+      venue: "Pop-up event tent, Tamuning fairgrounds", photo: "fokai-towel", age_gate_21: true, giveaway: true,
       summary: "Show your Current Guam member code at the tent for a free towel or hat while they last." },
-    { slug: "tumon-bay-sunrise-5k", old_slug: "sample-michelob-ultra-sunrise-5k", title: "Tumon Bay Sunrise 5K", hour: 7, hours: 2,
-      venue: "Tumon Bay, Tumon", age_gate_21: false, giveaway: false,
+    { slug: "tumon-bay-sunrise-5k", old_slug: "sample-michelob-ultra-sunrise-5k", title: "Tumon Bay Sunrise 5K", hour: 6, minute: 15, hours: 2,
+      venue: "Start line: Ypao Beach Park entrance, Tumon", age_gate_21: false, giveaway: false,
       summary: "An easy 5K along Tumon Bay at sunrise. Walkers welcome, and water at the finish." },
     { slug: "current-guam-golf-day", old_slug: "sample-hafagolf-invitational", title: "Current Guam Golf Day", hour: 7, hours: 5,
-      venue: nil, age_gate_21: true, giveaway: false, source_kind: "hafagolf",
-      summary: "Get your foursome together for a morning round. Pick your course and tee time on HafaGolf." },
+      venue: "South golf course, first tee, Yona", age_gate_21: true, giveaway: false, source_kind: "hafagolf",
+      summary: "Get your foursome together for a morning round. Book your tee time on HafaGolf." },
     { slug: "holiday-night-market", old_slug: "sample-holiday-lights-night-market", title: "Holiday Night Market", hour: 18, hours: 3,
       venue: "Chamorro Village, Hagåtña", age_gate_21: false, giveaway: false,
       summary: "Food stalls, live music and holiday lights. Bring the family and an appetite." }
@@ -91,7 +94,7 @@ class PreviewDemoRefresh
   REAL_PICKUP_STORES = [
     { slug: "parks-market", name: "Park’s Market", village: "Dededo", address: "Y-Sengsong Rd, Y Sengsong, Guam",
       weekdays: [ 2 ], hours_text: "Pickups 4 – 6 PM", window: "pm" },
-    { slug: "ncs-market", name: "NCS Market", village: "Dededo", address: "Y-Sensong Rd, Astumbo, Guam",
+    { slug: "ncs-market", name: "NCS Market", village: "Dededo", address: "Y-Sengsong Rd, Astumbo, Guam",
       weekdays: [ 6 ], hours_text: "Pickups 4 – 6 PM", window: "pm" },
     { slug: "maxi-mart", name: "Maxi Mart", village: "Tamuning", weekdays: [ 4 ], hours_text: "Pickups 10 AM – 12 PM",
       window: "am" },
@@ -249,6 +252,47 @@ class PreviewDemoRefresh
     dates.first(THIS_WEEK_EVENTS.size)
   end
 
+  def event_schedule
+    schedule = THIS_WEEK_EVENTS.zip(this_week_dates)
+    nye = guam_today.end_of_year
+    schedule << [ TONIGHT, guam_today ] unless guam_today == nye
+    schedule << [ COUNTDOWN, nye ] if nye < guam_today + THIS_WEEK_DAYS
+
+    # The nightly refresh can run while the previous year's countdown is still underway.
+    previous_nye = guam_today.beginning_of_year - 1
+    ends_at = guam_time(previous_nye, COUNTDOWN.fetch(:hour)) + COUNTDOWN.fetch(:hours).hours
+    schedule << [ COUNTDOWN, previous_nye ] if guam_now < ends_at
+    schedule
+  end
+
+  # Catalog photos live at fixed preview keys. Register them without claiming production
+  # rights. The normal media slot rules still apply if staff reclassify or archive a photo.
+  def event_photo(slug)
+    item = SampleRewardCatalog::ITEMS.find { |entry| entry[:slug] == slug }
+    key = "poc-v1/current-guam/#{item.fetch(:image_path)}"
+    photo = MediaAsset.transaction do
+      asset = MediaAsset.find_or_create_by!(object_key: key) do |record|
+        record.alt_text = item.fetch(:image_alt)
+        record.usage_scope = "current_guam"
+        record.license_status = "needs_rights"
+        record.depicts_alcohol_or_tobacco = true
+        record.needs_supplier_clearance = true
+        record.public_url = event_photo_fallback(key)
+      end
+      SampleRecord.tag!(asset) if asset.previously_new_record?
+      asset
+    end
+    photo if MediaSlots.refusal_reasons(photo, "event_21").empty?
+  end
+
+  def event_photo_fallback(key)
+    bucket = @env["AWS_S3_MEDIA_BUCKET"].to_s.strip
+    return if @env["MEDIA_CDN_BASE_URL"].present? || bucket.empty?
+
+    region = @env["AWS_S3_MEDIA_REGION"].to_s.strip.presence || @env["AWS_REGION"].to_s.strip.presence || PublicMediaStorage::DEFAULT_REGION
+    "https://#{bucket}.s3.#{region}.amazonaws.com/#{key}"
+  end
+
   # B-01. Made through the CuratedEvent model with is_sample, like an admin event, and rewritten in
   # place on each run. Real events come from HåfaPass curation: those are only counted, never
   # published here.
@@ -256,9 +300,10 @@ class PreviewDemoRefresh
     created = []
     refreshed = []
     skipped = []
-    THIS_WEEK_EVENTS.zip(this_week_dates).each do |spec, day|
+    schedule = event_schedule
+    schedule.each do |spec, day|
       event = CuratedEvent.find_by(slug: spec[:slug]) ||
-              CuratedEvent.find_by(slug: spec[:old_slug], is_sample: true) || CuratedEvent.new(slug: spec[:slug])
+              (spec[:old_slug] && CuratedEvent.find_by(slug: spec[:old_slug], is_sample: true)) || CuratedEvent.new(slug: spec[:slug])
       # A row staff made real is theirs: never overwritten.
       if event.persisted? && !event.is_sample?
         skipped << event
@@ -267,11 +312,12 @@ class PreviewDemoRefresh
 
       starts_at = guam_time(day, spec[:hour], spec.fetch(:minute, 0))
       source_kind = spec.fetch(:source_kind, "curated")
+      event.media ||= event_photo(spec[:photo]) if spec[:photo]
       event.assign_attributes(
         slug: spec[:slug], title: spec[:title], site_scope: "current", timezone: GUAM, starts_at: starts_at,
         ends_at: starts_at + spec[:hours].hours, venue: spec[:venue], summary: spec[:summary],
         source_kind: source_kind, partner_link_url: source_kind == "hafagolf" ? HafapassConfig::HAFAGOLF_URL : nil,
-        rules_pdf_url: nil, age_gate_21: spec[:age_gate_21], giveaway: spec[:giveaway], branch: guam_hq,
+        rules_pdf_url: nil, no_alcohol_served: spec[:no_alcohol_served], age_gate_21: spec[:age_gate_21], giveaway: spec[:giveaway], branch: guam_hq,
         is_sample: true, active: true
       )
       next unless event.changed?
@@ -290,11 +336,11 @@ class PreviewDemoRefresh
 
     # Any other sample event only on This Week (a seed fixture or an older card) is turned off.
     others = CuratedEvent.where(active: true, is_sample: true, site_scope: "current")
-                         .where.not(slug: THIS_WEEK_EVENTS.map { |spec| spec[:slug] }).order(:id).to_a
+                         .where.not(slug: schedule.map { |spec, _| spec[:slug] }).order(:id).to_a
     others.each { |event| event.update!(active: false) }
 
     say "this_week: #{created.size} created#{names(created)}, #{refreshed.size} refreshed, " \
-        "#{THIS_WEEK_EVENTS.size - created.size - refreshed.size - skipped.size} already current, " \
+        "#{schedule.size - created.size - refreshed.size - skipped.size} already current, " \
         "#{others.size} other sample events turned off#{names(others)}"
     say "this_week: left alone, made real by staff: #{skipped.size}#{names(skipped)}" if skipped.any?
 
@@ -308,6 +354,19 @@ class PreviewDemoRefresh
   # The sample shop items, made again when sample_data:clear removed them.
   def refresh_shop
     created = SampleRewardCatalog.ensure!
+    # Upgrade only the old catalog assets and wording. Keep staff photos, stock and prices.
+    %w[bl-trucker bud-stein bud-winter-hat].each do |slug|
+      item = RewardItem.find_by(slug: slug, is_sample: true)
+      next unless item
+
+      catalog = SampleRewardCatalog::ITEMS.find { |entry| entry[:slug] == slug }
+      item.image_path = catalog.fetch(:image_path) if item.image_path == "merch/#{slug}.webp"
+      if slug == "bud-winter-hat"
+        item.image_alt = catalog.fetch(:image_alt) if item.image_alt == "Budweiser knit winter hat"
+        item.description = item.description&.sub(/knit winter hat/i, "cream and red snapback")
+      end
+      item.save! if item.changed?
+    end
     say "shop: #{created.size} sample items made#{names(created)}, " \
         "#{SampleRewardCatalog::ITEMS.size - created.size} already there"
   end
@@ -503,6 +562,9 @@ class PreviewDemoRefresh
           pickup_weekdays: spec[:weekdays], sort_order: (index + 1) * 10, active: true, is_sample: false
         )
         created << store
+      end
+      if store.slug == "ncs-market" && store.address == "Y-Sensong Rd, Astumbo, Guam"
+        store.update!(address: spec.fetch(:address))
       end
       off << store unless store.active?
       store

@@ -48,7 +48,7 @@ RSpec.describe SampleDataClear do
       accounts: ConsumerAccount.order(:id).pluck(:id), ledger: RewardLedgerEntry.order(:id).pluck(:id),
       redemptions: RewardRedemption.order(:id).pluck(:id), batches: RewardQrBatch.order(:id).pluck(:id),
       codes: RewardQrCode.order(:id).pluck(:id, :claimed_by_consumer_id), interests: NotifyInterest.order(:id).pluck(:id),
-      tags: SampleRecord.order(:id).pluck(:id)
+      photos: MediaAsset.order(:id).pluck(:id), tags: SampleRecord.order(:id).pluck(:id)
     }
   end
 
@@ -81,6 +81,8 @@ RSpec.describe SampleDataClear do
     it "removes exactly the tagged records and their dependents, and leaves everything untagged" do
       member_id = sample_member.id
       stock = staff_item.reload.stock_qty
+      photos = SampleRecord.ids_for(MediaAsset)
+      expect(photos).to include(CuratedEvent.find_by!(slug: "current-guam-merch-giveaway").media_id)
       counts = clear
 
       expect(CuratedEvent.where(is_sample: true)).to be_empty
@@ -88,6 +90,8 @@ RSpec.describe SampleDataClear do
       expect(RewardItem.where(is_sample: true)).to be_empty
       expect(PickupStore.where(is_sample: true)).to be_empty
       expect(SampleRecord.count).to eq(0)
+      expect(counts["media_assets"]).to eq(photos.size)
+      expect(MediaAsset.where(id: photos)).to be_empty
       expect(ConsumerAccount.exists?(member_id)).to be(false)
       expect(RewardLedgerEntry.where(consumer_account_id: member_id)).to be_empty
       expect(RewardRedemption.where(consumer_account_id: member_id)).to be_empty
@@ -112,6 +116,19 @@ RSpec.describe SampleDataClear do
       expect(counts).to include("consumer_accounts" => 1, "reward_qr_batches" => 1, "items_restocked" => 1)
       expect(out.string).to include("deleting", "reward_items: #{SampleRewardCatalog::ITEMS.size}", "Done.")
       expect(out.string).not_to include(demo_phone(7), demo_phone(41))
+    end
+
+    it "keeps a photo shared with staff content until the last reference is removed" do
+      photo = CuratedEvent.find_by!(slug: "current-guam-merch-giveaway").media
+      staff_item.update!(media: photo)
+      expect(clear({})["media_assets"]).to eq(SampleRecord.ids_for(MediaAsset).size - 1)
+      clear
+      expect(out.string).to include("kept: photo #{photo.id} (still in use)")
+      expect(staff_item.reload.media).to eq(photo)
+      expect(SampleRecord.ids_for(MediaAsset)).to eq([ photo.id ])
+      staff_item.update!(media: nil)
+      expect(clear["media_assets"]).to eq(1)
+      expect(MediaAsset.exists?(photo.id)).to be(false)
     end
 
     it "is idempotent: a second run finds nothing" do
@@ -172,7 +189,13 @@ RSpec.describe SampleDataClear do
       expect(SampleRecord.exists?(record_type: "ConsumerAccount", record_id: sample_member.id)).to be(true)
       expect(RewardRedemption.pending_pickup.where(consumer_account_id: sample_member.id).count).to eq(PreviewDemoRefresh::MEMBER_VISITS)
       expect(RewardItem.where(is_sample: true).count).to eq(SampleRewardCatalog::ITEMS.size)
-      expect(CuratedEvent.where(is_sample: true, active: true, site_scope: "current").count).to eq(6)
+      date = now.in_time_zone("Pacific/Guam")
+      expected = PreviewDemoRefresh::THIS_WEEK_EVENTS.pluck(:slug)
+      expected << "tumon-beach-sessions" unless date.strftime("%m-%d") == "12-31"
+      if (date.month == 12 && date.day >= 25) || (date.month == 1 && date.day == 1 && date.hour.zero?)
+        expected << "new-years-eve-countdown"
+      end
+      expect(CuratedEvent.where(is_sample: true, active: true, site_scope: "current").pluck(:slug)).to match_array(expected)
       expect(Promotion.where(is_sample: true, active: true).count).to eq(1)
     end
   end
