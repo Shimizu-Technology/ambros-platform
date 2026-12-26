@@ -23,7 +23,8 @@ module Api
           render json: {
             legal_pages: PAGES.to_h do |page, field|
               stamp = SiteSetting::LEGAL_TEXT_STAMPS.fetch(field)
-              [ page, { markdown: setting.public_send(field), updated_at: setting.public_send(stamp)&.iso8601 } ]
+              text = page == :terms ? setting.public_current_terms : setting.public_send(field)
+              [ page, { markdown: text, updated_at: setting.public_send(stamp)&.iso8601 } ]
             end,
             member_support: setting.member_support
           }

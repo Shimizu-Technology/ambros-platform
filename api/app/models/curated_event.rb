@@ -99,6 +99,7 @@ class CuratedEvent < ApplicationRecord
   private
 
   def normalize_fields
+    self.no_alcohol_served = nil if no_alcohol_served == false
     self.slug = slug.to_s.strip.downcase
     self.title = title.to_s.strip
     self.site_scope = self.class.normalize_site_scope(site_scope) if site_scope.present?

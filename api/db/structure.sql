@@ -1346,6 +1346,7 @@ CREATE TABLE public.curated_events (
     updated_at timestamp(6) without time zone NOT NULL,
     giveaway boolean DEFAULT false NOT NULL,
     price_from_cents integer,
+    no_alcohol_served boolean,
     CONSTRAINT curated_events_ends_after_starts CHECK (((ends_at IS NULL) OR (ends_at >= starts_at))),
     CONSTRAINT curated_events_price_from_cents_non_negative CHECK (((price_from_cents IS NULL) OR (price_from_cents >= 0))),
     CONSTRAINT curated_events_valid_site_scope CHECK (((site_scope)::text = ANY ((ARRAY['ambros'::character varying, 'current'::character varying, 'both'::character varying])::text[]))),
@@ -8150,6 +8151,8 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261226090100'),
+('20261226090000'),
 ('20261221170000'),
 ('20261221160100'),
 ('20261221160000'),

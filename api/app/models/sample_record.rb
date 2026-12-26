@@ -1,5 +1,5 @@
 # One record tagged as sample data in a table with no is_sample column (the sample member, its QR
-# test batch). preview:demo_refresh writes these; sample_data:clear removes the tagged records and
+# test batch and event photos). preview:demo_refresh writes these; sample_data:clear removes the tagged records and
 # then their tags.
 class SampleRecord < ApplicationRecord
   validates :record_type, presence: true
