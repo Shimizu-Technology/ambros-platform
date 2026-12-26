@@ -3,6 +3,8 @@
    Body text uses the system UI sans stack, so no third web font ships. */
 @import "@fontsource/oswald/latin-500.css";
 @import "@ambros/ui-tokens/tokens.css";
+/* The prerendered directory paints before its page chunk loads. */
+@import "./pages/BrandsDirectoryPage.css";
 
 /* Fraunces, latin subset only, with the optical-size axis so large headlines draw the
    tighter display cut (as in the approved mockup). */

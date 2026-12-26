@@ -107,6 +107,7 @@ const NOTICE = {
 };
 
 interface RouteOptions {
+  holdFirstBrands?: Promise<void>;
   /** Holds every /brands list response after the first (the list a visitor returns to). */
   holdBrandsAfterFirst?: Promise<void>;
   announcements?: unknown[];
@@ -136,9 +137,8 @@ async function installRoutes(page: Page, options: RouteOptions = {}) {
     if (path.endsWith("/brand_categories")) return json({ brand_categories: CATEGORIES });
     if (path.endsWith("/brands")) {
       brandListCalls += 1;
-      if (brandListCalls > 1 && options.holdBrandsAfterFirst) {
-        await options.holdBrandsAfterFirst;
-      }
+      const hold = brandListCalls === 1 ? options.holdFirstBrands : options.holdBrandsAfterFirst;
+      if (hold) await hold;
       const category = url.searchParams.get("category") ?? "";
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       return json({
@@ -691,6 +691,47 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page.locator(READY)).toHaveCount(1);
     await page.waitForTimeout(300);
     await expect(page.getByTestId("mobile-menu")).toHaveCount(0);
+  });
+
+  test("the phone directory paints its final controls before hydration and keeps the loading cards still", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 823 });
+    // Let the contact notice clear while the brand request is still pending.
+    let releaseBrands!: () => void;
+    const holdFirstBrands = new Promise<void>((resolve) => {
+      releaseBrands = resolve;
+    });
+    const { start } = await openEarly(page, "/brands", { holdFirstBrands });
+    const controls = () =>
+      page.evaluate(() =>
+        [
+          "#brands-search-input",
+          '[data-testid="brands-division-filters"]',
+          '[data-testid="brands-island-filters"]',
+          "#brand-results",
+        ].map((selector) =>
+          Math.round(document.querySelector(selector)!.getBoundingClientRect().top),
+        ),
+      );
+    const cards = page.getByTestId("brands-loading-skeleton");
+    const notice = page.getByTestId("desk-directory-loading");
+    await page.evaluate(() => document.fonts.ready);
+    const initial = await controls();
+    try {
+      await expect(page.locator(".b-search-bar")).toHaveCSS("position", "sticky");
+      await expect(notice).toBeVisible();
+      const top = (await cards.boundingBox())!.y;
+      await start();
+      await expect(notice).toBeHidden();
+      await expect(cards).toBeVisible();
+      expect((await cards.boundingBox())!.y).toBeCloseTo(top, 0);
+      expect(await controls()).toEqual(initial);
+    } finally {
+      releaseBrands();
+    }
+    await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
+    expect(await controls()).toEqual(initial);
   });
 
   for (const query of ["", "?q=snack"]) {

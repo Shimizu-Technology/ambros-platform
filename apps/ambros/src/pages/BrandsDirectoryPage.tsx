@@ -1,4 +1,3 @@
-import "./BrandsDirectoryPage.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
@@ -642,7 +641,7 @@ export function BrandsDirectoryPage({
         id="brand-results"
         ref={results}
         tabIndex={-1}
-        className="brand-results wrap grid gap-16 pt-10 pb-[var(--space)]"
+        className="brand-results wrap relative grid gap-16 pt-10 pb-[var(--space)]"
       >
         <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
         {brandsLoading || categoriesLoading ? (

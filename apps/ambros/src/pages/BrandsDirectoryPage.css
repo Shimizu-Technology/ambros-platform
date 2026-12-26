@@ -44,6 +44,16 @@
 .b-tools .skip:not(:focus) {
   clip-path: inset(50%);
 }
+/* The loading status fits in the results' top padding. Removing it must
+   not collapse a grid row and its gap. Retry alerts stay in normal flow. */
+.brand-results > .desk-notice[role="status"] {
+  position: absolute;
+  top: 0;
+  inset-inline: var(--gutter);
+  min-height: 2.5rem;
+  padding-block: 0;
+  border: 0;
+}
 /* The document already reserves the header. Leave space for the sticky
    search and filters when the skip link moves focus. */
 .brand-results:focus,
