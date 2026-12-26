@@ -25,6 +25,7 @@ import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 import { BrandPlate } from "../components/BrandPlate";
+import { brandProduct } from "../lib/brandProducts";
 import { brandFactLede, islandCoverage } from "../lib/brandDetail";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
 import { brandContacts, needsOperator } from "../lib/brandDesks";
@@ -336,6 +337,9 @@ export function BrandDetailPage({
                 {brand.name}.
               </h1>
 
+              <p className="m-0 text-lg font-semibold text-ink" data-testid="brand-product">
+                {brandProduct(brand)?.type ?? divisionName}
+              </p>
               <p className="lede [overflow-wrap:anywhere]" data-testid="brand-detail-lede">
                 {realSummary ?? brandFactLede({ ...detail, territories: [], service_markets: [] })}
               </p>

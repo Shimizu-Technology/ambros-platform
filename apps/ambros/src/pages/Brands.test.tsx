@@ -379,11 +379,13 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       "/contact?door=general&q=zzz+unknown#inquiry-form",
     );
     fireEvent.change(searchInput, { target: { value: "Patronn" } });
-    expect(status.textContent).toContain("Did you mean Patrón?");
-    fireEvent.click(screen.getByRole("button", { name: "Did you mean Patrón?" }));
+    expect(status.textContent).not.toContain("Did you mean");
+    fireEvent.change(searchInput, { target: { value: "Angels Envyy" } });
+    expect(status.textContent).toContain("Did you mean Angel’s Envy?");
+    fireEvent.click(screen.getByRole("button", { name: "Did you mean Angel’s Envy?" }));
     expect(document.activeElement).toBe(searchInput);
-    expect((searchInput as HTMLInputElement).value).toBe("Patrón");
-    expect(screen.getByTestId("brand-card-synthetic-patron")).toBeTruthy();
+    expect((searchInput as HTMLInputElement).value).toBe("Angel’s Envy");
+    expect(screen.getByTestId("brand-card-synthetic-angels-envy")).toBeTruthy();
     const clear = screen.getByRole("button", { name: "Clear search" });
     clear.focus();
     fireEvent.click(clear);
