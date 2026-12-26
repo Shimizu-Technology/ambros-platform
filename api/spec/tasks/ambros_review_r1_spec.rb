@@ -186,6 +186,16 @@ RSpec.describe "ambros:review_r1_content" do
     expect(template.reload.fields_json.first["label"]).to eq("Can you work here?")
   end
 
+  it "changes only the eligibility label and keeps other stored question keys as they are" do
+    legacy = { "key" => "credit_score", "label" => "Shift", "field_type" => "text", "required" => false }
+    old = { "key" => "work_authorized", "label" => AmbrosReviewContent::OLD_WORK_LABEL, "field_type" => "yes_no", "required" => true }
+    template = ApplicationFormTemplate.find_or_initialize_by(slug: "default-standard-application")
+    template.update!(name: "Synthetic application", active: true, fields_json: [])
+    template.update_columns(fields_json: [ old, legacy ])
+    run_task
+    expect(template.reload.fields_json).to eq([ old.merge("label" => AmbrosReviewContent::WORK_LABEL), legacy ])
+  end
+
   context "with all types of corrected content" do
     let(:era) { "1986-family-and-divisions" }
     let(:bundle) do

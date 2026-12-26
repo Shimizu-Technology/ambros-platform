@@ -35,7 +35,15 @@ namespace :ambros do
           next unless record&.changed?
 
           record.changed.each { |field| changes << "#{record.class.name} id=#{record.id} #{field}" }
-          record.save! unless dry_run
+          next if dry_run
+
+          if record.is_a?(ApplicationFormTemplate)
+            # Write only the relabelled question. A full save would re-normalize every
+            # question key and re-run job-collision checks, which this label change can't affect.
+            record.update_columns(fields_json: record.fields_json, updated_at: Time.current)
+          else
+            record.save!
+          end
         end
       end
     end
