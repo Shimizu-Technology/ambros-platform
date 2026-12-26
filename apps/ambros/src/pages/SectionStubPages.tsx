@@ -17,16 +17,6 @@ const HERITAGE_HONORS = [
     organization: "Guam Chamber of Commerce",
     title: "Business Hall of Fame · Ambrosio T. Shimizu",
   },
-  {
-    year: "2010",
-    organization: "Kimberly-Clark Professional",
-    title: "Outstanding Contribution",
-  },
-  {
-    year: "2011",
-    organization: "Wente Family Vineyards",
-    title: "Exporter of the Year",
-  },
 ] as const;
 
 export function AboutStubPage({
@@ -118,7 +108,7 @@ export function AboutStubPage({
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {HERITAGE_HONORS.map((honor) => (
               <AwardPlaque
                 key={`${honor.year}-${honor.organization}`}

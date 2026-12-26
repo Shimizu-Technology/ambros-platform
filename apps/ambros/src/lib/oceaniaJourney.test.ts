@@ -259,10 +259,10 @@ describe("Oceania journey", () => {
     expect(JOURNEY.palau.labels.map((l) => l.place)).toEqual(["malakal"]);
     expect(JOURNEY.samoa.labels.map((l) => l.place)).toEqual(["tafuna"]);
     expect(JOURNEY.export.arcs.map((a) => a.to)).toEqual([
+      "palau",
       "yap",
       "chuuk",
       "pohnpei",
-      "kosrae",
       "majuro",
     ]);
     expect(JOURNEY.export.viaRegion).toBe(false);

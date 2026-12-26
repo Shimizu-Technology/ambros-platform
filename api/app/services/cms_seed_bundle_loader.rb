@@ -333,6 +333,7 @@ class CmsSeedBundleLoader
       record.supplier_approved_at = attrs["supplier_approved_at"] if attrs.key?("supplier_approved_at")
       record.supplier_approval_note = attrs["supplier_approval_note"] if attrs.key?("supplier_approval_note")
       record.defer_attached_slot_guard = true
+      AmbrosReviewFacts.correct(record)
       originals = record.persisted? ? record.changed_attributes.to_h : {}
       record.save!
       # A photo listed twice keeps its values from before the first save.
@@ -389,6 +390,13 @@ class CmsSeedBundleLoader
     branches_by_slug
   end
 
+  # An old bundle can refer to a market by its previous slug, even in a brands-only import.
+  def find_service_market(slug)
+    market = ServiceMarket.find_by(slug: slug)
+    market ||= ServiceMarket.find_by(slug: AmbrosReviewFacts::MAJURO) if slug == AmbrosReviewFacts::LEGACY_MAJURO
+    market
+  end
+
   def upsert_service_markets!(rows, branches_by_slug, counts)
     markets_by_slug = {}
     counts["service_markets"] = 0
@@ -396,7 +404,7 @@ class CmsSeedBundleLoader
     rows.each do |attrs|
       slug = attrs.fetch("slug").to_s.strip.downcase
       serving_branch = resolve_branch!(attrs["serving_branch_slug"], branches_by_slug, required: true)
-      record = ServiceMarket.find_or_initialize_by(slug: slug)
+      record = find_service_market(slug) || ServiceMarket.new(slug: slug)
       record.assign_attributes(
         name: attrs["name"],
         region_group: attrs["region_group"],
@@ -405,7 +413,9 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewFacts.correct(record)
       record.save!
+      markets_by_slug[slug] = record
       markets_by_slug[record.slug] = record
       counts["service_markets"] += 1
     end
@@ -472,7 +482,8 @@ class CmsSeedBundleLoader
         if attrs.key?("service_market_slugs")
           Array(attrs["service_market_slugs"]).map do |market_slug|
             normalized = market_slug.to_s.strip.downcase
-            market = markets_by_slug[normalized] || ServiceMarket.find_by!(slug: normalized)
+            market = markets_by_slug[normalized] || find_service_market(normalized)
+            raise ActiveRecord::RecordNotFound, "Missing service market" unless market
             market.id
           end
         else
@@ -503,6 +514,7 @@ class CmsSeedBundleLoader
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
       AmbrosReviewContent.correct(record)
+      AmbrosReviewFacts.correct(record)
       record.save!
       counts["brands"] += 1
     end
@@ -605,6 +617,7 @@ class CmsSeedBundleLoader
         active: boolean_attr(attrs, "active", default: true)
       )
       AmbrosReviewContent.correct(record)
+      AmbrosReviewFacts.correct(record)
       record.save!
       counts["community_initiatives"] += 1
     end
@@ -725,6 +738,7 @@ class CmsSeedBundleLoader
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
       AmbrosReviewContent.correct(record)
+      AmbrosReviewFacts.correct(record)
       record.save!
       counts["job_postings"] += 1
     end
