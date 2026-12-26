@@ -396,6 +396,12 @@ describe("HomePage from data (W2)", () => {
     ).toEqual(DEFAULT_SITE_SETTINGS.company_cards);
   });
 
+  it("keeps a distribution line supplied by staff only once in the hero", () => {
+    const line = "We distribute to stores, bars and hotels.";
+    renderHome({ hero_subheadline: line });
+    expect(screen.getByTestId("mosaic-hero").textContent?.split(line)).toHaveLength(2);
+  });
+
   it("leads with distribution and listed names, followed immediately by the warehouse", () => {
     const names = ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"];
     renderHome({ home_brand_names: names, brands_door_media: media("warehouse") });

@@ -466,6 +466,26 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     });
   }
 
+  test("the calendar waits for events before offering filters", async ({ page }) => {
+    await installRoutes(page);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/v1/public/events*", async (route) => {
+      await pending;
+      await route.fallback();
+    });
+    await page.goto("/events", { waitUntil: "domcontentloaded" });
+    try {
+      await expect(page.getByRole("region", { name: "Loading events" })).toBeVisible();
+      await expect(page.locator("main [data-chip-row]")).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByText("No upcoming events")).toBeVisible();
+  });
+
   test("an empty calendar drops the filters and links to community projects", async ({ page }) => {
     await installRoutes(page);
     await page.goto("/events?filter=community");

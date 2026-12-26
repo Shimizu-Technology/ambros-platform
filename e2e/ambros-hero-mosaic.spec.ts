@@ -41,7 +41,12 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
         id: 100 + i,
         object_key: `poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
         url: `${MEDIA}/poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
-        alt_text: i === 23 ? "Synthetic portrait" : `Synthetic mosaic photo ${i}`,
+        alt_text:
+          i === 2
+            ? "Synthetic founder portrait"
+            : i === 23
+              ? "Synthetic portrait"
+              : `Synthetic mosaic photo ${i}`,
         focal_point: "50% 40%",
       })),
     },
@@ -172,15 +177,24 @@ test.describe("Mosaic hero (p1.13)", () => {
       expect(play.y).toBeGreaterThanOrEqual(frame.y + frame.height);
       expect(play.y + play.height).toBeLessThanOrEqual(page.viewportSize()!.height);
       if (width >= 1280) {
-        const clear = await hero.locator('.t-mem img[src$="synthetic-23.jpg"]').evaluate((img) => {
+        const clear = await hero.locator('.t-mem img[src$="synthetic-2.jpg"]').evaluate((img) => {
+          const founder = img.closest<HTMLElement>(".tile")!;
+          const later = document
+            .querySelector('.t-mem img[src$="synthetic-23.jpg"]')!
+            .closest<HTMLElement>(".tile")!;
+          // Force a crossing so this checks stacking even when the scattered cells are far apart.
+          const original = later.style.cssText;
+          later.style.cssText = founder.style.cssText;
           const r = img.getBoundingClientRect();
-          return [0.3, 0.5, 0.7].every(
+          const visible = [0.3, 0.5, 0.7].every(
             // The transparent HQ image sits above the tile layer until the reveal.
             (y) =>
               document
                 .elementsFromPoint(r.x + r.width / 2, r.y + y * r.height)
                 .find((el) => el.closest(".tile")) === img,
           );
+          later.style.cssText = original;
+          return visible;
         });
         expect(clear).toBe(true);
       } else if (width === 768) {
@@ -213,6 +227,14 @@ test.describe("Mosaic hero (p1.13)", () => {
       await expect(link).toBeInViewport({ ratio: 1 });
     await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
     await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "77% 100%");
+    // Exercise wider system font metrics even on machines with narrow defaults.
+    await page.addStyleTag({
+      content: ".hero-side { letter-spacing: 1px } .hero-side .btn { letter-spacing: 2px }",
+    });
+    await expect(hero.locator(".hero-brands")).toBeInViewport({ ratio: 1 });
+    for (const link of await hero.getByRole("link").all())
+      await expect(link).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
   });
 
   test("a tap on the photos starts the same reveal", async ({ page }) => {

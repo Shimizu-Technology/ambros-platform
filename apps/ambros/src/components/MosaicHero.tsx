@@ -280,10 +280,14 @@ export function MosaicHero({
           const mem = document.createElement("i");
           mem.className = "t-mem";
           const p = tiles[k]!;
-          // Keep portraits above crossing prints until the mosaic dissolves into the building.
+          // Only the founder stays above crossing tiles, including other portraits.
+          const founder =
+            /(?:^|[-_/])founder\./i.test(p.object_key) || /\bfounder\b/i.test(p.alt_text);
+          if (founder) el.classList.add("tile--founder");
           if (
+            founder ||
             inferMediaFraming(p.object_key).presentation === "print" ||
-            /\b(portrait|founder)\b/i.test(p.alt_text)
+            /\bportrait\b/i.test(p.alt_text)
           ) {
             el.classList.add("tile--portrait");
           }
@@ -537,9 +541,12 @@ export function MosaicHero({
             </h1>
           </div>
           <div className="hero-side">
-            <p className="hero-lede">
-              <span>{lede}</span> We distribute to stores, bars and hotels.
-            </p>
+            <div className="hero-intro">
+              <p className="hero-lede">{lede}</p>
+              {!/distribute to stores, bars and hotels/i.test(lede) && (
+                <p className="hero-distribution">We distribute to stores, bars and hotels.</p>
+              )}
+            </div>
             <div className="actions">
               <Link className="btn btn-primary" to="/brands">
                 See our brands

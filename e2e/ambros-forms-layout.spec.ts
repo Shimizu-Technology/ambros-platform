@@ -95,8 +95,11 @@ for (const width of [320, 390, 768, 1280, 1536]) {
           name: path === "/contact" ? /Island company/i : /Preferred shift/i,
         });
         await expect(control).toHaveCSS("appearance", "none");
-        await expect(control).toHaveCSS("height", "44px");
-        expect((await control.boundingBox())!.height).toBe(44);
+        const custom = await control.evaluate((el) => el.classList.contains("appearance-none"));
+        const height = custom && path === "/contact" ? 48 : 44;
+        await expect(control).toHaveCSS("height", height + "px");
+        expect((await control.boundingBox())!.height).toBe(height);
+        if (custom) await expect(control).toHaveCSS("background-image", "none");
       }
       if (path.endsWith("apply")) {
         for (const gap of await page
@@ -119,6 +122,16 @@ for (const width of [320, 390, 768, 1280, 1536]) {
     }
   });
 }
+
+test("a taller select with a custom icon keeps its height and has no second caret", async ({
+  page,
+}) => {
+  await page.goto("/contact");
+  const island = page.getByRole("combobox", { name: /Island company/i });
+  await island.evaluate((el) => el.classList.add("h-12", "appearance-none"));
+  await expect(island).toHaveCSS("height", "48px");
+  await expect(island).toHaveCSS("background-image", "none");
+});
 
 test("long names fit on mobile and the application download is easy to tap", async ({ page }) => {
   for (const path of [

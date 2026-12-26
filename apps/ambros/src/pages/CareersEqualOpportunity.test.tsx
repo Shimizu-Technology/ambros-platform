@@ -47,7 +47,7 @@ afterEach(() => cleanup());
 
 it("shows up to three qualifications before applying and omits a missing list", () => {
   const jobs = [
-    { ...JOB, qualifications: "Morning shifts; Lift 25 lb\n- Weekend availability; Other item" },
+    { ...JOB, qualifications: "U.S. Citizen. Lift 25 lb\n- Weekend availability; Other item" },
     { ...JOB, id: 8, slug: "other" },
   ];
   render(
@@ -57,7 +57,7 @@ it("shows up to three qualifications before applying and omits a missing list", 
   );
   const list = screen.getByRole("list", { name: "Qualifications" });
   expect(Array.from(list.children, (item) => item.textContent)).toEqual([
-    "Morning shifts",
+    "U.S. Citizen.",
     "Lift 25 lb",
     "Weekend availability",
   ]);

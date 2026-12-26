@@ -92,12 +92,41 @@ RSpec.describe CareersApplicationPdfBuilder do
     expect(text.grep(/\APage \d+ of \d+\z/)).to eq((1..page_count).map { |n| "Page #{n} of #{page_count}" })
   end
 
-  it "prints the published headquarters address and full policy URL even for a different branch" do
-    allow(SiteSetting).to receive(:public_headquarters).and_return({ address: "100 Sample Road\nTest Town, GU" })
+  it "prints the published headquarters address for HQ postings and the full policy URL" do
+    hq = Branch.find_or_initialize_by(slug: "guam-hq")
+    hq.update!(name: "Synthetic Guam HQ", territory_code: "GU", timezone: "Pacific/Guam",
+               address: "100 Sample Road\nTest Town, GU", active: true)
+    posting.branch = hq
     text = drawn_text(build_pdf).join(" ")
     expect(text).to include("Drop off at Guam HQ reception, 100 Sample Road, Test Town, GU")
     expect(text).to include("https://ambros.example.test/privacy", "* I've read the applicant notice")
-    expect(text).not_to include("bring it to")
+    expect(text).to include("bring it to Synthetic Guam HQ")
+  end
+
+  it "directs other applicants to the posting's branch in the header and drop-off instructions" do
+    branch.update!(slug: "saipan-test", name: "Sample Saipan", address: "12 Sample Road\nSaipan")
+    allow(SiteSetting).to receive(:public_headquarters).and_return({ address: "Wrong address" })
+    text = drawn_text(build_pdf).join(" ")
+    expect(text).to include("bring it to Sample Saipan", "Drop off at Sample Saipan, 12 Sample Road, Saipan")
+    expect(text).not_to include("Guam HQ", "Wrong address")
+  end
+
+  it "uses the branch office and published phone when there is no street address" do
+    branch.update!(slug: "saipan-test", name: "Sample Saipan", address: nil, phone: "000-0100")
+    expect(drawn_text(build_pdf).join(" ")).to include("Drop off at the Sample Saipan office, 000-0100")
+    branch.update!(phone: nil)
+    expect(drawn_text(build_pdf)).to include("Drop off at the Sample Saipan office")
+  end
+
+  it "omits unpublished contact details when a branch is inactive" do
+    branch.update!(active: false, address: "Unpublished road", phone: "000-0101")
+    expect(drawn_text(build_pdf).join(" ")).not_to include("Unpublished road", "000-0101")
+  end
+
+  it "only marks the questions section when at least one question is required" do
+    expect(drawn_text(build_pdf).count("* Required")).to eq(1)
+    posting.update!(custom_fields_json: [ posting.custom_fields_json.first.merge("required" => true) ])
+    expect(drawn_text(build_pdf).count("* Required")).to eq(2)
   end
 
   it "runs a long form over several numbered pages, each page drawn inside its margins" do
@@ -192,6 +221,9 @@ RSpec.describe CareersApplicationPdfBuilder do
     pdf = build_pdf(url: nil)
     expect(pdf).not_to include(" cm 0 g")
     expect(drawn_text(pdf)).not_to include("Scan to apply online")
+    text = drawn_text(pdf).join(" ")
+    expect(text).not_to include("I've read the applicant notice and the Privacy Policy")
+    expect(text).to include("Applicant signature *", "the information I'm giving is true and complete.")
   end
 
   describe ".apply_url_for" do

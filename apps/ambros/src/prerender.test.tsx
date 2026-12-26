@@ -27,6 +27,7 @@ const PAYLOAD = {
     team_media: { ...PHOTO, url: `${MEDIA}/team.jpg` },
     headquarters: { name: "HQ", address: "Synthetic address", phone: "(671) 000-0100" },
     accommodation_contact: "Synthetic accommodation contact",
+    home_brand_names: ["Synthetic A", "Synthetic B"],
     brand_count: 4242,
   },
 };
@@ -366,7 +367,8 @@ describe("prerendered pages", () => {
     expect(html).toContain(
       "Generations &lt;b&gt;$&amp; serving&lt;/b&gt; Micronesia.&lt;/script&gt;",
     );
-    expect(html).toContain("Synthetic support line from the API.");
+    expect(html).toContain('<p class="hero-lede">Synthetic support line from the API.</p>');
+    expect(html).toContain("Synthetic A, Synthetic B");
     expect(html).toContain(
       `<img class="hero-photo" src="${PHOTO.url}" alt="Harmon &quot;HQ&quot;"`,
     );
@@ -396,6 +398,7 @@ describe("prerendered pages", () => {
   it("renders the built-in wording and an empty hero frame when the API was down", async () => {
     const { html } = await renderPage("/", null, OPTIONS);
     expect(html).toContain(">Generations serving Micronesia.</h1>");
+    expect(html).toContain("Budweiser, Bacardi, Fiji Water, Huggies, Ziploc");
     expect(html).toContain("hero-frame--empty");
     expect(html).not.toContain("hero-photo");
   });

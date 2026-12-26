@@ -157,7 +157,7 @@ export function EventsPage({
       </section>
 
       {/* Filter Bar — Single Horizontal Scroll Row (UI-01) */}
-      {!noUpcoming && (
+      {!eventsLoading && !noUpcoming && (
         <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
           <div className="ambros-wrap py-4">
             <ChipRow label="Filter community and events" activeKey={activeFilter}>

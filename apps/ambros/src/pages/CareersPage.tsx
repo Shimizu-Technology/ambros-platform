@@ -29,7 +29,8 @@ type JobsLoadState =
 // Keep qualifications in the posting's own words, including any limits or exceptions.
 function QualificationList({ text }: { text?: string | null }) {
   const items = text
-    ?.split(/[\n;]+|(?<=\.)\s+(?=[A-Z])/)
+    // A period after an initial or title is part of the qualification (e.g. U.S. Citizen).
+    ?.split(/[\n;]+|(?<=\.)(?<!\b(?:[A-Za-z]|Mr|Mrs|Ms|Dr|No|St|Inc|Ltd)\.)\s+(?=[A-Z])/)
     .map((item) => item.trim().replace(/^[-•*]\s+/, ""))
     .filter(Boolean)
     .slice(0, 3);

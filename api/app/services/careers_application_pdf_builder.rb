@@ -37,7 +37,6 @@ class CareersApplicationPdfBuilder
 
   FALLBACK_NOTICE = "Information on this application is seen only by Ambros Inc. Human Resources staff and is kept " \
                     "for 12 months after the date you apply, our hiring decision or the job posting closing, whichever is latest.".freeze
-  CONSENT_TEXT = "I've read the applicant notice and the Privacy Policy, and the information I'm giving is true and complete.".freeze
   DEV_SITE_URL = "http://localhost:5173".freeze
 
   # Curly quotes, dashes and the middle dot (in branch names) as their plain ASCII stand-ins.
@@ -84,14 +83,24 @@ class CareersApplicationPdfBuilder
 
   # ---- Content -----------------------------------------------------------------------------
 
+  def drop_off_instructions
+    branch = @job_posting.branch
+    return "Drop off at the #{branch.name} office" unless branch.active?
+
+    hq = branch.slug == SiteSetting::HEADQUARTERS_BRANCH_SLUG
+    address = hq ? SiteSetting.public_headquarters&.dig(:address) : branch.address
+    if address.present?
+      office = hq ? "Guam HQ reception" : branch.name
+      "Drop off at #{office}, #{address.lines.map(&:strip).compact_blank.join(', ')}"
+    else
+      [ "Drop off at the #{branch.name} office", branch.phone ].compact_blank.join(", ")
+    end
+  end
+
   def compose_blocks
     blocks = []
-    address = SiteSetting.public_headquarters&.dig(:address).to_s.strip
-    if address.present?
-      drop_off = "Drop off at Guam HQ reception, #{address.split(/\r?\n/).map(&:strip).compact_blank.join(', ')}"
-      wrap(drop_off, 10, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 10, leading: 14, bold: true) }
-      blocks << spacer(8)
-    end
+    wrap(drop_off_instructions, 10, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 10, leading: 14, bold: true) }
+    blocks << spacer(8)
     blocks << section_heading("About you", note: "* Required")
     blocks << box_row([ [ "Full name *", 1.0 ] ])
     blocks << box_row([ [ "Email *", 0.6 ], [ "Phone *", 0.4 ] ])
@@ -100,7 +109,8 @@ class CareersApplicationPdfBuilder
     fields = Array(@job_posting.effective_fields).map { |field| field.to_h.transform_keys(&:to_s) }
     if fields.any?
       current_section = nil
-      blocks << section_heading("Questions for this job", note: "* Required")
+      required = fields.any? { |field| field["required"] == true }
+      blocks << section_heading("Questions for this job", note: required ? "* Required" : nil)
       fields.each_with_index do |field, index|
         section = field["section"].to_s.strip.presence
         if section && section != current_section
@@ -129,7 +139,8 @@ class CareersApplicationPdfBuilder
       policy = "Privacy Policy: #{URI.join(@apply_url, '/privacy')}"
       wrap(policy, 9.5, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 9.5, leading: 15, bold: true) }
     end
-    blocks << checkbox_statement("* #{CONSENT_TEXT}")
+    documents = @apply_url ? "the applicant notice and the Privacy Policy" : "the applicant notice"
+    blocks << checkbox_statement("* I've read #{documents}, and the information I'm giving is true and complete.")
     blocks << signature_block
     blocks << hr_box
     blocks
@@ -395,7 +406,8 @@ class CareersApplicationPdfBuilder
     meta = [ branch.name, format_employment_type(@job_posting.employment_type), @job_posting.department, @job_posting.location_label ]
            .map(&:presence).compact.join("  |  ")
     out << text(MARGIN_X, y + 2, truncate(meta, 9.5, title_width), size: 9.5, color: INK_SOFT)
-    out << text(MARGIN_X, y - 13, "Fill this in by hand or apply online.",
+    instructions = "Fill this in by hand and bring it to #{branch.name}, or apply online."
+    out << text(MARGIN_X, y - 13, truncate(instructions, 8.5, title_width),
                 size: 8.5, color: INK_SOFT)
     if @apply_url
       qr_x = MARGIN_X + CONTENT_WIDTH - QR_SIZE
