@@ -980,6 +980,8 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
     );
     fireEvent.click(within(chips).getByRole("link", { name: /^Featured/ }));
     expect(await screen.findByRole("heading", { name: "Featured" })).toBeTruthy();
+    expect(screen.getByText("A few picks from the shop.")).toBeTruthy();
+    expect(screen.queryByText("Every item, by category.")).toBeNull();
     cleanup();
 
     renderApp("/rewards/shop/beach-gear", { session: DEMO, clients });
@@ -1846,6 +1848,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     await screen.findByTestId("order-CG-STL234");
     cancelledByStaff = true;
     fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    expect(await screen.findByText("Limit 1 per member")).toBeTruthy();
     await waitFor(() => expect(listRedemptions).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId("item-at-limit")).toBeNull());
     expect(

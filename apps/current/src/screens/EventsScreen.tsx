@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { EventSheet } from "../flows/EventSheet";
 import { ChipRow } from "../components/ChipRow";
@@ -63,15 +63,15 @@ export function EventsScreen() {
   const now = useNow(60_000);
   const [params, setParams] = useSearchParams();
   const { slug } = useParams();
-  const { open } = useSheet();
-  const navigate = useNavigate();
+  const { open, hasLayer } = useSheet();
+  const opened = useRef<string | undefined>(undefined);
   const event = slug && data.events.find((entry) => (entry.slug ?? entry.id) === slug);
   useEffect(() => {
-    if (!event || data.eventsStatus !== "ready") return;
-    open(<EventSheet event={event} />, event.title, "/events/:slug");
-    // The sheet sits over the list. Closing it or changing filters should stay there.
-    navigate({ pathname: "/events", search: params.toString() }, { replace: true });
-  }, [event, data.eventsStatus, open, navigate, params]);
+    if (!slug) opened.current = undefined;
+    if (!event || hasLayer || opened.current === slug || data.eventsStatus !== "ready") return;
+    opened.current = slug;
+    open(<EventSheet event={event} />, event.title, { parent: "/events" });
+  }, [event, slug, data.eventsStatus, open, hasLayer]);
   const filter = parseFilter(params);
   const option = FILTER_OPTIONS.find((o) => o.id === filter)!;
 

@@ -24,7 +24,7 @@ import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
  */
 
 type TitlePath = (typeof APP_PATHS)[number] | "signin";
-type Landing = { parent: "/rewards" | "/" };
+type Landing = { parent: "/rewards" | "/" | "/events" } | { eventSlug: string };
 
 interface SheetApi {
   open: (content: ReactNode, label: string, options?: TitlePath | Landing) => void;
@@ -100,7 +100,6 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   }, [stack]);
 
   const scrollPositions = useRef(new WeakMap<Layer, number>());
-  const pendingEvent = useRef<Layer | null>(null);
   const closing = useRef(false);
   const router = useRef({ location, navigate, stack });
   useLayoutEffect(() => {
@@ -137,9 +136,14 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     // A direct link needs a parent behind it. On reload the history entry
     // already exists, but its in-memory view needs to be reconstructed.
     const reloading = !!route.state?.sheet && !parents;
-    if (landing && !reloading) go({ pathname: landing.parent, search }, { replace: true });
+    if (landing && "parent" in landing && !reloading)
+      go({ pathname: landing.parent, search }, { replace: true });
+    const path =
+      landing && "eventSlug" in landing
+        ? `/events/${encodeURIComponent(landing.eventSlug)}`
+        : pathname;
     go(
-      { pathname, search, hash },
+      { pathname: path, search, hash },
       { state: { sheet: layer.key }, replace: replacing || reloading },
     );
   }, []);
@@ -169,22 +173,10 @@ export function SheetProvider({ children }: { children: ReactNode }) {
             ? new WeakRef(document.activeElement)
             : null,
       };
-      // EventsScreen resolves the slug and replaces it with the filtered list in the same
-      // effect. Wait for that parent entry so its replace cannot overwrite the sheet.
-      if (
-        titlePath === "/events/:slug" &&
-        router.current.location.pathname.startsWith("/events/")
-      ) {
-        pendingEvent.current = layer;
-      } else push(layer, landing);
+      push(layer, landing);
     },
     [push],
   );
-
-  useEffect(() => {
-    if (location.pathname === "/events" && pendingEvent.current) push(pendingEvent.current);
-    if (!location.pathname.startsWith("/events/")) pendingEvent.current = null;
-  }, [location, push]);
 
   const replace = useCallback((content: ReactNode, label?: string) => {
     const id = router.current.location.state?.sheet;

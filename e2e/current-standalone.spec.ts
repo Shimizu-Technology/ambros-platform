@@ -20,6 +20,11 @@ test("unknown documents return 404 with working SPA navigation", async ({ page }
   await expect(page.getByTestId("events-chips")).toBeVisible();
   expect((await page.goto("/events/synthetic-201"))?.status()).toBe(200);
   await expect(page.getByTestId("event-sheet")).toContainText("Synthetic Friday night out");
+  await expect(page).toHaveURL(/\/events\/synthetic-201$/);
+  await page.reload();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/\/events\/synthetic-201$/);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page).toHaveURL(/\/events$/);
   await expect(page.getByTestId("screen")).not.toHaveClass(/screen-in/);
 });

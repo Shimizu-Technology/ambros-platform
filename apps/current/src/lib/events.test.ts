@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentEvent } from "../data/types";
-import { eventDayLabel, filterEvents, filterWindow, parseFilter, type EventFilter } from "./events";
+import {
+  eventWhere,
+  eventDayLabel,
+  filterEvents,
+  filterWindow,
+  parseFilter,
+  type EventFilter,
+} from "./events";
 import { guamTime } from "./time";
 
 // Tonight and This Weekend are Guam calendar days (Pacific/Guam, UTC+10, no daylight saving).
@@ -27,6 +34,13 @@ function ev(id: string, startsAt: number, extra: Partial<CurrentEvent> = {}): Cu
     ...extra,
   };
 }
+
+it("offers course selection only for HafaGolf events without a more specific place", () => {
+  const golf = ev("round", 0, { source: "hafagolf", venue: "Guam" });
+  expect(eventWhere(golf)).toBe("Choose your course on HafaGolf");
+  expect(eventWhere({ ...golf, source: "curated" })).toBe("Guam");
+  expect(eventWhere({ ...golf, venue: "First tee", area: "Yona" })).toBe("First tee, Yona");
+});
 
 const ids = (events: CurrentEvent[]) => events.map((e) => e.id);
 

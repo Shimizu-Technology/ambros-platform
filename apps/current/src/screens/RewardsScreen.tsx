@@ -390,7 +390,7 @@ export function RewardsScreen() {
         <h1 className="dh" id="h-ladder" tabIndex={-1}>
           The ladder
         </h1>
-        <p className="line">Every rung is real merch. Climb at your own pace.</p>
+        <p className="line">Save points, then trade them for gear.</p>
         <PointsHeader />
       </header>
       {data.status === "loading" ? (

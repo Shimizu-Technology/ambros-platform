@@ -1,3 +1,4 @@
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { expect, test, type Page } from "@playwright/test";
 
 // Slice L1: Current Guam's Terms, Privacy and Official Rules come from the admin (site_settings)
@@ -8,7 +9,7 @@ const LEGAL = {
   legal_pages: {
     terms: {
       markdown:
-        "# Points\n\nEach code from a participating 12-pack adds points to your account once. Points can’t be sold or transferred, and have no cash value.\n\n# Drops and prize drawings\n\nPrize drawings run under their own [Official Rules](/rules).",
+        "# Points\n\nCodes from Bud Family and Michelob Ultra 12-packs add points to your account once per code. Points can’t be sold or transferred, and have no cash value.\n\n# Drops and prize drawings\n\nPrize drawings run under their own [Official Rules](/rules).",
       // 20:00 UTC on Dec 10 is already Dec 11 in Guam.
       updated_at: "2026-12-10T20:00:00Z",
     },
@@ -50,11 +51,19 @@ for (const width of [390, 1280]) {
     });
 
     test("the Official Rules open from the Terms and from the footer", async ({ page }) => {
+      await stubCatalog(page, () =>
+        catalogBody(catalogItems().filter((item) => item.kind === "merch")),
+      );
       await page.goto("/terms");
       await page.getByTestId("legal-body").getByRole("link", { name: "Official Rules" }).click();
       await expect(page).toHaveURL(/\/rules$/);
       await expect(page.getByRole("heading", { level: 1, name: "Official Rules" })).toBeVisible();
       const body = page.getByTestId("legal-body");
+      await expect(page.getByText(/No prize drawings are running now/)).toBeVisible();
+      await expect(page.getByRole("link", { name: "How points work" })).toHaveAttribute(
+        "href",
+        "/rewards",
+      );
       await expect(body.locator("strong")).toHaveText("NO PURCHASE NECESSARY TO ENTER OR WIN.");
       await expect(body.locator("li")).toHaveCount(2);
       await expect(

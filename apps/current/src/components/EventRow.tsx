@@ -13,7 +13,11 @@ export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
       <button
         type="button"
         className="ev"
-        onClick={() => sheet.open(<EventSheet event={event} />, event.title, "/events/:slug")}
+        onClick={() =>
+          sheet.open(<EventSheet event={event} />, event.title, {
+            eventSlug: event.slug ?? event.id,
+          })
+        }
         data-testid={`event-row-${event.id}`}
       >
         <span className="ev-when">

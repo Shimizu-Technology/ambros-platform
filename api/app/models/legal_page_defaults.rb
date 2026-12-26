@@ -46,7 +46,7 @@ module LegalPageDefaults
                   "passwords. If you need an accommodation to apply or interview because of a disability, pregnancy or " \
                   "religious practice, contact us.".freeze
 
-  # Points carry no expiry promise: nothing expires them (decision 1, until year 2).
+  CURRENT_PACKS = JSON.parse(Rails.root.join("config/current_packs.json").read).fetch("packs").freeze
   CURRENT_TERMS_TEMPLATE = <<~MARKDOWN.strip.freeze
     # Who can join
 
@@ -54,7 +54,9 @@ module LegalPageDefaults
 
     # Points
 
-    Each code from a participating 12-pack adds points to your account once. Points can’t be sold or transferred, and have no cash value.
+    Scan the card inside #{CURRENT_PACKS} to earn points. Each code adds points to your account once. Points can’t be sold or transferred, and have no cash value.
+
+    If points ever expire, the rule will be posted here before it applies.
 
     # Rewards and pickup
 
@@ -66,7 +68,7 @@ module LegalPageDefaults
 
     # Responsible marketing
 
-    Current Guam follows the responsible marketing principles of the International Alliance for Responsible Drinking (IARD). Please enjoy responsibly, and never drink and drive.
+    Ambros Inc. is committed to complying with all applicable regulations, laws and rules, including those issued by the Beer Institute. Please enjoy responsibly, and never drink and drive.
 
     # Contact us
 
@@ -120,7 +122,7 @@ module LegalPageDefaults
 
     # How to enter
 
-    Spend points on an entry in the Rewards shop, or enter free by mail.
+    When a drawing is open, you can enter with points in the Rewards shop or for free by mail.
 
     # Free entry by mail
 

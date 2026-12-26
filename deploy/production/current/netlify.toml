@@ -2,7 +2,7 @@
 [build]
   base = "."
   command = "pnpm --filter @ambros/current... build"
-  ignore = "bash scripts/netlify-ignore.sh apps/current api/config/legacy_reward_patterns.json packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh scripts/netlify-lockfile-scope.mjs deploy/production/current/netlify.toml"
+  ignore = "bash scripts/netlify-ignore.sh apps/current api/config/current_packs.json api/config/legacy_reward_patterns.json packages/current-cards packages/error-tracking packages/rich-text packages/ui-tokens scripts/vite-csp-plugin.mjs scripts/vite-font-preload-plugin.mjs scripts/vite-indexability-plugin.mjs pnpm-lock.yaml package.json pnpm-workspace.yaml tsconfig.base.json scripts/netlify-ignore.sh scripts/netlify-lockfile-scope.mjs deploy/production/current/netlify.toml"
   publish = "apps/current/dist"
 
 [build.environment]

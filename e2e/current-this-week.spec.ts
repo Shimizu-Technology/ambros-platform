@@ -20,6 +20,7 @@ const FEED = [
   feedRow(303, guamTime(2026, 12, 12, 7), {
     title: "Michelob Ultra Guam Golf Invitational",
     source_kind: "hafagolf",
+    venue: "Guam",
     age_gate_21: true,
   }),
   feedRow(304, guamTime(2026, 12, 13, 23, 30), { title: "Synthetic Sunday late show" }),
@@ -108,7 +109,11 @@ test.describe("event sheet and partner links", () => {
     });
     await open(page, "/events?filter=hafagolf");
 
-    await page.getByTestId("event-row-303").click();
+    const row = page.getByTestId("event-row-303");
+    await expect(row).toContainText("Choose your course on HafaGolf");
+    await row.click();
+    await expect(page).toHaveURL(/\/events\/synthetic-303\?filter=hafagolf$/);
+    await expect(page.getByTestId("event-sheet")).toContainText("Choose your course on HafaGolf");
     const sheet = page.getByTestId("sheet");
     await expect(sheet).toHaveClass(/open/);
     await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();

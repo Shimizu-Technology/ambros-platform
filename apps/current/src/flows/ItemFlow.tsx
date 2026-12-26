@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LowStockLine, pickupHoldText, shopItemKicker, shopItemText } from "@ambros/current-cards";
+import {
+  LowStockLine,
+  memberLimitText,
+  pickupHoldText,
+  shopItemKicker,
+  shopItemText,
+} from "@ambros/current-cards";
 import { Link } from "react-router-dom";
 import { ItemSheetTop } from "../components/RewardCards";
 import { ChipRow } from "../components/ChipRow";
@@ -606,6 +612,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         </button>
       );
     }
+    const limitText = !raffle || isDraw ? memberLimitText(limit) : "";
     const drawWhen = item.drawAt ? weekdayMonthDay(Date.parse(item.drawAt)) : "";
     // Drops keep their own lines; shop items and prize drawings share theirs with the admin
     // preview (@ambros/current-cards).
@@ -625,7 +632,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             drawWhen,
             demo: demoRaffle,
             storeCount: app.data.stores.length === 1 ? null : app.data.stores.length,
-            perMemberLimit: item.perMemberLimit,
+            // Merch limits sit directly below the price, ahead of any size choices.
+            perMemberLimit: raffle ? limit : undefined,
             holdMissed: app.data.catalog.holdMissed,
           });
     const stores = app.data.stores;
@@ -648,6 +656,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <span>
                 {live ? `${drop.stockLeft} left` : dropWhenShort(Date.parse(drop.startsAt))}
               </span>
+            </p>
+          ) : limitText ? (
+            <p className="p-limit">
+              <span>{limitText}</span>
             </p>
           ) : null}
           {!raffle && !soldOut ? <LowStockLine left={item.stockLeft} /> : null}

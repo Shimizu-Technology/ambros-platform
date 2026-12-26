@@ -45,7 +45,7 @@ it("Back and Forward change just the event sheet and return focus to its row", a
   await screen.findByRole("dialog");
   for (const delta of [-1, 1, -1]) {
     await go(delta);
-    expect(screen.getByText("/events")).toBeTruthy();
+    expect(screen.getByText(delta === 1 ? "/events/drop-popup" : "/events")).toBeTruthy();
     expect(Boolean(screen.queryByRole("dialog"))).toBe(delta === 1);
     if (delta === -1) expect(document.activeElement).toBe(row);
     expect(window.scrollTo).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ it.each([
 ])("Back from %s reaches its parent list", async (path, parent) => {
   const go = visit(path);
   await screen.findByRole("dialog");
-  if (!path.startsWith("/events/")) expect(screen.getByText(path)).toBeTruthy();
+  expect(screen.getByText(path)).toBeTruthy();
   await go(-1);
   expect(screen.getByText(parent)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
