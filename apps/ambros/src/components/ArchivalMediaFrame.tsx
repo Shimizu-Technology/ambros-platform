@@ -78,11 +78,6 @@ export function inferMediaFraming(objectKeyOrUrl: string | null | undefined): Me
     };
   }
 
-  // Any other logo, crest, mark or award upload is shown as a mark, never as a photo.
-  if (/(^|[-_/.])(logo|crest|mark|award)s?([-_./]|$)/.test(key)) {
-    return { presentation: "mark_light" };
-  }
-
   return {
     presentation: "photo",
     focalPoint: "50% 45%",

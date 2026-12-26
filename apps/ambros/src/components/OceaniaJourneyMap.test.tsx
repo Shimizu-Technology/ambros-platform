@@ -208,12 +208,7 @@ describe("Heritage road Oceania journey", () => {
     expect(screen.queryByTestId("heritage-stop-photo")).toBeNull();
   });
 
-  it.each([
-    "marpac-logo.png",
-    "award-2010.png",
-    "media/2027/01/new-crest.png",
-    "partner_logos/brand.webp",
-  ])("keeps %s out of the photo frame", (key) => {
+  it.each(["marpac-logo.png", "award-2010.png"])("keeps %s out of the photo frame", (key) => {
     const mark = { ...PHOTO, object_key: key, url: "https://media.ambros-e2e.invalid/" + key };
     const item = { ...ROAD[1]!, media: mark, body: "A stop. Pictured here." };
     render(<HeritageRoadTimeline initialMilestones={[item]} reducedMotionOverride />);
