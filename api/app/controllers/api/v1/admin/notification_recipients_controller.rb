@@ -38,7 +38,7 @@ module Api
             recipients: recipients.map(&:admin_payload),
             branches: branches.map { |b| { id: b.id, name: b.name } },
             routes: routes(branches, recipients),
-            teams: Inquiry::TEAM_LABELS.map { |key, label| { key: key, label: label } },
+            teams: Inquiry::ROUTING_LABELS.map { |key, label| { key: key, label: label } },
             problems: NotificationDelivery.needing_attention(now).includes(:branch).order(created_at: :desc)
                                           .limit(NotificationDelivery::PROBLEM_LIST_LIMIT).map { |d| d.problem_payload(now) },
             last_delivered_at: last_delivered_at,
@@ -128,7 +128,7 @@ module Api
           by_kind = recipients.group_by(&:alert_kind)
           NotificationRecipient::ALERT_KINDS.index_with do |kind|
             rows = by_kind.fetch(kind, [])
-            teams = kind == "new_inquiry" ? Inquiry::TEAM_LABELS.keys : [ nil ]
+            teams = kind == "new_inquiry" ? Inquiry::ROUTING_LABELS.keys : [ nil ]
             branches.map do |branch|
               groups = teams.group_by { |team| route_key(StaffAlertEmail.route(kind, branch: branch, team: team, rows: rows)) }
               {
@@ -136,7 +136,7 @@ module Api
                 branch_name: branch.name,
                 groups: groups.map do |(addresses, source, skipped), group_teams|
                   {
-                    teams: group_teams.size == teams.size ? [] : group_teams.map { |t| Inquiry::TEAM_LABELS.fetch(t) },
+                    teams: group_teams.size == teams.size ? [] : group_teams.map { |t| Inquiry::ROUTING_LABELS.fetch(t) },
                     addresses: addresses,
                     source: source,
                     reason: source == :nobody && skipped ? NOBODY_PERSONAL_WORDS : SOURCE_WORDS.fetch(source)

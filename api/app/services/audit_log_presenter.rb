@@ -669,11 +669,11 @@ class AuditLogPresenter
       branch_name || "all islands"
     end
 
-    # "the new inquiry emails (Sales & New Accounts, Guam)" — never the address, which the log
+    # "the new inquiry emails (New Accounts, Guam)" — never the address, which the log
     # doesn't store.
     def alert_recipient_phrase
       what = meta["alert_kind"] == "new_application" ? "the new job application emails" : "the new inquiry emails"
-      team = meta["team"].present? ? Inquiry::TEAM_LABELS.fetch(meta["team"], "one team") : nil
+      team = meta["team"].present? ? Inquiry::ROUTING_LABELS.fetch(meta["team"], "one team") : nil
       island = branch_name || "every island"
       "#{what} (#{[ team, island ].compact.join(', ')})"
     end

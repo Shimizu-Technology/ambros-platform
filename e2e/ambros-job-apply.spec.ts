@@ -18,7 +18,7 @@ const JOB = {
   department: "Warehouse & Logistics",
   employment_type: "full_time",
   location_label: "Synthetic Industrial Park, Guam",
-  summary: "Synthetic summary.",
+  summary: "You need a valid driver’s license and must be able to lift 50 lb.",
   responsibilities: "Load trucks.\nCount stock.",
   qualifications: "Can lift 50 lb.",
   compensation_note: PAY,
@@ -56,7 +56,7 @@ async function stubApi(page: Page) {
             },
           }
         : path.endsWith("/jobs")
-          ? { jobs: [], departments: [], platform_mode: "preview" }
+          ? { jobs: [JOB], departments: [], platform_mode: "preview" }
           : path.endsWith("/branches")
             ? { branches: [] }
             : { announcements: [] };
@@ -75,7 +75,10 @@ for (const width of [390, 1280]) {
     test.skip(Boolean(process.env.E2E_BASE_URL?.trim()), "Uses a stubbed job.");
     await page.setViewportSize({ width, height: 900 });
     await stubApi(page);
+    await page.goto("/careers");
+    await expect(page.getByTestId(`job-card-${SLUG}`)).toContainText(JOB.summary);
     await page.goto(`/careers/${SLUG}/apply`);
+    await expect(page.getByText(JOB.summary)).toBeVisible();
 
     await expect(page.getByRole("heading", { name: "About this role" })).toBeVisible();
     const duties = page.getByText("Load trucks.");

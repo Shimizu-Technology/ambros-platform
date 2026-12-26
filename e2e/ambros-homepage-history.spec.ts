@@ -15,7 +15,7 @@ const SAVED_MAP_STOP = "palau";
 function siteSettings() {
   return {
     age_gate_copy_version: 1,
-    hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+    hero_eyebrow: "A Guam family business, founded 1949",
     hero_headline: "Generations serving Micronesia.",
     hero_subheadline: "Synthetic support line for the W2/W3 check.",
     hero_then_label: "Synthetic Road · 1960s",
@@ -126,6 +126,8 @@ for (const width of [320, 390, 1280, 1536]) {
       const heading = page.getByTestId("then-now-heading");
       await heading.scrollIntoViewIfNeeded();
       await expect(heading).toHaveText(SAVED_HEADING);
+      await expect(page.locator("footer")).toContainText("A Guam family business, founded 1949");
+      await expect(page.getByText(/500 cases sold out in two days/)).toBeVisible();
       await expect(page.getByText("Same family. New address.")).toHaveCount(0);
       await expect(
         page.getByRole("heading", { name: "42 brands. Seven divisions." }),

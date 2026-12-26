@@ -293,7 +293,7 @@ export function AmbrosLayout({
               <div>
                 <p className="serif">Ambros Inc.</p>
                 <p>
-                  Family-owned since 1949.
+                  A Guam family business, founded 1949.
                   <br />
                   Proud veteran-owned company.
                 </p>

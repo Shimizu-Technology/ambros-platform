@@ -19,7 +19,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "new_account",
     shortLabel: "Business account",
     title: "Open a business account",
-    teamLabel: "Sales & new accounts",
+    teamLabel: "New Accounts",
     summary:
       "Set up a wholesale trade account for your store, restaurant, hotel, bar, or island retail business.",
     messagePlaceholder:
@@ -29,7 +29,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "bulk_event",
     shortLabel: "Bulk / event order",
     title: "Bulk / event beverage order",
-    teamLabel: "Events & bulk orders",
+    teamLabel: "Events & Sponsorships",
     summary:
       "Coordinate high-volume beverage orders and scheduled delivery for festivals, receptions, or corporate events (21+ required).",
     messagePlaceholder:
@@ -39,9 +39,9 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "sponsorship",
     shortLabel: "Sponsorship",
     title: "Sponsorship / community event",
-    teamLabel: "Marketing & community",
+    teamLabel: "Events & Sponsorships",
     summary:
-      "Submit an island-wide league, cultural festival, or community sponsorship proposal for Marketing review.",
+      "Submit an island-wide league, cultural festival, or community sponsorship proposal for review.",
     messagePlaceholder:
       "Describe the event purpose, expected audience, dates, and the support you are requesting.",
   },
@@ -49,17 +49,17 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     kind: "brand_partner",
     shortLabel: "Brand partner",
     title: "Brand partner / supplier",
-    teamLabel: "Brand partnerships",
+    teamLabel: "Brand Partnerships",
     summary:
       "Connect with our distribution leadership regarding supplier portfolios, regional launches, and coverage across Guam, Saipan, Palau and American Samoa.",
     messagePlaceholder:
-      "Outline your brand portfolio, target Pacific territories, and distribution goals.",
+      "Outline your brand portfolio, target Pacific islands, and distribution goals.",
   },
   {
     kind: "general",
     shortLabel: "General inquiry",
     title: "General island inquiry",
-    teamLabel: "Island desk",
+    teamLabel: "Island Desk",
     summary:
       "Reach your local island desk for general questions, warehouse directions, or routing assistance.",
     messagePlaceholder: "How can our local island desk help you today?",

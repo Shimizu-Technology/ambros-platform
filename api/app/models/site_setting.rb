@@ -6,9 +6,9 @@ class SiteSetting < ApplicationRecord
   DEFAULT_ATTRIBUTES = {
     singleton_guard: true,
     age_gate_copy_version: 1,
-    hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+    hero_eyebrow: "A Guam family business, founded 1949",
     hero_headline: "Generations serving Micronesia.",
-    hero_subheadline: "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
+    hero_subheadline: "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",
     hero_then_label: "Tamuning · 1960s",
     hero_now_label: "Harmon · Today",
     responsible_drinking_notice: "21+ · Enjoy responsibly",
@@ -277,7 +277,7 @@ class SiteSetting < ApplicationRecord
 
   # Brands the public directory lists right now (the same rule as its division counts).
   def self.public_brand_count(mode: PlatformMode.current)
-    Brand.publicly_visible(mode: mode).count
+    Brand.publicly_visible(mode: mode).non_tobacco.count
   end
 
   private

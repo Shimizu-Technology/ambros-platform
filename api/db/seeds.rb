@@ -417,7 +417,6 @@ SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
 end
 
 unless PlatformMode.current == "production"
-  guam_today = Brand.guam_today
   yap_market = ServiceMarket.find_by(slug: "fsm-yap")
 
   synthetic_brands = [
@@ -431,7 +430,7 @@ unless PlatformMode.current == "production"
       tasting_notes: "Crisp synthetic malt profile for testing brand detail display.",
       age_gate_21: true,
       is_tobacco_corporate_only: false,
-      new_until: guam_today + 30.days,
+      new_until: nil,
       territory_slugs: %w[guam-hq saipan-marpac],
       service_market_ids: yap_market ? [ yap_market.id ] : [],
       featured: true,
@@ -448,7 +447,7 @@ unless PlatformMode.current == "production"
       tasting_notes: "Light citrus and island botanicals.",
       age_gate_21: false,
       is_tobacco_corporate_only: false,
-      new_until: guam_today + 30.days,
+      new_until: nil,
       territory_slugs: %w[guam-hq saipan-marpac palau-shimbros],
       service_market_ids: yap_market ? [ yap_market.id ] : [],
       featured: true,
@@ -537,7 +536,7 @@ default_application_template = ApplicationFormTemplate.find_or_create_by!(slug: 
   template.fields_json = [
     {
       "key" => "work_authorized",
-      "label" => "Are you legally authorized to work in this territory?",
+      "label" => "Are you legally authorized to work in this location?",
       "field_type" => "yes_no",
       "required" => true,
       "section" => "Eligibility"
@@ -613,7 +612,7 @@ unless PlatformMode.current == "production"
       custom_fields_json: [
         {
           "key" => "chauffeur_license_holder",
-          "label" => "Do you hold a valid commercial or chauffeur license for this territory?",
+          "label" => "Do you hold a valid commercial or chauffeur license for this location?",
           "field_type" => "yes_no",
           "required" => false,
           "section" => "Role Screening"

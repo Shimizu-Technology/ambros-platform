@@ -430,6 +430,13 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
             el.previousElementSibling!.getBoundingClientRect().bottom,
         );
       expect(gap).toBeGreaterThanOrEqual(16);
+      await expect(tobacco.getByRole("link", { name: "(671) 477-1826" })).toHaveAttribute(
+        "href",
+        "tel:+16714771826",
+      );
+      await expect(
+        tobacco.getByRole("link", { name: /ask the operator for tobacco trade inquiries/i }),
+      ).toHaveAttribute("href", "/contact#who-to-contact");
       await expect(tobacco.locator("img")).toHaveCount(0);
       await expect(tobacco.getByRole("link", { name: "contact Ambros" })).toHaveAttribute(
         "href",

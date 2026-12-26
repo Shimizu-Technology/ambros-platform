@@ -811,7 +811,7 @@ export function ContactPage({
                     <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
-                      still received and flagged for review by our Marketing &amp; Community desk.
+                      still received and flagged for review by our {activeDoorMeta.teamLabel} desk.
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1090,7 +1090,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-territory-interest`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Target territories (optional)
+                        Target islands (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-territory-interest`}
