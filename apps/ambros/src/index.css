@@ -1898,6 +1898,9 @@ select:not([multiple], .appearance-none) {
   padding: 0;
   list-style: none;
 }
+.give:first-child {
+  margin-top: 0;
+}
 @media (min-width: 900px) {
   .give {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1974,7 +1977,7 @@ select:not([multiple], .appearance-none) {
   background: rgba(28, 25, 22, 0.56);
   z-index: 1;
 }
-@media (width < 768px) {
+@media (max-width: 767.98px) {
   .door::before {
     background: rgba(20, 17, 15, 0.72);
   }

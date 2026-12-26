@@ -111,6 +111,18 @@ async function noSidewaysScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
+async function expectCommunityGap(page: Page, selector: string) {
+  const content = page.locator("#community").locator(selector);
+  await expect(content).toBeVisible();
+  const { gap, padding } = await content.evaluate((el) => ({
+    gap:
+      el.getBoundingClientRect().top -
+      document.querySelector(".page-band")!.getBoundingClientRect().bottom,
+    padding: parseFloat(getComputedStyle(el.closest("#community")!).paddingTop),
+  }));
+  expect(gap).toBeCloseTo(padding, 1);
+}
+
 for (const width of [320, 390, 768, 1280, 1536]) {
   test.describe(`Homepage and History from data at ${width}px`, () => {
     test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
@@ -250,8 +262,50 @@ for (const width of [320, 390, 768, 1280, 1536]) {
     test("community support uses dated examples", async ({ page }) => {
       await page.goto("/community");
       await expect(page.getByText(/In 2007, Ambros helped start/)).toContainText("In 2023");
+      await expectCommunityGap(page, ".card");
       await noSidewaysScroll(page);
     });
+
+    if (width === 390 || width === 1280) {
+      test("community stories keep just the section padding while loading, loaded or unavailable", async ({
+        page,
+      }) => {
+        const endpoint = "**/api/v1/public/community_initiatives";
+        let publish!: () => void;
+        const ready = new Promise<void>((resolve) => {
+          publish = resolve;
+        });
+        await page.route(
+          endpoint,
+          async (route) => {
+            await ready;
+            await route.fulfill({
+              json: {
+                community_initiatives: [
+                  { id: 1, slug: "sample", title: "Sample project", body: "Synthetic example." },
+                ],
+              },
+            });
+          },
+          { times: 1 },
+        );
+        await page.goto("/community");
+        try {
+          await expectCommunityGap(page, '[role="status"]');
+        } finally {
+          publish();
+        }
+        await expectCommunityGap(page, "ul.give");
+        if (process.env.E2E_SCREENSHOT_DIR) {
+          await page.screenshot({
+            path: `${process.env.E2E_SCREENSHOT_DIR}/community-${width}.png`,
+          });
+        }
+        await page.route(endpoint, (route) => route.fulfill({ status: 503 }));
+        await page.reload();
+        await expectCommunityGap(page, '[role="alert"]');
+      });
+    }
 
     test("the main menu reaches the island directory and a short brand list", async ({ page }) => {
       const branch = {

@@ -188,6 +188,43 @@ describe("HeritageRoadTimeline company crest", () => {
     expect(badge.querySelector("img")).toBeNull();
   });
 
+  it("keeps driving when only the viewport height changes", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <HeritageRoadTimeline
+          initialMilestones={STOPS}
+          reducedMotionOverride={false}
+          crestMedia={{}}
+        />,
+      );
+      const road = screen.getByTestId("heritage-road-stage");
+      const truck = screen.getByTestId("heritage-truck-track");
+      const track = road.querySelector<HTMLElement>(".road-world")!;
+      const initialWidth = track.style.width;
+      Object.defineProperty(road, "clientWidth", { value: 390 });
+      fireEvent(window, new Event("resize"));
+      expect(track.style.width).not.toBe(initialWidth);
+
+      fireEvent.click(screen.getByRole("tab", { name: /1974/ }));
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      vi.stubGlobal("innerHeight", window.innerHeight + 60);
+      fireEvent(window, new Event("resize"));
+      expect(truck.classList.contains("moving")).toBe(true);
+      expect(truckCrestOpacity("ambros")).toBe("1");
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(truck.classList.contains("moving")).toBe(false);
+      expect(truckCrestOpacity("ambros")).toBe("0");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("re-selecting the destination stop keeps the first move's arrival timer", () => {
     vi.useFakeTimers();
     try {

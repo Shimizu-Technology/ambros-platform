@@ -133,6 +133,7 @@ export function CommunityImpactSection({
     : [];
 
   const StoryHeading = labelledBy ? "h2" : "h3";
+  const stateCard = labelledBy ? "card" : "card mt-10";
   return (
     <section
       id="community"
@@ -170,11 +171,11 @@ export function CommunityImpactSection({
             ))}
           </div>
         ) : error ? (
-          <div role="alert" className="card mt-10 p-6 text-ink">
+          <div role="alert" className={`${stateCard} p-6 text-ink`}>
             <p className="m-0 font-semibold">{error}</p>
           </div>
         ) : displayedInitiatives.length === 0 ? (
-          <div className="card mt-10 p-8 text-center">
+          <div className={`${stateCard} p-8 text-center`}>
             <p className="m-0 text-[16px] text-ink-2">
               Community initiatives will be posted here soon.
             </p>

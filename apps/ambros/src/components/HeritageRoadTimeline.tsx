@@ -638,10 +638,15 @@ export function HeritageRoadTimeline({
       layout();
       driveTo(Math.min(trip.dest, count - 1), { instant: true });
     };
+    const onResize = () => {
+      // Mobile browser toolbars change viewport height without moving the stops.
+      if (viewRef.current?.clientWidth === geo.current.V) return;
+      park();
+    };
     park();
-    window.addEventListener("resize", park);
+    window.addEventListener("resize", onResize);
     return () => {
-      window.removeEventListener("resize", park);
+      window.removeEventListener("resize", onResize);
       window.clearTimeout(trip.moveTimer);
     };
   }, [status, count, layout, driveTo]);
