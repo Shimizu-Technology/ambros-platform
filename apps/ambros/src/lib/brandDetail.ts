@@ -123,5 +123,5 @@ export function brandFactLede(detail: PublicBrandDetailResponse): string {
     supplier && supplier.toLowerCase() !== brand.name.trim().toLowerCase()
       ? `, from ${supplier},`
       : "";
-  return `Ambros Inc. distributes ${brand.name}${fromSupplier} in its ${division} division. Ask about availability on your island.`;
+  return `Ambros Inc. distributes ${brand.name}${fromSupplier} in its ${division} division.`;
 }

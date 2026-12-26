@@ -263,7 +263,7 @@ describe("brand detail page", () => {
     );
     const lede = screen.getByTestId("brand-detail-lede").textContent ?? "";
     expect(lede).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division. Ask about availability on your island.",
+      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division.",
     );
     expect(lede).not.toMatch(/lorem|sample|placeholder/i);
     expect(screen.queryByRole("heading", { name: "Profile & notes" })).toBeNull();
@@ -307,7 +307,7 @@ describe("brand detail page", () => {
       }),
     );
     expect(screen.getByTestId("brand-detail-lede").textContent).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Ask about availability on your island.",
+      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
     );
     expect(screen.queryByTestId("brand-related")).toBeNull();
     expect(screen.getByRole("link", { name: "Ask about this brand" }).getAttribute("href")).toBe(
@@ -377,7 +377,7 @@ describe("brand detail helpers", () => {
   it("leaves the supplier out of the lede when it is the brand itself", () => {
     const data = detail({ brand: { supplier_name: "Synthetic Reef Lager" } });
     expect(brandFactLede({ ...data, service_markets: [] })).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Ask about availability on your island.",
+      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
     );
   });
 });

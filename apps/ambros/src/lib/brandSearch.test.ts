@@ -105,6 +105,13 @@ describe("directory vocabulary", () => {
     expect(searchBrands([brand("Example"), item], query).matches).toEqual([item]);
   });
 
+  it("keeps infant formula and toddler drinks apart", () => {
+    const infant = brand("Enfamil");
+    const toddler = brand("Enfagrow");
+    expect(searchBrands([infant, toddler], "infant formula").matches).toEqual([infant]);
+    expect(searchBrands([infant, toddler], "toddler drink").matches).toEqual([toddler]);
+  });
+
   it.each([
     ["diaper", "Huggies"],
     ["paper towel", "Scott"],

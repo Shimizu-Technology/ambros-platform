@@ -79,7 +79,7 @@ const products = new Map(
     huggies: "diapers",
     "pull ups": "diapers",
     enfamil: "baby infant formula",
-    enfagrow: "baby infant formula",
+    enfagrow: "toddler drink milk",
     cottonelle: "toilet paper tissue",
     scott: "toilet paper tissue towels",
     kleenex: "tissue",
