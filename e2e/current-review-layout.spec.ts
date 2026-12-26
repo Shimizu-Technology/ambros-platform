@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   await stubEventsFeed(page, relativeFeed());
 });
 
-for (const width of [320, 390, 1280, 1536]) {
+for (const width of [320, 390, 768, 1280, 1536]) {
   test(`Shop opens with All fully visible and preserves the framed photo at ${width}px`, async ({
     page,
   }) => {
@@ -139,16 +139,34 @@ test("the contact switch has an unclipped keyboard ring", async ({ page }) => {
   await expect(method).toHaveCSS("outline-offset", "-2px");
 });
 
+test("a short item sheet fits without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/merch/bl-trucker.webp", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"/>',
+    }),
+  );
+  await page.goto("/rewards/shop");
+  await page.getByTestId("tile-bl-trucker").click();
+  await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
+  await page.evaluate(() => document.fonts.ready);
+  const body = page.locator(".pbody");
+  expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
 test("the last line of item details can clear the sticky actions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/rewards/shop");
   await page.getByTestId("tile-bl-summer-tee").click();
+  const actions = page.locator(".item-detail .pfoot");
+  expect(await actions.evaluate((el) => getComputedStyle(el, "::before").height)).toBe("24px");
   await page.locator(".pickup-locations summary").click();
   const body = page.locator(".pbody");
   await body.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  const footer = (await page.locator(".item-detail .pfoot").boundingBox())!;
+  const footer = (await actions.boundingBox())!;
   const last = (await page.locator(".item-copy .p-text").last().boundingBox())!;
-  expect(last.y + last.height).toBeLessThanOrEqual(footer.y - footer.height);
+  expect(last.y + last.height).toBeLessThanOrEqual(footer.y);
 });

@@ -17,6 +17,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   // A sign-in in one test mustn't leave the next one looking like a returning member's device.
   tokenStore.clear();
   tokenStore.writeHint(false);
@@ -135,6 +136,22 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     );
     fireEvent.click(join);
     expect(await screen.findByRole("dialog", { name: "Join Rewards" })).toBeTruthy();
+  });
+
+  it.each(["loading", "failed"])("keeps the phone ladder below a %s events feed", async (state) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 899px)" }));
+    const source = betweenDrops();
+    source.events = {
+      source: "live",
+      listEvents: () =>
+        state === "loading" ? new Promise<never>(() => {}) : Promise.reject(new Error("down")),
+    };
+    renderAt("/", source);
+    const ladder = await screen.findByTestId("ladder");
+    const weekend = screen.getByRole("region", { name: "This weekend" });
+    if (state === "loading") expect(within(weekend).getByTestId("weekend-loading")).toBeTruthy();
+    else expect(await within(weekend).findByText(/didn’t load/)).toBeTruthy();
+    expect(weekend.compareDocumentPosition(ladder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("opens the full events list from the weekend preview", async () => {

@@ -1339,7 +1339,7 @@ body:has(.merch-home) .top.over {
 .lad-a > li {
   margin-inline-start: calc(var(--step) * 9px);
 }
-@media (640px <= width < 1024px) {
+@media (min-width: 640px) and (max-width: 1023px) {
   .lad-a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

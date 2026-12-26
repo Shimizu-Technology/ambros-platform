@@ -460,7 +460,7 @@ export function DropScreen() {
   }
 
   // Keep reading and tab order together when the feature stacks above its own first rung.
-  const eventsFirst = stacked && showMerch && (weekend.length > 0 || upcoming.length > 0);
+  const eventsFirst = stacked && showMerch;
   const ladder = (
     <>
       {showMerch && rungs.length ? (

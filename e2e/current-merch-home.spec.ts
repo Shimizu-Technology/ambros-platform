@@ -104,30 +104,39 @@ test("Shop all spans the page below active prize drawings", async ({ page }) => 
   }
 });
 
-test("a small upload stays at its native width in the desktop feature", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  const url = "https://media.current-e2e.invalid/upload/small.webp";
-  const items = catalogItems().map((item) =>
-    item.id === "fokai-towel"
-      ? {
-          ...item,
-          image: { ...item.image, path: null, url, sizes: [{ url, width: 300, height: 200 }] },
-        }
-      : item,
-  );
-  await stubCatalog(page, () => catalogBody(items));
-  await page.route(url, (route) =>
-    route.fulfill({
-      contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"/>',
-    }),
-  );
-  await page.goto("/?drop=over");
-  const photo = page.locator(".merch-photo img");
-  await expect(photo).toHaveAttribute("srcset", `${url} 300w`);
-  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
-  expect((await photo.boundingBox())!.width).toBe(300);
-});
+for (const { width, framed, nativeWidth } of [
+  { width: 1280, framed: false, nativeWidth: 300 },
+  { width: 390, framed: true, nativeWidth: 200 },
+  { width: 1280, framed: true, nativeWidth: 200 },
+]) {
+  test(`a small ${framed ? "framed" : "unframed"} upload keeps its native size at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const url = "https://media.current-e2e.invalid/upload/small.webp";
+    const sizes = [{ url, width: nativeWidth, height: 200 }];
+    const items = catalogItems().map((item) =>
+      item.id === "fokai-towel"
+        ? { ...item, image: { ...item.image, path: null, url, framed, sizes } }
+        : item,
+    );
+    await stubCatalog(page, () => catalogBody(items));
+    await page.route(url, (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="${nativeWidth}" height="200"/>`,
+      }),
+    );
+    await page.goto("/?drop=over");
+    const photo = page.locator(".merch-photo img");
+    await expect(photo).toHaveAttribute("srcset", `${url} ${nativeWidth}w`);
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(nativeWidth);
+    if (framed) await expect(photo).toHaveCSS("object-fit", "cover");
+    expect(await photo.boundingBox()).toMatchObject({ width: nativeWidth, height: 200 });
+  });
+}
 
 test("a small shirt upload keeps its width in the category and ladder", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -276,6 +285,25 @@ for (const width of [320, 390, 1280, 1536]) {
     await tee.click();
     await expect(page.locator(".p-mat img")).toHaveCSS("border-top-width", "0px");
     await expect(page.locator(".p-mat img")).toHaveCSS("object-fit", "scale-down");
+  });
+}
+
+for (const upcoming of [false, true]) {
+  test(`the phone ladder follows an empty weekend ${upcoming ? "with" : "without"} upcoming events`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
+    await stubCatalog(page, () => catalogBody());
+    if (upcoming) await stubEventsFeed(page, [feedRow(1, guamTime(2026, 12, 14, 9))]);
+    await page.goto("/?drop=over");
+    const weekend = page.getByRole("region", { name: "This weekend" });
+    await expect(weekend.locator(".empty")).toBeVisible();
+    const coming = page.getByRole("region", { name: "Coming up" });
+    await expect(coming).toHaveCount(upcoming ? 1 : 0);
+    const events = (await (upcoming ? coming : weekend).boundingBox())!;
+    const ladder = (await page.locator("#home-ladder").boundingBox())!;
+    expect(events.y + events.height).toBeLessThanOrEqual(ladder.y);
   });
 }
 

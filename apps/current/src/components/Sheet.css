@@ -19,14 +19,14 @@
 }
 .item-detail .item-copy {
   padding-top: 0;
-  padding-bottom: var(--dock-height, 75px);
+  padding-bottom: 16px;
 }
 /* Soften a line passing behind the pinned actions while the body scrolls. */
 .item-detail .pfoot::before {
   content: "";
   position: absolute;
   inset: auto 0 100%;
-  height: 14px;
+  height: 24px;
   background: linear-gradient(transparent, white);
   pointer-events: none;
 }
