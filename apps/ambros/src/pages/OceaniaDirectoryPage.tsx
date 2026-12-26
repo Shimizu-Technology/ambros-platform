@@ -136,7 +136,7 @@ export function OceaniaDirectoryPage({
           {state.status === "error" && (
             <div
               data-testid="oceania-error-state"
-              className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 space-y-4 max-w-2xl"
+              className="rounded-[10px] border border-line bg-paper-2 p-6 sm:p-8 flex flex-col items-start gap-4 max-w-2xl"
             >
               <h2 className="ambros-display m-0 text-[22px] font-bold uppercase text-ink">
                 {state.message}
@@ -280,7 +280,7 @@ export function OceaniaDirectoryPage({
                 serviceMarketsByGroup.marshall_islands.length > 0) && (
                 <div className="hair-section space-y-6">
                   <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
-                    <div className="space-y-1.5">
+                    <div className="flex flex-col gap-1.5">
                       <p
                         className="ambros-display m-0 inline-flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.16em]"
                         style={{ color: "var(--red-ink)" }}
@@ -302,7 +302,7 @@ export function OceaniaDirectoryPage({
                   </div>
 
                   <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                    <div className="space-y-3">
+                    <div className="flex flex-col gap-3">
                       <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                         Federated States of Micronesia (FSM)
                       </h3>
@@ -310,7 +310,7 @@ export function OceaniaDirectoryPage({
                         {serviceMarketsByGroup.fsm.map((market) => (
                           <div
                             key={market.slug}
-                            className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
+                            className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                           >
                             <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
                             {market.description && (
@@ -323,7 +323,7 @@ export function OceaniaDirectoryPage({
                       </div>
                     </div>
 
-                    <div className="space-y-3">
+                    <div className="flex flex-col gap-3">
                       <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                         Republic of the Marshall Islands (RMI)
                       </h3>
@@ -331,7 +331,7 @@ export function OceaniaDirectoryPage({
                         {serviceMarketsByGroup.marshall_islands.map((market) => (
                           <div
                             key={market.slug}
-                            className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
+                            className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                           >
                             <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
                             {market.description && (

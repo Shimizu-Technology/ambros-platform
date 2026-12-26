@@ -253,7 +253,7 @@ export function BranchHubPage({
   if (state.status === "loading") {
     return (
       <div className="page-top pb-12 sm:pb-16" aria-busy="true" data-testid="branch-loading-state">
-        <div className="ambros-wrap max-w-4xl space-y-4">
+        <div className="ambros-wrap max-w-4xl flex flex-col gap-4">
           <p className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.16em] text-ink-2">
             Loading island company…
           </p>
@@ -268,7 +268,7 @@ export function BranchHubPage({
     return (
       <div className="page-top pb-12 sm:pb-16" data-testid="branch-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="space-y-4">
+          <div className="flex flex-col gap-4">
             <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[1.06] text-ink">
               {state.message}
             </h1>
@@ -298,7 +298,7 @@ export function BranchHubPage({
     return (
       <div className="page-top pb-12 sm:pb-16" data-testid="branch-not-found-state">
         <div className="ambros-wrap max-w-3xl space-y-6">
-          <div className="space-y-3 border-b border-line pb-6">
+          <div className="flex flex-col gap-3 border-b border-line pb-6">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}
@@ -453,7 +453,7 @@ export function BranchHubPage({
       <section className="py-10 sm:py-14">
         <div className="ambros-wrap space-y-10">
           {/* Active Island Announcements */}
-          <div className="space-y-3" data-testid="branch-announcements-section">
+          <div className="flex flex-col gap-3" data-testid="branch-announcements-section">
             <h2 className="ambros-display m-0 text-[18px] font-bold uppercase tracking-[0.12em] text-ink">
               Island service alerts
             </h2>
@@ -466,7 +466,7 @@ export function BranchHubPage({
                 {announcements.map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-[10px] border-l-4 border-red bg-paper-2 p-5 space-y-1.5"
+                    className="rounded-[10px] border-l-4 border-red bg-paper-2 p-5 flex flex-col gap-1.5"
                   >
                     <p className="m-0 flex items-center gap-2 text-[16px] font-bold text-ink">
                       <Megaphone
@@ -768,7 +768,7 @@ export function BranchHubPage({
                     data-testid={`branch-job-card-${job.slug}`}
                     className="flex flex-col justify-between rounded-[10px] border border-line bg-mat p-5 space-y-4"
                   >
-                    <div className="space-y-2">
+                    <div className="flex flex-col gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="ambros-display rounded-full bg-paper-2 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink">
                           {EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}
@@ -824,7 +824,7 @@ export function BranchHubPage({
                 {serviceMarkets.map((market) => (
                   <div
                     key={market.slug}
-                    className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5"
+                    className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                   >
                     <p className="ambros-display m-0 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
                       {market.region_group === "fsm"
