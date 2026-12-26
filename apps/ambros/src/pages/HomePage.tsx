@@ -81,9 +81,8 @@ export function HomePage({
   const thenPhoto = comparisonPhoto(siteSettings.hero_then_media);
   const nowPhoto = comparisonPhoto(siteSettings.hero_now_media);
 
-  // The founder portrait and the family photo are picked by staff on the Homepage screen.
+  // Staff choose the portrait on the Homepage screen.
   const founderMedia = siteSettings.founder_media ?? null;
-  const familyMedia = siteSettings.founder_family_media ?? null;
   const headquarters = siteSettings.headquarters ?? null;
   const hqTel = telHref(headquarters?.phone);
 
@@ -130,15 +129,40 @@ export function HomePage({
         eyebrow={siteSettings.hero_eyebrow}
         headline={siteSettings.hero_headline}
         lede={siteSettings.hero_subheadline}
+        brandNames={siteSettings.home_brand_names}
         photo={heroPhoto}
         mosaic={mosaic}
         reducedMotionOverride={reducedMotionOverride}
         caption={siteSettings.hero_mosaic_caption ?? null}
       />
 
-      {/* 2. Founder story */}
-      <FounderStorySection founderMedia={founderMedia} familyMedia={familyMedia} headingLevel="h2">
-        {/* 2a. Leadership today (names and photos only from the API / private seed) */}
+      {/* 2. Brands */}
+      <section
+        className={`door${doorPhoto?.url ? "" : " door--plain"}`}
+        aria-labelledby="door-title"
+        data-testid="brands-door"
+      >
+        {doorPhoto?.url ? <img src={doorPhoto.url} alt="" loading="lazy" decoding="async" /> : null}
+        <Reveal className="wrap door-in">
+          <p className="kicker">Our brands</p>
+          <h2 className="h2" id="door-title">
+            {brandsDoorHeading(siteSettings.brand_count)}
+          </h2>
+          <p>We distribute to stores, bars and hotels on Guam and across the islands.</p>
+          <div className="actions">
+            <Link className="btn btn-primary" to="/brands">
+              See our brands{" "}
+              <span className="arr" aria-hidden="true">
+                →
+              </span>
+            </Link>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* 3. Founder story */}
+      <FounderStorySection founderMedia={founderMedia} preview>
+        {/* Leadership today */}
         <LeadershipRow
           apiBaseUrl={apiBaseUrl}
           skipRemoteFetch={skipRemoteFetch}
@@ -251,33 +275,6 @@ export function HomePage({
         showEventsPreview
       />
 
-      {/* 7. One brands door (no logos) */}
-      <section
-        className={`door${doorPhoto?.url ? "" : " door--plain"}`}
-        aria-labelledby="door-title"
-        data-testid="brands-door"
-      >
-        {doorPhoto?.url ? <img src={doorPhoto.url} alt="" loading="lazy" decoding="async" /> : null}
-        <Reveal className="wrap door-in">
-          <p className="kicker">Our brands</p>
-          <h2 className="h2" id="door-title">
-            {brandsDoorHeading(siteSettings.brand_count)}
-          </h2>
-          <p>
-            Beverages, household goods and industrial supplies, for stores, restaurants and
-            businesses across the islands.
-          </p>
-          <div className="actions">
-            <Link className="btn btn-primary" to="/brands">
-              See our brands{" "}
-              <span className="arr" aria-hidden="true">
-                →
-              </span>
-            </Link>
-          </div>
-        </Reveal>
-      </section>
-
       {teamPhoto?.url ? (
         <Reveal as="figure" className="team">
           <img src={teamPhoto.url} alt={teamPhoto.alt_text} loading="lazy" decoding="async" />
@@ -289,7 +286,7 @@ export function HomePage({
         </Reveal>
       ) : null}
 
-      {/* 8. Careers and contact, with the three doors */}
+      {/* 7. Careers and contact, with the three doors */}
       <section className="section" aria-label="Careers and contact">
         <div className="wrap">
           <div className="cc">

@@ -113,6 +113,17 @@ RSpec.describe "Homepage and History from data (W2/W3)", type: :request do
   end
 
   describe "GET /api/v1/public/site_settings" do
+    it "names only listed non-tobacco brands, in homepage order" do
+      reward_brand(slug: "ziploc", name: "Ziploc")
+      reward_brand(slug: "budweiser", name: "Budweiser")
+      reward_brand(slug: "bacardi").update!(active: false)
+      reward_brand(slug: "huggies", category_slug: "tobacco")
+      reward_brand(slug: "other")
+
+      get "/api/v1/public/site_settings"
+      expect(response.parsed_body.dig("site_settings", "home_brand_names")).to eq(%w[Budweiser Ziploc])
+    end
+
     it "serves the homepage words, the cards, the HQ contact from the Guam island and the live brand count" do
       SiteSetting.current.update!(then_caption_title: "Then · Synthetic Road")
       lager = reward_brand(slug: "spec-w2-lager")

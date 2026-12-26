@@ -166,7 +166,7 @@ describe("MosaicHero settled state", () => {
     expect(screen.getByRole("button", { name: "Play mosaic" })).toBeTruthy();
   });
 
-  it("keeps portrait tiles away from Play without dropping them", () => {
+  it("keeps portraits above other tiles and Play outside the photographs", () => {
     stubMatchMedia();
     const tiles = Array.from({ length: 24 }, (_, id) => ({
       ...MOSAIC.tiles[1]!,
@@ -180,7 +180,14 @@ describe("MosaicHero settled state", () => {
       (el) => el.src,
     );
     expect(images).toContain(tiles[23]!.url);
-    expect(images.slice(-2)).not.toContain(tiles[23]!.url);
+    expect(document.querySelector<HTMLImageElement>(".tile--portrait img")?.src).toBe(
+      tiles[23]!.url,
+    );
+    expect(
+      screen
+        .getByTestId("mosaic-hero-frame")
+        .contains(screen.getByRole("button", { name: "Play mosaic" })),
+    ).toBe(false);
   });
 
   it("builds the scroll-scrubbed mosaic after first paint, with fewer tiles on phones", () => {

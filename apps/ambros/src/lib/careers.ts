@@ -29,6 +29,7 @@ export interface PublicJobSummary {
   employment_type: "full_time" | "part_time" | "seasonal" | "temporary";
   location_label: string | null;
   summary: string;
+  qualifications?: string | null;
   compensation_note: string | null;
   published_at: string | null;
   closes_at: string | null;

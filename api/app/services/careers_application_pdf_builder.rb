@@ -86,16 +86,21 @@ class CareersApplicationPdfBuilder
 
   def compose_blocks
     blocks = []
-    blocks << section_heading("About you")
-    blocks << box_row([ [ "Full name", 1.0 ] ])
-    blocks << box_row([ [ "Email", 0.6 ], [ "Phone", 0.4 ] ])
+    address = SiteSetting.public_headquarters&.dig(:address).to_s.strip
+    if address.present?
+      drop_off = "Drop off at Guam HQ reception, #{address.split(/\r?\n/).map(&:strip).compact_blank.join(', ')}"
+      wrap(drop_off, 10, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 10, leading: 14, bold: true) }
+      blocks << spacer(8)
+    end
+    blocks << section_heading("About you", note: "* Required")
+    blocks << box_row([ [ "Full name *", 1.0 ] ])
+    blocks << box_row([ [ "Email *", 0.6 ], [ "Phone *", 0.4 ] ])
     blocks << box_row([ [ "Mailing address", 1.0 ] ])
 
     fields = Array(@job_posting.effective_fields).map { |field| field.to_h.transform_keys(&:to_s) }
     if fields.any?
-      required_note = fields.any? { |field| field["required"] == true }
       current_section = nil
-      blocks << section_heading("Questions for this job", note: required_note ? "* means it must be answered" : nil)
+      blocks << section_heading("Questions for this job", note: "* Required")
       fields.each_with_index do |field, index|
         section = field["section"].to_s.strip.presence
         if section && section != current_section
@@ -120,7 +125,11 @@ class CareersApplicationPdfBuilder
       blocks << spacer(4)
     end
     blocks << text_line("Applicant notice version #{@notice_version}", size: 8, leading: 14, color: INK_SOFT, bold: true)
-    blocks << checkbox_statement(CONSENT_TEXT)
+    if @apply_url
+      policy = "Privacy Policy: #{URI.join(@apply_url, '/privacy')}"
+      wrap(policy, 9.5, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 9.5, leading: 15, bold: true) }
+    end
+    blocks << checkbox_statement("* #{CONSENT_TEXT}")
     blocks << signature_block
     blocks << hr_box
     blocks
@@ -304,9 +313,9 @@ class CareersApplicationPdfBuilder
       date_x = MARGIN_X + sign_width + 24
       [
         stroke_line(INK, MARGIN_X, line_y, sign_width, 0.9),
-        text(MARGIN_X, line_y - 11, "Applicant signature", size: 8, color: INK_SOFT),
+        text(MARGIN_X, line_y - 11, "Applicant signature *", size: 8, color: INK_SOFT),
         stroke_line(INK, date_x, line_y, MARGIN_X + CONTENT_WIDTH - date_x, 0.9),
-        text(date_x, line_y - 11, "Date", size: 8, color: INK_SOFT)
+        text(date_x, line_y - 11, "Date *", size: 8, color: INK_SOFT)
       ]
     end
     Block.new(height: 52, draw: draw, keep_with_next: false)
@@ -386,7 +395,7 @@ class CareersApplicationPdfBuilder
     meta = [ branch.name, format_employment_type(@job_posting.employment_type), @job_posting.department, @job_posting.location_label ]
            .map(&:presence).compact.join("  |  ")
     out << text(MARGIN_X, y + 2, truncate(meta, 9.5, title_width), size: 9.5, color: INK_SOFT)
-    out << text(MARGIN_X, y - 13, truncate("Fill this in by hand and bring it to #{branch.name}, or apply online.", 8.5, title_width),
+    out << text(MARGIN_X, y - 13, "Fill this in by hand or apply online.",
                 size: 8.5, color: INK_SOFT)
     if @apply_url
       qr_x = MARGIN_X + CONTENT_WIDTH - QR_SIZE

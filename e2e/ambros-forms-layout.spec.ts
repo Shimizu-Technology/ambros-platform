@@ -9,7 +9,18 @@ const job = {
   branch: { id: 1, name: "Guam", slug: "guam", territory_code: "GU", timezone: "Pacific/Guam" },
   summary: "Synthetic opening.",
   application_pdf_url: "/api/v1/public/jobs/synthetic-role/application.pdf",
-  effective_fields: [],
+  qualifications: "Morning shifts; Weekend availability; Reliable transportation",
+  responsibilities: "Prepare outgoing deliveries.",
+  location_label: "Sample location",
+  effective_fields: [
+    {
+      key: "shift",
+      field_type: "select",
+      required: true,
+      label: "Preferred shift",
+      options: ["Morning", "Evening"],
+    },
+  ],
 };
 const responses: Record<string, unknown> = {
   site_settings: { site_settings: {} },
@@ -58,6 +69,56 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: responses[path] ?? { announcements: [] } });
   });
 });
+
+for (const width of [320, 390, 768, 1280, 1536]) {
+  test("headings, job requirements and native selectors at " + width + "px", async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["/careers", "/careers/synthetic-role/apply", "/contact"]) {
+      await page.goto(path);
+      const heading = page.locator(".page-band h1");
+      await expect(heading).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const gaps = await heading.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [
+          box.top - el.previousElementSibling!.getBoundingClientRect().bottom,
+          el.nextElementSibling!.getBoundingClientRect().top - box.bottom,
+        ];
+      });
+      expect(gaps, path).toEqual([16, 16]);
+      if (path === "/careers") {
+        await expect(
+          page.getByRole("list", { name: "Qualifications" }).getByRole("listitem"),
+        ).toHaveCount(3);
+      } else {
+        const control = page.getByRole("combobox", {
+          name: path === "/contact" ? /Island company/i : /Preferred shift/i,
+        });
+        await expect(control).toHaveCSS("appearance", "none");
+        await expect(control).toHaveCSS("height", "44px");
+        expect((await control.boundingBox())!.height).toBe(44);
+      }
+      if (path.endsWith("apply")) {
+        for (const gap of await page
+          .locator("aside h2, aside h3")
+          .evaluateAll((headings) =>
+            headings.map(
+              (el) =>
+                el.nextElementSibling!.getBoundingClientRect().top -
+                el.getBoundingClientRect().bottom,
+            ),
+          )) {
+          expect(gap).toBeGreaterThanOrEqual(8);
+          expect(gap).toBeLessThanOrEqual(12);
+        }
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+        path,
+      ).toBe(0);
+    }
+  });
+}
 
 test("long names fit on mobile and the application download is easy to tap", async ({ page }) => {
   for (const path of [

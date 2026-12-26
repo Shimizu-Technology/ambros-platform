@@ -430,6 +430,23 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     test(`chips start flush with page text at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await installRoutes(page);
+      await page.route("**/api/v1/public/events*", (route) =>
+        route.fulfill({
+          json: {
+            events: [
+              {
+                id: 1,
+                slug: "sample",
+                title: "Sample event",
+                starts_at: "2030-02-10T10:00:00Z",
+                timezone: "Pacific/Guam",
+                site_scope: "ambros",
+                age_gate_21: false,
+              },
+            ],
+          },
+        }),
+      );
       for (const route of ["/brands", "/events"]) {
         await page.goto(route);
         const rows = page.locator("main [data-chip-row]");
@@ -448,6 +465,15 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
       }
     });
   }
+
+  test("an empty calendar drops the filters and links to community projects", async ({ page }) => {
+    await installRoutes(page);
+    await page.goto("/events?filter=community");
+    await expect(page.getByText("No upcoming events")).toBeVisible();
+    await expect(page.locator("main [data-chip-row]")).toHaveCount(0);
+    await page.getByRole("link", { name: "see our community projects" }).click();
+    await expect(page).toHaveURL(/\/community$/);
+  });
 
   test("a mouse user pages the island row to its end with the keyboard", async ({ browser }) => {
     // A narrow desktop window: a mouse, no touch, and more islands than fit (synthetic data).

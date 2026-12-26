@@ -78,10 +78,10 @@ RSpec.describe CareersApplicationPdfBuilder do
     text = drawn_text(pdf)
 
     expect(text).to include("AMBROS", "ABOUT YOU", "QUESTIONS FOR THIS JOB", "PRIVACY NOTICE AND YOUR SIGNATURE")
-    expect(text).to include("Full name", "Email", "Phone", "Mailing address")
+    expect(text).to include("Full name *", "Email *", "Phone *", "Mailing address", "* Required")
     expect(text).to include("Availability", "1. Which shifts can you work? *", "Mornings", "Nights", "Weekends")
     expect(text).to include("Month / Year (MM / YYYY)", "3. Do you hold a driver's licence? *", "Yes", "No")
-    expect(text).to include("Applicant notice version 2026-12-v4", "Applicant signature", "Date")
+    expect(text).to include("Applicant notice version 2026-12-v4", "Applicant signature *", "Date *")
     expect(text.join(" ")).to include("How we handle your application. Read the Privacy Policy.")
     expect(text.join(" ")).not_to include("**")
     # Crimson brand colour and filled section bands.
@@ -90,6 +90,14 @@ RSpec.describe CareersApplicationPdfBuilder do
     page_count = pdf[%r{/Type /Pages /Kids \[[^\]]*\] /Count (\d+)}, 1].to_i
     expect(page_count).to eq(page_streams(pdf).size)
     expect(text.grep(/\APage \d+ of \d+\z/)).to eq((1..page_count).map { |n| "Page #{n} of #{page_count}" })
+  end
+
+  it "prints the published headquarters address and full policy URL even for a different branch" do
+    allow(SiteSetting).to receive(:public_headquarters).and_return({ address: "100 Sample Road\nTest Town, GU" })
+    text = drawn_text(build_pdf).join(" ")
+    expect(text).to include("Drop off at Guam HQ reception, 100 Sample Road, Test Town, GU")
+    expect(text).to include("https://ambros.example.test/privacy", "* I've read the applicant notice")
+    expect(text).not_to include("bring it to")
   end
 
   it "runs a long form over several numbered pages, each page drawn inside its margins" do

@@ -127,13 +127,21 @@ for (const width of [320, 390, 1280, 1536]) {
       await heading.scrollIntoViewIfNeeded();
       await expect(heading).toHaveText(SAVED_HEADING);
       await expect(page.locator("footer")).toContainText("A Guam family business, founded 1949");
-      await expect(page.getByText(/500 cases sold out in two days/)).toBeVisible();
+      await expect(page.locator("#story").getByText(/500 cases sold out in two days/)).toHaveCount(
+        0,
+      );
       await expect(page.getByText("Same family. New address.")).toHaveCount(0);
       await expect(
         page.getByRole("heading", { name: "42 brands. Seven divisions." }),
       ).toBeVisible();
       await expect(page.getByTestId("home-phone-link")).toHaveAttribute("href", "tel:+16710000100");
       await expect(page.getByTestId("footer-headquarters")).toContainText("Tamuning, Guam 96913");
+      await noSidewaysScroll(page);
+      await page.getByRole("link", { name: "Read the full story" }).click();
+      await expect(page).toHaveURL(/\/about#story$/);
+      await expect(
+        page.locator("#story").getByText(/500 cases sold out in two days/),
+      ).toBeVisible();
       await noSidewaysScroll(page);
     });
 

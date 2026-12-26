@@ -224,6 +224,47 @@ h3.ambros-display {
   font-weight: 500;
 }
 
+/* Bring older utility-sized labels up to the same minimum as the shared labels. */
+:is(.text-\[11px\], .text-\[11\.5px\], .text-\[12px\], .text-\[12\.5px\]),
+main .bp-division,
+main .bd-fact dt {
+  font-size: 13px;
+}
+.ambros-display.uppercase:not(h1, h2, h3),
+main .bp-division,
+main .bd-fact dt {
+  letter-spacing: 0.08em;
+}
+
+.job-intro .back-link {
+  margin-block: 0;
+}
+.page-band:has(.contact-paths) h1 {
+  margin-block: 16px;
+}
+
+/* WebKit's native popup button can ignore min-height. Keep the native menu and keyboard. */
+select:not([multiple]) {
+  appearance: none;
+  height: 44px;
+  padding-block: 0;
+  padding-inline-end: 38px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 20px center,
+    right 14px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  select:not([multiple]) {
+    appearance: auto;
+    background-image: none;
+  }
+}
+
 @layer components {
   .wrap,
   .ambros-wrap {
@@ -294,15 +335,15 @@ h3.ambros-display {
     font-weight: 500;
     font-size: 13px;
     line-height: 1.3;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--red-ink);
   }
   .label {
     font-family: var(--label);
     font-weight: 500;
-    font-size: 12.5px;
-    letter-spacing: 0.14em;
+    font-size: 13px;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--kraft-ink);
   }
@@ -405,7 +446,7 @@ h3.ambros-display {
     border-radius: 999px;
     font-family: var(--label);
     font-weight: 500;
-    font-size: 11.5px;
+    font-size: 13px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     line-height: 1.5;
@@ -469,7 +510,7 @@ h3.ambros-display {
   }
   .print-cap .label {
     margin-top: 4px;
-    font-size: 11.5px;
+    font-size: 13px;
   }
 
   /* ---------- Sections ---------- */
@@ -561,8 +602,8 @@ h3.ambros-display {
 .notice-kicker {
   font-family: var(--label);
   font-weight: 500;
-  font-size: 11.5px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--red-ink);
 }
@@ -653,8 +694,8 @@ h3.ambros-display {
   margin-top: 4px;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 10.5px;
-  letter-spacing: 0.18em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--kraft-ink);
 }
@@ -821,7 +862,7 @@ h3.ambros-display {
 .hero-copy {
   display: grid;
   gap: 18px;
-  padding-top: clamp(20px, 4.5vh, 60px);
+  padding-top: var(--page-top);
   padding-bottom: clamp(20px, 3.6vh, 44px);
 }
 .hero-head {
@@ -830,7 +871,25 @@ h3.ambros-display {
 }
 .hero-side {
   display: grid;
-  gap: 20px;
+  gap: 14px;
+}
+.hero-brands {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+@media (max-width: 360px) {
+  .hero-brands {
+    font-size: 13px;
+  }
+  .hero .h1 {
+    font-size: 2rem;
+  }
+  .hero .btn {
+    padding-inline: 14px;
+  }
 }
 .hero-lede {
   margin: 0;
@@ -861,13 +920,13 @@ h3.ambros-display {
     font-size: 1rem;
   }
   .hero .hero-strip {
-    min-height: 40px;
+    min-height: 48px;
   }
 }
 .hero-frame {
   position: relative;
   flex: 1 1 auto;
-  min-height: 140px;
+  min-height: 0;
   margin: 0;
   overflow: hidden;
   background: var(--paper-2);
@@ -883,14 +942,15 @@ h3.ambros-display {
 }
 @media (max-width: 699px) {
   .hero-photo {
-    object-position: 71% 52%;
+    object-position: 77% 100%;
   }
 }
 .hero-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex: none;
+  gap: 8px;
   min-height: 56px;
 }
 .hide-sm {
@@ -909,8 +969,8 @@ h3.ambros-display {
   margin: 0;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--kraft-ink);
 }
@@ -942,23 +1002,27 @@ h3.ambros-display {
   width: 10px;
   height: 10px;
 }
+.hero.is-settled .hero-stage {
+  height: auto;
+  min-height: var(--stage-height);
+}
+.hero.is-settled .hero-frame {
+  min-height: 120px;
+}
 .hero.is-pinned:not(.is-formed) .hero-frame {
   cursor: pointer;
 }
 .hero-frame:focus-visible {
   outline-offset: -4px;
 }
-.hero-frame .play {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  z-index: 2;
-  background: var(--mat);
-}
-.hero-strip {
-  flex: none;
+.hero-strip:has(.play[data-done="false"]) .hero-cap {
+  white-space: normal;
+  line-height: 1.2;
 }
 .play[data-done="true"] {
+  /* Free the caption's full width without flashing Play over the new text. */
+  position: absolute;
+  transition: none;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -996,6 +1060,9 @@ h3.ambros-display {
   will-change: transform;
   backface-visibility: hidden;
 }
+.tile--portrait {
+  z-index: 1;
+}
 .tile i {
   position: absolute;
   inset: 0;
@@ -1006,6 +1073,14 @@ h3.ambros-display {
   height: 100%;
   object-fit: cover;
   border: 3px solid var(--mat);
+}
+.tile--portrait img {
+  object-fit: contain;
+}
+@media (min-width: 700px) and (max-width: 999px) {
+  .t-mem img {
+    object-fit: contain;
+  }
 }
 .t-mem {
   background: var(--mat);
@@ -1043,6 +1118,7 @@ h3.ambros-display {
   max-width: 420px;
 }
 .story-body {
+  align-self: center;
   display: grid;
   gap: 18px;
   max-width: 60ch;
@@ -1068,62 +1144,6 @@ h3.ambros-display {
   margin-top: 18px;
   max-width: 560px;
 }
-.gens {
-  display: grid;
-  margin: clamp(56px, 7vw, 96px) 0 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1.5px solid var(--ink);
-}
-.gens li {
-  display: grid;
-  gap: 8px;
-  padding: 22px 0 24px;
-  border-bottom: 1px solid var(--line);
-}
-.gens .num {
-  font-size: clamp(2.4rem, 1.8rem + 2vw, 3.6rem);
-  color: var(--ink);
-}
-.gens .num.red {
-  color: var(--red-ink);
-}
-.gens p {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: 16px;
-  max-width: 34ch;
-}
-@media (min-width: 900px) {
-  .gens {
-    grid-template-columns: repeat(3, 1fr);
-    border-bottom: 1px solid var(--line);
-  }
-  .gens li {
-    position: relative;
-    padding: 28px 32px 30px;
-    border-bottom: 0;
-  }
-  .gens li:first-child {
-    padding-left: 0;
-  }
-  .gens li + li {
-    border-left: 1px solid var(--line);
-  }
-  .gens li + li::before {
-    content: "→";
-    position: absolute;
-    left: -10px;
-    top: 26px;
-    width: 20px;
-    text-align: center;
-    background: var(--paper);
-    color: var(--kraft);
-    font-size: 16px;
-    line-height: 1;
-  }
-}
-
 /* ---------- Then and now ---------- */
 .tn-wrap {
   margin-top: 40px;
@@ -1225,8 +1245,8 @@ h3.ambros-display {
   border-radius: 2px;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12px;
-  letter-spacing: 0.12em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   background: rgba(28, 25, 22, 0.78);
   color: var(--mat);
@@ -1272,8 +1292,8 @@ h3.ambros-display {
   display: block;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12.5px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink);
 }
@@ -1639,8 +1659,8 @@ h3.ambros-display {
   gap: 10px;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12.5px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--kraft-ink);
 }
@@ -1795,7 +1815,7 @@ h3.ambros-display {
   line-height: 1.4;
 }
 .co .label {
-  font-size: 12px;
+  font-size: 13px;
 }
 .co a.co-link {
   justify-self: start;
@@ -2043,8 +2063,8 @@ h3.ambros-display {
 .contact-list dt {
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12.5px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--kraft-ink);
 }
@@ -2109,7 +2129,7 @@ h3.ambros-display {
 .door3 .num {
   font-size: 14px;
   color: var(--red-ink);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
 }
 .door3 p {
   margin: 0;
@@ -2182,8 +2202,8 @@ h3.ambros-display {
   margin: 0 0 12px;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12.5px;
-  letter-spacing: 0.16em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #cdb48e;
 }
@@ -2406,7 +2426,7 @@ h3.ambros-display {
 .tab .n {
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12.5px;
+  font-size: 13px;
   letter-spacing: 0.06em;
   color: var(--kraft-ink);
 }
@@ -2520,7 +2540,7 @@ h3.ambros-display {
 .island-brand small {
   color: var(--kraft-ink);
   font-family: var(--label);
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -2570,7 +2590,7 @@ h3.ambros-display {
 .card-badges {
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-2);
@@ -2819,7 +2839,7 @@ h3.ambros-display {
   margin: 0;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12.5px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--kraft-ink);
@@ -2832,7 +2852,7 @@ h3.ambros-display {
   border: 1px dashed var(--kraft-ink);
   font-family: var(--label);
   font-weight: 500;
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   line-height: 1.6;
@@ -2982,7 +3002,7 @@ h3.ambros-display {
   color: var(--ink-2);
 }
 .lead-gen {
-  font-size: 11.5px;
+  font-size: 13px;
 }
 @media (min-width: 900px) {
   .lead-row {
@@ -3187,7 +3207,7 @@ h3.ambros-display {
   white-space: nowrap;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   line-height: 1.2;
@@ -3199,7 +3219,7 @@ h3.ambros-display {
 }
 .oc-label small {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.08em;
   color: var(--kraft-ink);
 }
@@ -3228,7 +3248,7 @@ h3.ambros-display {
   position: absolute;
   font-family: var(--label);
   font-weight: 500;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--kraft);
@@ -3236,7 +3256,7 @@ h3.ambros-display {
 }
 .oc-credit {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--kraft-ink);
 }
@@ -3495,7 +3515,7 @@ a[href^="tel:"] {
   font-family: var(--label);
   font-weight: 500;
   font-size: 13px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-2);
   text-decoration: none;

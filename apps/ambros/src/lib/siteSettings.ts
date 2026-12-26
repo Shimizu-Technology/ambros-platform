@@ -72,6 +72,7 @@ export interface PublicSiteSettings {
   headquarters?: PublicHeadquarters | null;
   /** How many brands the directory lists right now; null while unknown. */
   brand_count?: number | null;
+  home_brand_names?: string[];
   responsible_drinking_notice: string;
   terms_markdown: string;
   privacy_markdown: string;
@@ -310,6 +311,11 @@ export async function fetchPublicSiteSettings(
       company_cards: normalizeCompanyCards(payload.site_settings.company_cards),
       headquarters: normalizeHeadquarters(payload.site_settings.headquarters),
       brand_count: normalizeBrandCount(payload.site_settings.brand_count),
+      home_brand_names: Array.isArray(payload.site_settings.home_brand_names)
+        ? payload.site_settings.home_brand_names
+            .filter((name) => typeof name === "string" && name.trim())
+            .slice(0, 5)
+        : [],
     };
   } catch {
     return null;

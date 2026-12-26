@@ -1,57 +1,46 @@
+import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 import type { PublicMediaAsset } from "../lib/siteSettings";
 import { Reveal } from "./Reveal";
 
-const GENERATIONS = [
-  {
-    num: "1949",
-    title: "Ambrosio",
-    body: "Opens Ambros in East Hagåtña with partners Vance O. Smith and Vicente Palomo.",
-  },
-  {
-    num: "1973",
-    title: "Frank and Joseph",
-    body: "Ambrosio buys out his partners, and his sons take over the day-to-day work.",
-  },
-  {
-    num: "Today",
-    title: "Four generations",
-    body: "Four generations of the Shimizu family have worked at Ambros, across four island companies.",
-    red: true,
-  },
-] as const;
-
 interface FounderStorySectionProps {
   founderMedia?: PublicMediaAsset | null;
   familyMedia?: PublicMediaAsset | null;
-  /** Kept for compatibility: the generations row is always shown in v4. */
-  showKeyFigures?: boolean;
-  headingLevel?: "h2" | "h3";
-  /** Rendered after the generations row (the p1.14 "Leadership today" row). */
+  preview?: boolean;
   children?: ReactNode;
 }
 
-/**
- * "It started with Ambrosio." Founder portrait mounted as a print (paper mat, museum caption),
- * the 1986 family photo, and the generations as one ruled row (mockups-v4 #story).
- */
+function StoryBody({ preview, children }: { preview: boolean; children: ReactNode }) {
+  return (
+    <Reveal className="story-body">
+      {preview ? (
+        <>
+          <p className="pull">Four generations of the family have worked at Ambros.</p>
+          <Link className="text-link text-link--cta justify-self-start" to="/about#story">
+            Read the full story
+          </Link>
+        </>
+      ) : (
+        children
+      )}
+    </Reveal>
+  );
+}
+
 export function FounderStorySection({
   founderMedia = null,
   familyMedia = null,
-  headingLevel = "h2",
+  preview = false,
   children,
 }: FounderStorySectionProps) {
-  const HeadingTag = headingLevel;
-  const ItemHeadingTag = headingLevel === "h2" ? "h3" : "h4";
-
   return (
     <section id="story" aria-labelledby="founder-story-heading" className="section">
       <div className="wrap">
         <Reveal className="sec-head">
-          <p className="kicker">Our story · Founded 1949</p>
-          <HeadingTag id="founder-story-heading" className="h2">
+          <p className="kicker">Our story</p>
+          <h2 id="founder-story-heading" className="h2">
             It started with <em>Ambrosio</em>.
-          </HeadingTag>
+          </h2>
         </Reveal>
 
         <div className="story-grid">
@@ -61,7 +50,7 @@ export function FounderStorySection({
                 <div className="archival">
                   <img
                     src={founderMedia.url}
-                    alt="Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc."
+                    alt={founderMedia.alt_text}
                     width={350}
                     height={355}
                     loading="lazy"
@@ -70,7 +59,7 @@ export function FounderStorySection({
                 </div>
               ) : (
                 <div className="plate aspect-square" data-testid="founder-plate">
-                  <span className="label">Est. August 1949</span>
+                  <span className="label">Co-founder</span>
                   <strong className="plate-big">Ambrosio</strong>
                   <span className="plate-small">Ambrosio Torres Shimizu, 1909–1988</span>
                 </div>
@@ -83,7 +72,7 @@ export function FounderStorySection({
             </figcaption>
           </Reveal>
 
-          <Reveal className="story-body">
+          <StoryBody preview={preview}>
             <p className="pull">
               From a tin shack in East Hagåtña, the first 500 cases sold out in two days.
             </p>
@@ -114,18 +103,9 @@ export function FounderStorySection({
                 </figcaption>
               </figure>
             ) : null}
-          </Reveal>
+          </StoryBody>
         </div>
 
-        <Reveal as="ol" className="gens">
-          {GENERATIONS.map((gen) => (
-            <li key={gen.num}>
-              <span className={`num${"red" in gen && gen.red ? " red" : ""}`}>{gen.num}</span>
-              <ItemHeadingTag className="h3">{gen.title}</ItemHeadingTag>
-              <p>{gen.body}</p>
-            </li>
-          ))}
-        </Reveal>
         {children}
       </div>
     </section>

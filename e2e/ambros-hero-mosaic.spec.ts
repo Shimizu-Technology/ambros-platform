@@ -17,7 +17,9 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
     age_gate_copy_version: 1,
     hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
     hero_headline: "Generations serving Micronesia.",
-    hero_subheadline: "Synthetic support line for the mosaic hero E2E check.",
+    hero_subheadline:
+      "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",
+    home_brand_names: ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"],
     hero_then_label: "Ypao Road · 1960s",
     hero_now_label: "Harmon · Today",
     hero_then_media: null,
@@ -154,22 +156,37 @@ test.describe("Mosaic hero (p1.13)", () => {
     await context.close();
   });
 
-  for (const width of [320, 390, 1280, 1536]) {
+  for (const width of [320, 390, 768, 1280, 1536]) {
     test(`Play keeps portraits clear and focuses the named photo at ${width}px`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width, height: 844 });
+      await page.setViewportSize({ width, height: width === 768 ? 1024 : 844 });
       await installRoutes(page);
       await page.goto("/", { waitUntil: "networkidle" });
       const hero = page.getByTestId("mosaic-hero");
       await expect(hero).toHaveAttribute("data-hero-state", "running");
-      await expect(hero.locator(".tile")).toHaveCount(width < 700 ? 12 : 24);
-      if (width >= 700) {
-        const portrait = (await hero.locator('.t-mem img[src$="synthetic-23.jpg"]').boundingBox())!;
-        const play = (await hero.locator(".play").boundingBox())!;
-        expect(
-          portrait.x + portrait.width <= play.x || portrait.y + portrait.height <= play.y,
-        ).toBe(true);
+      await expect(hero.locator(".tile")).toHaveCount(width < 700 ? 12 : width === 768 ? 16 : 24);
+      await page.evaluate(() => document.fonts.ready);
+      const frame = (await hero.locator(".hero-frame").boundingBox())!;
+      const play = (await hero.locator(".play").boundingBox())!;
+      expect(play.y).toBeGreaterThanOrEqual(frame.y + frame.height);
+      expect(play.y + play.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+      if (width >= 1280) {
+        const clear = await hero.locator('.t-mem img[src$="synthetic-23.jpg"]').evaluate((img) => {
+          const r = img.getBoundingClientRect();
+          return [0.3, 0.5, 0.7].every(
+            // The transparent HQ image sits above the tile layer until the reveal.
+            (y) =>
+              document
+                .elementsFromPoint(r.x + r.width / 2, r.y + y * r.height)
+                .find((el) => el.closest(".tile")) === img,
+          );
+        });
+        expect(clear).toBe(true);
+      } else if (width === 768) {
+        await expect(hero.locator(".t-mem img").first()).toHaveCSS("object-fit", "contain");
+      } else {
+        await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "77% 100%");
       }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
@@ -182,6 +199,21 @@ test.describe("Mosaic hero (p1.13)", () => {
       await expect(hero.locator(".hero-cap")).toHaveText("Synthetic headquarters");
     });
   }
+
+  test("short phones keep both actions and the bottom of the headquarters photo", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero).toHaveAttribute("data-hero-state", "settled");
+    await expect(hero.getByText(/Fiji Water/)).toBeVisible();
+    for (const link of await hero.getByRole("link").all())
+      await expect(link).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "77% 100%");
+  });
 
   test("a tap on the photos starts the same reveal", async ({ page }) => {
     await installRoutes(page);

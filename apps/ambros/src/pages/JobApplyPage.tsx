@@ -811,7 +811,7 @@ export function JobApplyPage({
     return (
       <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-not-found">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="space-y-4">
+          <div className="grid gap-4">
             <h1 className="ambros-display m-0 text-[clamp(1.9rem,4vw,2.8rem)] font-bold uppercase leading-[0.98] text-ink">
               Position closed or not found.
             </h1>
@@ -833,7 +833,7 @@ export function JobApplyPage({
     return (
       <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="space-y-4">
+          <div className="grid gap-4">
             <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-ink">
               {state.message}
             </h1>
@@ -868,7 +868,7 @@ export function JobApplyPage({
     <div>
       {/* Job Header Band */}
       <section className="page-band text-ink">
-        <div className="ambros-wrap min-w-0 max-w-4xl space-y-5">
+        <div className="ambros-wrap job-intro flex min-w-0 max-w-4xl flex-col items-start gap-4">
           <Link to="/careers" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All open positions</span>
@@ -985,13 +985,13 @@ export function JobApplyPage({
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {/* Role Details Sidebar */}
             <aside className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
-              <div className="hair-section space-y-4">
+              <div className="hair-section grid gap-3">
                 <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                   About this role
                 </h2>
                 <p className="m-0 text-[14.5px] leading-[1.6] text-ink">{job.summary}</p>
                 {job.responsibilities && (
-                  <div className="space-y-1">
+                  <div className="grid gap-2.5">
                     <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                       Responsibilities
                     </h3>
@@ -1001,7 +1001,7 @@ export function JobApplyPage({
                   </div>
                 )}
                 {job.qualifications && (
-                  <div className="space-y-1">
+                  <div className="grid gap-2.5">
                     <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                       Qualifications
                     </h3>
@@ -1029,7 +1029,7 @@ export function JobApplyPage({
 
             {/* Online Application Form */}
             <form onSubmit={(e) => void handleSubmit(e)} noValidate className="min-w-0 space-y-6">
-              <div className="hair-section space-y-5">
+              <div className="hair-section grid gap-3">
                 <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
                   Online employment application
                 </h2>
@@ -1151,7 +1151,7 @@ export function JobApplyPage({
 
                 {/* Dynamic Configured Screening Questions (grouped visually by section when configured) */}
                 {job.effective_fields.length > 0 && (
-                  <div className="space-y-4 border-t border-line pt-5">
+                  <div className="grid gap-3 border-t border-line pt-5">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Position questions
                     </h3>
@@ -1181,7 +1181,7 @@ export function JobApplyPage({
                   data-testid="applicant-document-upload-section"
                   className="space-y-3 border-t border-line pt-5"
                 >
-                  <div className="space-y-1">
+                  <div className="grid gap-2.5">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Résumé or supporting document{" "}
                       <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-ink-2">
