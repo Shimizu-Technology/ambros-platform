@@ -37,7 +37,7 @@ for (const width of [320, 390, 1280, 1536]) {
     const tile = page.getByTestId("tile-fokai-towel");
     await expect(tile.locator(".tile-ph.fr")).toHaveCSS("padding", "0px");
     await expect(tile.locator("img")).toHaveCSS("object-fit", "cover");
-    await tile.click();
+    await tile.press("Enter");
     const photo = page.locator(".p-mat.fr img");
     await expect(photo).toHaveCSS("object-fit", "scale-down");
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
@@ -47,7 +47,10 @@ for (const width of [320, 390, 1280, 1536]) {
   });
 }
 
-test("display accents clear the date, and keyboard focus follows the surface", async ({ page }) => {
+test("display accents clear the date, and keyboard focus follows the surface", async ({
+  page,
+  browserName,
+}) => {
   await page.goto("/events?filter=hafapass");
   const heading = page.locator("#evH");
   await expect(heading).toBeVisible();
@@ -64,7 +67,7 @@ test("display accents clear the date, and keyboard focus follows the surface", a
   for (const path of ["/", "/scan"]) {
     await page.goto(path);
     await expect(page.locator(".skip")).toBeAttached();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
     await expect(page.locator(".skip")).toBeFocused();
     await expect(page.locator(".skip")).toHaveCSS("outline-color", "rgb(39, 204, 192)");
   }
