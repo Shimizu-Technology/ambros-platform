@@ -50,12 +50,13 @@ export function EventsPage({
     skipRemoteFetch,
     initialEvents,
   });
+  const noUpcoming = !eventsLoading && !eventsError && events.length === 0;
   const hasSignatureEvents = events.some(isSignatureEvent);
   // Old bookmarks should still show the other listings if the last signature event ended, and a
   // failed load hides the Signature chip, so All is the one shown pressed then. The address keeps
   // the filter, so a Retry that finds signature events goes back to it.
   const activeFilter =
-    requestedFilter === "signature" && !eventsLoading && !hasSignatureEvents
+    noUpcoming || (requestedFilter === "signature" && !eventsLoading && !hasSignatureEvents)
       ? "all"
       : requestedFilter;
 
@@ -104,7 +105,6 @@ export function EventsPage({
   };
 
   const showEventsSection = activeFilter !== "community";
-  const noUpcoming = !eventsLoading && !eventsError && events.length === 0;
   const showInitiativesSection =
     (activeFilter === "all" && !noUpcoming) || activeFilter === "community";
 
@@ -157,31 +157,33 @@ export function EventsPage({
       </section>
 
       {/* Filter Bar — Single Horizontal Scroll Row (UI-01) */}
-      <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
-        <div className="ambros-wrap py-4">
-          <ChipRow label="Filter community and events" activeKey={activeFilter}>
-            {FILTER_CHIPS.map((chip) => {
-              if (chip.id === "signature" && !hasSignatureEvents) return null;
-              const selected = activeFilter === chip.id;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => handleSelectFilter(chip.id)}
-                  className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                    selected
-                      ? "border-ink bg-ink text-white"
-                      : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-          </ChipRow>
+      {!eventsLoading && !noUpcoming && (
+        <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
+          <div className="ambros-wrap py-4">
+            <ChipRow label="Filter community and events" activeKey={activeFilter}>
+              {FILTER_CHIPS.map((chip) => {
+                if (chip.id === "signature" && !hasSignatureEvents) return null;
+                const selected = activeFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleSelectFilter(chip.id)}
+                    className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                      selected
+                        ? "border-ink bg-ink text-white"
+                        : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </ChipRow>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Listing Content (UI-08 consistent spacing, UX-02 independent error handling) */}
       <div className="ambros-wrap py-10 sm:py-14 space-y-12">

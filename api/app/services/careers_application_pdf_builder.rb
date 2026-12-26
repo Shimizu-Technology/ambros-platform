@@ -37,7 +37,6 @@ class CareersApplicationPdfBuilder
 
   FALLBACK_NOTICE = "Information on this application is seen only by Ambros Inc. Human Resources staff and is kept " \
                     "for 12 months after the date you apply, our hiring decision or the job posting closing, whichever is latest.".freeze
-  CONSENT_TEXT = "I've read the applicant notice and the Privacy Policy, and the information I'm giving is true and complete.".freeze
   DEV_SITE_URL = "http://localhost:5173".freeze
 
   # Curly quotes, dashes and the middle dot (in branch names) as their plain ASCII stand-ins.
@@ -84,18 +83,34 @@ class CareersApplicationPdfBuilder
 
   # ---- Content -----------------------------------------------------------------------------
 
+  def drop_off_instructions
+    branch = @job_posting.branch
+    return "Drop off at the #{branch.name} office" unless branch.active?
+
+    hq = branch.slug == SiteSetting::HEADQUARTERS_BRANCH_SLUG
+    address = hq ? SiteSetting.public_headquarters&.dig(:address) : branch.address
+    if address.present?
+      office = hq ? "Guam HQ reception" : branch.name
+      "Drop off at #{office}, #{address.lines.map(&:strip).compact_blank.join(', ')}"
+    else
+      [ "Drop off at the #{branch.name} office", branch.phone ].compact_blank.join(", ")
+    end
+  end
+
   def compose_blocks
     blocks = []
-    blocks << section_heading("About you")
-    blocks << box_row([ [ "Full name", 1.0 ] ])
-    blocks << box_row([ [ "Email", 0.6 ], [ "Phone", 0.4 ] ])
+    wrap(drop_off_instructions, 10, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 10, leading: 14, bold: true) }
+    blocks << spacer(8)
+    blocks << section_heading("About you", note: "* Required")
+    blocks << box_row([ [ "Full name *", 1.0 ] ])
+    blocks << box_row([ [ "Email *", 0.6 ], [ "Phone *", 0.4 ] ])
     blocks << box_row([ [ "Mailing address", 1.0 ] ])
 
     fields = Array(@job_posting.effective_fields).map { |field| field.to_h.transform_keys(&:to_s) }
     if fields.any?
-      required_note = fields.any? { |field| field["required"] == true }
       current_section = nil
-      blocks << section_heading("Questions for this job", note: required_note ? "* means it must be answered" : nil)
+      required = fields.any? { |field| field["required"] == true }
+      blocks << section_heading("Questions for this job", note: required ? "* Required" : nil)
       fields.each_with_index do |field, index|
         section = field["section"].to_s.strip.presence
         if section && section != current_section
@@ -120,7 +135,12 @@ class CareersApplicationPdfBuilder
       blocks << spacer(4)
     end
     blocks << text_line("Applicant notice version #{@notice_version}", size: 8, leading: 14, color: INK_SOFT, bold: true)
-    blocks << checkbox_statement(CONSENT_TEXT)
+    if @apply_url
+      policy = "Privacy Policy: #{URI.join(@apply_url, '/privacy')}"
+      wrap(policy, 9.5, CONTENT_WIDTH, bold: true).each { |line| blocks << text_line(line, size: 9.5, leading: 15, bold: true) }
+    end
+    documents = @apply_url ? "the applicant notice and the Privacy Policy" : "the applicant notice"
+    blocks << checkbox_statement("* I've read #{documents}, and the information I'm giving is true and complete.")
     blocks << signature_block
     blocks << hr_box
     blocks
@@ -304,9 +324,9 @@ class CareersApplicationPdfBuilder
       date_x = MARGIN_X + sign_width + 24
       [
         stroke_line(INK, MARGIN_X, line_y, sign_width, 0.9),
-        text(MARGIN_X, line_y - 11, "Applicant signature", size: 8, color: INK_SOFT),
+        text(MARGIN_X, line_y - 11, "Applicant signature *", size: 8, color: INK_SOFT),
         stroke_line(INK, date_x, line_y, MARGIN_X + CONTENT_WIDTH - date_x, 0.9),
-        text(date_x, line_y - 11, "Date", size: 8, color: INK_SOFT)
+        text(date_x, line_y - 11, "Date *", size: 8, color: INK_SOFT)
       ]
     end
     Block.new(height: 52, draw: draw, keep_with_next: false)
@@ -386,7 +406,8 @@ class CareersApplicationPdfBuilder
     meta = [ branch.name, format_employment_type(@job_posting.employment_type), @job_posting.department, @job_posting.location_label ]
            .map(&:presence).compact.join("  |  ")
     out << text(MARGIN_X, y + 2, truncate(meta, 9.5, title_width), size: 9.5, color: INK_SOFT)
-    out << text(MARGIN_X, y - 13, truncate("Fill this in by hand and bring it to #{branch.name}, or apply online.", 8.5, title_width),
+    instructions = "Fill this in by hand and bring it to #{branch.name}, or apply online."
+    out << text(MARGIN_X, y - 13, truncate(instructions, 8.5, title_width),
                 size: 8.5, color: INK_SOFT)
     if @apply_url
       qr_x = MARGIN_X + CONTENT_WIDTH - QR_SIZE

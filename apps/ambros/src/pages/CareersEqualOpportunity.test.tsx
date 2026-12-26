@@ -45,6 +45,28 @@ const JOB: PublicJobDetail = {
 
 afterEach(() => cleanup());
 
+it("shows up to three qualifications before applying and omits a missing list", () => {
+  const jobs = [
+    { ...JOB, qualifications: "U.S. Citizen. Lift 25 lb\n- Weekend availability; Other item" },
+    { ...JOB, id: 8, slug: "other" },
+  ];
+  render(
+    <MemoryRouter>
+      <CareersPage siteSettings={SETTINGS} initialJobs={jobs} />
+    </MemoryRouter>,
+  );
+  const list = screen.getByRole("list", { name: "Qualifications" });
+  expect(Array.from(list.children, (item) => item.textContent)).toEqual([
+    "U.S. Citizen.",
+    "Lift 25 lb",
+    "Weekend availability",
+  ]);
+  expect(
+    list.compareDocumentPosition(screen.getAllByText("Apply online")[0]!) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 describe("Careers equal opportunity statement (LC-18)", () => {
   it("shows the statement and how to ask for an accommodation on the Careers page", () => {
     render(

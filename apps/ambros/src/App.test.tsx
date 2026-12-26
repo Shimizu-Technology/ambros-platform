@@ -251,7 +251,7 @@ describe("apps/ambros flagship shell & routes", () => {
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("Generations serving Micronesia.");
 
-    // Founder Story section leads directly beneath the hero
+    // The founder portrait stays on Home.
     expect(screen.getByRole("heading", { name: /It started with Ambrosio\./i })).toBeTruthy();
 
     // 3 Work With Ambros Doors (placed after family heritage & portfolio)
@@ -823,13 +823,24 @@ describe("apps/ambros flagship shell & routes", () => {
 
     renderAtRoute("/events?filter=signature", { initialEvents: events });
     expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
-    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
     if (!events.length) {
+      expect(screen.queryByRole("group", { name: "Filter community and events" })).toBeNull();
       expect(screen.getByText("No upcoming events")).toBeTruthy();
       expect(screen.queryByTestId("events-community-card-irecycle-guam")).toBeNull();
     } else {
+      expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
       expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
     }
+  });
+
+  it.each(["community", "21-plus"])("clears stale %s filters on an empty calendar", (filter) => {
+    renderAtRoute("/events?filter=" + filter, { initialEvents: [] });
+    expect(screen.getByText("No upcoming events")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Filter community and events" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "see our community projects" }).getAttribute("href"),
+    ).toBe("/community");
   });
 
   it("links Community to the signature filter when an all-ages event is published", async () => {
@@ -2413,7 +2424,8 @@ describe("apps/ambros flagship shell & routes", () => {
     // One request to /history_milestones (the road); the portrait comes from the site settings.
     expect(milestoneFetchCount).toBe(1);
     const founderImg = screen.getByAltText("Synthetic founder portrait");
-    expect(document.getElementById("founder-story-heading")).toBeNull();
+    expect(document.getElementById("founder-story-heading")).toBeTruthy();
+    expect(screen.getByText(/first 500 cases/)).toBeTruthy();
     expect(
       screen.getAllByTestId("award-plaque").some((node) => node.textContent?.includes("2008")),
     ).toBe(false);

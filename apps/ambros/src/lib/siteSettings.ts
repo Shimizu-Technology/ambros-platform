@@ -72,6 +72,7 @@ export interface PublicSiteSettings {
   headquarters?: PublicHeadquarters | null;
   /** How many brands the directory lists right now; null while unknown. */
   brand_count?: number | null;
+  home_brand_names?: string[];
   responsible_drinking_notice: string;
   terms_markdown: string;
   privacy_markdown: string;
@@ -87,8 +88,15 @@ export interface PublicSiteSettings {
   updated_at?: string;
 }
 
+export function normalizeHomeBrandNames(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((name) => typeof name === "string" && name.trim()).slice(0, 5)
+    : [];
+}
+
 export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   age_gate_copy_version: 1,
+  home_brand_names: ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"],
   hero_eyebrow: "A Guam family business, founded 1949",
   hero_headline: "Generations serving Micronesia.",
   hero_subheadline:
@@ -310,6 +318,7 @@ export async function fetchPublicSiteSettings(
       company_cards: normalizeCompanyCards(payload.site_settings.company_cards),
       headquarters: normalizeHeadquarters(payload.site_settings.headquarters),
       brand_count: normalizeBrandCount(payload.site_settings.brand_count),
+      home_brand_names: normalizeHomeBrandNames(payload.site_settings.home_brand_names),
     };
   } catch {
     return null;

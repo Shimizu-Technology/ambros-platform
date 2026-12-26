@@ -235,7 +235,7 @@ describe("HomePage open-page media (p1.13 rework)", () => {
 describe("HomePage leadership and captions (p1.14)", () => {
   afterEach(() => cleanup());
 
-  it("shows Leadership today inside the founder story, after the generations row", () => {
+  it("shows Leadership today after the founder portrait without repeating the timeline", () => {
     render(
       <MemoryRouter>
         <HomePage
@@ -262,8 +262,11 @@ describe("HomePage leadership and captions (p1.14)", () => {
     );
     const story = document.getElementById("story")!;
     const row = within(story).getByTestId("leadership-row");
-    const gens = story.querySelector(".gens")!;
-    expect(gens.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(story.querySelector(".gens")).toBeNull();
+    expect(
+      story.querySelector(".founder")!.compareDocumentPosition(row) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(within(row).getByText("Synthetic Leader")).toBeTruthy();
 
     // The team band prints its short caption, never the photo's alt text.
@@ -393,6 +396,24 @@ describe("HomePage from data (W2)", () => {
     ).toEqual(DEFAULT_SITE_SETTINGS.company_cards);
   });
 
+  it("keeps a distribution line supplied by staff only once in the hero", () => {
+    const line = "We distribute to stores, bars and hotels.";
+    renderHome({ hero_subheadline: line });
+    expect(screen.getByTestId("mosaic-hero").textContent?.split(line)).toHaveLength(2);
+  });
+
+  it("leads with distribution and listed names, followed immediately by the warehouse", () => {
+    const names = ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"];
+    renderHome({ home_brand_names: names, brands_door_media: media("warehouse") });
+    const hero = screen.getByTestId("mosaic-hero");
+    expect(hero.textContent).toContain("distribute to stores, bars and hotels");
+    expect(within(hero).getByRole("link", { name: "See our brands" }).className).toContain(
+      "btn-primary",
+    );
+    expect(within(hero).getByText(names.join(", "))).toBeTruthy();
+    expect(hero.nextElementSibling).toBe(screen.getByTestId("brands-door"));
+  });
+
   it("counts the brands live, separates tobacco, and never shows a stale number", () => {
     renderHome({ brand_count: 112 });
     expect(
@@ -429,13 +450,25 @@ describe("HomePage from data (W2)", () => {
     expect(document.body.textContent).not.toContain("477-1826");
   });
 
-  it("shows the founder portrait and family photo staff picked, never one guessed from history", () => {
+  it("keeps the portrait on Home and shows the full story and family photo on Our story", () => {
     renderHome({ founder_media: media("founder"), founder_family_media: media("family") });
-    expect(
-      screen
-        .getByAltText("Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc.")
-        .getAttribute("src"),
-    ).toBe(media("founder").url);
+    expect(screen.getByAltText(media("founder").alt_text).getAttribute("src")).toBe(
+      media("founder").url,
+    );
+    expect(screen.queryByAltText(media("family").alt_text)).toBeNull();
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={["/about"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialSettings={{
+            ...DEFAULT_SITE_SETTINGS,
+            founder_media: media("founder"),
+            founder_family_media: media("family"),
+          }}
+        />
+      </MemoryRouter>,
+    );
     expect(screen.getByAltText(media("family").alt_text).getAttribute("src")).toBe(
       media("family").url,
     );
@@ -462,7 +495,8 @@ describe("HomePage from data (W2)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("founder-plate")).toBeTruthy();
-    expect(screen.getByText(/500 cases sold out in two days/)).toBeTruthy();
+    expect(screen.queryByText(/500 cases sold out in two days/)).toBeNull();
+    expect(screen.getByText("Read the full story").getAttribute("href")).toBe("/about#story");
     expect(document.body.textContent).not.toContain("at the company since.");
     expect(DEFAULT_SITE_SETTINGS.hero_eyebrow).toBe("A Guam family business, founded 1949");
   });

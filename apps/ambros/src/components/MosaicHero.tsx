@@ -16,6 +16,7 @@ import type { PublicHeroMosaic } from "../lib/siteSettings";
 
 export const MOSAIC_GRID = {
   desktop: { cols: 8, rows: 3 },
+  tablet: { cols: 4, rows: 4 },
   phone: { cols: 3, rows: 4 },
 } as const;
 const MOSAIC_SEED = 1949;
@@ -57,6 +58,7 @@ export interface MosaicHeroProps {
   eyebrow: string;
   headline: string;
   lede: string;
+  brandNames?: string[];
   photo: MosaicHeroPhoto | null;
   /** undefined = still loading; null = unavailable (settle on the photo). */
   mosaic: PublicHeroMosaic | null | undefined;
@@ -87,6 +89,7 @@ export function MosaicHero({
   eyebrow,
   headline,
   lede,
+  brandNames,
   photo,
   mosaic,
   reducedMotionOverride,
@@ -189,9 +192,13 @@ export function MosaicHero({
   const [formed, setFormed] = useState(false);
   useLayoutEffect(() => {
     // Name the finished photo before moving keyboard focus off the disappearing button.
-    if (formed && document.activeElement === playRef.current) {
+    const play = playRef.current;
+    if (!play) return;
+    if (formed && document.activeElement === play) {
       frameRef.current?.focus({ preventScroll: true });
     }
+    play.dataset.done = String(formed);
+    play.tabIndex = formed ? -1 : 0;
   }, [formed]);
   const tileKey = tiles
     .map((t) => `${t.object_key}|${t.url}|${t.focal_point ?? ""}|${t.alt_text}`)
@@ -229,7 +236,11 @@ export function MosaicHero({
 
     const build = () => {
       const phone = window.matchMedia("(max-width: 699px)").matches;
-      const grid = phone ? MOSAIC_GRID.phone : MOSAIC_GRID.desktop;
+      const grid = phone
+        ? MOSAIC_GRID.phone
+        : window.matchMedia("(max-width: 999px)").matches
+          ? MOSAIC_GRID.tablet
+          : MOSAIC_GRID.desktop;
       const W = frame.clientWidth;
       const Hh = frame.clientHeight;
       // Shrink the grid for a short collection instead of repeating portraits.
@@ -261,19 +272,6 @@ export function MosaicHero({
         layer.textContent = "";
         tileStates = [];
         const startCells = [...Array(total).keys()].sort(() => rnd() - 0.5);
-        // The fixed Play button covers the lower right corner in both the
-        // scattered and assembled layouts. Trade portrait slots with scenery.
-        const arranged = tiles.slice(0, total);
-        const underPlay = (i: number) => i >= total - Math.min(cols, 2);
-        const reserved = (i: number) => underPlay(i) || underPlay(startCells[i]!);
-        const portrait = (tile: (typeof tiles)[number]) =>
-          inferMediaFraming(tile.object_key).presentation === "print" ||
-          /\bportrait\b/i.test(tile.alt_text);
-        for (let i = 0; i < total; i++) {
-          if (!reserved(i) || !portrait(arranged[i]!)) continue;
-          const other = arranged.findIndex((tile, j) => !reserved(j) && !portrait(tile));
-          if (other >= 0) [arranged[i], arranged[other]] = [arranged[other]!, arranged[i]!];
-        }
         for (let k = 0; k < total; k++) {
           const el = document.createElement("div");
           el.className = "tile";
@@ -281,7 +279,18 @@ export function MosaicHero({
           slice.className = "t-slice";
           const mem = document.createElement("i");
           mem.className = "t-mem";
-          const p = arranged[k]!;
+          const p = tiles[k]!;
+          // Only the founder stays above crossing tiles, including other portraits.
+          const founder =
+            /(?:^|[-_/])founder\./i.test(p.object_key) || /\bfounder\b/i.test(p.alt_text);
+          if (founder) el.classList.add("tile--founder");
+          if (
+            founder ||
+            inferMediaFraming(p.object_key).presentation === "print" ||
+            /\bportrait\b/i.test(p.alt_text)
+          ) {
+            el.classList.add("tile--portrait");
+          }
           const image = document.createElement("img");
           image.alt = "";
           image.decoding = "async";
@@ -352,8 +361,8 @@ export function MosaicHero({
         // Scattered start: each tile begins near a different, jittered cell, tilted and smaller.
         const sc = t.start % cols;
         const sr = Math.floor(t.start / cols);
-        const sx = clamp((sc + 0.5 + t.jx * 0.45) * (W / cols), w / 2, W - w / 2);
-        const sy = clamp((sr + 0.5 + t.jy * 0.45) * (Hh / rows), h / 2, Hh - h / 2);
+        const sx = clamp((sc + 0.5 + t.jx * 0.14) * (W / cols), w / 2, W - w / 2);
+        const sy = clamp((sr + 0.5 + t.jy * 0.14) * (Hh / rows), h / 2, Hh - h / 2);
         t.dx = sx - (x0 + w / 2);
         t.dy = sy - (y0 + h / 2);
         // Tiles cross-fade into the photo in a loose diagonal sweep.
@@ -404,14 +413,13 @@ export function MosaicHero({
     let jumpedTo: number | null = null;
     const play = playRef.current;
 
+    let lastDone: boolean | undefined;
     const mark = (p: number) => {
-      if (!play) return;
       // Hide Play once the photo has formed; scroll-driven progress can rest just short of 1.
       const done = p >= 0.985;
-      if (play.dataset.done !== String(done)) {
+      if (done !== lastDone) {
+        lastDone = done;
         setFormed(done);
-        play.dataset.done = String(done);
-        play.tabIndex = done ? -1 : 0;
       }
     };
     const tick = (time: number) => {
@@ -482,6 +490,7 @@ export function MosaicHero({
     draw(current);
     mark(current);
     frame.addEventListener("click", onPlay);
+    play?.addEventListener("click", onPlay);
     setPlayable(true);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
@@ -493,6 +502,7 @@ export function MosaicHero({
       setPlayable(false);
       if (raf) cancelAnimationFrame(raf);
       frame.removeEventListener("click", onPlay);
+      play?.removeEventListener("click", onPlay);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       ro?.disconnect();
@@ -531,15 +541,21 @@ export function MosaicHero({
             </h1>
           </div>
           <div className="hero-side">
-            <p className="hero-lede">{lede}</p>
+            <div className="hero-intro">
+              <p className="hero-lede">{lede}</p>
+              {!/distribute to stores, bars and hotels/i.test(lede) && (
+                <p className="hero-distribution">We distribute to stores, bars and hotels.</p>
+              )}
+            </div>
             <div className="actions">
-              <Link className="btn btn-primary" to="/about">
-                Our story
-              </Link>
-              <Link className="btn btn-secondary" to="/brands">
+              <Link className="btn btn-primary" to="/brands">
                 See our brands
               </Link>
+              <Link className="btn btn-secondary" to="/about">
+                Our story
+              </Link>
             </div>
+            {brandNames?.length ? <p className="hero-brands">{brandNames.join(", ")}</p> : null}
           </div>
         </div>
         <figure
@@ -568,18 +584,17 @@ export function MosaicHero({
             />
           ) : null}
           <div className="mosaic" ref={layerRef} aria-hidden="true" />
-          {/* Play sits inside the frame so it is never clipped below the first screen. */}
+        </figure>
+        <div className="wrap hero-strip">
+          <p className="hero-cap" data-testid="mosaic-hero-caption">
+            {playable && !formed ? "Scroll to assemble ↓" : showPhoto ? caption?.trim() : ""}
+          </p>
           <button ref={playRef} className="play" type="button" hidden={!playable}>
             <svg viewBox="0 0 12 12" aria-hidden="true">
               <path d="M1 .8v10.4L11 6z" fill="currentColor" />
             </svg>
             Play mosaic
           </button>
-        </figure>
-        <div className="wrap hero-strip">
-          <p className="hero-cap" data-testid="mosaic-hero-caption">
-            {playable && !formed ? "Scroll or tap to assemble ↓" : showPhoto ? caption?.trim() : ""}
-          </p>
         </div>
       </div>
     </section>

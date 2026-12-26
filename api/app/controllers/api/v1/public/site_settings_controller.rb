@@ -2,6 +2,8 @@ module Api
   module V1
     module Public
       class SiteSettingsController < ApplicationController
+        HOME_BRANDS = %w[budweiser bacardi fiji-water huggies ziploc].freeze
+
         def show
           setting = SiteSetting.current
 
@@ -11,6 +13,10 @@ module Api
         end
 
         private
+
+        def home_brand_names
+          Brand.publicly_visible.non_tobacco.in_order_of(:slug, HOME_BRANDS).pluck(:name)
+        end
 
         def ambros_support(setting)
           contact = setting.member_support
@@ -50,6 +56,7 @@ module Api
             # many brands the directory lists.
             headquarters: SiteSetting.public_headquarters,
             brand_count: SiteSetting.public_brand_count,
+            home_brand_names: home_brand_names,
             responsible_drinking_notice: setting.responsible_drinking_notice,
             terms_markdown: setting.terms_markdown,
             privacy_markdown: setting.privacy_markdown,

@@ -152,6 +152,8 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
     it "lists only open job postings and filters by branch slug and department" do
       get "/api/v1/public/jobs"
       expect(response).to have_http_status(:ok)
+      summary = response.parsed_body.fetch("jobs").find { |job| job["slug"] == guam_open_job.slug }
+      expect(summary.fetch("qualifications")).to eq(guam_open_job.qualifications)
       slugs = response.parsed_body.fetch("jobs").map { |j| j["slug"] }
       expect(slugs).to include("guam-warehouse-spec", "saipan-driver-spec")
       expect(slugs).not_to include("guam-draft-spec", "guam-closed-spec")

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { AwardPlaque } from "../components/ArchivalMediaFrame";
+import { FounderStorySection } from "../components/FounderStorySection";
 import { LeadershipRow } from "../components/LeadershipRow";
 import { HeritageRoadTimeline } from "../components/HeritageRoadTimeline";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
@@ -32,44 +33,36 @@ export function AboutStubPage({
   initialMilestones?: PublicHistoryMilestone[];
   reducedMotionOverride?: boolean;
 }) {
-  // The founder portrait is picked by staff on the Homepage screen (the same photo as the homepage).
-  const founderMedia = siteSettings?.founder_media ?? null;
-
   usePageTitle("Our story");
 
   return (
     <div>
       <section aria-labelledby="about-heritage-heading" className="page-band text-ink">
         <div className="wrap">
-          <div className="flex flex-wrap items-center gap-8">
-            {founderMedia?.url && (
-              <figure className="print m-0 w-36 sm:w-48">
-                <div className="print-mat">
-                  <img src={founderMedia.url} alt={founderMedia.alt_text} />
-                </div>
-              </figure>
-            )}
-            <div className="grid min-w-0 flex-1 basis-80 justify-items-start gap-4">
-              <p className="kicker">About Ambros Inc.</p>
-              <h1 id="about-heritage-heading" className="h1">
-                Generations serving Micronesia.
-              </h1>
-              <p className="lede">
-                Ambros began in East Hagåtña in 1949. Follow the truck from our first stop on Guam
-                to our island companies today.
-              </p>
-              <Link className="text-link text-link--cta" to="/oceania">
-                Meet the island companies →
-              </Link>
-            </div>
+          <div className="grid justify-items-start gap-4">
+            <p className="kicker">About Ambros Inc.</p>
+            <h1 id="about-heritage-heading" className="h1">
+              Generations serving Micronesia.
+            </h1>
+            <p className="lede">
+              Follow the truck from our first stop on Guam to our island companies today.
+            </p>
+            <Link className="text-link text-link--cta" to="/oceania">
+              Meet the island companies →
+            </Link>
           </div>
-          <LeadershipRow
-            apiBaseUrl={apiBaseUrl}
-            skipRemoteFetch={skipRemoteFetch}
-            headingLevel="h2"
-          />
         </div>
       </section>
+      <FounderStorySection
+        founderMedia={siteSettings?.founder_media}
+        familyMedia={siteSettings?.founder_family_media}
+      >
+        <LeadershipRow
+          apiBaseUrl={apiBaseUrl}
+          skipRemoteFetch={skipRemoteFetch}
+          headingLevel="h2"
+        />
+      </FounderStorySection>
 
       <section className="section" aria-labelledby="heritage-road-heading">
         <HeritageRoadTimeline

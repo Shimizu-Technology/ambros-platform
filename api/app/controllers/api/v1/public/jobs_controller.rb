@@ -94,6 +94,7 @@ module Api
             employment_type: job.employment_type,
             location_label: job.location_label,
             summary: job.summary,
+            qualifications: job.qualifications,
             compensation_note: job.compensation_note,
             published_at: job.published_at&.iso8601,
             closes_at: job.closes_at&.iso8601,
@@ -112,7 +113,6 @@ module Api
         def serialize_job_detail(job)
           serialize_job_summary(job).merge(
             responsibilities: job.responsibilities,
-            qualifications: job.qualifications,
             effective_fields: job.effective_fields,
             # Sent back with the application: a page opened before HR changed the questions is
             # refused (form_changed) instead of saving answers against keys that now mean
