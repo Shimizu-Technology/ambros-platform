@@ -37,13 +37,12 @@ namespace :ambros do
           record.changed.each { |field| changes << "#{record.class.name} id=#{record.id} #{field}" }
           next if dry_run
 
-          if record.is_a?(ApplicationFormTemplate)
-            # Write only the relabelled question. A full save would re-normalize every
-            # question key and re-run job-collision checks, which this label change can't affect.
-            record.update_columns(fields_json: record.fields_json, updated_at: Time.current)
-          else
-            record.save!
-          end
+          # Write only the corrected columns. A full save would re-normalize unrelated question
+          # keys, re-run checks these fixed values can't affect (one failure would roll back the
+          # whole run) and fire save hooks such as the Netlify rebuild.
+          attrs = record.changed.index_with { |field| record[field] }
+          attrs["updated_at"] = Time.current if record.has_attribute?(:updated_at)
+          record.update_columns(attrs)
         end
       end
     end

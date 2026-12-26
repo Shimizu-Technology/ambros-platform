@@ -654,8 +654,11 @@ class CmsSeedBundleLoader
         fields_json: attrs.key?("fields_json") ? attrs["fields_json"] : [],
         active: boolean_attr(attrs, "active", default: true)
       )
-      AmbrosReviewContent.correct(record)
       record.save!
+      # Relabel after the normal save, so the bundle's own fields are validated as before and
+      # the label change can't make an otherwise unchanged import fail.
+      AmbrosReviewContent.correct(record)
+      record.update_columns(fields_json: record.fields_json) if record.changed?
       templates_by_slug[record.slug] = record
       counts["application_form_templates"] += 1
     end

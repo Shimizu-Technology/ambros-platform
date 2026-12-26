@@ -72,11 +72,11 @@ RSpec.describe "ambros:review_r1_content" do
   it "rolls back earlier saves when a later correction fails" do
     branch
     reward_brand(slug: "nutrl").update!(new_until: Date.new(2027, 3, 9))
-    allow_any_instance_of(Brand).to receive(:save!) do
+    allow_any_instance_of(Brand).to receive(:update_columns) do
       expect(branch.reload.hours_json).to eq({})
-      raise ActiveRecord::RecordInvalid
+      raise ActiveRecord::StatementInvalid, "synthetic write failure"
     end
-    expect { run_task }.to raise_error(ActiveRecord::RecordInvalid)
+    expect { run_task }.to raise_error(ActiveRecord::StatementInvalid)
     expect(branch.reload.hours_json).not_to be_empty
     expect(branch.contact_email).to be_present
   end
@@ -194,6 +194,31 @@ RSpec.describe "ambros:review_r1_content" do
     template.update_columns(fields_json: [ old, legacy ])
     run_task
     expect(template.reload.fields_json).to eq([ old.merge("label" => AmbrosReviewContent::WORK_LABEL), legacy ])
+  end
+
+  it "writes only the corrected job columns and keeps the job's stored questions as they are" do
+    old_summary = "Synthetic summary."
+    stub_const("AmbrosReviewContent::OLD_MERCHANDISER_SUMMARY", Digest::SHA256.hexdigest(old_summary))
+    legacy = [ { "key" => "credit_score", "label" => "Shift", "field_type" => "text", "required" => false } ]
+    job = JobPosting.create!(slug: "merchandiser-guam-hq", title: "Synthetic job", branch: branch, summary: old_summary, employment_type: "full_time")
+    job.update_columns(custom_fields_json: legacy)
+    expect { run_task }.to output(/Updated JobPosting id=#{job.id} summary/).to_stdout
+    expect(job.reload.summary).to start_with("You need a valid driver’s license")
+    expect(job.custom_fields_json).to eq(legacy)
+  end
+
+  it "relabels the template on every bundle load and stays unchanged on a repeat" do
+    old = { "key" => "work_authorized", "label" => AmbrosReviewContent::OLD_WORK_LABEL, "field_type" => "yes_no", "required" => true }
+    load = lambda do
+      CmsSeedBundleLoader.load!(bundle_data: {
+        "application_form_templates" => [
+          { "slug" => "default-standard-application", "name" => "Synthetic application", "fields_json" => [ old ], "active" => true }
+        ]
+      })
+      ApplicationFormTemplate.find_by!(slug: "default-standard-application").fields_json.first["label"]
+    end
+    expect(load.call).to eq(AmbrosReviewContent::WORK_LABEL)
+    expect(load.call).to eq(AmbrosReviewContent::WORK_LABEL)
   end
 
   context "with all types of corrected content" do
