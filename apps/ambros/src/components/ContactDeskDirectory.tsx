@@ -3,6 +3,7 @@ import { ChevronDown, Mail, MessageCircle, Phone, PhoneCall, type LucideIcon } f
 import {
   deskChannels,
   desksForCategory,
+  telHref,
   type ContactDesksState,
   type DeskChannelKind,
   type PublicContactDesk,
@@ -66,14 +67,18 @@ export function DemoNumberLabel({ desk }: { desk: PublicContactDesk }) {
 export function DeskEntry({
   desk,
   headingLevel = "h3",
+  sharedLine = false,
   compact = false,
 }: {
   desk: PublicContactDesk;
   headingLevel?: "h2" | "h3" | "h4";
+  sharedLine?: boolean;
   compact?: boolean;
 }) {
   const Heading = headingLevel;
+  const askFor = /\bdesk$/i.test(desk.name) ? desk.name : `${desk.name} desk`;
   const meta = [
+    telHref(desk.main_line_phone) ? `Ask for the ${askFor}.` : null,
     desk.hours_text,
     desk.display_contact_name ? `Ask for ${desk.display_contact_name}` : null,
   ]
@@ -87,7 +92,10 @@ export function DeskEntry({
       </div>
       {desk.description ? <p className="desk-desc">{desk.description}</p> : null}
       {meta ? <p className="desk-meta">{meta}</p> : null}
-      <DeskChannelLinks desk={desk} compact={compact} />
+      <DeskChannelLinks
+        desk={sharedLine ? { ...desk, main_line_phone: null } : desk}
+        compact={compact}
+      />
     </div>
   );
 }
@@ -217,8 +225,8 @@ export function ContactDeskDirectory({
             Reach the right desk first.
           </h2>
           <p className="lede">
-            Each desk handles one kind of order, so you give your account details once instead of
-            being passed between reps.
+            Call your island’s main line and ask for the desk that handles your order. For infant
+            formula, jerky or tobacco inquiries, ask the operator to connect you.
           </p>
         </div>
 
@@ -250,6 +258,13 @@ export function ContactDeskDirectory({
         ) : (
           groups.map((group) => {
             const open = isOpen(group.key);
+            const lines = group.desks.filter((desk) => telHref(desk.main_line_phone));
+            const main = lines[0]?.main_line_phone;
+            const href = telHref(main);
+            const shared =
+              href &&
+              lines.length > 1 &&
+              lines.every((desk) => telHref(desk.main_line_phone) === href);
             const panelId = `desk-panel-${group.key}`;
             return (
               <div key={group.key} className="desk-group" data-testid={`desk-group-${group.key}`}>
@@ -273,9 +288,18 @@ export function ContactDeskDirectory({
                   </button>
                 </h3>
                 <ul className="desk-list" role="list" id={panelId} hidden={!open}>
+                  {shared && (
+                    <li className="col-span-full pt-4">
+                      <a className="desk-link" data-channel="main_line" href={href}>
+                        <PhoneCall className="desk-ic" aria-hidden="true" />
+                        <span className="desk-link-label">Main line</span>
+                        <span className="desk-link-value">{main}</span>
+                      </a>
+                    </li>
+                  )}
                   {group.desks.map((desk) => (
                     <li key={desk.slug}>
-                      <DeskEntry desk={desk} headingLevel="h4" />
+                      <DeskEntry desk={desk} headingLevel="h4" sharedLine={Boolean(shared)} />
                     </li>
                   ))}
                 </ul>

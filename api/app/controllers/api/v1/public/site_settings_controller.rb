@@ -12,6 +12,13 @@ module Api
 
         private
 
+        def ambros_support(setting)
+          contact = setting.member_support
+          return contact unless contact[:email] == MemberSupportContact::DEFAULT_EMAIL
+
+          contact.merge(email: nil, phone: contact[:phone] || SiteSetting.public_headquarters&.dig(:phone))
+        end
+
         def serialize_public_site_settings(setting)
           {
             age_gate_copy_version: setting.age_gate_copy_version,
@@ -56,10 +63,8 @@ module Api
             privacy_updated_at: setting.privacy_updated_at&.iso8601,
             applicant_privacy_notice_updated_at: setting.applicant_privacy_notice_updated_at&.iso8601,
             footer_greeting: setting.footer_greeting,
-            # Current Guam's member support contact: { email, phone, label }. The email is always
-            # set (the island's public inbox when staff haven't saved one); phone and label may be
-            # null. Also on /public/current_legal_pages, which Current Guam reads.
-            member_support: setting.member_support,
+            # Only publish a configured address on Ambros. Current has its own legal endpoint.
+            member_support: ambros_support(setting),
             updated_at: setting.updated_at.iso8601
           }
         end

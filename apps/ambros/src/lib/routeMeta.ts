@@ -15,7 +15,7 @@ import { SITE_TITLE, formatPageTitle } from "./pageTitle";
 export const DEFAULT_SITE_URL = "https://ambros.shimizu-technology.com";
 
 export const DEFAULT_DESCRIPTION =
-  "Ambros Inc., family-owned since 1949, distributes beverage, snack and household brands across Guam, Saipan, Palau and American Samoa.";
+  "Ambros Inc. is a Guam family business, founded 1949. We distribute beverages, snacks and household goods across Guam, Saipan, Palau and American Samoa.";
 
 /** Shared card image: the Ambros crest on paper, no product or alcohol imagery. */
 export const OG_IMAGE_PATH = "/og-card.png";

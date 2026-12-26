@@ -82,7 +82,7 @@ export function PrivacyPage({
               <div className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5">
                 <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
                   <Clock className="h-4 w-4 text-red-ink" aria-hidden="true" />
-                  <span>12 months after the decision, then deleted</span>
+                  <span>12 months after the latest applicable date</span>
                 </p>
                 <p
                   className="m-0 text-[14px] leading-[1.55] text-ink-2"

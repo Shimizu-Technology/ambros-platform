@@ -137,6 +137,11 @@ function renderDetail(data: PublicBrandDetailResponse) {
 afterEach(() => cleanup());
 
 describe("brand detail page", () => {
+  it("does not present a badge expiry as an arrival date", () => {
+    renderDetail(detail({ brand: { is_new_arrival: true } }));
+    expect(screen.queryByText("New arrival")).toBeNull();
+  });
+
   it("shows a brand with everything: logo, description, facts, islands, desk and related brands", () => {
     renderDetail(detail({}));
     const content = screen.getByTestId("brand-detail-content");
@@ -252,7 +257,7 @@ describe("brand detail page", () => {
     );
     const lede = screen.getByTestId("brand-detail-lede").textContent ?? "";
     expect(lede).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division. Wholesale accounts can order it on Guam and Saipan. Ambros also exports it to Yap.",
+      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division. Ask about availability on your island.",
     );
     expect(lede).not.toMatch(/lorem|sample|placeholder/i);
     expect(screen.queryByRole("heading", { name: "Profile & notes" })).toBeNull();
@@ -296,7 +301,7 @@ describe("brand detail page", () => {
       }),
     );
     expect(screen.getByTestId("brand-detail-lede").textContent).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
+      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Ask about availability on your island.",
     );
     expect(screen.queryByTestId("brand-related")).toBeNull();
     expect(screen.getByTestId("brand-detail-facts").textContent).toContain("Ask the desk");
@@ -367,7 +372,7 @@ describe("brand detail helpers", () => {
   it("leaves the supplier out of the lede when it is the brand itself", () => {
     const data = detail({ brand: { supplier_name: "Synthetic Reef Lager" } });
     expect(brandFactLede({ ...data, service_markets: [] })).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Wholesale accounts can order it on Guam and Saipan.",
+      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division. Ask about availability on your island.",
     );
   });
 });

@@ -40,8 +40,8 @@ function getImpactPlateCopy(initiative: PublicCommunityInitiative): {
   }
   if (slug.includes("veteran") || slug.includes("youth")) {
     return {
-      metric: cmsMetric || "75+",
-      label: cmsLabel || "Years of community giving across our four island companies",
+      metric: cmsMetric || "Guam",
+      label: cmsLabel || initiative.title,
       eyebrow: "Island Heritage & Veterans",
     };
   }
@@ -225,6 +225,9 @@ export function CommunityImpactSection({
                           </div>
                         )}
                       </div>
+                      {isPhoto && initiative.media?.alt_text?.trim() ? (
+                        <figcaption className="print-cap">{initiative.media.alt_text}</figcaption>
+                      ) : null}
                     </figure>
                     {initiative.metric_highlight ? (
                       <p className="give-metric">

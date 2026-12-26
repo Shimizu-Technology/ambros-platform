@@ -451,5 +451,8 @@ describe("HomePage from data (W2)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("founder-plate")).toBeTruthy();
+    expect(screen.getByText(/500 cases sold out in two days/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("at the company since.");
+    expect(DEFAULT_SITE_SETTINGS.hero_eyebrow).toBe("A Guam family business, founded 1949");
   });
 });

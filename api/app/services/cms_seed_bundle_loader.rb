@@ -380,6 +380,7 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       branches_by_slug[record.slug] = record
       counts["branches"] += 1
@@ -501,6 +502,7 @@ class CmsSeedBundleLoader
         active: boolean_attr(attrs, "active", default: true),
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       counts["brands"] += 1
     end
@@ -535,6 +537,7 @@ class CmsSeedBundleLoader
       end
       assignable["active"] = boolean_attr(attrs, "active", default: true) if full || attrs.key?("active")
       record.assign_attributes(assignable)
+      AmbrosReviewContent.correct(record)
       record.save!
       counts["history_milestones"] += 1
     end
@@ -600,6 +603,7 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       counts["community_initiatives"] += 1
     end
@@ -717,6 +721,7 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       counts["job_postings"] += 1
     end
@@ -798,6 +803,7 @@ class CmsSeedBundleLoader
     end
 
     record.assign_attributes(assignable)
+    AmbrosReviewContent.correct(record)
     record.save!
     counts["site_settings"] = 1
 

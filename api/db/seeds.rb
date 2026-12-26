@@ -417,7 +417,6 @@ SYNTHETIC_BRAND_CATEGORIES.each do |attrs|
 end
 
 unless PlatformMode.current == "production"
-  guam_today = Brand.guam_today
   yap_market = ServiceMarket.find_by(slug: "fsm-yap")
 
   synthetic_brands = [
@@ -431,7 +430,7 @@ unless PlatformMode.current == "production"
       tasting_notes: "Crisp synthetic malt profile for testing brand detail display.",
       age_gate_21: true,
       is_tobacco_corporate_only: false,
-      new_until: guam_today + 30.days,
+      new_until: nil,
       territory_slugs: %w[guam-hq saipan-marpac],
       service_market_ids: yap_market ? [ yap_market.id ] : [],
       featured: true,
@@ -448,7 +447,7 @@ unless PlatformMode.current == "production"
       tasting_notes: "Light citrus and island botanicals.",
       age_gate_21: false,
       is_tobacco_corporate_only: false,
-      new_until: guam_today + 30.days,
+      new_until: nil,
       territory_slugs: %w[guam-hq saipan-marpac palau-shimbros],
       service_market_ids: yap_market ? [ yap_market.id ] : [],
       featured: true,
