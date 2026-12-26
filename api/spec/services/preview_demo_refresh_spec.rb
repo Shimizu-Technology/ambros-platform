@@ -94,7 +94,7 @@ RSpec.describe PreviewDemoRefresh do
   def demo_state
     {
       announcements: Announcement.order(:id).pluck(:id, :active, :ends_at),
-      events: CuratedEvent.order(:id).pluck(:slug, :title, :venue, :starts_at, :ends_at, :active, :is_sample),
+      events: CuratedEvent.order(:id).pluck(:slug, :title, :venue, :starts_at, :ends_at, :active, :is_sample, :no_alcohol_served, :media_id),
       leaders: LeadershipProfile.order(:id).pluck(:id, :active),
       items: RewardItem.order(:id).pluck(:slug, :title, :short_name, :active, :stock_qty),
       categories: RewardCategory.order(:id).pluck(:id, :name, :active),
@@ -141,7 +141,7 @@ RSpec.describe PreviewDemoRefresh do
       expect(out.string).to include("announcements: ended 1")
     end
 
-    it "fills This Week with 6 tagged sample events over the next 7 days, at believable times and public places (B-01)" do
+    it "fills This Week with 6 tagged sample events over the next 7 days, at believable times and venues (B-01)" do
       ours = CuratedEvent.where(slug: described_class::THIS_WEEK_EVENTS.map { |spec| spec[:slug] })
       expect(ours.count).to eq(6)
       expect(ours.map(&:is_sample).uniq).to eq([ true ])
@@ -151,14 +151,19 @@ RSpec.describe PreviewDemoRefresh do
       expect(guam.map(&:hour)).to include(be >= 17).and include(be < 12)
       ours.each do |event|
         hour = event.starts_at.in_time_zone("Pacific/Guam").hour
-        expect(hour).to be_between(7, 19)
+        expect(hour).to be_between(6, 19)
         expect(hour).to be < 12 if event.title.match?(/cleanup|sunrise|golf/i)
         expect(hour).to be >= 17 if event.title.match?(/night/i)
       end
       words = ours.map { |event| [ event.title, event.venue, event.summary ].join(" ") }.join(" ")
       expect(words).not_to match(/sample|demo|synthetic|budweiser|bud light|michelob|country club/i)
-      venues = ours.filter_map(&:venue)
-      expect(venues).to all(match(/Beach Park|Paseo de Susana|Skinner Plaza|Tumon Bay|Chamorro Village/))
+      expect(ours.where(age_gate_21: true).pluck(:venue)).to all(match(/events center|event tent|golf course/))
+      expect(ours.where(age_gate_21: false).pluck(:venue)).to all(match(/Beach Park|Chamorro Village/))
+      race = ours.find_by!(slug: "tumon-bay-sunrise-5k")
+      expect(race.starts_at.in_time_zone("Pacific/Guam").strftime("%H:%M")).to eq("06:15")
+      expect(race.venue).to start_with("Start line: ")
+      expect(ours.where.not(no_alcohol_served: nil).pluck(:slug, :no_alcohol_served)).to eq([ [ "ypao-beach-cleanup-and-cookout", true ] ])
+      expect(ours.find_by!(giveaway: true).media.object_key).to eq("poc-v1/current-guam/merch/fokai-towel.jpg")
       expect(synthetic_this_week.reload.active).to be(false)
       expect(ours.find_by(source_kind: "hafagolf").valid_partner_destination?).to be(true)
     end
@@ -309,7 +314,7 @@ RSpec.describe PreviewDemoRefresh do
     described_class.call(env: member_env, now: now, out: second_output)
 
     expect(demo_state).to eq(first)
-    expect(second_output.string).to include("announcements: ended 0", "6 already current", "shop: 0 sample items made", "hid 0 sample Ambros",
+    expect(second_output.string).to include("announcements: ended 0", "#{CuratedEvent.where(is_sample: true, site_scope: :current, active: true).count} already current", "shop: 0 sample items made", "hid 0 sample Ambros",
                                              "hid 0 unconfirmed", "hid 0 sample prize", "promotion: turned off 0 sample promotions",
                                              "0 real Current Guam stores created", "moved 0 open pickups", "hid 0 sample stores",
                                              "cleared demo numbers on 0 desks", "0 island main lines changed")
@@ -336,6 +341,65 @@ RSpec.describe PreviewDemoRefresh do
     expect(member.sms_marketing_opt_in || member.email_marketing_opt_in).to be(false)
   end
 
+  it "corrects stored catalog and address defaults without replacing other staff edits" do
+    run
+    store = PickupStore.find_by!(slug: "ncs-market")
+    store.update!(address: "Y-Sensong Rd, Astumbo, Guam")
+    hat = RewardItem.find_by!(slug: "bud-winter-hat")
+    hat.update!(image_path: "merch/bud-winter-hat.webp", image_alt: "Budweiser knit winter hat",
+                description: "A knit winter hat.", stock_qty: 11)
+    stein = RewardItem.find_by!(slug: "bud-stein")
+    stein.update!(image_path: "merch/bud-stein.webp")
+    run
+    expect(store.reload.address).to eq("Y-Sengsong Rd, Astumbo, Guam")
+    expect(hat.reload).to have_attributes(image_alt: "Cream and red Budweiser snapback", description: "A cream and red snapback.",
+                                         stock_qty: 11, image_path: "merch/bud-winter-hat-r1.webp")
+    expect(stein.reload.image_path).to eq("merch/bud-stein-r1.webp")
+    store.update!(address: "New location")
+    hat.update!(image_alt: "Staff photo", image_path: "merch/custom.webp")
+    run
+    expect(store.reload.address).to eq("New location")
+    expect(hat.reload).to have_attributes(image_alt: "Staff photo", image_path: "merch/custom.webp")
+  end
+
+  it "schedules tonight and New Year’s Eve on Guam dates, then retires the countdown" do
+    refresh = ->(time) { described_class.call(now: Time.iso8601(time), env: { "SKIP_MEMBER" => "1" }, out: out) }
+    refresh.call("2026-12-25T16:00:00Z")
+    tonight = CuratedEvent.find_by!(slug: "tumon-beach-sessions")
+    nye = CuratedEvent.find_by!(slug: "new-years-eve-countdown")
+    expect(tonight.starts_at).to eq(Time.iso8601("2026-12-26T19:00:00+10:00"))
+    expect(tonight.media.object_key).to eq("poc-v1/current-guam/merch/fokai-umbrella.jpg")
+    expect(nye.starts_at).to eq(Time.iso8601("2026-12-31T21:00:00+10:00"))
+    expect(nye.ends_at).to eq(Time.iso8601("2027-01-01T01:00:00+10:00"))
+    refresh.call("2026-12-31T05:00:00+10:00")
+    expect(tonight.reload).not_to be_active
+    expect(nye.reload).to be_active
+    refresh.call("2026-12-31T14:05:00Z") # Jan 1 at 00:05 in Guam
+    expect(nye.reload).to be_active
+    expect(nye.ends_at).to eq(Time.iso8601("2027-01-01T01:00:00+10:00"))
+    expect(tonight.reload).to be_active
+    refresh.call("2027-01-01T01:01:00+10:00")
+    expect(nye.reload).not_to be_active
+    expect(tonight.reload.starts_at).to eq(Time.iso8601("2027-01-01T19:00:00+10:00"))
+    expect(tonight).to be_active
+  end
+
+  it "builds the fallback from the configured bucket and leaves an existing staff photo untagged" do
+    staff_photo = MediaAsset.create!(object_key: "poc-v1/current-guam/merch/fokai-umbrella.jpg", alt_text: "Staff umbrella",
+                                     usage_scope: "current_guam", license_status: "needs_rights")
+    described_class.call(now: Time.iso8601("2026-12-26T05:00:00+10:00"), out: out,
+                         env: { "SKIP_MEMBER" => "1", "AWS_S3_MEDIA_BUCKET" => "spec-media", "AWS_S3_MEDIA_REGION" => "ap-southeast-1" })
+    towel = CuratedEvent.find_by!(slug: "current-guam-merch-giveaway").media
+    expect(towel.public_url).to eq("https://spec-media.s3.ap-southeast-1.amazonaws.com/poc-v1/current-guam/merch/fokai-towel.jpg")
+    expect(CuratedEvent.find_by!(slug: "tumon-beach-sessions").media).to eq(staff_photo)
+    expect(SampleRecord.ids_for(MediaAsset)).to eq([ towel.id ])
+  end
+
+  it "leaves public_url unset when the CDN resolves catalog keys" do
+    run("MEDIA_CDN_BASE_URL" => "https://media.example.test", "AWS_S3_MEDIA_BUCKET" => "spec-media")
+    expect(CuratedEvent.find_by!(slug: "current-guam-merch-giveaway").media.public_url).to be_nil
+  end
+
   describe "holiday weeks in Guam (B-01)" do
     {
       "2026-05-22T05:00:00+10:00" => %w[05-23 05-24 05-26 05-27 05-28 05-28], # Memorial Day
@@ -351,10 +415,10 @@ RSpec.describe PreviewDemoRefresh do
       it "schedules six distinct starts within the Guam week at #{timestamp}" do
         at = Time.iso8601(timestamp)
         described_class.call(now: at, env: { "SKIP_MEMBER" => "1" }, out: out)
-        events = CuratedEvent.where(is_sample: true, active: true, site_scope: "current")
+        events = CuratedEvent.where(is_sample: true, active: true, slug: described_class::THIS_WEEK_EVENTS.pluck(:slug))
         starts = events.order(:starts_at).map { |event| event.starts_at.in_time_zone("Pacific/Guam") }
         expect(starts.map { |start| start.strftime("%m-%d") }).to eq(days)
-        expect(starts.map(&:hour)).to all(be >= 7)
+        expect(starts.map(&:hour)).to all(be >= 6)
         expect(starts).to all(be_between(at, at + 7.days))
         expect(starts.uniq).to eq(starts)
       end
