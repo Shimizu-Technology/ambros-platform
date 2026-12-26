@@ -434,7 +434,7 @@ for (const vp of VIEWPORTS) {
       await signedIn(page, 0);
       await page.goto("/rewards");
       await expect(page.getByTestId("shop-categories").locator("a b")).toHaveText([
-        "New this week",
+        "Featured",
         "Beach Gear",
         "Hats",
         "Shirts",

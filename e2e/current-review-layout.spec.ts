@@ -1,0 +1,85 @@
+import { expect, test } from "@playwright/test";
+import { catalogBody, stubCatalog } from "./fixtures/current-catalog";
+import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
+
+test.use({ reducedMotion: "reduce" });
+test.beforeEach(async ({ page }) => {
+  await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
+  await page.route(/media\.current-e2e\.invalid/, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="240"><rect width="200" height="240" fill="teal"/><text x="4" y="228" fill="white">Edge of print</text></svg>',
+    }),
+  );
+  const body = catalogBody();
+  body.items.find((item) => item.id === "fokai-towel")!.image.framed = true;
+  await stubCatalog(page, () => body);
+  await stubEventsFeed(page, relativeFeed());
+});
+
+for (const width of [320, 390, 1280, 1536]) {
+  test(`Shop opens with All fully visible and preserves the framed photo at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/rewards/shop");
+    const chip = page.getByTestId("shop-chips").locator('[aria-current="page"]');
+    await expect(chip).toHaveText(/^All/);
+    await page.evaluate(() => document.fonts.ready);
+    await expect
+      .poll(() =>
+        chip.evaluate((el) => {
+          const { left, right } = el.getBoundingClientRect();
+          return left >= 12 && right <= innerWidth - 12;
+        }),
+      )
+      .toBe(true);
+    const tile = page.getByTestId("tile-fokai-towel");
+    await expect(tile.locator("img")).toHaveCSS("object-fit", "scale-down");
+    await tile.click();
+    const photo = page.locator(".p-mat.fr img");
+    await expect(photo).toHaveCSS("object-fit", "scale-down");
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
+    expect((await photo.boundingBox())!.width).toBeLessThanOrEqual(200);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("tile-fokai-towel")).toBeFocused();
+  });
+}
+
+test("display accents clear the date, and keyboard focus follows the surface", async ({ page }) => {
+  await page.goto("/events?filter=hafapass");
+  const heading = page.locator("#evH");
+  await expect(heading).toBeVisible();
+  expect(
+    await heading.evaluate((el) => parseFloat(getComputedStyle(el).marginTop)),
+  ).toBeGreaterThan(5);
+  await page.keyboard.press("Tab");
+  await page.locator(".chip[aria-pressed=true]").focus();
+  await expect(page.locator(":focus-visible")).toHaveCSS("outline-color", "rgb(10, 106, 99)");
+  await page.goto("/scan");
+  await page.keyboard.press("Tab");
+  await page.locator(".top .brand").focus();
+  await expect(page.locator(":focus-visible")).toHaveCSS("outline-color", "rgb(39, 204, 192)");
+});
+
+test("footer links wrap separately and inline legal links keep the paragraph rhythm", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/terms");
+  const footer = page.locator(".foot-links");
+  await expect(footer).toHaveCSS("flex-wrap", "wrap");
+  for (const link of await footer.getByRole("link").all()) {
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  const paragraph = page.locator(".legal-x");
+  const heights = await paragraph.evaluate((el) => {
+    const link = el.querySelector("a")!;
+    const style = getComputedStyle(link);
+    return [
+      link.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom),
+      parseFloat(getComputedStyle(el).lineHeight),
+    ];
+  });
+  expect(heights[0]).toBeCloseTo(heights[1]!, 1);
+});

@@ -22,5 +22,7 @@ export function itemsInCategory(
 
 /** The "Shop all" rows to list: the ones with something in them, in the API's order. */
 export function shownCategories(catalog: Catalog, items: RewardItem[]): CatalogCategory[] {
-  return catalog.categories.filter((c) => itemsInCategory(items, c.id).length > 0);
+  return catalog.categories
+    .filter((c) => itemsInCategory(items, c.id).length > 0)
+    .map((c) => (c.id === "new" ? { ...c, label: "Featured" } : c));
 }

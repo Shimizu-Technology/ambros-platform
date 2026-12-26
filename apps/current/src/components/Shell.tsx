@@ -255,11 +255,13 @@ export function Footer() {
       <p>
         <b>21+ · Enjoy responsibly.</b>{" "}
         {rewardsMode() !== "off" ? "Rewards are for Guam residents 21 and older. " : null}
-        <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
-          responsibility.org
-        </a>{" "}
-        · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> ·{" "}
-        <Link to="/rules">Official Rules</Link>
+        <span className="foot-links">
+          <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
+            responsibility.org
+          </a>
+          <Link to="/terms">Terms</Link> <Link to="/privacy">Privacy</Link>
+          <Link to="/rules">Official Rules</Link>
+        </span>
       </p>
       <SupportLine />
       {native ? <SignOutLine /> : null}

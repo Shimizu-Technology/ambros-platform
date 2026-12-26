@@ -128,8 +128,14 @@ input {
   font-size: 16px;
 }
 :focus-visible {
-  outline: 2px solid var(--teal-ink);
+  outline: 2px solid var(--focus-ring, var(--teal-ink));
   outline-offset: 2px;
+}
+.top.over,
+.hero,
+.scan-stage,
+body[data-view="scan"] :is(.tabbar, .top) {
+  --focus-ring: var(--teal);
 }
 .vh {
   position: absolute;
@@ -163,6 +169,10 @@ input {
 }
 .dh:not(.hero-h) {
   overflow-wrap: anywhere;
+  line-height: 1.1;
+}
+.k + .dh:not(.hero-h) {
+  margin-top: 0.15em;
 }
 .sh {
   margin: 0;
@@ -427,23 +437,24 @@ main {
   white-space: nowrap;
   scroll-snap-align: start;
 }
+/* Keep the fade inside the gutter so a fully scrolled chip stays opaque. */
 .chip-row[data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent);
 }
 .chip-row[data-fade-start="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
-  mask-image: linear-gradient(90deg, transparent, #000 40px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px);
+  mask-image: linear-gradient(90deg, transparent, #000 12px);
 }
 .chip-row[data-fade-start="true"][data-fade-end="true"] {
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent,
-    #000 40px,
-    #000 calc(100% - 40px),
+    #000 12px,
+    #000 calc(100% - 12px),
     transparent
   );
-  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
 .chip {
   display: inline-flex;
@@ -649,22 +660,42 @@ main {
   color: var(--ink-2);
   font-weight: 600;
 }
-.foot a,
-.pagree .linkbtn,
-.foot .linkbtn {
-  min-width: 44px;
-  justify-content: center;
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
+}
+.foot-links a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
-  vertical-align: middle;
+}
+/* Give sentence links room to tap without increasing the line box. */
+.foot p > a,
+.foot .linkbtn {
+  display: inline;
+  padding-block: 3px;
+  min-height: 0;
+  line-height: inherit;
+}
+.foot p + p {
+  margin-top: 6px;
+}
+.pagree .linkbtn,
+.check .linkbtn,
+.legal-x a {
+  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: inherit;
+  padding-block: max(0px, (44px - 1lh) / 2);
+  margin-block: min(0px, (1lh - 44px) / 2);
+  vertical-align: baseline;
 }
 .foot .linkbtn {
   font-weight: 600;
-}
-.foot-acct,
-.foot-demo {
-  margin-top: 6px !important;
 }
 .foot-support a {
   overflow-wrap: anywhere;
@@ -2499,12 +2530,6 @@ input.receipt-input[aria-invalid="true"],
   margin-top: 28px;
   color: var(--muted);
 }
-.legal-x a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  vertical-align: middle;
-}
 
 @media (hover: hover) and (pointer: fine) {
   .ev:hover,
@@ -3692,5 +3717,6 @@ body[data-view="drop"] .mnotice {
 }
 .p-in .p-title,
 .prize-head .p-title {
+  line-height: 1.12;
   overflow-wrap: anywhere;
 }

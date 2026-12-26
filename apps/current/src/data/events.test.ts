@@ -62,6 +62,14 @@ describe("event photo and price (slice W4)", () => {
     expect(event.priceLabel).toBeUndefined();
   });
 
+  it("accepts sample images only on the media origin and prefers staff media", () => {
+    const image = { imageUrl: MEDIA + "/sample.jpg", imageAlt: "Shore" };
+    expect(eventFromApi(row(image), BASE, MEDIA).photo?.alt).toBe("Shore");
+    expect(eventFromApi(row(image), BASE, BASE).photo).toBeUndefined();
+    const media = { url: MEDIA + "/staff.jpg", alt_text: "Sunset" };
+    expect(eventFromApi(row({ ...image, media }), BASE, MEDIA).photo?.alt).toBe("Sunset");
+  });
+
   it("words prices plainly", () => {
     expect(priceLabel(0)).toBe("Free");
     expect(priceLabel(1550)).toBe("From $15.50");

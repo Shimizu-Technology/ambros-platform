@@ -41,7 +41,7 @@ export function ShopScreen() {
   if (!current) {
     // A row that isn't shown (empty, hidden by staff, or an old link) lands on All, where its
     // items are.
-    const fallback = category && cats.some((c) => c.id === "all") ? "all" : cats[0].id;
+    const fallback = cats.some((c) => c.id === "all") ? "all" : cats[0].id;
     return <Navigate to={`/rewards/shop/${fallback}`} replace />;
   }
   const items = itemsInCategory(all, current.id as CatalogCategory["id"]);
@@ -52,7 +52,7 @@ export function ShopScreen() {
         <IconBack />
         Rewards
       </Link>
-      <h1 className="dh">Shop all</h1>
+      <h1 className="dh">{current.id === "new" ? current.label : "Shop all"}</h1>
       <p className="line">Every item, by category.</p>
       <div className="shop-cols">
         <ChipRow label="Category" className="shop-cats" activeKey={current.id} testId="shop-chips">
@@ -64,8 +64,7 @@ export function ShopScreen() {
               replace
               aria-current={c.id === current.id ? "page" : undefined}
             >
-              {c.label.replace(" this week", "")}{" "}
-              <span className="num">{itemsInCategory(all, c.id).length}</span>
+              {c.label} <span className="num">{itemsInCategory(all, c.id).length}</span>
             </Link>
           ))}
         </ChipRow>
