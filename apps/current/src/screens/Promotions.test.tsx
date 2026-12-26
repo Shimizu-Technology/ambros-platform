@@ -83,8 +83,116 @@ const ogImage = () =>
   document.head.querySelector('meta[property="og:image"]')?.getAttribute("content");
 
 describe("Promotions on the Drop tab (p2.03)", () => {
+  const betweenDrops = () =>
+    clients([], async () => ({ promotions: [], drops: [], pastDrops: [] }));
+
+  it("leads with the first merch prize, one header Join and a free path to Rewards", async () => {
+    renderAt("/", betweenDrops());
+    const hero = await screen.findByTestId("drop-hero");
+    expect(
+      within(hero).getByRole("heading", { name: "Scan your 12-pack. Get the gear." }),
+    ).toBeTruthy();
+    expect(
+      within(hero)
+        .getByRole("img", { name: /Fōkai towel/ })
+        .getAttribute("src"),
+    ).toMatch(/merch\/fokai-towel.jpg$/);
+    expect(hero.textContent).toContain("40 pts · 4 twelve-packs");
+    expect(hero.textContent).toContain("Guam residents · 21+");
+    expect(hero.textContent).toContain("participating 12-packs");
+    expect(hero.textContent).toContain("Trade points for hats, shirts and more.");
+    expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Join/ })).toHaveLength(1);
+    fireEvent.click(within(hero).getByRole("link", { name: "Browse Rewards" }));
+    const ladder = await screen.findByTestId("ladder");
+    expect(ladder.tagName).toBe("OL");
+    expect(
+      within(ladder)
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector(".rc-n")?.textContent),
+    ).toEqual([
+      "20 pts · 2 twelve-packs",
+      "40 pts · 4 twelve-packs",
+      "80 pts · 8 twelve-packs",
+      "120 pts · 12 twelve-packs",
+      "160 pts · 16 twelve-packs",
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens the full events list from the weekend preview", async () => {
+    renderAt("/", betweenDrops());
+    const preview = await screen.findByRole("region", { name: "This weekend" });
+    const link = within(preview).getByRole("link", { name: "All events" });
+    expect(link.getAttribute("href")).toBe("/events");
+    fireEvent.click(link);
+    expect((await screen.findAllByTestId(/^event-row-/)).length).toBeGreaterThan(0);
+  });
+
+  it("follows a changed first prize and rounds its pack count up", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    const hat = catalog.items.find((item) => item.id === "bl-trucker")!;
+    hat.points = 31;
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(hero.textContent).toContain(hat.name);
+    expect(hero.textContent).toContain("31 pts · 4 twelve-packs");
+    expect(within(hero).getByRole("img").getAttribute("alt")).toBe(hat.image.alt);
+  });
+
+  it.each([false, true])(
+    "prefers available merch and falls back to the cheapest when all sold out (%s)",
+    async (allSoldOut) => {
+      const source = betweenDrops();
+      const catalog = await source.catalog.getCatalog();
+      for (const item of catalog.items) item.soldOut = allSoldOut || item.id === "fokai-towel";
+      source.catalog.getCatalog = async () => catalog;
+      renderAt("/", source);
+      const hero = await screen.findByTestId("drop-hero");
+      expect(hero.textContent).toContain(allSoldOut ? "Fōkai Mini Towel" : "Trucker Hat");
+      expect(Boolean(within(hero).queryByText("Out of stock"))).toBe(allSoldOut);
+    },
+  );
+
+  it("shows a neutral placeholder for a reward without a cleared photo", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    const towel = catalog.items.find((item) => item.id === "fokai-towel")!;
+    towel.image = { path: "", alt: towel.name };
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(within(hero).getByTestId("item-photo-placeholder")).toBeTruthy();
+    expect(hero.querySelector("img")).toBeNull();
+    expect(hero.textContent).toContain(towel.name);
+    expect(hero.textContent).toContain("40 pts · 4 twelve-packs");
+  });
+
+  it("keeps browsing available without inventing a price for an empty demo ladder", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    source.catalog.getCatalog = async () => ({ ...catalog, items: [], ladderIds: [] });
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    const photo = within(hero).getByRole("img");
+    expect(photo.getAttribute("src")).toContain("fokai-umbrella-wide.jpg");
+    expect(photo.getAttribute("width")).toBe("800");
+    expect(photo.getAttribute("height")).toBe("533");
+    expect(hero.querySelector("figcaption")).toBeNull();
+    expect(within(hero).getByRole("link", { name: "Browse Rewards" })).toBeTruthy();
+  });
+
+  it("keeps member points and Scan between drops", async () => {
+    renderAt("/", betweenDrops(), { status: "member", kind: "demo" });
+    const strip = await screen.findByTestId("points-strip");
+    expect(within(strip).getByRole("link", { name: "Scan" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Join/ })).toBeNull();
+  });
+
   describe.each([
-    { state: "empty", layout: "b-text", promotions: [] },
     { state: "text only", layout: "b-text", promotions: [livePromo()] },
     {
       state: "photo",
@@ -100,7 +208,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       const hero = await screen.findByTestId("drop-hero");
       expect(hero.classList.contains(layout)).toBe(true);
       expect(hero.querySelector("img") !== null).toBe(Boolean(promotions[0]?.photo));
-      const title = promotions[0]?.title ?? "The next drop is on its way.";
+      const title = promotions[0]!.title;
       expect(within(hero).getByRole("region", { name: title })).toBeTruthy();
       expect(screen.getAllByRole("button", { name: "Join Rewards" })).toHaveLength(1);
     });

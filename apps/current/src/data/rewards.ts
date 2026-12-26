@@ -19,8 +19,15 @@ import {
 } from "../lib/rewardsApi";
 import { CATALOG_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
 import { demoVisitDays, visitDayLabels, type VisitDay } from "../lib/visitDays";
-import { mediaOriginUrl } from "./promotions";
-import type { Catalog, CatalogCategory, PickupStore, PickupWindow, RewardItem } from "./types";
+import { mediaOriginUrl, photoSizes } from "./promotions";
+import type {
+  Catalog,
+  CatalogCategory,
+  PhotoSize,
+  PickupStore,
+  PickupWindow,
+  RewardItem,
+} from "./types";
 
 export interface CatalogClient {
   readonly source: "live" | "demo";
@@ -184,7 +191,13 @@ export interface ApiCatalogItem {
   draw_at: string | null;
   is_new: boolean;
   on_ladder: boolean;
-  image: { path: string | null; url: string | null; alt: string; framed: boolean };
+  image: {
+    path: string | null;
+    url: string | null;
+    sizes?: PhotoSize[] | null;
+    alt: string;
+    framed: boolean;
+  };
   raffle_notice: string | null;
   official_rules_url?: string | null;
   sase_amoe_instructions?: string | null;
@@ -253,7 +266,7 @@ export function itemFromApi(
     category,
     image: {
       path: row.image.path ?? "",
-      ...(url ? { url } : {}),
+      ...(url ? { url, sizes: photoSizes(row.image.sizes, mediaBase) } : {}),
       alt: row.image.alt || row.title,
       framed: row.image.framed === true,
     },

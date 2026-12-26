@@ -124,6 +124,18 @@
   min-height: 2.6em;
 }
 
+:where(.cg-cards) .price-points {
+  white-space: nowrap;
+}
+:where(.cg-cards) .price-packs {
+  display: inline-block;
+  max-width: 100%;
+  font: 500 13px/1.4 var(--fs);
+  text-transform: none;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
 :where(.cg-cards) .tile-p {
   margin-top: 2px;
   font-size: 13px;

@@ -216,6 +216,28 @@ describe("catalogFromApi", () => {
     );
   });
 
+  it("only offers valid photo sizes from the media origin for an allowed photo", () => {
+    const medium = { url: `${MEDIA}/medium.webp`, width: 1200, height: 800 };
+    const image = {
+      path: null,
+      url: `${MEDIA}/large.webp`,
+      alt: "Hat",
+      framed: true,
+      sizes: [medium, { ...medium, width: 0 }, { ...medium, url: "https://elsewhere.test/b.webp" }],
+    };
+    const out = catalogFromApi(
+      catalog([
+        row({ image, sizes: ["M"] }),
+        row({ id: "blocked", image: { ...image, url: null } }),
+      ]),
+      MEDIA,
+    );
+    const [hat, blocked] = out.catalog.items;
+    expect(hat?.image.sizes).toEqual([medium]);
+    expect(hat?.sizes).toEqual(["M"]);
+    expect(blocked?.image.sizes).toBeUndefined();
+  });
+
   it("keeps an image URL only when it's on the media origin", () => {
     const out = catalogFromApi(
       catalog([

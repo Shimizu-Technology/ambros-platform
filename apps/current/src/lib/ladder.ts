@@ -62,7 +62,4 @@ export function progressTo(points: number, goal: RewardItem | null): number {
   return Math.max(0, Math.min(1, points / goal.points));
 }
 
-/** Packs left to reach a goal (1 twelve-pack = 10 pts). */
-export function packsTo(remaining: number): number {
-  return Math.max(0, Math.ceil(remaining / 10));
-}
+export { packsTo } from "@ambros/current-cards";

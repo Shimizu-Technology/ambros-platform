@@ -1,10 +1,12 @@
+import { POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
+import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EventRow } from "../components/EventRow";
 import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
-import { Photo } from "../components/Media";
+import { ItemPhoto, Photo } from "../components/Media";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
@@ -116,7 +118,7 @@ function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
 
 export function DropScreen() {
   const app = useAppState();
-  const { hero, now, dropGoal } = useDrop();
+  const { hero, now, dropGoal, rungs } = useDrop();
   const sheet = useSheet();
   const openJoin = useOpenJoin();
   const mode = rewardsMode();
@@ -140,6 +142,8 @@ export function DropScreen() {
     .sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt))
     .slice(0, 3);
 
+  const showMerch =
+    hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
   let top;
   if (hero.kind === "drop") {
     const { drop, phase } = hero;
@@ -252,9 +256,12 @@ export function DropScreen() {
             )}
           </div>
           <p className="cd-fine">
-            {lead
-              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${formatPoints(lead.points)} pts · `
-              : ""}
+            {lead ? (
+              <>
+                {lead.shortName.replace(/^./, (c) => c.toUpperCase())}{" "}
+                <RewardPrice points={formatPoints(lead.points)} /> ·{" "}
+              </>
+            ) : null}
             {drop.perMemberLimit} per member · {drop.stockTotal} on island.
             {/* A draw item missing from the catalog says nothing rather than "The draw item…". */}
             {drawItem ? ` The ${drawItem.shortName} is a draw.` : ""}
@@ -340,6 +347,67 @@ export function DropScreen() {
         </div>
       </div>
     );
+  } else if (showMerch) {
+    const merch = rungs.filter((item) => !isRaffle(item));
+    const first = merch.find((item) => !item.soldOut) ?? merch[0];
+    top = (
+      <div className="merch-home" data-testid="drop-hero" data-phase="over">
+        <section className="merch-intro" aria-labelledby="h-drop">
+          <div>
+            <p className="k">Guam residents · 21+</p>
+            <h1 className="dh" id="h-drop">
+              Scan your 12-pack. <span>Get the gear.</span>
+            </h1>
+            <p
+              className="line"
+              data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
+            >
+              Ambros brings you rewards and events on Guam. Scan codes from participating 12-packs
+              for <b className="price-points">{POINTS_PER_PACK} pts</b> per pack. Trade points for
+              hats, shirts and more.
+            </p>
+            <Link className="btn btn-primary" to="/rewards">
+              Browse Rewards <IconChevron />
+            </Link>
+            {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
+          </div>
+          {first ? (
+            <figure className="merch-feature">
+              {first.image.url || first.image.path ? (
+                <Photo
+                  media={first.image}
+                  priority
+                  className={first.image.framed ? "fr" : undefined}
+                  drawn="(min-width: 900px) 50vw, 100vw"
+                />
+              ) : (
+                <ItemPhoto item={first} className="merch-placeholder" />
+              )}
+              <figcaption>
+                <strong>{first.name}</strong>
+                <span>
+                  <RewardPrice points={formatPoints(first.points)} />
+                </span>
+                {first.soldOut ? <b>Out of stock</b> : null}
+              </figcaption>
+            </figure>
+          ) : __DEMO_CONTENT__ ? (
+            <div className="merch-feature">
+              <Photo
+                media={{
+                  path: "photos/fokai-umbrella-wide.jpg",
+                  alt: "Fōkai umbrella on the beach",
+                  width: 800,
+                  height: 533,
+                }}
+                priority
+                className="fr"
+              />
+            </div>
+          ) : null}
+        </section>
+      </div>
+    );
   } else {
     top = (
       <div className="b-text" data-testid="drop-hero" data-phase="over">
@@ -349,11 +417,6 @@ export function DropScreen() {
             <h1 className="dh hero-h" id="h-drop">
               The next drop <span>is on its way.</span>
             </h1>
-            {mode === "native" ? (
-              <p className="line hero-l">
-                Scan your 12-packs now and you’ll be ready when it lands.
-              </p>
-            ) : null}
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
         </section>
@@ -367,6 +430,11 @@ export function DropScreen() {
       {/* Keep points and events reachable on a stalled feed. The placeholder's rows
           start below the fold, so mount the settled layout at its own height. */}
       <div className="wrap b-low" key={data.promotionsStatus === "loading" ? "loading" : "ready"}>
+        {showMerch ? (
+          <p className="merch-notice">
+            <b>The next drop is on its way.</b> A drop is limited merch, released at a set time.
+          </p>
+        ) : null}
         {app.restoringMember ? (
           // A returning member: the member's row, held hidden (same parts, same height) until
           // the session is back, so neither a Join button nor a layout shift shows.
@@ -395,7 +463,7 @@ export function DropScreen() {
               </a>
             </div>
           ) : null
-        ) : (
+        ) : showMerch && !app.isMember ? null : (
           <section className="pr" aria-label="Your points" data-testid="points-strip">
             {app.isMember ? (
               <>
@@ -413,9 +481,12 @@ export function DropScreen() {
             ) : (
               <>
                 <p className="pr-p">
-                  <b>1 twelve-pack = 10 pts.</b> Points get you into drops.
+                  <b>
+                    1 twelve-pack = <span className="price-points">{POINTS_PER_PACK} pts.</span>
+                  </b>{" "}
+                  Trade points for hats, shirts and more.
                 </p>
-                {hero.kind !== "promotion" ? (
+                {hero.kind === "drop" ? (
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -467,7 +538,7 @@ export function DropScreen() {
             <h2 className="sh" id="h-wk">
               This weekend
             </h2>
-            <Link className="more" to="/events?filter=weekend">
+            <Link className="more" to="/events">
               All events <IconChevron />
             </Link>
           </div>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { packsTo } from "./copy";
 
 /**
  * Current Guam's Rewards item cards, shared by the member app (apps/current) and the admin's
@@ -50,9 +51,25 @@ export function ItemPhoto({
   );
 }
 
+/** Current supplies en-US grouped prices. The editor preview supplies raw numbers. */
+export function RewardPrice({ points, drawing }: { points: number | string; drawing?: boolean }) {
+  const packs = packsTo(typeof points === "string" ? Number(points.replaceAll(",", "")) : points);
+  return (
+    <>
+      <span className="price-points">
+        <b className="num">{points}</b> pts
+      </span>
+      {drawing ? " an entry" : ""}{" "}
+      <span className="price-packs">
+        · {packs.toLocaleString("en-US")} {packs === 1 ? "twelve-pack" : "twelve-packs"}
+      </span>
+    </>
+  );
+}
+
 export interface ItemTileProps {
   name: string;
-  points: number;
+  points: number | string;
   photo: CardPhoto;
   soldOut?: boolean;
   isNew?: boolean;
@@ -85,7 +102,7 @@ export function ItemTile({
       </ItemPhoto>
       <span className="tile-n">{name}</span>
       <span className="tile-p">
-        <b className="num">{points}</b> pts{drawing ? " an entry" : ""}
+        <RewardPrice points={points} drawing={drawing} />
       </span>
     </>
   );
@@ -115,7 +132,7 @@ export interface ItemSheetTopProps {
   soldOut?: boolean;
   kicker: string;
   name: string;
-  points: number;
+  points: number | string;
   drawing?: boolean;
   /** The rest of the sheet's text block, under the points (limits, notes, the description). */
   children?: ReactNode;
@@ -150,7 +167,7 @@ export function ItemSheetTop({
         <p className="k">{kicker}</p>
         <h2 className="p-title">{name}</h2>
         <p className="p-pts">
-          <b className="num">{points}</b> pts{drawing ? " an entry" : ""}
+          <RewardPrice points={points} drawing={drawing} />
         </p>
         {children}
       </div>
