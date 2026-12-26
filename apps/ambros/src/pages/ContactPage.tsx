@@ -230,10 +230,12 @@ export function ContactPage({
 
   const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft());
   const requestedDesk = contactDesks.desks.find(
-    (desk) => desk.slug === searchParams.get("desk") && desk.branch?.slug === selectedBranchSlug,
+    (desk) =>
+      desk.slug === searchParams.get("desk") &&
+      (!desk.branch || desk.branch.slug === selectedBranchSlug),
   );
   const brandQuestion =
-    activeDoor === "general" && Boolean(searchParams.get("brand") || searchParams.get("q"));
+    activeDoor === "general" && Boolean(inquiryMessage(searchParams, selectedBranchSlug));
 
   // Keep generated text out of saved drafts. A new search can start a fresh
   // question, but a message the visitor wrote always wins.
@@ -1107,7 +1109,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-territory-interest`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Target territories (optional)
+                        Target islands (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-territory-interest`}

@@ -491,7 +491,16 @@ export function BrandDetailPage({
                     and ask the operator to connect you.
                   </>
                 ) : (
-                  "Contact your island office for wholesale pricing, case packs and orders."
+                  <>
+                    Contact your{" "}
+                    <Link
+                      className="text-link"
+                      to={{ search: islandSearch, hash: "#brand-islands-title" }}
+                    >
+                      island office
+                    </Link>{" "}
+                    for wholesale pricing, case packs and orders.
+                  </>
                 )}
               </p>
             </div>

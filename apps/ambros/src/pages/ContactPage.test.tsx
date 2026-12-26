@@ -100,6 +100,23 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     );
   });
 
+  it("treats a blank or control-only search as no brand question", () => {
+    const show = (path: string) =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <AmbrosAppRoutes skipRemoteFetch initialBranches={SAMPLE_BRANCHES} />
+        </MemoryRouter>,
+      );
+    const operator = /ask the operator to connect you/i;
+    const blank = show("/contact?door=general&q=%20%09%00");
+    expect((screen.getByLabelText(/How can we help/i) as HTMLTextAreaElement).value).toBe("");
+    expect(document.body.textContent).not.toMatch(operator);
+    blank.unmount();
+    window.sessionStorage.clear();
+    show("/contact?door=general&q=lager");
+    expect(document.body.textContent).toMatch(operator);
+  });
+
   it("submits the prefilled search words to the selected island", async () => {
     const request = vi
       .spyOn(globalThis, "fetch")

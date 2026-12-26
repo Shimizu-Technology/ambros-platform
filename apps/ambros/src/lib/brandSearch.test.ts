@@ -88,6 +88,7 @@ describe("directory vocabulary", () => {
     ["energy drink", "Lucky Energy"],
     ["diapers", "Huggies"],
     ["baby formula", "Enfamil"],
+    ["infant formula", "Enfamil"],
     ["toilet paper", "Cottonelle"],
     ["tissue", "Kleenex"],
     ["paper towels", "Scott"],
