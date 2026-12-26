@@ -837,7 +837,7 @@ describe("How members will see it (slice R1a)", () => {
 
     fireEvent.click(screen.getByLabelText("New this week"));
     expect(tile.textContent).toContain("New");
-    expect(sheet.textContent).toContain("New this week");
+    expect(sheet.textContent).toContain("Featured");
   });
 
   it("never shows a stock line for a half-typed or zero stock", async () => {

@@ -30,6 +30,9 @@ export interface ApiCurrentEvent {
   summary: string;
   source_kind: EventSource;
   age_gate_21: boolean;
+  no_alcohol_served?: boolean | null;
+  image_url?: string | null;
+  image_alt?: string | null;
   noAlcoholServed?: boolean | null;
   imageUrl?: string | null;
   imageAlt?: string | null;
@@ -93,12 +96,12 @@ export function eventFromApi(
   const link = outbound ? { ...LINKS[row.source_kind], url: outbound } : LINKS.curated;
   // Only a photo on the media origin shows (the CSP allows images from there alone).
   const staffPhoto = mediaOriginUrl(row.media?.url, mediaBase);
-  const photoUrl = staffPhoto ?? mediaOriginUrl(row.imageUrl, mediaBase);
+  const photoUrl = staffPhoto ?? mediaOriginUrl(row.image_url ?? row.imageUrl, mediaBase);
   const photo: MediaRef | undefined = photoUrl
     ? {
         path: "",
         url: photoUrl,
-        alt: (staffPhoto ? row.media?.alt_text : row.imageAlt) ?? "",
+        alt: (staffPhoto ? row.media?.alt_text : (row.image_alt ?? row.imageAlt)) ?? "",
         framed: true,
       }
     : undefined;
@@ -114,7 +117,7 @@ export function eventFromApi(
     timeLabel: timeRangeLabel(startsAt, endsAt !== null && !Number.isNaN(endsAt) ? endsAt : null),
     venue: row.venue?.trim() || "Guam",
     adultOnly: row.age_gate_21 === true,
-    noAlcoholServed: row.noAlcoholServed === true,
+    noAlcoholServed: (row.no_alcohol_served ?? row.noAlcoholServed) === true,
     isGiveaway: row.giveaway === true,
     source: row.source_kind,
     body: typeof row.summary === "string" ? row.summary : "",

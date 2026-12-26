@@ -145,7 +145,10 @@ describe.each([
       );
       await screen.findByTestId("events-chips");
       expect(Boolean(screen.queryByText(/Bring your ID/))).toBe(count >= 2);
-      expect(Boolean(screen.queryByRole("heading", { name: "Coming up" }))).toBe(count < 3);
+      expect(Boolean(screen.queryByRole("heading", { level: 2, name: "Coming up" }))).toBe(
+        count < 3,
+      );
+      expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(Math.max(0, 3 - count));
       expect(screen.getAllByTestId(/^event-row-/).map((el) => el.dataset.testid)).toEqual(
         [
           ...picks.reverse().map((e) => e.id),
@@ -170,7 +173,7 @@ describe.each([
                   starts_at: new Date(now).toISOString(),
                   title: "Beach cleanup",
                   source_kind: "curated",
-                  noAlcoholServed: flag,
+                  no_alcohol_served: flag,
                 },
               ],
             }),

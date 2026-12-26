@@ -198,11 +198,13 @@ function SignOutLine() {
   if (session.status !== "member" || session.kind !== "live") return null;
   return (
     <p className="foot-acct">
-      Signed in as {session.account.phone_masked ?? session.account.email ?? "a Rewards member"} ·{" "}
-      <Link to="/rewards/preferences">Preferences</Link> ·{" "}
-      <button type="button" className="linkbtn" onClick={() => void signOut()}>
-        Sign out
-      </button>
+      Signed in as {session.account.phone_masked ?? session.account.email ?? "a Rewards member"}
+      <span className="foot-links">
+        <Link to="/rewards/preferences">Preferences</Link>
+        <button type="button" className="linkbtn" onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </span>
     </p>
   );
 }

@@ -35,7 +35,8 @@ for (const width of [320, 390, 1280, 1536]) {
       )
       .toBe(true);
     const tile = page.getByTestId("tile-fokai-towel");
-    await expect(tile.locator("img")).toHaveCSS("object-fit", "scale-down");
+    await expect(tile.locator(".tile-ph.fr")).toHaveCSS("padding", "0px");
+    await expect(tile.locator("img")).toHaveCSS("object-fit", "cover");
     await tile.click();
     const photo = page.locator(".p-mat.fr img");
     await expect(photo).toHaveCSS("object-fit", "scale-down");
@@ -56,8 +57,13 @@ test("display accents clear the date, and keyboard focus follows the surface", a
   await page.keyboard.press("Tab");
   await page.locator(".chip[aria-pressed=true]").focus();
   await expect(page.locator(":focus-visible")).toHaveCSS("outline-color", "rgb(10, 106, 99)");
-  await page.goto("/scan");
-  await page.keyboard.press("Tab");
+  for (const path of ["/", "/scan"]) {
+    await page.goto(path);
+    await expect(page.locator(".skip")).toBeAttached();
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".skip")).toBeFocused();
+    await expect(page.locator(".skip")).toHaveCSS("outline-color", "rgb(39, 204, 192)");
+  }
   await page.locator(".top .brand").focus();
   await expect(page.locator(":focus-visible")).toHaveCSS("outline-color", "rgb(39, 204, 192)");
 });

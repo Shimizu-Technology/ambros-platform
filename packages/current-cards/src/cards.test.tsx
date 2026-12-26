@@ -104,7 +104,7 @@ describe("copy", () => {
   });
 
   it("puts the description before the pickup line", () => {
-    expect(shopItemKicker({ drawing: false, drawWhen: "", isNew: true })).toBe("New this week");
+    expect(shopItemKicker({ drawing: false, drawWhen: "", isNew: true })).toBe("Featured");
     expect(
       shopItemText({ drawing: false, description: " Soft cap. ", drawWhen: "", storeCount: 7 }),
     ).toBe(

@@ -433,6 +433,14 @@ for (const vp of VIEWPORTS) {
       await stubCatalog(page, () => body);
       await signedIn(page, 0);
       await page.goto("/rewards");
+      const account = page.locator(".foot-acct");
+      for (const control of [
+        account.getByRole("link", { name: "Preferences" }),
+        account.getByRole("button", { name: "Sign out" }),
+      ]) {
+        await expect(control).toBeVisible();
+        expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
       await expect(page.getByTestId("shop-categories").locator("a b")).toHaveText([
         "Featured",
         "Beach Gear",

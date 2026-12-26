@@ -162,7 +162,7 @@ export function EventsScreen() {
         {upcoming.length ? (
           <section className="wk">
             <h2 className="sh">Coming up</h2>
-            <EventDays events={upcoming} now={now} />
+            <EventDays events={upcoming} now={now} heading="h3" />
           </section>
         ) : null}
       </div>
@@ -171,13 +171,21 @@ export function EventsScreen() {
   );
 }
 
-function EventDays({ events, now }: { events: CurrentEvent[]; now: number }) {
+function EventDays({
+  events,
+  now,
+  heading: Heading = "h2",
+}: {
+  events: CurrentEvent[];
+  now: number;
+  heading?: "h2" | "h3";
+}) {
   return groupByDay(events).map((g) => (
     <section className="daygrp" key={g.day}>
-      <h2 className="k">
+      <Heading className="k">
         {guamDaysBetween(now, g.day) === 0 ? "Today · " : ""}
         {dayLong(g.day + 12 * 3600 * 1000)}
-      </h2>
+      </Heading>
       <ul className="evs">
         {g.events.map((e) => (
           <EventRow key={e.id} event={e} now={now} />

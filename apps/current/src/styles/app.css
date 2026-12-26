@@ -134,7 +134,8 @@ input {
 .top.over,
 .hero,
 .scan-stage,
-body[data-view="scan"] :is(.tabbar, .top) {
+body[data-view="drop"] .skip:has(+ .top.over),
+body[data-view="scan"] :is(.tabbar, .top, .skip) {
   --focus-ring: var(--teal);
 }
 .vh {
@@ -665,7 +666,8 @@ main {
   flex-wrap: wrap;
   column-gap: 18px;
 }
-.foot-links a {
+.foot-links a,
+.foot-links .linkbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -673,8 +675,7 @@ main {
   min-height: 44px;
 }
 /* Give sentence links room to tap without increasing the line box. */
-.foot p > a,
-.foot .linkbtn {
+.foot p > a {
   display: inline;
   padding-block: 3px;
   min-height: 0;
@@ -2436,6 +2437,10 @@ input.receipt-input[aria-invalid="true"],
   padding: 16px 0;
   border-top: 1px solid var(--ink);
   color: var(--muted);
+}
+.ev-state .sh {
+  color: var(--ink);
+  margin-bottom: 8px;
 }
 .ev-state p {
   margin: 0 0 12px;

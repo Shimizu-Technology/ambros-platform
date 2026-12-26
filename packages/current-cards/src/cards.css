@@ -98,8 +98,12 @@
   object-fit: contain;
 }
 
+:where(.cg-cards) .tile-ph.fr {
+  padding: 0;
+}
+
 :where(.cg-cards) .tile-ph.fr img {
-  object-fit: scale-down;
+  object-fit: cover;
 }
 
 :where(.cg-cards) .tile-ph .mk {

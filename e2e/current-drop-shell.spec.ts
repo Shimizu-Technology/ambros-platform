@@ -709,6 +709,13 @@ test("event detail keeps its title after the URL returns to the list", async ({ 
   await expect(page).toHaveTitle("Events · Current Guam");
 
   await page.goto("/events/missing");
+  const missing = page.getByRole("heading", { name: "This event isn’t available" });
+  await expect(missing).toBeVisible();
+  await expect(missing).toHaveCSS("color", "rgb(22, 22, 22)");
+  await expect(missing).toHaveCSS("margin-bottom", "8px");
+  await expect(page).toHaveURL(/\/events\/missing$/);
+  await expect(page).toHaveTitle("Event · Current Guam");
+  await page.getByRole("link", { name: "All events" }).click();
   await expect(page).toHaveURL(/\/events$/);
   await expect(page).toHaveTitle("Events · Current Guam");
 });

@@ -70,6 +70,22 @@ describe("event photo and price (slice W4)", () => {
     expect(eventFromApi(row({ ...image, media }), BASE, MEDIA).photo?.alt).toBe("Sunset");
   });
 
+  it("prefers public snake_case fields and falls back to camelCase", () => {
+    const fallback = { noAlcoholServed: true, imageUrl: MEDIA + "/old.jpg", imageAlt: "Old" };
+    expect(eventFromApi(row(fallback), BASE, MEDIA)).toMatchObject({
+      noAlcoholServed: true,
+      photo: { url: fallback.imageUrl, alt: "Old" },
+    });
+    const current = { no_alcohol_served: false, image_url: MEDIA + "/new.jpg", image_alt: "New" };
+    expect(eventFromApi(row({ ...fallback, ...current }), BASE, MEDIA)).toMatchObject({
+      noAlcoholServed: false,
+      photo: { url: current.image_url, alt: "New" },
+    });
+    expect(
+      eventFromApi(row({ image_url: BASE + "/blocked.jpg" }), BASE, MEDIA).photo,
+    ).toBeUndefined();
+  });
+
   it("words prices plainly", () => {
     expect(priceLabel(0)).toBe("Free");
     expect(priceLabel(1550)).toBe("From $15.50");
