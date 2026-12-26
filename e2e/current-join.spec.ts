@@ -717,11 +717,10 @@ test.describe("Join on an iPhone SE", () => {
           await start(page);
           await openJoin(page, method);
           const agreement = page.getByTestId("join-agreement");
-          // At rest the agreement is in view, right on top of the button.
+          // The agreement scrolls with the form. Only submit stays fixed.
           const clear = async () => {
-            const a = (await agreement.boundingBox())!;
+            await expect(agreement).toHaveCSS("position", "static");
             const foot = (await page.locator(".pfoot").boundingBox())!;
-            expect(Math.abs(a.y + a.height - foot.y)).toBeLessThanOrEqual(1);
             expect(foot.y + foot.height).toBeLessThanOrEqual(height);
           };
           await clear();
@@ -811,7 +810,7 @@ test.describe("every Join error is in view without scrolling", () => {
     tap: (page: Page) => Promise<void>;
     /** The id of the field it's about; none when it isn't about one. */
     field?: string;
-    /** Above the pinned agreement and button. */
+    /** Pinned above the button. */
     pinned?: boolean;
   }
 
@@ -949,7 +948,7 @@ test.describe("every Join error is in view without scrolling", () => {
 
   /**
    * By position: the whole message is inside the sheet's scrolling area and the part of the page
-   * still showing, with nothing (the pinned agreement or button) drawn over it.
+   * still showing, with nothing (the pinned button) drawn over it.
    */
   async function expectInView(page: Page, message: Locator, visibleHeight: number) {
     await expect(async () => {
@@ -1331,4 +1330,25 @@ test("Shop counts retain contrast on selected and unselected chips", async ({ pa
     await expect(count).toBeVisible();
     expect(await contrast(count, "color")).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+test("a Terms detour keeps Join in memory and the birth date out of storage", async ({ page }) => {
+  await stubJoinApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openJoin(page);
+  await fillJoin(page, "phone");
+  await page.getByTestId("join-agreement").getByRole("link", { name: "Terms" }).click();
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await sheetSettled(page);
+  await expect(page.locator("#dobY")).toHaveValue(ADULT[2]);
+  await expect(page.locator("#suAttest")).toBeChecked();
+  await expect(page.getByTestId("join-sms-opt-in")).not.toBeChecked();
+  const persisted = await page.evaluate(() => ({
+    entry: history.state.usr,
+    storage: JSON.stringify([localStorage, sessionStorage]),
+  }));
+  expect(persisted.entry).toEqual({ sheet: expect.any(String) });
+  expect(persisted.storage.replace(/\b\d{13}\b/g, "")).not.toContain(ADULT[2]);
 });

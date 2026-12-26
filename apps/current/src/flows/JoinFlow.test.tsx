@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFixtureClients } from "../data/clients";
 import { App } from "../App";
 import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
 import {
@@ -68,7 +69,65 @@ function fill(form: HTMLElement, dob: [string, string, string], phone = "6710000
 const submit = (form: HTMLElement) =>
   fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
 
+it("lets visitors check pickup days and windows and keeps their shirt size through Join", async () => {
+  render(
+    <MemoryRouter initialEntries={["/rewards/items/bl-summer-tee"]}>
+      <App clients={createFixtureClients()} rewardsApi={fakeApi()} />
+    </MemoryRouter>,
+  );
+  const detail = await screen.findByTestId("item-detail");
+  const toggle = within(detail).getByText("Pick it up at one of 7 stores.");
+  fireEvent.click(toggle);
+  const list = toggle.closest("details")!;
+  expect(list.open).toBe(true);
+  expect(list.querySelectorAll("dt")).toHaveLength(7);
+  expect(list.textContent).toContain("Piti");
+  expect(list.textContent).toContain("Mon, Wed, Fri");
+  expect(list.textContent).toContain("10 AM – 12 PM");
+  fireEvent.click(within(detail).getByRole("button", { name: "M" }));
+  fireEvent.click(within(detail).getByRole("button", { name: "Join Rewards to redeem" }));
+  const form = await screen.findByTestId("join-form");
+  fill(form, ["01", "15", "1990"]);
+  submit(form);
+  fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Back to the item" }));
+  expect((await screen.findByRole("button", { name: "M" })).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+});
+
+it("hides size choices when the shirt is sold out", async () => {
+  const clients = createFixtureClients();
+  const catalog = await clients.catalog.getCatalog();
+  clients.catalog.getCatalog = async () => ({
+    ...catalog,
+    items: catalog.items.map((item) => ({ ...item, soldOut: true })),
+  });
+  render(
+    <MemoryRouter initialEntries={["/rewards/items/bl-summer-tee"]}>
+      <App clients={clients} rewardsApi={fakeApi()} />
+    </MemoryRouter>,
+  );
+  await screen.findByTestId("item-sold-out");
+  expect(screen.queryByRole("group", { name: "Size" })).toBeNull();
+});
+
 describe("Join: DOB input", () => {
+  it("explains what to bring and flags an underage date immediately, until corrected", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    expect(form.textContent).toContain("phone number or email and your birth date");
+    expect(form.textContent).not.toContain("Scan with camera");
+    fill(form, ["06", "15", "2015"]);
+    expect(within(form).getByRole("alert").textContent).toBe(
+      "Rewards are for adults 21 and older.",
+    );
+    expect(api.signup).not.toHaveBeenCalled();
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "1990" } });
+    expect(within(form).queryByRole("alert")).toBeNull();
+  });
+
   it("identifies the three numeric birth date parts", async () => {
     const form = await openJoin(fakeApi());
     const fields = within(form).getByTestId("dob-input").querySelectorAll("input");
@@ -266,9 +325,9 @@ describe("Join: error states", () => {
     submit(form);
     const message = await within(form).findByTestId("join-error");
     expect(form.querySelector("[aria-invalid], [aria-describedby]")).toBeNull();
-    // Pinned with the agreement and the button, not at the end of the form.
+    // Only the button and its error stay pinned.
     expect(message.closest(".pdock")?.contains(within(form).getByTestId("join-agreement"))).toBe(
-      true,
+      false,
     );
   });
 

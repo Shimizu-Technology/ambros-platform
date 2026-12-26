@@ -548,16 +548,21 @@ export function PromoLanding() {
   useEffect(() => {
     // When the feed is asked again, the lookup goes ahead with what the page has (nothing yet).
     const waiting = promotionsStatus === "loading" && !promotionsAskingAgain;
+    if (sheet.hasLayer) {
+      opened.current = null;
+      return;
+    }
     if (waiting || !slug || opened.current === slug) return;
     opened.current = slug;
     const show = (found: PromotionLookup) => {
       if (opened.current !== slug) return;
       if (found.status === "running")
-        sheet.open(<PromoSheet promo={found.promotion} />, "Promotion");
+        sheet.open(<PromoSheet promo={found.promotion} />, "Promotion", { parent: "/" });
       else if (found.status === "ended")
         sheet.open(
           <PromoNotRunningSheet title={found.title} state="ended" at={found.endsAt} />,
           "Promotion",
+          { parent: "/" },
         );
       else if (found.status === "scheduled")
         sheet.open(
@@ -568,6 +573,7 @@ export function PromoLanding() {
             promoId={found.id}
           />,
           "Promotion",
+          { parent: "/" },
         );
       else navigate("/", { replace: true });
     };

@@ -1,5 +1,6 @@
 import {
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -9,27 +10,32 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { APP_PATHS } from "../lib/routes";
+import "./Sheet.css";
 import { IconClose } from "./Icons";
 import { pinnedHeight, revealInSheet, withItsError } from "./sheetScroll";
 
 /**
- * One sheet at a time: a bottom sheet on phones (swipe down on the grab bar to dismiss, with a
+ * One visible sheet at a time: a bottom sheet on phones (swipe down on the grab bar to dismiss, with a
  * velocity check), a side sheet from 1024px. Escape, the scrim and the close button dismiss it.
  * Focus moves in on open, stays inside while open and returns to the opener on close.
  * It is a dialog over the page, never an age gate, and it never marks the page `inert`.
  */
 
-type TitlePath = (typeof APP_PATHS)[number];
+type TitlePath = (typeof APP_PATHS)[number] | "signin";
+type Landing = { parent: "/rewards" | "/" };
 
 interface SheetApi {
-  open: (content: ReactNode, label: string, titlePath?: TitlePath) => void;
+  open: (content: ReactNode, label: string, options?: TitlePath | Landing) => void;
   /** A detail sheet can outlive its route. Never use the dialog label as a page title. */
   titlePath?: TitlePath;
   /** Replace the content of the open sheet (next step of a flow). */
   replace: (content: ReactNode, label?: string) => void;
   close: () => void;
   isOpen: boolean;
+  /** Landing pages wait for a manually opened sheet to finish closing before taking over. */
+  hasLayer: boolean;
 }
 
 const SheetContext = createContext<SheetApi | null>(null);
@@ -42,7 +48,7 @@ export function useSheet(): SheetApi {
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], summary, button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Less covered height than this is a browser bar, not a keypad. */
 const KEYPAD_MIN_PX = 120;
@@ -61,55 +67,164 @@ function showFocusedField(body: HTMLElement | null) {
     field instanceof HTMLTextAreaElement ||
     field instanceof HTMLSelectElement;
   if (!typed && !field.matches(":focus-visible")) return;
-  revealInSheet(body, withItsError(field));
+  const label = field.closest<HTMLElement>("label.check");
+  revealInSheet(body, label ? [label, ...withItsError(field)] : withItsError(field));
+}
+
+interface Layer {
+  content: ReactNode;
+  label: string;
+  titlePath?: TitlePath;
+  key: string;
+  opener: WeakRef<HTMLElement> | null;
 }
 
 export function SheetProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{
-    content: ReactNode;
-    label: string;
-    titlePath?: TitlePath;
-    key: number;
-  } | null>(null);
-  const [isOpen, setIsOpen] = useState(false);
-  const lastFocus = useRef<HTMLElement | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
   const panelRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const scrimRef = useRef<HTMLDivElement | null>(null);
-  const keyRef = useRef(0);
+
+  // History carries only a random handle. Keep a bounded set of recent views for Forward.
+  // The original elements contain no form input. Live state belongs to the mounted bodies.
+  const [views, setViews] = useState(() => new Map<string, Layer[]>());
+  const stack = views.get(location.state?.sheet);
+  const [dismissing, setDismissing] = useState(false);
+  const isOpen = !!stack && !dismissing;
+  const state = stack?.at(-1);
+  const [last, setLast] = useState<Layer[]>([]);
+  // Keep the closing animation and legal detours mounted. A fresh open has a fresh key.
+  useLayoutEffect(() => {
+    if (stack) setLast(stack);
+  }, [stack]);
+
+  const scrollPositions = useRef(new WeakMap<Layer, number>());
+  const pendingEvent = useRef<Layer | null>(null);
+  const closing = useRef(false);
+  const router = useRef({ location, navigate, stack });
+  useLayoutEffect(() => {
+    router.current = { location, navigate, stack };
+  }, [location, navigate, stack]);
 
   const close = useCallback(() => {
-    setIsOpen(false);
-    const panel = panelRef.current;
-    if (panel) panel.style.transform = "";
-    const back = lastFocus.current;
-    lastFocus.current = null;
-    // Completing Join replaces its opener with the signed-in view.
+    if (!router.current.stack || closing.current) return;
+    closing.current = true;
+    if (router.current.stack.length === 1) setDismissing(true);
+    // A typed code may immediately open Join in the same handler. In that case the
+    // new view takes the code's slot instead of racing an asynchronous browser Back.
+    queueMicrotask(() => {
+      if (closing.current) router.current.navigate(-1);
+    });
+  }, []);
+
+  const push = useCallback((layer: Layer, landing?: Landing) => {
+    const { location: route, navigate: go, stack: parents } = router.current;
+    const replacing = closing.current;
+    closing.current = false;
+    setDismissing(false);
+    const layers = replacing ? (parents?.slice(0, -1) ?? []) : (parents ?? []);
+    if (replacing) layer.opener = parents?.at(-1)?.opener ?? null;
+    const { pathname, search, hash } = route;
+    const covered = parents?.at(-1);
+    if (covered && bodyRef.current) scrollPositions.current.set(covered, bodyRef.current.scrollTop);
+    setViews((prev) => {
+      const next = new Map(prev);
+      next.set(layer.key, [...layers, layer]);
+      if (next.size > 50) next.delete(next.keys().next().value!);
+      return next;
+    });
+    // A direct link needs a parent behind it. On reload the history entry
+    // already exists, but its in-memory view needs to be reconstructed.
+    const reloading = !!route.state?.sheet && !parents;
+    if (landing && !reloading) go({ pathname: landing.parent, search }, { replace: true });
+    go(
+      { pathname, search, hash },
+      { state: { sheet: layer.key }, replace: replacing || reloading },
+    );
+  }, []);
+
+  const open = useCallback(
+    (content: ReactNode, label: string, options?: TitlePath | Landing) => {
+      const titlePath = typeof options === "string" ? options : undefined;
+      const landing = typeof options === "object" ? options : undefined;
+      // A landing screen can mount again on Back (for example, Scan with a held code).
+      // Its automatic prompt must not cover the very same form restored from history.
+      const top = router.current.stack?.at(-1);
+      if (
+        !closing.current &&
+        top &&
+        isValidElement(top.content) &&
+        isValidElement(content) &&
+        top.content.type === content.type
+      )
+        return;
+      const layer = {
+        content,
+        label,
+        titlePath,
+        key: crypto.randomUUID(),
+        opener:
+          document.activeElement instanceof HTMLElement
+            ? new WeakRef(document.activeElement)
+            : null,
+      };
+      // EventsScreen resolves the slug and replaces it with the filtered list in the same
+      // effect. Wait for that parent entry so its replace cannot overwrite the sheet.
+      if (
+        titlePath === "/events/:slug" &&
+        router.current.location.pathname.startsWith("/events/")
+      ) {
+        pendingEvent.current = layer;
+      } else push(layer, landing);
+    },
+    [push],
+  );
+
+  useEffect(() => {
+    if (location.pathname === "/events" && pendingEvent.current) push(pendingEvent.current);
+    if (!location.pathname.startsWith("/events/")) pendingEvent.current = null;
+  }, [location, push]);
+
+  const replace = useCallback((content: ReactNode, label?: string) => {
+    const id = router.current.location.state?.sheet;
+    const key = crypto.randomUUID();
+    setViews((prev) => {
+      const layers = prev.get(id);
+      const top = layers?.at(-1);
+      if (!layers || !top) return prev;
+      return new Map(prev).set(id, [
+        ...layers.slice(0, -1),
+        {
+          content,
+          key,
+          label: label ?? top.label,
+          opener: top.opener,
+        },
+      ]);
+    });
+  }, []);
+
+  const previous = useRef<Layer[] | undefined>(undefined);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = stack;
+    closing.current = false;
+    setDismissing(false);
+    if (panelRef.current) panelRef.current.style.transform = "";
+    const visible = stack?.at(-1);
+    if (visible && bodyRef.current) {
+      const saved = scrollPositions.current.get(visible);
+      if (saved !== undefined) bodyRef.current.scrollTop = saved;
+    }
+    if (!before || before.length <= (stack?.length ?? 0)) return;
+    const back = before[stack?.length ?? 0]?.opener?.deref();
     if (back?.isConnected && back !== document.body) {
       back.focus({ preventScroll: true });
       if (document.activeElement === back) return;
     }
-    document.getElementById("main")?.focus({ preventScroll: true });
-  }, []);
-
-  const open = useCallback((content: ReactNode, label: string, titlePath?: TitlePath) => {
-    if (!panelRef.current?.classList.contains("open")) {
-      lastFocus.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    }
-    keyRef.current += 1;
-    setState({ content, label, titlePath, key: keyRef.current });
-    setIsOpen(true);
-  }, []);
-
-  const replace = useCallback((content: ReactNode, label?: string) => {
-    keyRef.current += 1;
-    setState((prev) => ({
-      content,
-      label: label ?? prev?.label ?? "Details",
-      key: keyRef.current,
-    }));
-  }, []);
+    if (!stack) document.getElementById("main")?.focus({ preventScroll: true });
+  }, [stack]);
 
   // Lock page scroll while open (the sheet body scrolls on its own).
   useEffect(() => {
@@ -121,7 +236,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!isOpen) return;
     const body = bodyRef.current;
-    if (body) body.scrollTop = 0;
+    // Each layer owns its scroller, including while covered by another sheet.
     const target =
       body?.querySelector<HTMLElement>("[data-autofocus]") ??
       panelRef.current?.querySelector<HTMLElement>(".pclose");
@@ -129,7 +244,13 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     // moving focus mid-entry would send their next keystrokes into the wrong field.
     const id = window.setTimeout(() => {
       const active = document.activeElement;
-      if (active && active !== document.body && panelRef.current?.contains(active)) return;
+      if (
+        active &&
+        active !== document.body &&
+        panelRef.current?.contains(active) &&
+        !active.closest("[hidden]")
+      )
+        return;
       target?.focus({ preventScroll: true });
     }, 30);
     return () => window.clearTimeout(id);
@@ -143,7 +264,13 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     if (!isOpen || !body || typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(() => {
       const active = document.activeElement;
-      if (active && active !== document.body && panelRef.current?.contains(active)) return;
+      if (
+        active &&
+        active !== document.body &&
+        panelRef.current?.contains(active) &&
+        !active.closest("[hidden]")
+      )
+        return;
       const target =
         body.querySelector<HTMLElement>("[data-autofocus]") ??
         panelRef.current?.querySelector<HTMLElement>(".pclose");
@@ -294,9 +421,10 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   };
 
   const titlePath = isOpen ? state?.titlePath : undefined;
+  const hasLayer = !!stack;
   const api = useMemo<SheetApi>(
-    () => ({ open, replace, close, isOpen, titlePath }),
-    [open, replace, close, isOpen, titlePath],
+    () => ({ open, replace, close, isOpen, hasLayer, titlePath }),
+    [open, replace, close, isOpen, hasLayer, titlePath],
   );
 
   return (
@@ -329,9 +457,23 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         <button type="button" className="pclose" onClick={close} aria-label="Close">
           <IconClose />
         </button>
-        <div ref={bodyRef} className="pbody" key={state?.key}>
-          {state?.content}
-        </div>
+        {(stack ?? last).map((layer, index, layers) => {
+          const top = index === layers.length - 1;
+          return (
+            <div
+              key={layer.key}
+              ref={top ? bodyRef : undefined}
+              onScroll={(event) => {
+                if (!event.currentTarget.hidden)
+                  scrollPositions.current.set(layer, event.currentTarget.scrollTop);
+              }}
+              hidden={!top}
+              className={top ? "pbody" : undefined}
+            >
+              {layer.content}
+            </div>
+          );
+        })}
       </section>
     </SheetContext.Provider>
   );

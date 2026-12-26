@@ -38,13 +38,13 @@ export function tabFor(pathname: string): string | null {
 export function useOpenJoin() {
   const sheet = useSheet();
   return (pending?: Parameters<typeof JoinFlow>[0]["pending"]) =>
-    sheet.open(<JoinFlow pending={pending ?? null} />, "Join Rewards");
+    sheet.open(<JoinFlow pending={pending ?? null} />, "Join Rewards", "/join");
 }
 
 /** Opens the same sheet on its returning-member step. */
 export function useOpenSignIn() {
   const sheet = useSheet();
-  return () => sheet.open(<JoinFlow pending={null} startAt="signin" />, "Sign in");
+  return () => sheet.open(<JoinFlow pending={null} startAt="signin" />, "Sign in", "signin");
 }
 
 function HeaderRight() {
