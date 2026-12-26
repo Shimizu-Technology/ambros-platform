@@ -1,3 +1,4 @@
+import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
@@ -676,7 +677,7 @@ export function JoinFlow({
   if (step === "done") {
     const msg =
       pending?.type !== "notify"
-        ? "Open Scan and tap “Scan with camera” to read the card in your Bud Family or Michelob Ultra 12-pack."
+        ? `Open Scan and tap “Scan with camera” to read the card inside ${CURRENT_PACKS}.`
         : notifySave === "saved"
           ? pending.done
           : notifySave === "failed"

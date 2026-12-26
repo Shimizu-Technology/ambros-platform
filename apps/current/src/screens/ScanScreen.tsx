@@ -1,3 +1,4 @@
+import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { POINTS_PER_PACK } from "@ambros/current-cards";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
@@ -579,7 +580,7 @@ export function ScanScreen() {
             Stack it.
           </h1>
           <p className="line">
-            Find the card inside participating 12-packs.{" "}
+            Find the card inside {CURRENT_PACKS}.{" "}
             <strong>Scratch off the silver to show the code.</strong>
             {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>

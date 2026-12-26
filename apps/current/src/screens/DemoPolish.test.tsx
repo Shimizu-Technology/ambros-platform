@@ -83,7 +83,7 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(art!.querySelector(".scan-print + .scan-foil")).toBeTruthy();
     expect(art!.querySelector("path[stroke]")).toBeTruthy();
     const instructions = screen.getByTestId("scan-stage").textContent ?? "";
-    expect(instructions).toContain("participating 12-packs");
+    expect(instructions).toContain("Bud Family and Michelob Ultra 12-packs");
     expect(instructions).toContain("Scratch off the silver to show the code.");
     expect(instructions.indexOf("Scratch off")).toBeLessThan(
       instructions.indexOf("Tap “Scan with camera”"),

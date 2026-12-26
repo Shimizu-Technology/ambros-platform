@@ -103,6 +103,13 @@ test.describe("open browsing, no age gate", () => {
     });
   }
 
+  test("Scan names the packs before joining", async ({ page }) => {
+    await page.goto("/scan");
+    await expect(page.getByTestId("scan-stage")).toContainText(
+      "Bud Family and Michelob Ultra 12-packs",
+    );
+  });
+
   test("alcohol events carry the 21+ event marker", async ({ page }) => {
     await page.goto("/events");
     await page.getByTestId("event-row-201").click();
@@ -323,6 +330,9 @@ test.describe("Join (live API, stubbed)", () => {
     await page.getByLabel("6-digit code").fill("246810");
     await page.getByRole("button", { name: "Verify" }).click();
     await expect(page.getByTestId("join-done")).toBeVisible();
+    await expect(page.getByTestId("join-done-note")).toContainText(
+      "Bud Family and Michelob Ultra 12-packs",
+    );
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByTestId("rewards-points")).toBeVisible();
   });
@@ -700,12 +710,13 @@ test("route titles use only public screen labels", async ({ page }) => {
   }
 });
 
-test("event detail keeps its title after the URL returns to the list", async ({ page }) => {
+test("a shared event keeps its address until Escape returns to the list", async ({ page }) => {
   await page.goto("/events/synthetic-201?ref=synthetic");
-  await expect(page).toHaveURL(/\/events\?ref=synthetic$/);
   await expect(page.getByTestId("event-sheet")).toBeVisible();
+  await expect(page).toHaveURL(/\/events\/synthetic-201\?ref=synthetic$/);
   await expect(page).toHaveTitle("Event · Current Guam");
   await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/events\?ref=synthetic$/);
   await expect(page).toHaveTitle("Events · Current Guam");
 
   await page.goto("/events/missing");
@@ -747,6 +758,7 @@ for (const [width, height] of [
     const y = await page.evaluate(() => scrollY);
     await row.click();
     await expect(page.getByTestId("event-sheet")).toBeVisible();
+    await expect(page).toHaveURL(/\/events\/synthetic-202$/);
     await page.goBack();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page).toHaveURL(/\/events$/);

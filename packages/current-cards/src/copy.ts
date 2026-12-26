@@ -49,6 +49,12 @@ export function shopItemKicker({
   return isNew ? "Featured" : "Rewards";
 }
 
+export function memberLimitText(limit?: number | null): string {
+  return typeof limit === "number" && Number.isInteger(limit) && limit > 0
+    ? `Limit ${limit} per member`
+    : "";
+}
+
 /**
  * The sentence block under a shop item's points: the staff description, then how pickup works
  * (merch) or how the drawing works. Plain text only; the API refuses HTML in descriptions.
@@ -82,7 +88,8 @@ export function shopItemText({
         : "";
     return `${lead}One entry in a prize drawing. You’re not buying the item.${limit}${when} Winners are told here in Rewards (and by email if they gave one) and pick up at a store with ID.`;
   }
-  return `${lead}${
+  const limit = memberLimitText(perMemberLimit);
+  return `${limit ? `${limit}. ` : ""}${lead}${
     storeCount === 0
       ? "Pickup isn’t available right now."
       : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`}. Bring a valid 21+ photo ID and your pickup code. ${pickupHoldText(holdMissed)}`

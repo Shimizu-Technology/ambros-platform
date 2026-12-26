@@ -113,4 +113,7 @@ export function groupByDay(events: CurrentEvent[]): { day: number; events: Curre
     .map(([day, list]) => ({ day, events: list }));
 }
 
-export const eventWhere = (e: CurrentEvent) => (e.area ? `${e.venue}, ${e.area}` : e.venue);
+export function eventWhere(e: CurrentEvent): string {
+  if (e.area) return `${e.venue}, ${e.area}`;
+  return e.venue === "Guam" && e.source === "hafagolf" ? "Choose your course on HafaGolf" : e.venue;
+}

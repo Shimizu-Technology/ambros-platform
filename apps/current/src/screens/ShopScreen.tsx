@@ -53,7 +53,9 @@ export function ShopScreen() {
         Rewards
       </Link>
       <h1 className="dh">{current.id === "new" ? current.label : "Shop all"}</h1>
-      <p className="line">Every item, by category.</p>
+      <p className="line">
+        {current.id === "new" ? "A few picks from the shop." : "Every item, by category."}
+      </p>
       <div className="shop-cols">
         <ChipRow label="Category" className="shop-cats" activeKey={current.id} testId="shop-chips">
           {cats.map((c) => (

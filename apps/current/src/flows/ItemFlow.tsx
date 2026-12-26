@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LowStockLine, pickupHoldText, shopItemKicker, shopItemText } from "@ambros/current-cards";
+import {
+  LowStockLine,
+  memberLimitText,
+  pickupHoldText,
+  shopItemKicker,
+  shopItemText,
+} from "@ambros/current-cards";
 import { Link } from "react-router-dom";
 import { ItemSheetTop } from "../components/RewardCards";
 import { ChipRow } from "../components/ChipRow";
@@ -11,7 +17,7 @@ import { useStepStartsAtTop } from "../components/sheetScroll";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { PickupStore, RewardItem } from "../data/types";
-import { isRaffle } from "../lib/ladder";
+import { drawingStatus } from "../lib/ladder";
 import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
 import { pickupWhereLine, storeDaysLabel } from "../lib/pickup";
 import { pickedDay, useVisitDays, visitDayLabels, windowStillOpen } from "../lib/visitDays";
@@ -81,7 +87,7 @@ function Mini({ item, size }: { item: RewardItem; size: string | null }) {
 /** Item detail and the redeem flows: pickup (store → day → time → review → code) or a raffle entry. */
 export function ItemFlow({ itemId }: { itemId: string }) {
   const app = useAppState();
-  const { hero } = useDrop();
+  const { hero, now } = useDrop();
   const sheet = useSheet();
   const item = app.itemById(itemId);
   const [step, setStep] = useState<Step>("detail");
@@ -162,10 +168,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     );
   }
 
-  const raffle = isRaffle(item);
-  // Demo copy only for a demo raffle, and only in demo-content builds (dev, e2e): the preview and
-  // production show no "demo" wording, whatever the API flags.
-  const demoRaffle = __DEMO_CONTENT__ && raffle && item.raffleNotice !== null;
+  const drawing = drawingStatus(item, now);
+  const raffle = drawing !== null;
+  const demoRaffle = __DEMO_CONTENT__ && drawing === "demo";
   const demoDate = demoRaffle ? " (demo date)" : "";
   const drop = hero.kind === "drop" ? hero.drop : null;
   const isLead = Boolean(drop && drop.leadItemId === item.id);
@@ -415,7 +420,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           You’ve got yours · 1 per member
         </button>
       );
-    } else if (raffle && item.entriesClosedReason === "called_off") {
+    } else if (drawing === "called_off") {
       footer = (
         <>
           <button
@@ -429,7 +434,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">This drawing was called off. Everyone’s points went back.</p>
         </>
       );
-    } else if (raffle && item.entriesClosedReason === "draw_passed") {
+    } else if (drawing === "draw_passed") {
       footer = (
         <>
           <button
@@ -443,7 +448,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">This draw has closed. If you won, you’ll see it here in Rewards.</p>
         </>
       );
-    } else if (raffle && item.entriesOpen === false) {
+    } else if (drawing === "rules_required") {
       footer = (
         <>
           <button
@@ -606,6 +611,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         </button>
       );
     }
+    const limitText = !raffle || isDraw ? memberLimitText(limit) : "";
     const drawWhen = item.drawAt ? weekdayMonthDay(Date.parse(item.drawAt)) : "";
     // Drops keep their own lines; shop items and prize drawings share theirs with the admin
     // preview (@ambros/current-cards).
@@ -625,7 +631,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             drawWhen,
             demo: demoRaffle,
             storeCount: app.data.stores.length === 1 ? null : app.data.stores.length,
-            perMemberLimit: item.perMemberLimit,
+            // Merch limits sit directly below the price, ahead of any size choices.
+            perMemberLimit: raffle ? limit : undefined,
             holdMissed: app.data.catalog.holdMissed,
           });
     const stores = app.data.stores;
@@ -648,6 +655,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <span>
                 {live ? `${drop.stockLeft} left` : dropWhenShort(Date.parse(drop.startsAt))}
               </span>
+            </p>
+          ) : limitText ? (
+            <p className="p-limit">
+              <span>{limitText}</span>
             </p>
           ) : null}
           {!raffle && !soldOut ? <LowStockLine left={item.stockLeft} /> : null}

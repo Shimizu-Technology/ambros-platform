@@ -131,6 +131,20 @@ describe("copy", () => {
     expect(text).not.toContain("@currentguam");
   });
 
+  it("leads with a valid merch limit even when pickup is unavailable", () => {
+    const merch = (perMemberLimit: number | null) =>
+      shopItemText({
+        drawing: false,
+        description: "Soft cap.",
+        drawWhen: "",
+        storeCount: 0,
+        perMemberLimit,
+      });
+    expect(merch(1)).toBe("Limit 1 per member. Soft cap. Pickup isn’t available right now.");
+    expect(merch(3)).toContain("Limit 3 per member.");
+    for (const limit of [null, 0, -1, 0.5, NaN]) expect(merch(limit)).not.toContain("Limit");
+  });
+
   it("puts the description before the pickup line", () => {
     expect(shopItemKicker({ drawing: false, drawWhen: "", isNew: true })).toBe("Featured");
     expect(

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { App } from "../App";
+import { createFixtureClients } from "../data/clients";
 import * as legal from "../data/legal";
 
 // Slice L1: Current Guam's Terms, Privacy and Official Rules show the words staff keep in the
@@ -20,10 +21,10 @@ const PAGES: legal.LegalPages = {
   },
 };
 
-function renderAt(path: string) {
+function renderAt(path: string, clients = createFixtureClients()) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <App />
+      <App clients={clients} />
     </MemoryRouter>,
   );
 }
@@ -31,6 +32,7 @@ function renderAt(path: string) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("Current Guam legal pages", () => {
@@ -56,6 +58,64 @@ describe("Current Guam legal pages", () => {
     const body = await screen.findByTestId("legal-body");
     expect(within(body).getByRole("heading", { name: "Free entry by mail" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Official Rules" })).toBeTruthy();
+  });
+
+  it.each([
+    ["open", true, null, 60000, false],
+    ["closed", false, null, 60000, true],
+    ["past", true, null, -60000, true],
+    ["demo", true, "Demo", 60000, true],
+  ] as const)(
+    "checks the catalog for a %s drawing",
+    async (_, entriesOpen, raffleNotice, offset, none) => {
+      vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
+      const clients = createFixtureClients();
+      const catalog = await clients.catalog.getCatalog();
+      const item = catalog.items.find((i) => i.category === "raffle")!;
+      const drawAt = new Date(Date.now() + offset).toISOString();
+      clients.catalog.getCatalog = async () => ({
+        ...catalog,
+        items: [{ ...item, drawAt, entriesOpen, raffleNotice }],
+      });
+      renderAt("/rules", clients);
+      await screen.findByTestId("legal-body");
+      expect(Boolean(screen.queryByText(/No prize drawings are running now/))).toBe(none);
+      expect(screen.getByRole("link", { name: "How points work" }).getAttribute("href")).toBe(
+        "/rewards",
+      );
+    },
+  );
+
+  it("treats an open preview drawing as live when demo content is disabled", async () => {
+    vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
+    const clients = createFixtureClients();
+    const catalog = await clients.catalog.getCatalog();
+    const item = catalog.items.find((i) => i.category === "raffle")!;
+    clients.catalog.getCatalog = async () => ({
+      ...catalog,
+      items: [{ ...item, entriesOpen: true, raffleNotice: "Demo" }],
+      raffleIds: [item.id],
+    });
+    vi.stubGlobal("__DEMO_CONTENT__", false);
+    renderAt("/rules", clients);
+    await screen.findByTestId("legal-body");
+    expect(screen.queryByText(/No prize drawings are running now/)).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "How points work" }));
+    fireEvent.click(await screen.findByTestId(`rung-${item.id}`));
+    const detail = await screen.findByTestId("item-detail");
+    expect(detail.textContent).not.toContain("Demo");
+    expect(within(detail).getByRole("button", { name: /Join Rewards to enter/ })).toBeTruthy();
+  });
+
+  it("does not infer an empty shop from a failed catalog", async () => {
+    vi.spyOn(legal, "loadLegalPages").mockResolvedValue(PAGES);
+    const clients = createFixtureClients();
+    clients.catalog.getCatalog = async () => {
+      throw new Error("offline");
+    };
+    renderAt("/rules", clients);
+    await screen.findByTestId("legal-body");
+    expect(screen.queryByText(/No prize drawings are running now/)).toBeNull();
   });
 
   it("says the page didn't load and tries again on tap", async () => {

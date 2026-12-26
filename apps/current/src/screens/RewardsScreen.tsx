@@ -16,7 +16,7 @@ import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { PrizeFlow } from "../flows/PrizeFlow";
 import { RescheduleFlow } from "../flows/RescheduleFlow";
-import { progressTo } from "../lib/ladder";
+import { drawingStatus, progressTo } from "../lib/ladder";
 import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
@@ -352,7 +352,7 @@ export function RewardsScreen() {
         <h1 className="dh" id="h-ladder" tabIndex={-1}>
           The ladder
         </h1>
-        <p className="line">Every rung is real merch. Climb at your own pace.</p>
+        <p className="line">Save points, then trade them for gear.</p>
         <PointsHeader />
       </header>
       {data.status === "loading" ? (
@@ -375,7 +375,7 @@ function RewardsLists() {
     app.session.status === "member" && app.session.kind === "live"
       ? app.session.account.public_reference
       : null;
-  const { rungs, hero, goal } = useDrop();
+  const { rungs, hero, goal, now } = useDrop();
   const sheet = useSheet();
 
   const drop = hero.kind === "drop" ? hero : null;
@@ -443,7 +443,7 @@ function RewardsLists() {
                 );
               })}
             </ul>
-            {__DEMO_CONTENT__ && raffles.some((r) => r.raffleNotice !== null) ? (
+            {__DEMO_CONTENT__ && raffles.some((r) => drawingStatus(r, now) === "demo") ? (
               <p className="demo-note" data-testid="raffle-rules-note">
                 {DEMO_RULES_LABEL}. Draw dates are demo dates.
               </p>
