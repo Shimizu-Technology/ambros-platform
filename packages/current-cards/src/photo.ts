@@ -8,7 +8,7 @@ export interface CardPhoto {
   category?: string;
 }
 
-/** Shirt artwork can run right up to the edges of the upload. */
+/** Give light shirt cutouts definition against the sand without framing the image. */
 export function itemPhotoClass({ category }: Pick<CardPhoto, "category">) {
-  return category === "shirts" ? "paper-frame" : undefined;
+  return category === "shirts" ? "shirt-cutout" : undefined;
 }

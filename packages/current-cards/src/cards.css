@@ -103,14 +103,13 @@
   padding: 0;
 }
 
-:where(.cg-cards) .tile-ph.fr img:not(.paper-frame) {
+:where(.cg-cards) .tile-ph.fr img:not(.shirt-cutout) {
   object-fit: cover;
 }
 
-.cg-cards img.paper-frame {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-photo);
+.cg-cards img.shirt-cutout {
+  --shirt-shadow: drop-shadow(0 1px 2px rgb(22 22 22 / 22%));
+  filter: var(--shirt-shadow);
   object-fit: scale-down;
 }
 
@@ -242,7 +241,7 @@
 }
 
 :where(.cg-cards) .tile.out .tile-ph img {
-  filter: grayscale(1);
+  filter: grayscale(1) var(--shirt-shadow,);
   opacity: 0.6;
 }
 

@@ -387,6 +387,7 @@ function RewardsLists() {
   raffles.sort((a, b) => Date.parse(a.drawAt ?? "") - Date.parse(b.drawAt ?? ""));
   const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
   const cats = shownCategories(app.data.catalog, all);
+  const usedPhotos = new Set<string>();
 
   return (
     <>
@@ -496,7 +497,12 @@ function RewardsLists() {
           <ul className="cat-rows" data-testid="shop-categories">
             {cats.map((c) => {
               const items = itemsInCategory(all, c.id);
-              const first = items[0];
+              const pictured = items.filter((item) => item.image.url || item.image.path);
+              const first =
+                pictured.find((item) => !usedPhotos.has(item.image.url || item.image.path)) ??
+                pictured[0] ??
+                items[0];
+              if (first) usedPhotos.add(first.image.url || first.image.path);
               return (
                 <li key={c.id}>
                   <Link className="cat" to={`/rewards/shop/${c.id}`}>

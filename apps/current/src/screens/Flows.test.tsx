@@ -943,6 +943,37 @@ describe("Rewards shop (p2.06)", () => {
 });
 
 describe("Shop all rows come from the API (slice C1-Shop)", () => {
+  it("uses the first unused photo in category order and reuses a sole option", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    const hats = base.items
+      .filter((item) => item.category === "hats")
+      .slice(0, 3)
+      .map((item, index) => ({ ...item, id: `sample-hat-${index}` }));
+    const [first, second, third] = hats;
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: hats.map((item, index) => ({
+        ...item,
+        isNew: index === 0,
+        alsoIn: index === 0 ? ["special"] : [],
+      })),
+      categories: [
+        { id: "new", label: "New" },
+        { id: "hats", label: "Hats" },
+        { id: "special", label: "Special" },
+        { id: "all", label: "All" },
+      ],
+      raffleIds: [],
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    const rows = await screen.findByTestId("shop-categories");
+    const photos = [...rows.querySelectorAll("img")].map((image) => image.src);
+    expect(photos).toEqual(
+      [first, second, first, third].map((item) => expect.stringContaining(item!.image.path)),
+    );
+  });
+
   it("shows the API's rows in its order, a staff-made category with its items, and All", async () => {
     const clients = createFixtureClients();
     const base = await clients.catalog.getCatalog();
@@ -1035,8 +1066,8 @@ describe("Shop all leaves out categories with nothing in them", () => {
     renderApp("/rewards/shop/raffle", { session: DEMO, clients });
     const chips = await screen.findByTestId("shop-chips");
     const links = within(chips).getAllByRole("link");
-    expect(links.map((a) => a.textContent!.replace(/[\s\d]+$/, ""))).toEqual(["Hats", "All"]);
-    expect(links[1]!.getAttribute("aria-current")).toBe("page");
+    expect(links.map((a) => a.textContent!.replace(/[\s\d]+$/, ""))).toEqual(["All", "Hats"]);
+    expect(links[0]!.getAttribute("aria-current")).toBe("page");
   });
 
   it("with nothing in the shop at all, says so", async () => {

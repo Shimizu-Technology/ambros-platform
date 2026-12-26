@@ -63,9 +63,7 @@ for (const width of [390, 1280]) {
       expect(overflow).toBeLessThanOrEqual(0);
     });
 
-    test("the tile and sheet show the full print when the category changes to Shirts", async ({
-      page,
-    }) => {
+    test("the tile and sheet show the shirt cutout on sand", async ({ page }) => {
       const preview = await openEditor(page, width);
       const editor = page.getByTestId("reward-item-editor");
       await editor.getByTestId("reward-item-framed").check();
@@ -74,8 +72,9 @@ for (const width of [390, 1280]) {
       await editor.getByLabel("Category", { exact: true }).selectOption({ label: "Shirts" });
       for (const photo of [tile, preview.locator(".p-mat.fr img")]) {
         await expect(photo).toHaveCSS("object-fit", "scale-down");
-        await expect(photo).toHaveCSS("background-color", "rgb(255, 255, 255)");
-        await expect(photo).toHaveCSS("border-top-width", "1px");
+        await expect(photo).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(photo).toHaveCSS("border-top-width", "0px");
+        await expect(photo).toHaveCSS("filter", /drop-shadow/);
       }
     });
 
