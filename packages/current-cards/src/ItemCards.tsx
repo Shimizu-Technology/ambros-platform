@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { packsTo } from "./copy";
+import { itemPhotoClass, type CardPhoto } from "./photo";
 
 /**
  * Current Guam's Rewards item cards, shared by the member app (apps/current) and the admin's
@@ -9,16 +10,6 @@ import { packsTo } from "./copy";
  *
  * No data fetching, routing or app state here: callers pass plain values.
  */
-
-/** A photo ready to show: `src` is a full URL, or null for the quiet placeholder. */
-export interface CardPhoto {
-  src: string | null;
-  alt: string;
-  /** A lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
-  framed?: boolean;
-  /** Optional styling for the artwork, shared by the tile and the sheet. */
-  imageClassName?: string;
-}
 
 /** "Only 5 left" shows at this many or fewer; the admin's low-stock highlight uses the same number. */
 export const LOW_STOCK_AT = 5;
@@ -39,7 +30,7 @@ export function ItemPhoto({
     <span className={`${className}${photo.framed ? " fr" : ""}`}>
       {photo.src ? (
         <img
-          className={photo.imageClassName}
+          className={itemPhotoClass(photo)}
           src={photo.src}
           alt={decorative ? "" : photo.alt}
           loading="lazy"
@@ -160,7 +151,7 @@ export function ItemSheetTop({
     <>
       <div className={`p-mat${photo.framed ? " fr" : ""}`}>
         {photo.src ? (
-          <img className={photo.imageClassName} src={photo.src} alt={photo.alt} />
+          <img className={itemPhotoClass(photo)} src={photo.src} alt={photo.alt} />
         ) : (
           <span
             className="ph-empty"

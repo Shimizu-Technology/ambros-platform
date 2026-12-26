@@ -21,6 +21,7 @@
   --sand: #f2ece2;
   --fl: "Oswald", "Arial Narrow", sans-serif;
   --fs: "Schibsted Grotesk", system-ui, -apple-system, sans-serif;
+  --r-photo: 2px;
   --r-tile: 10px;
   --r-btn: 6px;
   --g: 16px;
@@ -102,8 +103,15 @@
   padding: 0;
 }
 
-:where(.cg-cards) .tile-ph.fr img {
+:where(.cg-cards) .tile-ph.fr img:not(.paper-frame) {
   object-fit: cover;
+}
+
+.cg-cards img.paper-frame {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-photo);
+  object-fit: scale-down;
 }
 
 :where(.cg-cards) .tile-ph .mk {

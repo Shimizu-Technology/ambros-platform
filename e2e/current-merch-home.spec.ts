@@ -125,6 +125,42 @@ test("a small upload stays at its native width in the desktop feature", async ({
   expect((await photo.boundingBox())!.width).toBe(300);
 });
 
+test("a small shirt upload keeps its width in the category and ladder", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const url = "https://media.current-e2e.invalid/upload/shirt.webp";
+  const items = catalogItems().map((item) =>
+    item.id === "bl-summer-tee"
+      ? {
+          ...item,
+          on_ladder: true,
+          image: {
+            ...item.image,
+            framed: true,
+            path: null,
+            url,
+            sizes: [{ url, width: 120, height: 80 }],
+          },
+        }
+      : item,
+  );
+  await stubCatalog(page, () => catalogBody(items));
+  await page.route(url, (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"/>',
+    }),
+  );
+  await page.goto("/rewards");
+  const category = page.getByTestId("shop-categories").getByRole("link", { name: /^Shirts/ });
+  for (const tile of [page.getByTestId("rung-bl-summer-tee"), category]) {
+    const photo = tile.locator("img");
+    await photo.scrollIntoViewIfNeeded();
+    await expect(photo).toHaveAttribute("srcset", `${url} 120w`);
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(120);
+    await expect(photo).toHaveCSS("object-fit", "scale-down");
+  }
+});
+
 test("a missing photo fills the featured reward area with the light placeholder", async ({
   page,
 }) => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ItemPhoto as CardItemPhoto, type CardPhoto } from "@ambros/current-cards";
+import { ItemPhoto as CardItemPhoto, itemPhotoClass, type CardPhoto } from "@ambros/current-cards";
 import type { MediaRef, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { photoSources, type DrawnSize } from "../lib/photo";
@@ -11,19 +11,13 @@ export function itemImageSrc(item: RewardItem): string | null {
   return item.image.path ? mediaUrl(item.image.path) : null;
 }
 
-/** Shirt artwork can run right up to the edges of the upload. */
-// eslint-disable-next-line react-refresh/only-export-components
-export function itemPhotoClass(item: RewardItem) {
-  return item.category === "shirts" ? "paper-frame" : undefined;
-}
-
 // eslint-disable-next-line react-refresh/only-export-components
 export function itemCardPhoto(item: RewardItem): CardPhoto {
   return {
     src: itemImageSrc(item),
     alt: item.image.alt,
     framed: item.image.framed,
-    imageClassName: itemPhotoClass(item),
+    category: item.category,
   };
 }
 

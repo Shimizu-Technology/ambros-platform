@@ -463,6 +463,18 @@ describe("Rewards item editor (slice R1a)", () => {
     expect(await screen.findByTestId("reward-redemptions-panel")).toBeTruthy();
   });
 
+  it("uses the unsaved category to frame shirts in both member previews", async () => {
+    const tee = { ...ITEMS[1]!, media_id: 81 };
+    await renderPanel(makeApi({ reward_items: [BASE, tee] }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Holiday Tee" }));
+    const preview = screen.getByTestId("reward-item-preview");
+    expect(preview.querySelector(".tile-ph.fr img.paper-frame")).not.toBeNull();
+    expect(preview.querySelector(".p-mat.fr img.paper-frame")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "1" } });
+    expect(preview.querySelectorAll(".fr img")).toHaveLength(2);
+    expect(preview.querySelector("img.paper-frame")).toBeNull();
+  });
+
   it("updates the member preview as the framed choice and description change", async () => {
     await renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Holiday Tee" }));

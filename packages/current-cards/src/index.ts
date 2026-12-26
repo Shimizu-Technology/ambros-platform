@@ -6,7 +6,8 @@ export {
   LowStockLine,
   LOW_STOCK_AT,
 } from "./ItemCards";
-export type { CardPhoto, ItemSheetTopProps, ItemTileProps } from "./ItemCards";
+export { itemPhotoClass, type CardPhoto } from "./photo";
+export type { ItemSheetTopProps, ItemTileProps } from "./ItemCards";
 export {
   POINTS_PER_PACK,
   packsTo,

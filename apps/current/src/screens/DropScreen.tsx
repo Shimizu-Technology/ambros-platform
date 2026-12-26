@@ -1,4 +1,4 @@
-import { POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
+import { itemPhotoClass, POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
 import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -8,7 +8,7 @@ import { featuredSize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
-import { ItemPhoto, itemPhotoClass, Photo } from "../components/Media";
+import { ItemPhoto, Photo } from "../components/Media";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";

@@ -2,6 +2,7 @@ import { POINTS_PER_PACK } from "@ambros/current-cards";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { categorySize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
@@ -500,11 +501,7 @@ function RewardsLists() {
                 <li key={c.id}>
                   <Link className="cat" to={`/rewards/shop/${c.id}`}>
                     {first ? (
-                      <ItemPhoto
-                        item={first}
-                        className="cat-photo"
-                        drawn="(min-width: 1024px) 360px, 48px"
-                      />
+                      <ItemPhoto item={first} className="cat-photo" drawn={categorySize} />
                     ) : null}
                     <b>{c.label}</b>
                     <span className="c num">{items.length}</span>

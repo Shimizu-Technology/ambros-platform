@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle } from "../lib/ladder";
-import { featuredSize } from "../lib/photo";
+import { featuredSize, rungSize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { useAppState } from "../state/AppState";
 import type { DropView } from "../state/useDrop";
@@ -41,11 +41,7 @@ function Rung({
       data-can-get={canGet ? "true" : "false"}
       data-sold-out={soldOut ? "true" : undefined}
     >
-      <ItemPhoto
-        item={item}
-        className="rc-ph"
-        drawn={featured ? featuredSize : "(min-width: 1024px) 240px, 28vw"}
-      />
+      <ItemPhoto item={item} className="rc-ph" drawn={featured ? featuredSize : rungSize} />
       <span className="rc-tx">
         <span className="rc-n">
           <RewardPrice points={formatPoints(item.points)} />

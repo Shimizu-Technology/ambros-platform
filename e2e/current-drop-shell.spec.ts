@@ -853,4 +853,10 @@ test("Tab reaches pickup times before a size is picked on a framed shirt", async
   await expect(page.locator(".pickup-locations summary")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".pickup-locations dl")).toBeVisible();
+  await page.getByRole("group", { name: "Size" }).getByRole("button").last().click();
+  await page.getByRole("button", { name: /^Redeem/ }).click();
+  await expect(page.getByTestId("pickup-store").locator(".mini-ph.fr img")).toHaveCSS(
+    "object-fit",
+    "scale-down",
+  );
 });

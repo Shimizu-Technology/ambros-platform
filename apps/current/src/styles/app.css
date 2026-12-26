@@ -736,12 +736,12 @@ main {
 .cat-photo img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: scale-down;
 }
 .cat-photo.fr {
   padding: 0;
 }
-.cat-photo.fr img {
+.cat-photo.fr img:not(.paper-frame) {
   object-fit: cover;
 }
 .cat b {
@@ -820,7 +820,7 @@ main {
 .draw-ph.fr {
   padding: 0;
 }
-.draw-ph.fr img {
+.draw-ph.fr img:not(.paper-frame) {
   object-fit: cover;
 }
 .draw-m b {
@@ -1356,21 +1356,15 @@ body:has(.merch-home) .top.over {
   padding: inherit;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: scale-down;
 }
 .rc-ph.fr {
   padding: 0;
   border-radius: 6px;
   overflow: hidden;
 }
-.rc-ph.fr img {
+.rc-ph.fr img:not(.paper-frame) {
   object-fit: cover;
-}
-.cg-cards img.paper-frame {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-photo);
-  object-fit: scale-down;
 }
 .rc-tx .mk {
   margin-top: 8px;
@@ -1710,7 +1704,7 @@ body:has(.merch-home) .top.over {
 .sr-goal > span.fr {
   padding: 0;
 }
-.sr-goal > span.fr img {
+.sr-goal > span.fr img:not(.paper-frame) {
   object-fit: cover;
 }
 .sr-bar {
@@ -2232,7 +2226,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .mini-ph.fr {
   padding: 0;
 }
-.mini-ph.fr img {
+.mini-ph.fr img:not(.paper-frame) {
   object-fit: cover;
 }
 .mini b {

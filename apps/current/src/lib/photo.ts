@@ -1,12 +1,19 @@
 import type { MediaRef } from "../data/types";
 
-/** The Home feature and its matching ladder step reuse one download. */
-export const featuredSize = (available: number) => `min(${Math.min(available, 420)}px, 74vw)`;
-
 export type DrawnSize = string | ((available: number) => string);
 
 /** Where the Drop turns into two columns (app.css). */
 const WIDE = "(min-width: 1024px)";
+
+const capped = (available: number, limit: number) => `${Math.min(available, limit)}px`;
+
+/** The Home feature and its matching ladder step reuse one download. */
+export const featuredSize = (available: number) => `min(${capped(available, 420)}, 74vw)`;
+export const categorySize = (available: number) =>
+  `${WIDE} ${capped(available, 360)}, ${capped(available, 48)}`;
+export const rungSize = (available: number) =>
+  `${WIDE} ${capped(available, 240)}, min(${available}px, 28vw)`;
+
 /**
  * The longest file a phone is offered. A browser takes the first file with a pixel for every screen
  * pixel, and on a 3x phone that is the 2400 px one: several times the weight, for detail nobody can

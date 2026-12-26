@@ -63,6 +63,22 @@ for (const width of [390, 1280]) {
       expect(overflow).toBeLessThanOrEqual(0);
     });
 
+    test("the tile and sheet show the full print when the category changes to Shirts", async ({
+      page,
+    }) => {
+      const preview = await openEditor(page, width);
+      const editor = page.getByTestId("reward-item-editor");
+      await editor.getByTestId("reward-item-framed").check();
+      const tile = preview.locator(".tile-ph.fr img");
+      await expect(tile).toHaveCSS("object-fit", "cover");
+      await editor.getByLabel("Category", { exact: true }).selectOption({ label: "Shirts" });
+      for (const photo of [tile, preview.locator(".p-mat.fr img")]) {
+        await expect(photo).toHaveCSS("object-fit", "scale-down");
+        await expect(photo).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        await expect(photo).toHaveCSS("border-top-width", "1px");
+      }
+    });
+
     test("a prize drawing shows per entry with its demo notice", async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${HARNESS}?section=rewards_shop`);
