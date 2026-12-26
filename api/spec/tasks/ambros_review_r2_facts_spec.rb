@@ -207,7 +207,7 @@ RSpec.describe "ambros:review_r2_facts" do
     expect(ServiceMarket.find_by!(slug: "fsm-kosrae")).not_to be_active
     brand = Brand.find_by!(slug: "conciere")
     expect(brand.service_market_ids).to eq([ ServiceMarket.find_by!(slug: facts::MAJURO).id ])
-    expect(brand.supplier_name).to eq("LeVecke Corporation")
+    expect(brand.supplier_name).to eq("LeVecke Beverage Group")
     expect(MediaAsset.find_by!(object_key: media_key).alt_text).to eq("Bread & Butter Wines logo")
     expect(JobPosting.find_by!(slug: facts::MARKETING_JOB).qualifications).to eq(facts::REQUIREMENTS)
     expect(CommunityInitiative.find_by!(slug: facts::SUPPORT).body).to eq(facts::SUPPORT_BODY)
