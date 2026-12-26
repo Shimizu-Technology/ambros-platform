@@ -97,6 +97,7 @@ describe("MosaicHero settled state", () => {
     expect(screen.getByTestId("mosaic-hero-caption").textContent).toBe(
       "Ambros headquarters · Harmon, Guam",
     );
+    expect(screen.getByRole("figure", { name: "Ambros headquarters · Harmon, Guam" })).toBeTruthy();
     expect(screen.getByTestId("mosaic-hero-photo").getAttribute("alt")).toBe(PHOTO.alt);
   });
 
@@ -104,6 +105,7 @@ describe("MosaicHero settled state", () => {
     stubMatchMedia({ reduced: true });
     renderHero({ caption: null });
     expect(screen.getByTestId("mosaic-hero-caption").textContent).toBe("");
+    expect(screen.getByRole("figure", { name: PHOTO.alt })).toBeTruthy();
   });
 
   it("shows the settled full photo with no tiles and no Play button under reduced motion", () => {
@@ -162,6 +164,23 @@ describe("MosaicHero settled state", () => {
     expect(hero.querySelectorAll(".tile")).toHaveLength(2);
     expect(screen.getByTestId("mosaic-hero-caption").textContent).toMatch(/scroll/i);
     expect(screen.getByRole("button", { name: "Play mosaic" })).toBeTruthy();
+  });
+
+  it("keeps portrait tiles away from Play without dropping them", () => {
+    stubMatchMedia();
+    const tiles = Array.from({ length: 24 }, (_, id) => ({
+      ...MOSAIC.tiles[1]!,
+      id,
+      url: "https://media.example.test/" + id + ".jpg",
+      alt_text: id === 23 ? "Archive portrait" : "Warehouse",
+    }));
+    renderHero({ mosaic: { target: null, tiles } });
+    const images = Array.from(
+      document.querySelectorAll<HTMLImageElement>(".t-mem img"),
+      (el) => el.src,
+    );
+    expect(images).toContain(tiles[23]!.url);
+    expect(images.slice(-2)).not.toContain(tiles[23]!.url);
   });
 
   it("builds the scroll-scrubbed mosaic after first paint, with fewer tiles on phones", () => {

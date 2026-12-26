@@ -110,7 +110,7 @@ export function TobaccoDivisionPage({
             style={{ color: "var(--red-ink)" }}
             aria-hidden="true"
           />
-          <div className="space-y-1">
+          <div className="grid gap-1">
             <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
               Statutory notice
             </p>
@@ -156,7 +156,7 @@ export function TobaccoDivisionPage({
             </p>
           </div>
         ) : (
-          <section aria-labelledby="tobacco-mfr-heading" className="space-y-4">
+          <section aria-labelledby="tobacco-mfr-heading" className="grid gap-4">
             <h2
               id="tobacco-mfr-heading"
               className="ambros-display m-0 text-[22px] font-bold uppercase text-ink"

@@ -667,6 +667,15 @@ describe("apps/ambros flagship shell & routes", () => {
     ]);
   });
 
+  it("asks visitors to call when directory and branch schedules are empty", () => {
+    const branch = { ...FIXTURE_BRANCHES[0]!, hours_json: {} };
+    const { unmount } = renderAtRoute("/oceania", { initialBranches: [branch] });
+    expect(screen.getByText("Call for hours")).toBeTruthy();
+    unmount();
+    renderAtRoute("/oceania/guam-hq", { initialBranch: branch });
+    expect(screen.getAllByText("Call for hours")).toHaveLength(2);
+  });
+
   it("shows a short selection and a directory link without claiming deliveries are on time", () => {
     const initialBrands = Array.from({ length: 12 }, (_, id) => ({
       id,
@@ -686,7 +695,9 @@ describe("apps/ambros flagship shell & routes", () => {
       /No special alerts posted/,
     );
     expect(screen.getAllByTestId(/^branch-brand-open-/)).toHaveLength(8);
-    expect(screen.getByRole("link", { name: "See all brands" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("heading", { name: "Selected brands" })).toBeTruthy();
+    expect(screen.getByText("Ask about availability on your island.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /8 of 12 brands/ }).getAttribute("href")).toBe(
       "/brands?territory=guam-hq",
     );
     expect(screen.getByText(/delivery cutoffs/)).toBeTruthy();

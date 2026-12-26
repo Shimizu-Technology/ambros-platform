@@ -174,14 +174,103 @@ for (const width of [320, 390, 1280, 1536]) {
       await menu.getByRole("link", { name: /Island companies/ }).click();
       const card = page.getByTestId("branch-card-guam-hq");
       await expect(card).toBeVisible();
+      await expect(card.getByText("Call for hours")).toBeVisible();
       await noSidewaysScroll(page);
       await card.getByRole("link", { name: /Visit/ }).click();
       await expect(page.getByText("No special alerts posted.")).toBeVisible();
       await expect(page.getByTestId(/^branch-brand-open-/)).toHaveCount(8);
-      await expect(page.getByRole("link", { name: "See all brands" })).toHaveAttribute(
+      await expect(page.getByText("Call for hours", { exact: true })).toHaveCount(2);
+      await expect(page.getByRole("heading", { name: "Selected brands" })).toBeVisible();
+      for (const section of await page.getByTestId(/^branch-(hours|location)-section$/).all()) {
+        expect(
+          await section.evaluate((el) => {
+            const title = el.querySelector("h3")!;
+            return (
+              title.nextElementSibling!.getBoundingClientRect().top -
+              title.getBoundingClientRect().bottom
+            );
+          }),
+        ).toBeGreaterThanOrEqual(12);
+      }
+      await expect(page.getByRole("link", { name: /8 of 93 brands/ })).toHaveAttribute(
         "href",
         "/brands?territory=guam-hq",
       );
+      await noSidewaysScroll(page);
+    });
+
+    test("the Guam callout clears the sea label and the photo frame fits its contents", async ({
+      page,
+    }) => {
+      const portrait = {
+        ...comparisonPhotos.hero_then_media,
+        object_key: "archive/portrait.svg",
+        url: "https://media.ambros-e2e.invalid/archive/portrait.svg",
+      };
+      await page.route(portrait.url, (route) =>
+        route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="160"/>',
+        }),
+      );
+      const history_milestones = [
+        MILESTONES[0],
+        stop(2, "1950", "Asan", "asan"),
+        { ...stop(3, "1962–1965", "Ypao Road, Tamuning", "tamuning"), media: portrait },
+        stop(4, "1973", "Tamuning", "tamuning"),
+        {
+          ...stop(5, "1974", "Saipan", "saipan"),
+          media: { ...portrait, object_key: "archive/marpac-logo.png" },
+        },
+        stop(6, "1977–1983", "Guam & Chuuk", "micronesia"),
+        { ...stop(7, "1984", "Anigua", "anigua"), body: "The warehouse opened in 1984." },
+      ];
+      await page.route("**/api/v1/public/history_milestones", (route) =>
+        route.fulfill({ json: { history_milestones } }),
+      );
+      await page.goto("/about");
+      const map = page.getByTestId("guam-village-route-map");
+      const photo = page.getByTestId("heritage-stop-photo");
+      const next = page.getByRole("button", { name: "Next milestone" });
+      await next.click();
+      await next.click();
+      await photo.scrollIntoViewIfNeeded();
+      await expect(photo.locator("img")).toHaveJSProperty("naturalWidth", 80);
+      await expect(photo.locator("img")).toHaveCSS("width", "80px");
+      await expect(photo.locator(".print-mat")).toHaveCSS("width", "96px");
+      for (const year of ["1962", "1973", "1974", "1977", "1984"]) {
+        if (year !== "1962") await next.click();
+        await expect(page.getByRole("tab", { selected: true })).toHaveAccessibleName(
+          new RegExp(year),
+        );
+        if (year === "1974") {
+          await expect(photo).toHaveCount(0);
+          continue;
+        }
+        if (year === "1977") {
+          // The regional view opens first. Switch to the Guam side of this stop.
+          await page.getByRole("button", { name: "Tamuning, Guam" }).click();
+        }
+        await expect(page.getByTestId("heritage-journey-map")).toHaveAttribute(
+          "data-journey-layer",
+          "guam",
+        );
+        const pill = map.locator("g > rect[rx]");
+        await expect(map.locator("text").last()).toHaveText(
+          year === "1984" ? "ANIGUA · OPENED 1984" : "YPAO RD · BY 1965",
+        );
+        const gap = await pill.evaluate((el) => {
+          const sea = el.closest("svg")!.querySelector("text")!.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return Math.max(sea.top - box.bottom, box.top - sea.bottom);
+        });
+        expect(gap).toBeGreaterThan(2);
+        if (process.env.E2E_SCREENSHOT_DIR && (width === 390 || width === 1280)) {
+          await page
+            .getByTestId("heritage-journey-map")
+            .screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/map-${year}-${width}.png` });
+        }
+      }
       await noSidewaysScroll(page);
     });
 

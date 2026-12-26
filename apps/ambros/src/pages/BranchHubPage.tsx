@@ -12,7 +12,6 @@ import {
   Mail,
   MapPin,
   Megaphone,
-  Package,
   Phone,
 } from "lucide-react";
 import { fetchPublicBrands, type PublicBrandItem } from "../lib/brands";
@@ -68,12 +67,12 @@ type BranchState =
 /** One hours column: a hairline section, not a boxed card (shape rule). */
 function ScheduleSection({ title, rows }: { title: string; rows: HoursRow[] }) {
   return (
-    <div className="hair-section space-y-3" data-testid="branch-hours-section">
+    <div className="hair-section grid content-start gap-3" data-testid="branch-hours-section">
       <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
         {title}
       </h3>
       {rows.length === 0 ? (
-        <p className="m-0 text-[14.5px] text-ink-2">Call for hours.</p>
+        <p className="m-0 text-[14.5px] text-ink-2">Call for hours</p>
       ) : (
         <dl className="m-0 divide-y divide-line text-[14.5px]">
           {rows.map((row, index) => (
@@ -339,9 +338,10 @@ export function BranchHubPage({
 
   const { branch } = state;
   const phoneHref = telHref(branch.phone);
-  const brandPreview = territoryBrands
-    .filter((brand) => !brand.is_tobacco_corporate_only && brand.category_slug !== "tobacco")
-    .slice(0, 8);
+  const directoryBrands = territoryBrands.filter(
+    (brand) => !brand.is_tobacco_corporate_only && brand.category_slug !== "tobacco",
+  );
+  const brandPreview = directoryBrands.slice(0, 8);
   const clock = formatBranchLocalClock(branch.timezone, now);
   const warehouseRows = normalizeHoursRows(branch.hours_json?.warehouse);
   const officeRows = normalizeHoursRows(branch.hours_json?.office);
@@ -489,7 +489,10 @@ export function BranchHubPage({
             <ScheduleSection title="Office and sales hours" rows={officeRows} />
 
             {/* Location & contact: a hairline section like the hours beside it, not a tinted box. */}
-            <div className="hair-section space-y-4" data-testid="branch-location-section">
+            <div
+              className="hair-section grid content-start gap-4"
+              data-testid="branch-location-section"
+            >
               <h3 className="ambros-display m-0 text-[15px] font-bold uppercase tracking-[0.12em] text-ink">
                 Location and contact
               </h3>
@@ -620,22 +623,20 @@ export function BranchHubPage({
           <div className="space-y-4" data-testid="branch-territory-brands-section">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="grid gap-2">
-                <p
-                  className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-[0.16em]"
-                  style={{ color: "var(--red-ink)" }}
-                >
-                  <Package className="h-4 w-4" aria-hidden="true" />
-                  <span>Our brands</span>
-                </p>
                 <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
-                  Ask about availability on your island
+                  Selected brands
                 </h2>
+                <p className="m-0 text-ink-2">Ask about availability on your island.</p>
               </div>
               <Link
                 to={`/brands?territory=${branch.slug}`}
                 className="ambros-btn ambros-btn--line h-[40px] px-4 text-[13.5px]"
               >
-                <span>See all brands</span>
+                <span>
+                  {!brandsLoading && !brandsError && brandPreview.length > 0
+                    ? `${brandPreview.length} of ${directoryBrands.length} ${directoryBrands.length === 1 ? "brand" : "brands"} · See all`
+                    : "See all brands"}
+                </span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>

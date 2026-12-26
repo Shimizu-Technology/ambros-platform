@@ -217,18 +217,22 @@ export function OceaniaDirectoryPage({
                               <dd className="m-0 tabular-nums">{branch.phone}</dd>
                             </div>
                           )}
-                          {firstWarehouseRow && (
-                            <div className="flex items-start gap-2">
-                              <Clock
-                                className="mt-0.5 h-4 w-4 shrink-0 text-ink-2"
-                                aria-hidden="true"
-                              />
-                              <dd className="m-0">
-                                <span className="font-semibold text-ink">Warehouse:</span>{" "}
-                                {firstWarehouseRow.days} · {firstWarehouseRow.hours}
-                              </dd>
-                            </div>
-                          )}
+                          <div className="flex items-start gap-2">
+                            <Clock
+                              className="mt-0.5 h-4 w-4 shrink-0 text-ink-2"
+                              aria-hidden="true"
+                            />
+                            <dd className="m-0">
+                              {firstWarehouseRow ? (
+                                <>
+                                  <span className="font-semibold text-ink">Warehouse:</span>{" "}
+                                  {firstWarehouseRow.days} · {firstWarehouseRow.hours}
+                                </>
+                              ) : (
+                                "Call for hours"
+                              )}
+                            </dd>
+                          </div>
                         </dl>
 
                         {Array.isArray(branch.announcements) && branch.announcements.length > 0 && (

@@ -19,6 +19,9 @@ const TOBACCO_NOTICE =
 const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
+  { width: 320, height: 700 },
+  { width: 1280, height: 800 },
+  { width: 1536, height: 900 },
 ];
 
 function category(id: number, slug: string, name: string, brandCount: number, regulated = false) {
@@ -419,6 +422,14 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
       await expect(tobacco).toBeVisible();
       await expect(page.getByTestId("tobacco-statutory-notice")).toContainText("11 GCA Ch. 6");
       await expect(page.getByTestId("tobacco-manufacturers-list")).toContainText(TOBACCO.name);
+      const gap = await page
+        .getByTestId("tobacco-manufacturers-list")
+        .evaluate(
+          (el) =>
+            el.getBoundingClientRect().top -
+            el.previousElementSibling!.getBoundingClientRect().bottom,
+        );
+      expect(gap).toBeGreaterThanOrEqual(16);
       await expect(tobacco.locator("img")).toHaveCount(0);
       await expect(tobacco.getByRole("link", { name: "contact Ambros" })).toHaveAttribute(
         "href",

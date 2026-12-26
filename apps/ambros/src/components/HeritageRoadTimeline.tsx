@@ -23,6 +23,7 @@ import {
 } from "../lib/companies";
 import { useHydrated } from "../lib/hydration";
 import { fetchPublicBranches } from "../lib/oceania";
+import { inferMediaFraming } from "./ArchivalMediaFrame";
 import { AmbrosCrestMark } from "./BrandMarks";
 import { HeritageJourneyMap } from "./OceaniaJourneyMap";
 
@@ -506,12 +507,13 @@ export function HeritageRoadTimeline({
   // The public endpoint filters both slots. Prefer the dedicated stop photograph.
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const [loadedPhoto, setLoadedPhoto] = useState<string | null>(null);
-  const activePhoto = [activeMilestone?.photo, activeMilestone?.media].find(
-    (item) =>
-      item?.url &&
-      /^https:\/\//i.test(item.url) &&
-      (item.usage_scope === "open_corporate" || item.usage_scope === "archival_corporate"),
-  );
+  const activePhoto = [activeMilestone?.photo, activeMilestone?.media].find((item) => {
+    if (!item?.url || !/^https:\/\//i.test(item.url)) return false;
+    if (item.usage_scope !== "open_corporate" && item.usage_scope !== "archival_corporate")
+      return false;
+    const { presentation } = inferMediaFraming(item.object_key || item.url);
+    return presentation === "photo" || presentation === "print";
+  });
   const activePhotoUrl = activePhoto?.url !== failedPhoto ? activePhoto?.url : null;
   // Some older entries end with a picture credit in the story itself.
   const body = activeMilestone?.body ?? "";

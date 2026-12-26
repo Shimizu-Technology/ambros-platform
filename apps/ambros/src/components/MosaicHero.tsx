@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
+import { inferMediaFraming } from "./ArchivalMediaFrame";
 import { useHydrated } from "../lib/hydration";
 import type { PublicHeroMosaic } from "../lib/siteSettings";
 
@@ -186,7 +187,15 @@ export function MosaicHero({
   // Play shows only while something answers it.
   const [playable, setPlayable] = useState(false);
   const [formed, setFormed] = useState(false);
-  const tileKey = tiles.map((t) => `${t.object_key}|${t.url}|${t.focal_point ?? ""}`).join(",");
+  useLayoutEffect(() => {
+    // Name the finished photo before moving keyboard focus off the disappearing button.
+    if (formed && document.activeElement === playRef.current) {
+      frameRef.current?.focus({ preventScroll: true });
+    }
+  }, [formed]);
+  const tileKey = tiles
+    .map((t) => `${t.object_key}|${t.url}|${t.focal_point ?? ""}|${t.alt_text}`)
+    .join(",");
 
   useEffect(() => {
     if (mode !== "running") return;
@@ -252,6 +261,19 @@ export function MosaicHero({
         layer.textContent = "";
         tileStates = [];
         const startCells = [...Array(total).keys()].sort(() => rnd() - 0.5);
+        // The fixed Play button covers the lower right corner in both the
+        // scattered and assembled layouts. Trade portrait slots with scenery.
+        const arranged = tiles.slice(0, total);
+        const underPlay = (i: number) => i >= total - Math.min(cols, 2);
+        const reserved = (i: number) => underPlay(i) || underPlay(startCells[i]!);
+        const portrait = (tile: (typeof tiles)[number]) =>
+          inferMediaFraming(tile.object_key).presentation === "print" ||
+          /\bportrait\b/i.test(tile.alt_text);
+        for (let i = 0; i < total; i++) {
+          if (!reserved(i) || !portrait(arranged[i]!)) continue;
+          const other = arranged.findIndex((tile, j) => !reserved(j) && !portrait(tile));
+          if (other >= 0) [arranged[i], arranged[other]] = [arranged[other]!, arranged[i]!];
+        }
         for (let k = 0; k < total; k++) {
           const el = document.createElement("div");
           el.className = "tile";
@@ -259,7 +281,7 @@ export function MosaicHero({
           slice.className = "t-slice";
           const mem = document.createElement("i");
           mem.className = "t-mem";
-          const p = tiles[k]!;
+          const p = arranged[k]!;
           const image = document.createElement("img");
           image.alt = "";
           image.decoding = "async";
@@ -387,7 +409,6 @@ export function MosaicHero({
       // Hide Play once the photo has formed; scroll-driven progress can rest just short of 1.
       const done = p >= 0.985;
       if (play.dataset.done !== String(done)) {
-        if (done && document.activeElement === play) frame.focus({ preventScroll: true });
         setFormed(done);
         play.dataset.done = String(done);
         play.tabIndex = done ? -1 : 0;
@@ -525,7 +546,11 @@ export function MosaicHero({
           className={`hero-frame${showPhoto ? "" : " hero-frame--empty"}`}
           ref={frameRef}
           tabIndex={-1}
-          aria-label={playable && !formed ? "Photo mosaic" : undefined}
+          aria-label={
+            playable && !formed
+              ? "Photo mosaic"
+              : caption?.trim() || photo?.alt.trim() || "Photo mosaic"
+          }
           data-testid="mosaic-hero-frame"
         >
           {showPhoto && photo ? (

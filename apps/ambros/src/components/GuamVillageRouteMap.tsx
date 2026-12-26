@@ -56,15 +56,15 @@ export const GUAM_VILLAGE_STOPS: readonly VillageStopMeta[] = [
   },
   {
     key: "tamuning",
-    label: "YPAO RD · 1962–1965",
+    label: "TAMUNING",
     pillWidth: 150,
     loc: { x: 106.1, y: 99.1 },
     cor: { x: 168.2, y: 69.4 },
-    pill: { x: 114, y: 34, align: "middle" },
+    pill: { x: 104, y: 19, align: "middle" },
   },
   {
     key: "anigua",
-    label: "ANIGUA · OPENED 1984",
+    label: "ANIGUA",
     pillWidth: 150,
     loc: { x: 81.9, y: 112.0 },
     cor: { x: 85.5, y: 113.8 },
@@ -129,6 +129,22 @@ function findMilestoneIndexForVillage(
   stopKey: GuamVillageStopKey,
 ): number {
   return milestones.findIndex((m) => resolveMilestoneMapTarget(m).guamStops.includes(stopKey));
+}
+
+// Later events can share a pin. Date the move from its own milestone, never
+// from the currently selected event or the storm at the start of the range.
+function villageLabel(stop: VillageStopMeta, milestones: PublicHistoryMilestone[]): string {
+  if (stop.key === "tamuning") {
+    const move = milestones.find((m) => m.map_stop === "tamuning" && /ypao/i.test(m.stop_location));
+    const by = move?.year_label.match(/^\d{4}\s*[–—-]\s*(\d{4})$/)?.[1];
+    if (by) return `YPAO RD · BY ${by}`;
+  }
+  if (stop.key === "anigua") {
+    const opening = milestones.find((m) => m.map_stop === "anigua" && /\bopened\b/i.test(m.body));
+    if (opening && /^\d{4}$/.test(opening.year_label))
+      return `ANIGUA · OPENED ${opening.year_label}`;
+  }
+  return stop.label;
 }
 
 function findMilestoneIndexForOceania(
@@ -293,8 +309,8 @@ export function GuamVillageRouteMap({
 
               {/* Sea label positioned cleanly clear of all active village callout pills */}
               <text
-                x="12"
-                y="54"
+                x="8"
+                y="49"
                 fill="#A9875A"
                 fontFamily="Oswald, 'Arial Narrow', sans-serif"
                 fontSize="12"
@@ -407,7 +423,7 @@ export function GuamVillageRouteMap({
                     fontSize="12"
                     letterSpacing="0.8"
                   >
-                    {activeStopMeta.label}
+                    {villageLabel(activeStopMeta, milestones)}
                   </text>
                 </g>
               )}

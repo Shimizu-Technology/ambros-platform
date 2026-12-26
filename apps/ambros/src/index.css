@@ -3019,6 +3019,8 @@ h3.ambros-display {
   max-width: 260px;
 }
 .stop-photo .print-mat {
+  width: fit-content;
+  max-width: 100%;
   padding: 8px;
 }
 .founder img,
@@ -3029,6 +3031,8 @@ h3.ambros-display {
   object-position: center top;
 }
 .stop-photo img {
+  width: auto;
+  max-width: 100%;
   max-height: 13rem;
 }
 .stop-photo figcaption {
@@ -3320,8 +3324,7 @@ h3.ambros-display {
 .tabs-chips {
   margin-top: 10px;
 }
-/* Desktop scroll buttons (ChipRow): beside the edge that has more to scroll, mouse and trackpad
-   only. Touch keeps the swipe and the edge fade. */
+/* Desktop scroll buttons follow the chip row. Touch keeps the swipe and edge fade. */
 .chip-row-frame {
   position: relative;
 }
@@ -3329,17 +3332,17 @@ h3.ambros-display {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  /* Give the arrows their own columns. Keep both gutters while scrolling so a
-     newly visible back arrow never moves a chip out from under the pointer. */
+  /* Keep both arrow slots at the trailing edge so the first chip aligns with the text
+     and the row stays the same width as either arrow appears or disappears. */
   .chip-row-frame:has(.chip-row-scroll) {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
     gap: 4px;
     align-items: center;
-    margin-inline: -8px;
+    margin-inline: -6px;
   }
   .chip-row-frame:has(.chip-row-scroll) .chip-row {
-    grid-area: 1 / 2;
+    grid-area: 1 / 1;
     margin-inline: 0;
     padding-inline: 6px;
     scroll-padding-inline: 6px;
@@ -3371,7 +3374,7 @@ h3.ambros-display {
     outline-offset: 2px;
   }
   .chip-row-scroll--start {
-    grid-column: 1;
+    grid-column: 2;
   }
   .chip-row-scroll--end {
     grid-column: 3;
