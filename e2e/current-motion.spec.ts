@@ -120,7 +120,11 @@ test.describe("with motion", () => {
     // The page's clock is paused, so the timeline is read off the app's own timers.
     await page.clock.install();
     await offline(page);
+    // Let the stubbed catalog land before jumping the clock; otherwise the jump can
+    // fire the catalog deadline first and the scan result renders without a balance.
+    const catalog = page.waitForResponse(/rewards_catalog/);
     await page.goto("/scan?as=member");
+    await catalog;
     await page.clock.pauseAt(Date.now() + 60_000);
     await page.getByTestId("scan-shutter").click();
     await expect(page.getByTestId("scan-result")).toBeVisible();
