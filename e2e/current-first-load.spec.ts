@@ -213,6 +213,37 @@ test("nothing about a promotion is written into the page before the API answers"
   ]);
 });
 
+test("a slow empty promotions feed reserves the featured photo before it loads", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 412, height: 823 });
+  const promotions = gate();
+  const photo = gate();
+  await stubApi(page);
+  await page.route("**/api/v1/public/promotions", async (route) => {
+    await promotions.opened;
+    await route.fulfill({ json: { promotions: [] } });
+  });
+  await page.route("**/merch/fokai-towel.webp", async (route) => {
+    await photo.opened;
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"/>',
+    });
+  });
+  await page.goto("/?drop=over", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("drop-hero-loading")).toBeAttached();
+  promotions.open();
+  const image = page.locator(".merch-photo img");
+  await expect(image).toHaveJSProperty("complete", false);
+  await page.evaluate(() => document.fonts.ready);
+  const positions = () => Promise.all([top(page, ".merch-caption"), top(page, ".wrap.b-low")]);
+  const before = await positions();
+  photo.open();
+  await image.evaluate((img: HTMLImageElement) => img.decode());
+  expect(await positions()).toEqual(before);
+});
+
 test("Rewards shows its heading while the ladder loads, and nothing above the ladder moves", async ({
   page,
 }) => {

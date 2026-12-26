@@ -903,6 +903,7 @@ body:has(.merch-home) .top.over {
   font-size: 14px;
 }
 .merch-feature {
+  --photo-height: min(74vw, 420px);
   justify-self: center;
   width: min(100%, 74vw, 420px);
   background: var(--sand);
@@ -910,12 +911,22 @@ body:has(.merch-home) .top.over {
   border-radius: var(--r-tile);
   overflow: hidden;
 }
+/* Reserve the row before the file arrives. Small images stay centered at
+   their own size without moving the caption or the sections below it. */
+button.merch-feature {
+  display: grid;
+  grid-template: var(--photo-height) auto / minmax(0, 1fr);
+}
+.merch-feature > .merch-photo {
+  width: 100%;
+  align-self: center;
+}
 .merch-photo {
   position: relative;
   display: grid;
   overflow: hidden;
   margin-inline: auto;
-  max-height: min(74vw, 420px);
+  max-height: var(--photo-height);
 }
 /* Size the track from the file before capping its height. The image can then
    crop to the track without shrinking its width or enlarging a small upload. */
@@ -937,8 +948,8 @@ body:has(.merch-home) .top.over {
   object-fit: cover;
 }
 @media (max-width: 899px) {
-  .merch-photo {
-    max-height: min(74vw, 30svh);
+  .merch-feature {
+    --photo-height: min(74vw, 30svh, 420px);
   }
 }
 .merch-placeholder .ph-empty {
