@@ -297,6 +297,9 @@ function pickupWindows(value: PickupWindow[] | undefined): PickupWindow[] {
 }
 
 /** Maps the catalog response to the screens' Catalog, stores and windows. */
+/** The fixed rate the API used before the setting existed. */
+const LEGACY_POINTS_PER_PACK = 10;
+
 export function catalogFromApi(
   body: ApiCatalog,
   mediaBase: string = getMediaBaseUrl(),
@@ -333,7 +336,9 @@ export function catalogFromApi(
       };
     });
   const windows = pickupWindows(body.pickup_windows);
-  const rate = body.points_per_pack;
+  // An API that predates the rate setting omits the field; it awarded a fixed 10 per pack.
+  // A present null means staff cleared the rate, which hides pack counts.
+  const rate = "points_per_pack" in body ? body.points_per_pack : LEGACY_POINTS_PER_PACK;
   return {
     catalog: {
       items,
