@@ -359,14 +359,11 @@ export function RewardsScreen() {
                 scan the code
               </Link>
               .
-              {data.catalog.pointsPerPack ? (
-                <>
-                  {" "}
-                  <span className="price-points">
-                    1 12-pack = {data.catalog.pointsPerPack} pts.
-                  </span>
-                </>
-              ) : null}
+              <span className="price-points">
+                {data.catalog.pointsPerPack
+                  ? `1 12-pack = ${data.catalog.pointsPerPack} pts.`
+                  : null}
+              </span>
             </li>
             <li>Choose your gear and a pickup time.</li>
           </ol>

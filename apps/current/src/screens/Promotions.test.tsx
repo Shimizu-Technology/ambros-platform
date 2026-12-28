@@ -157,6 +157,19 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(screen.queryByText(/on its way/)).toBeNull();
   });
 
+  it("leaves the Rewards rate line empty until the catalog provides the rate", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    source.catalog.getCatalog = async () => ({ ...catalog, pointsPerPack: 25 });
+    renderAt("/rewards", source);
+    const guide = screen.getByTestId("points-guide");
+    const rate = guide.querySelector(".price-points");
+    expect(rate?.textContent).toBe("");
+    await screen.findByTestId("ladder");
+    expect(guide.querySelector(".price-points")).toBe(rate);
+    expect(rate?.textContent).toBe("1 12-pack = 25 pts.");
+  });
+
   it("keeps points and the scratch instructions when no pack rate is published", async () => {
     const source = betweenDrops();
     const catalog = await source.catalog.getCatalog();

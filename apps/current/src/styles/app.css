@@ -1373,6 +1373,11 @@ button.merch-feature {
   margin: 8px 0 0;
   padding-inline-start: 1.25em;
 }
+/* Reserve the rate line before the catalog arrives so Join and the points row stay put. */
+.rew-hd .line .price-points {
+  display: block;
+  min-block-size: 1lh;
+}
 .lad-a {
   list-style: none;
   margin: 0;
