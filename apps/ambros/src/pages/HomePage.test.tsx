@@ -251,8 +251,8 @@ describe("HomePage leadership and captions (p1.14)", () => {
               id: 1,
               slug: "synthetic-leader",
               name: "Synthetic Leader",
-              title: "General Manager",
-              generation_label: null,
+              title: "",
+              generation_label: "Second generation",
               position: 1,
               photo: null,
             },
@@ -268,6 +268,8 @@ describe("HomePage leadership and captions (p1.14)", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(row).getByText("Synthetic Leader")).toBeTruthy();
+    expect(within(row).getByText("Second generation")).toBeTruthy();
+    expect(row.querySelector(".lead-title")).toBeNull();
 
     // The team band prints its short caption, never the photo's alt text.
     const team = document.querySelector(".team")!;
@@ -413,7 +415,21 @@ describe("HomePage from data (W2)", () => {
     expect(within(hero).getByRole("link", { name: "See our brands" }).className).toContain(
       "btn-primary",
     );
-    expect(within(hero).getByText(names.join(", "))).toBeTruthy();
+    const door = screen.getByTestId("brands-door");
+    expect(within(door).getByText(names.join(", "))).toBeTruthy();
+    expect(door.textContent).not.toMatch(/distribute to stores|See our brands/);
+    expect(
+      within(door)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/brands?category=beer",
+      "/brands?category=wine",
+      "/brands?category=liquor",
+      "/brands?category=non-alcoholic",
+      "/brands?category=sweets-snacks",
+      "/brands?category=specialty-other",
+    ]);
     expect(hero.nextElementSibling).toBe(screen.getByTestId("brands-door"));
   });
 

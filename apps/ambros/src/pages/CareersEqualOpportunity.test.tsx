@@ -126,7 +126,8 @@ describe("Careers equal opportunity statement (LC-18)", () => {
     expect(card).toContain(
       "12 months after the date you applied, our hiring decision or the job posting closing, whichever is latest",
     );
-    expect(card).toContain("longer only while a legal hold requires it");
+    expect(card).toContain("Hiring someone else for the same job");
+    expect(card).toContain("unless a legal hold applies");
     expect(document.body.textContent).not.toMatch(/at least 12 months/i);
   });
 });

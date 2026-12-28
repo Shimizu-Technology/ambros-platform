@@ -7,7 +7,7 @@ import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { fetchPublicBranches, type PublicBranch } from "../lib/oceania";
 import { fetchPublicJobs, type PublicJobSummary } from "../lib/careers";
 import { COMPANY_BRANCH_SLUGS, COMPANY_KEYS, crestMapFromBranches } from "../lib/companies";
-import { brandsDoorHeading } from "../lib/brands";
+import { brandsDoorHeading, type BrandDivisionSlug } from "../lib/brands";
 import type { PrerenderHeroPhoto } from "../lib/heroPrerender";
 import { AmbrosCrestMark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
@@ -34,6 +34,15 @@ interface HomePageProps {
   /** The photo the build prerendered (already open-page safe); used only until the API answers. */
   initialHeroPhoto?: PrerenderHeroPhoto | null;
 }
+
+const DIVISIONS = [
+  ["beer", "Beer & Seltzers"],
+  ["wine", "Wine"],
+  ["liquor", "Spirits & Liquor"],
+  ["non-alcoholic", "Non-Alcoholic Beverages"],
+  ["sweets-snacks", "Household & Family"],
+  ["specialty-other", "Industrial Solutions"],
+] as const satisfies ReadonlyArray<readonly [BrandDivisionSlug, string]>;
 
 const START_HERE_DOORS = [
   {
@@ -129,7 +138,6 @@ export function HomePage({
         eyebrow={siteSettings.hero_eyebrow}
         headline={siteSettings.hero_headline}
         lede={siteSettings.hero_subheadline}
-        brandNames={siteSettings.home_brand_names}
         photo={heroPhoto}
         mosaic={mosaic}
         reducedMotionOverride={reducedMotionOverride}
@@ -148,15 +156,16 @@ export function HomePage({
           <h2 className="h2" id="door-title">
             {brandsDoorHeading(siteSettings.brand_count)}
           </h2>
-          <p>We distribute to stores, bars and hotels on Guam and across the islands.</p>
-          <div className="actions">
-            <Link className="btn btn-primary" to="/brands">
-              See our brands{" "}
-              <span className="arr" aria-hidden="true">
-                →
-              </span>
-            </Link>
-          </div>
+          {siteSettings.home_brand_names?.length ? (
+            <p>{siteSettings.home_brand_names.join(", ")}</p>
+          ) : null}
+          <nav className="door-divisions" aria-label="Browse brands by division">
+            {DIVISIONS.map(([slug, name]) => (
+              <Link key={slug} to={`/brands?category=${slug}`}>
+                {name} <span aria-hidden="true">→</span>
+              </Link>
+            ))}
+          </nav>
         </Reveal>
       </section>
 

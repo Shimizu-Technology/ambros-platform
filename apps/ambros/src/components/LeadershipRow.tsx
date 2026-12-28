@@ -85,7 +85,7 @@ export function LeadershipRow({
                   </span>
                 )}
                 <NameTag className="lead-name">{profile.name}</NameTag>
-                <p className="lead-title">{profile.title}</p>
+                {profile.title ? <p className="lead-title">{profile.title}</p> : null}
                 {profile.generation_label ? (
                   <p className="label lead-gen m-0">{profile.generation_label}</p>
                 ) : null}

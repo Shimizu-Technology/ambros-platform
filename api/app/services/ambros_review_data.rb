@@ -6,7 +6,7 @@ module AmbrosReviewData
   }.freeze
   SUPPLIERS = {
     "conciere" => "LeVecke Beverage Group",
-    "angels-ink" => "Wente Family Estates",
+    "angels-ink" => nil,
     "arizona-hard" => nil
   }.freeze
   ALT_TEXT = {

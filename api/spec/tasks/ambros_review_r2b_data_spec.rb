@@ -105,7 +105,7 @@ RSpec.describe "ambros:review_r2b_data" do
     other = MediaAsset.create!(object_key: "other.jpg", alt_text: group_alt)
     run_task
     expect(spirits.reload).to have_attributes(supplier_name: "LeVecke Beverage Group", summary: "Edited.")
-    expect(wine.reload.supplier_name).to eq("Wente Family Estates")
+    expect(wine.reload.supplier_name).to be_nil
     expect(tea.reload.supplier_name).to be_nil
     expect(team.reload.alt_text).to include("Ten", "red")
     expect(founder.reload.alt_text).to match(/portrait of \w+ \w+ \w+\./)
@@ -132,7 +132,7 @@ RSpec.describe "ambros:review_r2b_data" do
     expect(MediaAsset.find_by!(object_key: group).alt_text).to include("Ten")
     expect(MediaAsset.find_by!(object_key: portrait).alt_text).to match(/portrait of \w+ \w+ \w+\./)
     expect(Brand.find_by!(slug: "conciere").supplier_name).to eq("LeVecke Beverage Group")
-    expect(Brand.find_by!(slug: "angels-ink").supplier_name).to eq("Wente Family Estates")
+    expect(Brand.find_by!(slug: "angels-ink").supplier_name).to be_nil
     expect(Brand.find_by!(slug: "arizona-hard").supplier_name).to be_nil
     expect { run_task }.to output(/0 field\(s\) changed/).to_stdout
   end
