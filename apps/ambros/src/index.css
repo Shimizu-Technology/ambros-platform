@@ -2073,7 +2073,7 @@ select:not([multiple], .appearance-none) {
   padding-top: 12px;
 }
 
-/* ---------- Careers and contact + 3 doors ---------- */
+/* ---------- Careers and contact ---------- */
 .cc {
   display: grid;
   gap: 64px;
@@ -2166,18 +2166,18 @@ select:not([multiple], .appearance-none) {
 .contact-list dt + dd .tap-row {
   margin-top: 4px;
 }
-.doors3 {
+.start-links {
   display: grid;
   margin-top: clamp(56px, 6vw, 88px);
   border-top: 1.5px solid var(--ink);
 }
 @media (min-width: 900px) {
-  .doors3 {
-    grid-template-columns: repeat(3, 1fr);
+  .start-links {
+    grid-template-columns: repeat(2, 1fr);
     border-bottom: 1px solid var(--line);
   }
 }
-.door3 {
+.start-link {
   position: relative;
   display: grid;
   gap: 8px;
@@ -2188,33 +2188,33 @@ select:not([multiple], .appearance-none) {
   color: var(--ink);
   transition: transform 140ms var(--ease-out);
 }
-.door3:active {
+.start-link:active {
   transform: scale(0.99);
 }
 @media (min-width: 900px) {
-  .door3 {
+  .start-link {
     padding: 28px 48px 30px 28px;
     border-bottom: 0;
   }
-  .door3:first-child {
+  .start-link:first-child {
     padding-left: 0;
   }
-  .door3 + .door3 {
+  .start-link + .start-link {
     border-left: 1px solid var(--line);
   }
 }
-.door3 .num {
+.start-link .num {
   font-size: 14px;
   color: var(--red-ink);
   letter-spacing: 0.08em;
 }
-.door3 p {
+.start-link p {
   margin: 0;
   color: var(--ink-2);
   font-size: 16px;
   max-width: 32ch;
 }
-.door3 .arr {
+.start-link .arr {
   position: absolute;
   right: 4px;
   top: 26px;
@@ -2223,7 +2223,7 @@ select:not([multiple], .appearance-none) {
   transition: transform 160ms var(--ease-out);
 }
 @media (min-width: 900px) {
-  .door3 .arr {
+  .start-link .arr {
     right: 20px;
     top: 30px;
   }
@@ -2744,7 +2744,7 @@ select:not([multiple], .appearance-none) {
   .tab:not([aria-pressed="true"]):hover {
     box-shadow: inset 0 0 0 1.5px var(--ink);
   }
-  .door3:hover .arr {
+  .start-link:hover .arr {
     transform: translate(3px, -3px);
   }
   .foot a:hover {

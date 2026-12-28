@@ -401,6 +401,17 @@ describe("HomePage from data (W2)", () => {
     ).toEqual(DEFAULT_SITE_SETTINGS.company_cards);
   });
 
+  it("drops repeated dates in the previous homepage copy", () => {
+    renderHome({
+      hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+      hero_subheadline:
+        "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
+    });
+    const hero = screen.getByTestId("mosaic-hero");
+    expect(hero.textContent).toContain(DEFAULT_SITE_SETTINGS.hero_subheadline);
+    expect(hero.textContent).not.toContain("since 1949");
+  });
+
   it("keeps a distribution line supplied by staff only once in the hero", () => {
     const line = "We distribute to stores, bars and hotels.";
     renderHome({ hero_subheadline: line });
@@ -518,6 +529,6 @@ describe("HomePage from data (W2)", () => {
     expect(screen.queryByText(/500 cases sold out in two days/)).toBeNull();
     expect(screen.getByText("Read the full story").getAttribute("href")).toBe("/about#story");
     expect(document.body.textContent).not.toContain("at the company since.");
-    expect(DEFAULT_SITE_SETTINGS.hero_eyebrow).toBe("A Guam family business, founded 1949");
+    expect(DEFAULT_SITE_SETTINGS.hero_eyebrow).toBe("A Guam family business");
   });
 });

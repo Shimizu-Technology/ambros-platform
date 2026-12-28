@@ -578,7 +578,7 @@ unless PlatformMode.current == "production"
       summary: "Synthetic structural job fixture for local development and CI careers testing in Guam.",
       responsibilities: "Receive inbound pallet shipments, stage island delivery orders, and maintain organized warehouse bays.",
       qualifications: "Ability to lift up to 50 lbs safely and work reliably with a team.",
-      compensation_note: "Competitive hourly pay with island benefits package",
+      compensation_note: nil,
       custom_fields_json: [
         {
           "key" => "forklift_experience",

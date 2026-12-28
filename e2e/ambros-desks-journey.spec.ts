@@ -226,6 +226,11 @@ async function expectLanded(page: Page, index: number) {
   const map = page.getByTestId("heritage-journey-map");
   await expect(map).toHaveAttribute("data-journey-kind", KINDS[index]!);
   await expect(map).toHaveAttribute("data-journey-settled", "true", { timeout: 6000 });
+  if (KINDS[index] === "export") {
+    await expect(page.getByRole("tab", { selected: true })).toContainText("Guam & Micronesia");
+    await expect(page.getByTestId("heritage-active-card")).toContainText("Guam & Micronesia");
+    await expect(map).toContainText("Guam & Micronesia");
+  }
   const state = await mapState(page);
   expect(state.layer).toBe(KINDS[index] === "guam" ? "guam" : "oceania");
   if (state.layer === "oceania") {

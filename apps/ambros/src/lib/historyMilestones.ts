@@ -119,7 +119,14 @@ export async function fetchPublicHistoryMilestones(
       };
     }
 
-    return { ok: true, milestones: payload.history_milestones };
+    return {
+      ok: true,
+      milestones: payload.history_milestones.map((stop) =>
+        stop.era_slug === "1982-one-million-cases" && stop.stop_location === "Guam & Chuuk (FSM)"
+          ? { ...stop, stop_location: "Guam & Micronesia" }
+          : stop,
+      ),
+    };
   } catch {
     return {
       ok: false,

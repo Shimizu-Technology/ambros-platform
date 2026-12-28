@@ -554,6 +554,7 @@ class CmsSeedBundleLoader
       assignable["active"] = boolean_attr(attrs, "active", default: true) if full || attrs.key?("active")
       record.assign_attributes(assignable)
       AmbrosReviewContent.correct(record)
+      AmbrosReviewR4Fixes.correct(record)
       record.save!
       counts["history_milestones"] += 1
     end
@@ -746,6 +747,7 @@ class CmsSeedBundleLoader
       )
       AmbrosReviewContent.correct(record)
       AmbrosReviewFacts.correct(record)
+      AmbrosReviewR4Fixes.correct(record)
       record.save!
       counts["job_postings"] += 1
     end
@@ -829,6 +831,7 @@ class CmsSeedBundleLoader
     record.assign_attributes(assignable)
     AmbrosReviewContent.correct(record)
     AmbrosReviewR3Facts.correct(record)
+    AmbrosReviewR4Fixes.correct(record)
     record.save!
     counts["site_settings"] = 1
 

@@ -253,6 +253,20 @@ export function resolveJobPdfHref(
   return `${baseUrl.replace(/\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+// A preview build can still read the previous API until the stored notes are corrected.
+const sampleNotes = new Map([
+  ["merchandiser-guam-hq", "Full-time with island health benefits and paid leave."],
+  ["marketing-technician-guam-hq", "Full-time with on-the-job training and benefits."],
+  ["warehouse-driver-guam-hq", "Full-time with benefits."],
+  ["synthetic-warehouse-associate-guam", "Competitive hourly pay with island benefits package"],
+]);
+
+function publicJob<T extends PublicJobSummary>(job: T): T {
+  return sampleNotes.get(job.slug) === job.compensation_note
+    ? { ...job, compensation_note: null }
+    : job;
+}
+
 export async function fetchPublicJobs(options: {
   branchSlug?: string | null;
   department?: string | null;
@@ -306,7 +320,7 @@ export async function fetchPublicJobs(options: {
 
     return {
       status: "ok",
-      jobs: payload.jobs,
+      jobs: payload.jobs.map(publicJob),
       departments,
       platformMode: typeof payload.platform_mode === "string" ? payload.platform_mode : "preview",
     };
@@ -352,7 +366,7 @@ export async function fetchPublicJob(
 
     return {
       status: "ok",
-      job: payload.job,
+      job: publicJob(payload.job),
       applicantPrivacyNotice:
         payload.applicant_privacy_notice ?? DEFAULT_SITE_SETTINGS.applicant_privacy_notice,
       // No guessed default: a wrong version would make the server refuse the application.

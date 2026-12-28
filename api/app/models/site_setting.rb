@@ -6,7 +6,7 @@ class SiteSetting < ApplicationRecord
   DEFAULT_ATTRIBUTES = {
     singleton_guard: true,
     age_gate_copy_version: 1,
-    hero_eyebrow: "A Guam family business, founded 1949",
+    hero_eyebrow: "A Guam family business",
     hero_headline: "Generations serving Micronesia.",
     hero_subheadline: "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",
     hero_then_label: "Tamuning · 1960s",

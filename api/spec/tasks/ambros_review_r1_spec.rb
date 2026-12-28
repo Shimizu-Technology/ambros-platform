@@ -117,7 +117,7 @@ RSpec.describe "ambros:review_r1_content" do
     unrelated = reward_brand(slug: "unrelated")
     unrelated.update!(new_until: batch.new_until)
     run_task
-    expect(setting.reload.hero_eyebrow).to eq("A Guam family business, founded 1949")
+    expect(setting.reload.hero_eyebrow).to eq("A Guam family business")
     expect(setting.hero_subheadline).to eq("Custom headline")
     expect(branch.reload.contact_email).to eq("office@example.test")
     expect(branch.hours_json).to eq(hours)
