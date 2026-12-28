@@ -12,8 +12,12 @@ export function needsOperator(brand: PublicBrandItem) {
   );
 }
 
+export function deskLabel(name: string) {
+  return /\bdesk$/i.test(name) ? name : `${name} desk`;
+}
+
 export function askForDesk(name: string) {
-  return `Ask for the ${name}${/\bdesk$/i.test(name) ? "" : " desk"}.`;
+  return `Ask for the ${deskLabel(name)}.`;
 }
 
 // Brand pages show the island line once. Keep direct desk channels and

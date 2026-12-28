@@ -38,6 +38,11 @@
   max-width: 100%;
   max-height: none;
 }
+.bp--hero:has(.bp-wide) {
+  aspect-ratio: 5 / 2;
+  max-width: 380px;
+  margin-inline: auto;
+}
 .bp--type {
   container-type: inline-size;
   min-height: min-content;

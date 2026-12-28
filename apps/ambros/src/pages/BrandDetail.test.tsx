@@ -275,7 +275,7 @@ describe("brand detail page", () => {
     );
     const lede = screen.getByTestId("brand-detail-lede").textContent ?? "";
     expect(lede).toBe(
-      "Ask Synthetic Beer Desk in Guam about case sizes and pricing. Include the quantity you need.",
+      "Ask the Synthetic Beer Desk in Guam about case sizes and pricing. Include the quantity you need.",
     );
     expect(lede).not.toMatch(/lorem|sample|placeholder/i);
     expect(screen.queryByRole("heading", { name: "Profile & notes" })).toBeNull();
@@ -317,7 +317,7 @@ describe("brand detail page", () => {
       }),
     );
     expect(screen.getByTestId("brand-detail-lede").textContent).toBe(
-      "Ask Synthetic Beer Desk in Guam about case sizes and pricing. Include the quantity you need.",
+      "Ask the Synthetic Beer Desk in Guam about case sizes and pricing. Include the quantity you need.",
     );
     expect(screen.queryByTestId("brand-related")).toBeNull();
     expect(screen.getByRole("link", { name: "Ask about this brand" }).getAttribute("href")).toBe(

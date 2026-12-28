@@ -600,6 +600,8 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await search.fill("adult diap");
       const card = page.getByTestId("brand-card-depend").locator("a[data-brand-id]");
       await expect(card).toBeVisible();
+      await expect(card.locator(".logo-wordmark")).toHaveText(item.name);
+      await expect(card.locator(".logo-name")).toHaveText("Adult incontinence underwear");
       await expect(page.getByTestId(`brand-card-${LAGER.slug}`)).toHaveCount(0);
       await card.press("Enter");
       const product = page.getByTestId("brand-product");
@@ -885,6 +887,11 @@ test.describe("Export inquiries", () => {
       await expect(page.getByTestId("inquiry-form")).toContainText(name);
     });
   }
+});
+
+test.describe("Island orders and brand presentation", () => {
+  test.skip(IS_LIVE_ENV, "Local brand fixtures only.");
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   for (const [slug, island, code] of [
     ["palau-shimbros", "Palau", "PW"],
@@ -964,6 +971,7 @@ test.describe("Export inquiries", () => {
       await resize(width);
       const mat = (await plate.boundingBox())!;
       const image = (await plate.locator("img").boundingBox())!;
+      expect(mat.height).toBeCloseTo(mat.width * 0.4, 0);
       expect(image.width).toBeCloseTo(Math.min(300, mat.width), 0);
       expect(image.y + image.height / 2).toBeCloseTo(mat.y + mat.height / 2, 0);
       expect(await below("#brand-division-title")).toBeCloseTo(12, 0);

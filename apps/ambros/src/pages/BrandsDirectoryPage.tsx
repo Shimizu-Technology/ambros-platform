@@ -13,6 +13,7 @@ import {
   type PublicBrandItem,
 } from "../lib/brands";
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
+import { brandProduct } from "../lib/brandProducts";
 import { searchBrands } from "../lib/brandSearch";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
 import { brandContacts, needsOperator } from "../lib/brandDesks";
@@ -353,13 +354,15 @@ export function BrandsDirectoryPage({
       telHref(number),
     );
     const contactHref = telHref(contactNumber);
+    const product = !brand.logo_media?.url && !summary ? brandProduct(brand)?.type : null;
     const body = (
       <BrandPlate name={brand.name} logo={brand.logo_media} size="card">
-        {summary || brand.is_new_arrival ? (
+        {summary || product || brand.is_new_arrival ? (
           <>
             {summary ? (
               <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">{summary}</span>
             ) : null}
+            {product && <span>{product}</span>}
             <CardBadges isNew={brand.is_new_arrival} />
           </>
         ) : null}

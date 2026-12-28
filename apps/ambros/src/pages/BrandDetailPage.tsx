@@ -28,7 +28,7 @@ import { BrandPlate } from "../components/BrandPlate";
 import { brandProduct } from "../lib/brandProducts";
 import { islandCoverage } from "../lib/brandDetail";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
-import { brandContacts, needsOperator } from "../lib/brandDesks";
+import { brandContacts, deskLabel, needsOperator } from "../lib/brandDesks";
 
 export interface BrandDetailPageProps {
   slugOverride?: string;
@@ -295,7 +295,7 @@ export function BrandDetailPage({
   const selectedIsland = islands.find((row) => row.slug === territory);
   const branch = selectedIsland ?? islands[0]!;
   const orderContact = branch.desks[0]?.name
-    ? `${branch.desks[0].name} in ${branch.island}`
+    ? `the ${deskLabel(branch.desks[0].name)} in ${branch.island}`
     : `the ${branch.island} office`;
   const islandSearch = marketId
     ? `?market=${marketId}`
