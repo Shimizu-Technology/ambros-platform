@@ -59,7 +59,8 @@ RSpec.describe "current:review_r5_fixes" do
   end
 
   it "refuses production" do
-    PlatformRuntimeMarker.update_all(platform_environment: "production")
+    PlatformRuntimeMarker.delete_all
+    PlatformRuntimeMarker.create!(singleton_guard: true, platform_environment: "production")
     ENV["DRY_RUN"] = "0"
     expect { run_task }.to raise_error(PlatformMode::ProductionRefusalError)
     expect(setting.reload.current_terms_markdown).to eq(previous)

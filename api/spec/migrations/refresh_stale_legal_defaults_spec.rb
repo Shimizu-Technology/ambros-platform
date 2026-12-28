@@ -37,7 +37,7 @@ RSpec.describe RefreshStaleLegalDefaults do
     expect(setting.current_official_rules_markdown).not_to include("[Mailing")
     expect(setting.current_terms_markdown).to include("# Contact us", "mailto:info@ambrosguam.com")
     # The migration preserves the wording published at the time.
-    support = LegalPageDefaults.support_paragraph(setting.member_support)
+    support = LegalPageDefaults.support_paragraph(email: described_class::DEFAULT_SUPPORT_EMAIL)
     expect(setting.current_terms_markdown).to eq("#{described_class::TERMS_BODY}\n\n# Contact us\n\n#{support}\n\n#{described_class::TERMS_CHANGES}")
     expect(setting.current_official_rules_markdown).to eq("#{described_class::RULES_BEFORE} #{HeadquartersMailingAddress.for_rules}#{described_class::RULES_AFTER}")
     expect(setting.current_terms_updated_at).to be > stamp
