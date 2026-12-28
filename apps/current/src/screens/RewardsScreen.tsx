@@ -22,6 +22,7 @@ import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 import { RewardsHistory } from "./RewardsHistory";
+import { Packs } from "../components/Packs";
 
 function PointsHeader() {
   const app = useAppState();
@@ -352,7 +353,9 @@ export function RewardsScreen() {
         </h1>
         <div className="line" data-testid="points-guide">
           <ol>
-            <li>Look for {fullPacks}.</li>
+            <li>
+              <Packs>{`Look for ${fullPacks}.`}</Packs>
+            </li>
             <li>
               Scratch the card and{" "}
               <Link className="linkbtn" to="/scan">
@@ -361,9 +364,9 @@ export function RewardsScreen() {
               .
               {data.status === "loading" || data.catalog.pointsPerPack ? (
                 <span className="price-points">
-                  {data.catalog.pointsPerPack
-                    ? `1 × 12-pack = ${data.catalog.pointsPerPack} pts.`
-                    : null}
+                  {data.catalog.pointsPerPack ? (
+                    <Packs>{`1 × 12-pack = ${data.catalog.pointsPerPack} pts.`}</Packs>
+                  ) : null}
                 </span>
               ) : null}
             </li>

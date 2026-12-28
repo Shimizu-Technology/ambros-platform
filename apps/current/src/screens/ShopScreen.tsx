@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useFilterScroll } from "../components/useFilterScroll";
+import { useViewportWidth } from "../components/useViewportWidth";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack } from "../components/Icons";
 import { itemCardPhoto } from "../components/Media";
@@ -15,18 +15,13 @@ import { formatPoints } from "../lib/points";
 import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { useAppState } from "../state/AppState";
 
-function watchWidth(onChange: () => void) {
-  window.addEventListener("resize", onChange);
-  return () => window.removeEventListener("resize", onChange);
-}
-
 /** Shop all, one category at a time (never one long grid). */
 export function ShopScreen() {
   const { page, holdScroll } = useFilterScroll();
   const app = useAppState();
   const sheet = useSheet();
   // Reveal on entry or resize only. A category tap must leave the strip under the finger.
-  const width = useSyncExternalStore(watchWidth, () => window.innerWidth);
+  const width = useViewportWidth();
   const { category } = useParams<{ category?: string }>();
   if (app.data.status !== "ready")
     return <ScreenState status={app.data.status} onRetry={app.reload} />;

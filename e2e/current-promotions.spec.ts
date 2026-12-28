@@ -228,3 +228,46 @@ test.describe("shared promo links", () => {
     await expect(page.getByTestId("promo-row")).toHaveCount(0);
   });
 });
+
+test("the ladder's Next promotion label never splits a word", async ({ page }) => {
+  const scheduled = promotionRow(
+    21,
+    {
+      title: "Synthetic scheduled night",
+      slug: "synthetic-scheduled-night",
+      starts_at: new Date(NOW + 2 * 86_400_000).toISOString(),
+      ends_at: new Date(NOW + 9 * 86_400_000).toISOString(),
+    },
+    NOW,
+  );
+  await open(page, "/?drop=over", [scheduled]);
+  await page.evaluate(() => document.fonts.ready);
+  for (const path of ["/", "/rewards"]) {
+    if (path === "/rewards") {
+      await page.getByRole("link", { name: "Browse Rewards" }).first().click();
+      await expect(page).toHaveURL(/\/rewards/);
+    }
+    for (const width of [320, 390, 768, 1024, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 900 });
+      const label = page.getByTestId("next-drop").locator("strong");
+      await expect(label).toHaveText("Next promotion");
+      // Each word sits on one line: a word split mid-way has more line boxes than words.
+      // Home remounts the ladder at 768px, so measure again until the label is the attached one.
+      const fits = () =>
+        label.evaluate((el) => {
+          if (!el.isConnected) return false;
+          const text = el.firstChild!;
+          const words = [...(text.textContent ?? "").matchAll(/\S+/g)];
+          return (
+            words.every((word) => {
+              const range = document.createRange();
+              range.setStart(text, word.index!);
+              range.setEnd(text, word.index! + word[0].length);
+              return range.getClientRects().length === 1;
+            }) && el.scrollWidth <= el.clientWidth + 1
+          );
+        });
+      await expect.poll(fits, { message: `${path} at ${width}px` }).toBe(true);
+    }
+  }
+});

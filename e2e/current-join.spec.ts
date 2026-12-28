@@ -327,6 +327,28 @@ test.describe("Join to signed in", () => {
 });
 
 test.describe("accessibility of each Join step", () => {
+  test("phone and date hints use the opaque muted ink", async ({ page }) => {
+    await stubJoinApi(page);
+    await openJoin(page);
+    const form = page.getByTestId("join-form");
+    const hints = await form
+      .locator("input[placeholder]")
+      .evaluateAll((inputs) =>
+        inputs.map((input) => [
+          input.getAttribute("placeholder"),
+          getComputedStyle(input, "::placeholder").color,
+          getComputedStyle(input, "::placeholder").opacity,
+        ]),
+      );
+    expect(hints.map(([hint]) => hint)).toEqual(
+      expect.arrayContaining(["(671) 000-0000", "MM", "DD", "YYYY"]),
+    );
+    for (const [, color, opacity] of hints) {
+      expect(color).toBe("rgb(108, 103, 98)");
+      expect(opacity).toBe("1");
+    }
+  });
+
   /** axe on the sheet, once its slide-in is over (a half-faded sheet reads as low contrast). */
   async function expectNoSerious(page: Page, step: string) {
     await sheetSettled(page);

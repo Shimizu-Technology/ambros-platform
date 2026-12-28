@@ -27,6 +27,7 @@ import { useReducedMotion } from "../lib/motion";
 import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
+import { Packs } from "../components/Packs";
 
 const STACKED_INTRO = "(max-width: 767px)";
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -390,7 +391,7 @@ export function DropScreen() {
               className="line"
               data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
             >
-              {CURRENT_PACKS}. Scratch the card in each 12-pack to earn points.
+              <Packs>{`${CURRENT_PACKS}. Scratch the card in each 12-pack to earn points.`}</Packs>
               {pointsPerPack ? (
                 <>
                   {" "}
@@ -562,11 +563,14 @@ export function DropScreen() {
             ) : (
               <>
                 <p className="pr-p">
-                  <b>Scratch the card in each 12-pack to earn points.</b>
+                  <b>
+                    <Packs>Scratch the card in each 12-pack to earn points.</Packs>
+                  </b>
                   {pointsPerPack ? (
                     <>
                       {" "}
-                      1 × 12-pack = <span className="price-points">{pointsPerPack} pts.</span>
+                      <span className="nowrap">1 × 12-pack</span> ={" "}
+                      <span className="price-points">{pointsPerPack} pts.</span>
                     </>
                   ) : null}
                 </p>

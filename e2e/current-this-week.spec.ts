@@ -297,3 +297,37 @@ test.describe("calm empty and degraded states", () => {
     await expect(page.getByText("This weekend’s list didn’t load.")).toBeVisible();
   });
 });
+
+test("rotating to portrait brings the selected filter back into view", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await open(page, "/events");
+  const chips = page.getByTestId("events-chips");
+  const giveaways = chips.getByRole("button", { name: "Giveaways" });
+  await giveaways.click();
+  await expect(giveaways).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => {
+      const chip = (await giveaways.boundingBox())!;
+      const row = (await chips.boundingBox())!;
+      return chip.x >= row.x && chip.x + chip.width <= row.x + row.width;
+    })
+    .toBe(true);
+  await expect(giveaways).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a HåfaPass 21+ event asks for photo ID without promising how age is checked", async ({
+  page,
+}) => {
+  await open(page, "/events");
+  await page.getByTestId("event-row-302").click();
+  const sheet = page.getByTestId("sheet");
+  await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
+  await expect(sheet).not.toContainText("checks age");
+  await expect(sheet).not.toContainText("at the door");
+  await page.goto("/events?filter=hafapass");
+  await expect(page.locator(".evp-main .line")).toContainText(
+    "Tickets run through HåfaPass. Bring your ID.",
+  );
+  await expect(page.locator(".evp-main")).not.toContainText("21+ check");
+});

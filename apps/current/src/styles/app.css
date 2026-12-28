@@ -127,6 +127,17 @@ button {
 input {
   font-size: 16px;
 }
+/* WebKit's default hint is a translucent grey (about 2.35:1 on white). Use the muted ink, opaque. */
+input::placeholder,
+textarea::placeholder {
+  color: #6c6762;
+  opacity: 1;
+}
+input::-webkit-input-placeholder,
+textarea::-webkit-input-placeholder {
+  color: #6c6762;
+  opacity: 1;
+}
 :focus-visible {
   outline: 2px solid var(--focus-ring, var(--teal-ink));
   outline-offset: 2px;
@@ -1416,9 +1427,12 @@ button.merch-feature {
   text-align: center;
   overflow-wrap: anywhere;
   font-size: 14px;
+  container-type: inline-size;
 }
 .lad-next strong {
-  font: 600 23px/1.15 var(--fl);
+  /* Whole words only: a narrow tile shrinks the label rather than splitting "promotion". */
+  font: 600 min(23px, 14.5cqi) / 1.15 var(--fl);
+  overflow-wrap: normal;
   text-transform: uppercase;
 }
 .lad-next span {

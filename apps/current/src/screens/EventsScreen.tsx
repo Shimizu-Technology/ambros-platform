@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { EventSheet } from "../flows/EventSheet";
 import { useFilterScroll } from "../components/useFilterScroll";
+import { useViewportWidth } from "../components/useViewportWidth";
 import { ChipRow } from "../components/ChipRow";
 import { EventRow } from "../components/EventRow";
 import { ScreenState } from "../components/ScreenState";
@@ -40,7 +41,7 @@ function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): stri
         ? `${picksLine(count)} Bring your ID.`
         : picksLine(count);
     case "hafapass":
-      return `${picksLine(count)} Tickets and the 21+ check run through HåfaPass.`;
+      return `${picksLine(count)} Tickets run through HåfaPass. Bring your ID.`;
     case "hafagolf":
       return `${picksLine(count)} Tee times and registration on HafaGolf.`;
     case "giveaways":
@@ -63,6 +64,8 @@ const EMPTY_COPY: Record<EventFilter, { text: string; next: EventFilter | null }
 
 export function EventsScreen() {
   const { page, holdScroll } = useFilterScroll();
+  // Reveal the selected filter on entry, resize or rotation only, never on a tap.
+  const width = useViewportWidth();
   const { data, reload } = useAppState();
   const now = useNow(60_000);
   const [params, setParams] = useSearchParams();
@@ -122,7 +125,7 @@ export function EventsScreen() {
             Events
           </h1>
         </header>
-        <ChipRow label="Filter events" className="chips" testId="events-chips">
+        <ChipRow label="Filter events" className="chips" activeKey={width} testId="events-chips">
           {filters.map((o) => (
             <button
               key={o.id}

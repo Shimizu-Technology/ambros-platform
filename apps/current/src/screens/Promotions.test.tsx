@@ -152,6 +152,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       clients([], async () => ({ promotions: [later, soon], drops: [], pastDrops: [] })),
     );
     const next = await screen.findByTestId("next-drop");
+    expect(next.querySelector("strong")?.textContent).toBe("Next promotion");
     expect(next.textContent).toContain(soon.title);
     expect(next.querySelector("time")?.dateTime).toBe(soon.startsAt);
     expect(screen.queryByText(/on its way/)).toBeNull();
