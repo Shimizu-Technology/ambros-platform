@@ -667,6 +667,20 @@ describe("apps/ambros flagship shell & routes", () => {
     ]);
   });
 
+  it("routes shipping questions from both island views to Guam with the destination", () => {
+    for (const path of ["/oceania", "/oceania/guam-hq"]) {
+      const { unmount } = renderAtRoute(path, {
+        initialBranches: FIXTURE_BRANCHES,
+        initialBranch: FIXTURE_BRANCHES[0],
+      });
+      const link = screen.getByRole("link", { name: "Ask about shipping to Yap" });
+      expect(link.getAttribute("href")).toBe(
+        "/contact?door=general&branch=guam-hq&market=Yap#inquiry-form",
+      );
+      unmount();
+    }
+  });
+
   it("asks visitors to call when directory and branch schedules are empty", () => {
     const branch = { ...FIXTURE_BRANCHES[0]!, hours_json: {} };
     const { unmount } = renderAtRoute("/oceania", { initialBranches: [branch] });
@@ -696,7 +710,9 @@ describe("apps/ambros flagship shell & routes", () => {
     );
     expect(screen.getAllByTestId(/^branch-brand-open-/)).toHaveLength(8);
     expect(screen.getByRole("heading", { name: "Selected brands" })).toBeTruthy();
-    expect(screen.getByText("Ask if it’s available on your island.")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Ask what we carry for your island" }).getAttribute("href"),
+    ).toBe("/contact?door=general&branch=guam-hq#inquiry-form");
     expect(screen.queryByText(/of 12 brands/)).toBeNull();
     expect(screen.getByRole("link", { name: "See all brands" }).getAttribute("href")).toBe(
       "/brands?territory=guam-hq",

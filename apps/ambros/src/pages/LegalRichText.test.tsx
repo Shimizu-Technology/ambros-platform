@@ -24,6 +24,7 @@ describe("legal pages render formatted text", () => {
       within(body).getByRole("heading", { level: 3, name: "Responsible Beverage Marketing (21+)" }),
     ).toBeTruthy();
     expect(body.textContent).not.toContain("#");
+    expect(body.textContent).not.toMatch(/DISCUS|Beer Institute|IARD/i);
   });
 
   it("renders bold, lists and safe links, and refuses javascript: links and raw HTML", () => {
@@ -80,7 +81,12 @@ describe("Last updated (slice L1)", () => {
 describe("Privacy page facts", () => {
   it("shows the preview-site note only on a preview build", () => {
     renderPage(<PrivacyPage siteSettings={DEFAULT_SITE_SETTINGS} platformMode="preview" />);
-    expect(screen.getByTestId("privacy-preview-note")).toBeTruthy();
+    expect(screen.getByTestId("privacy-preview-note").textContent).toContain(
+      "stop before submitting",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /kept apart|deleted automatically|only to authorized Human Resources|send no applicant/i,
+    );
     cleanup();
 
     renderPage(<PrivacyPage siteSettings={DEFAULT_SITE_SETTINGS} platformMode="production" />);

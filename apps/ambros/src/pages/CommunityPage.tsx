@@ -40,7 +40,7 @@ export function CommunityPage({
           </h1>
           <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.55] text-ink-2">
             In 2007, Ambros helped start i*recycle to raise money for Guam schools. In 2023, we
-            helped distribute emergency drinking water on Guam after Typhoon Mawar.
+            helped distribute canned drinking water on Guam after Typhoon Mawar.
           </p>
           {/* The signature link loads after first paint, so it goes last, into a slot that holds its
               place until then (and stays empty without one): nothing before it moves. */}

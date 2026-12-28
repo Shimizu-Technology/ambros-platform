@@ -518,6 +518,7 @@ class CmsSeedBundleLoader
       AmbrosReviewContent.correct(record)
       AmbrosReviewFacts.correct(record, market_redirect: redirect)
       AmbrosReviewData.correct(record)
+      AmbrosReviewR3Facts.correct(record)
       record.save!
       counts["brands"] += 1
     end
@@ -572,6 +573,7 @@ class CmsSeedBundleLoader
         position: attrs.key?("position") ? attrs["position"].to_i : (record.position || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewR3Facts.correct(record)
       record.save!
       counts["leadership_profiles"] += 1
     end
@@ -622,6 +624,7 @@ class CmsSeedBundleLoader
       AmbrosReviewContent.correct(record)
       AmbrosReviewFacts.correct(record)
       AmbrosReviewData.correct(record)
+      AmbrosReviewR3Facts.correct(record)
       record.save!
       counts["community_initiatives"] += 1
     end
@@ -825,6 +828,7 @@ class CmsSeedBundleLoader
 
     record.assign_attributes(assignable)
     AmbrosReviewContent.correct(record)
+    AmbrosReviewR3Facts.correct(record)
     record.save!
     counts["site_settings"] = 1
 

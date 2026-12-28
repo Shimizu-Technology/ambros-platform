@@ -43,6 +43,7 @@ function siteSettings() {
       map_url: null,
     },
     brand_count: 42,
+    home_brand_names: ["Synthetic brand"],
     responsible_drinking_notice: "21+ · Enjoy responsibly",
     terms_markdown: "# Terms",
     privacy_markdown: "# Privacy",
@@ -133,36 +134,44 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await installRoutes(page);
     });
 
-    if (width < 768) {
-      test("the brands door copy passes AA even over a white highlight", async ({ page }) => {
-        await page.goto("/");
-        const door = page.getByTestId("brands-door");
-        await expect(door.locator("img")).toHaveCount(1);
-        const ratios = await door.evaluate((el) => {
-          const ctx = document.createElement("canvas").getContext("2d")!;
-          const paint = (color: string) => {
-            ctx.fillStyle = color;
-            ctx.fillRect(0, 0, 1, 1);
-            const [r = 0, g = 0, b = 0] = Array.from(
-              ctx.getImageData(0, 0, 1, 1).data,
-              (channel) => {
-                const c = channel / 255;
-                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-              },
-            );
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          };
-          return Array.from(el.querySelectorAll("p, h2"), (line) => {
+    test("the brands door copy passes AA even over a white highlight", async ({ page }) => {
+      await page.goto("/");
+      const door = page.getByTestId("brands-door");
+      await expect(door.locator("img")).toHaveCount(1);
+      const samples = await door.evaluate((el) => {
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        const paint = (color: string) => {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (channel) => {
+            const c = channel / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const measure = (section: Element) =>
+          Array.from(section.querySelectorAll("p, h2, a"), (line) => {
             paint("white");
-            const background = paint(getComputedStyle(el, "::before").backgroundColor);
+            const background = paint(getComputedStyle(section, "::before").backgroundColor);
             const text = paint(getComputedStyle(line).color);
             return (text + 0.05) / (background + 0.05);
           });
-        });
-        expect(ratios).toHaveLength(3);
-        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+        // Reproduce the prerendered paper → photo switch in one frame, even
+        // when the API already answered before Playwright reached the page.
+        const copy = el.cloneNode(true) as HTMLElement;
+        copy.classList.add("door--plain");
+        el.after(copy);
+        void copy.offsetWidth;
+        copy.classList.remove("door--plain");
+        const firstFrame = measure(copy);
+        copy.remove();
+        return [measure(el), firstFrame];
       });
-    }
+      for (const ratios of samples) {
+        expect(ratios).toHaveLength(9);
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+      }
+    });
 
     test("the team band keeps both rows of faces in view", async ({ page }) => {
       await page.setViewportSize({
@@ -257,6 +266,20 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         page.locator("#story").getByText(/500 cases sold out in two days/),
       ).toBeVisible();
       await noSidewaysScroll(page);
+    });
+
+    test("warehouse links open the chosen division by keyboard", async ({ page }) => {
+      await page.goto("/");
+      const door = page.getByTestId("brands-door");
+      await expect(door.getByText("Synthetic brand")).toBeVisible();
+      const links = door.getByRole("link");
+      await expect(links).toHaveCount(6);
+      for (const link of await links.all()) {
+        expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await noSidewaysScroll(page);
+      await door.getByRole("link", { name: "Household & Family" }).press("Enter");
+      await expect(page).toHaveURL(/\/brands\?category=sweets-snacks$/);
     });
 
     test("community support uses dated examples", async ({ page }) => {
@@ -401,7 +424,9 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       }
       const selection = page.getByTestId("branch-territory-brands-section");
       await expect(selection).not.toContainText("93");
-      await expect(selection).toContainText("Ask if it’s available on your island.");
+      await expect(
+        selection.getByRole("link", { name: "Ask what we carry for your island" }),
+      ).toHaveAttribute("href", "/contact?door=general&branch=guam-hq#inquiry-form");
       await expect(selection.getByRole("link", { name: "See all brands" })).toHaveAttribute(
         "href",
         "/brands?territory=guam-hq",

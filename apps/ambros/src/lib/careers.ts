@@ -1,4 +1,4 @@
-import { getPublicApiBaseUrl } from "./siteSettings";
+import { DEFAULT_SITE_SETTINGS, getPublicApiBaseUrl } from "./siteSettings";
 
 export type CareerFieldType =
   "text" | "textarea" | "select" | "checkbox" | "yes_no" | "number" | "date_month_year";
@@ -354,8 +354,7 @@ export async function fetchPublicJob(
       status: "ok",
       job: payload.job,
       applicantPrivacyNotice:
-        payload.applicant_privacy_notice ??
-        "Information submitted through Ambros Inc. employment applications is encrypted at rest and accessible only to authorized Human Resources staff.",
+        payload.applicant_privacy_notice ?? DEFAULT_SITE_SETTINGS.applicant_privacy_notice,
       // No guessed default: a wrong version would make the server refuse the application.
       privacyNoticeVersion:
         typeof payload.privacy_notice_version === "string"

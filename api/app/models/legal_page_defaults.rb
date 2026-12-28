@@ -14,7 +14,7 @@ module LegalPageDefaults
 
     ## Responsible Beverage Marketing (21+)
 
-    Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.
+    Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa.
 
     ## Tobacco Corporate Information
 
@@ -24,16 +24,15 @@ module LegalPageDefaults
   AMBROS_PRIVACY = <<~MARKDOWN.strip.freeze
     # Privacy Policy
 
-    Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.
+    Ambros Inc. uses information you provide to answer inquiries, review job applications and run Current Guam Rewards.
 
     ## Age checks
 
     The Ambros Inc. site has no age check and sets no age cookie. Current Guam checks age once, when a member joins Rewards, and never keeps the date of birth.
   MARKDOWN
 
-  APPLICANT_PRIVACY_NOTICE = "Information submitted through Ambros Inc. employment applications is encrypted at rest, " \
-                             "accessible only to authorized Human Resources staff, and retained in accordance with " \
-                             "applicable employment recordkeeping requirements.".freeze
+  APPLICANT_PRIVACY_NOTICE = "Ambros Inc. uses the information in your application to review your qualifications and contact you about the job. " \
+                             "Staff need permission to view applications.".freeze
 
   # LC-18 (legal-compliance §6.6): on the Careers page, every apply page and the printable
   # application. The contact for accommodations is its own setting (SiteSetting#accommodation_contact).

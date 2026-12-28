@@ -15,7 +15,7 @@ class LeadershipProfile < ApplicationRecord
 
   validates :slug, presence: true, uniqueness: true, length: { maximum: 80 }, format: { with: SLUG_FORMAT }
   validates :name, presence: true, length: { maximum: 80 }
-  validates :title, presence: true, length: { maximum: 120 }
+  validates :title, length: { maximum: 120 }
   validates :generation_label, length: { maximum: 40 }
   validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 2_147_483_647 }
   validates :active, inclusion: { in: [ true, false ] }
