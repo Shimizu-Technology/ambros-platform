@@ -252,19 +252,22 @@ test("the ladder's Next promotion label never splits a word", async ({ page }) =
       const label = page.getByTestId("next-drop").locator("strong");
       await expect(label).toHaveText("Next promotion");
       // Each word sits on one line: a word split mid-way has more line boxes than words.
-      const fits = await label.evaluate((el) => {
-        const text = el.firstChild!;
-        const words = [...(text.textContent ?? "").matchAll(/\S+/g)];
-        return (
-          words.every((word) => {
-            const range = document.createRange();
-            range.setStart(text, word.index!);
-            range.setEnd(text, word.index! + word[0].length);
-            return range.getClientRects().length === 1;
-          }) && el.scrollWidth <= el.clientWidth + 1
-        );
-      });
-      expect(fits, `${path} at ${width}px`).toBe(true);
+      // Home remounts the ladder at 768px, so measure again until the label is the attached one.
+      const fits = () =>
+        label.evaluate((el) => {
+          if (!el.isConnected) return false;
+          const text = el.firstChild!;
+          const words = [...(text.textContent ?? "").matchAll(/\S+/g)];
+          return (
+            words.every((word) => {
+              const range = document.createRange();
+              range.setStart(text, word.index!);
+              range.setEnd(text, word.index! + word[0].length);
+              return range.getClientRects().length === 1;
+            }) && el.scrollWidth <= el.clientWidth + 1
+          );
+        });
+      await expect.poll(fits, { message: `${path} at ${width}px` }).toBe(true);
     }
   }
 });
