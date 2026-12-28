@@ -360,7 +360,9 @@ test("the framed feature fills its box above the name at every height", async ({
     [320, 568],
     [390, 844],
     [430, 932],
+    [767, 1024],
     [768, 1024],
+    [899, 1024],
     [1280, 800],
     [1536, 864],
   ] as const) {
@@ -374,14 +376,29 @@ test("the framed feature fills its box above the name at every height", async ({
       (await page.locator(".merch-caption strong").boundingBox())!.y,
     );
     await expect(photo).toHaveCSS("object-fit", "cover");
-    const rungs = page.getByTestId("ladder").getByRole("button");
-    const first = (await rungs.first().boundingBox())!;
-    if (width < 900) {
-      const event = (await page.getByTestId("event-row-1").boundingBox())!;
-      expect(event.y).toBeGreaterThan(rect.y + rect.height);
-      expect(event.y + event.height).toBeLessThanOrEqual(first.y);
+    const ladder = page.getByTestId("ladder");
+    const rungs = ladder.getByRole("button");
+    await expect(rungs).toHaveCount(4);
+    const weekend = page.getByRole("region", { name: "This weekend" });
+    await expect(page.locator("#home-ladder, #h-wk")).toHaveText(
+      width < 768 ? ["This weekend", "The ladder"] : ["The ladder", "This weekend"],
+    );
+    const grid = (await ladder.boundingBox())!;
+    const events = (await weekend.boundingBox())!;
+    if (width < 768) {
+      expect(events.y).toBeGreaterThan(rect.y + rect.height);
+      expect(events.y + events.height).toBeLessThanOrEqual(grid.y);
+    } else {
+      expect(grid.y + grid.height).toBeLessThanOrEqual(events.y);
     }
     if (width === 768) {
+      const next = (await ladder.getByTestId("next-drop").boundingBox())!;
+      const last = (await rungs.last().boundingBox())!;
+      expect(next.x).toBe(grid.x);
+      expect(next.width).toBe(grid.width);
+      expect(next.y).toBe(grid.y);
+      expect(next.y + next.height).toBeLessThanOrEqual(last.y);
+      const first = (await rungs.first().boundingBox())!;
       const second = (await rungs.nth(1).boundingBox())!;
       expect(second.y).toBeLessThan(first.y);
       const heading = (await page.locator("#h-drop").boundingBox())!;

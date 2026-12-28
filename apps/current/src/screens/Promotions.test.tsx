@@ -168,7 +168,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
   });
 
   it.each(["loading", "failed"])("keeps the phone ladder below a %s events feed", async (state) => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 899px)" }));
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 767px)" }));
     const source = betweenDrops();
     source.events = {
       source: "live",

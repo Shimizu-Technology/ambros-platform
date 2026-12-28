@@ -90,6 +90,24 @@ describe.each([
     );
   });
 
+  it("keeps Now and Tonight but omits Today under today's dated heading", async () => {
+    const noon = startOfGuamDay(now) + DAY_MS / 2;
+    vi.setSystemTime(noon);
+    const hour = 3_600_000;
+    const rows = [
+      event("live", noon - hour, { endsAt: new Date(noon + hour).toISOString() }),
+      event("day", noon + hour),
+      event("night", noon + 5 * hour),
+    ];
+    renderAt("/events", clientsWith(noon, { source: "live", listEvents: async () => rows }));
+    expect(await screen.findByRole("heading", { name: /^Today · / })).toBeTruthy();
+    const label = (id: string) =>
+      screen.getByTestId(`event-row-${id}`).querySelector(".ev-when span");
+    expect(label("day")).toBeNull();
+    expect(label("live")?.textContent).toBe("Now");
+    expect(label("night")?.textContent).toBe("Tonight");
+  });
+
   it("hides partners without events and keeps the chosen one in the URL", async () => {
     renderAt("/events", live());
     const chips = await screen.findByTestId("events-chips");

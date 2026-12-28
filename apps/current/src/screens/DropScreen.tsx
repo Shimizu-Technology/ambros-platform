@@ -27,6 +27,7 @@ import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 
+const STACKED_INTRO = "(max-width: 767px)";
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -127,9 +128,9 @@ export function DropScreen() {
   const mode = rewardsMode();
   const { data } = app;
   const reduceMotion = useReducedMotion();
-  const [stacked, setStacked] = useState(() => window.matchMedia?.("(max-width: 899px)").matches);
+  const [stacked, setStacked] = useState(() => window.matchMedia?.(STACKED_INTRO).matches);
   useEffect(() => {
-    const layout = window.matchMedia?.("(max-width: 899px)");
+    const layout = window.matchMedia?.(STACKED_INTRO);
     if (!layout) return;
     const update = () => setStacked(layout.matches);
     layout.addEventListener?.("change", update);
@@ -460,7 +461,7 @@ export function DropScreen() {
     );
   }
 
-  // Keep reading and tab order together when the feature stacks above its own first rung.
+  // Put events first only when the intro stacks. Side-by-side layouts lead with the ladder.
   const eventsFirst = stacked && showMerch;
   const ladder = (
     <>

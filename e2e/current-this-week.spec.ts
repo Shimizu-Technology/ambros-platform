@@ -27,8 +27,8 @@ const FEED = [
   feedRow(305, guamTime(2026, 12, 14, 0, 0), { title: "Synthetic Monday sunrise swim" }),
 ];
 
-async function open(page: Page, path: string, rows = FEED) {
-  await page.clock.setFixedTime(new Date(NOW));
+async function open(page: Page, path: string, rows = FEED, now = NOW) {
+  await page.clock.setFixedTime(new Date(now));
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
   // The Rewards shop catalog (p2.06) is live in this build too.
@@ -96,6 +96,22 @@ test.describe("This Week filters in Pacific/Guam", () => {
       );
     });
   }
+
+  test("a dated list keeps live and evening labels without repeating Today", async ({ page }) => {
+    await open(
+      page,
+      "/events",
+      [
+        feedRow(1, guamTime(2026, 12, 10, 11)),
+        feedRow(2, guamTime(2026, 12, 10, 13)),
+        feedRow(3, guamTime(2026, 12, 10, 17)),
+      ],
+      guamTime(2026, 12, 10, 12),
+    );
+    await expect(page.getByRole("heading", { name: "Today · Thursday, Dec 10" })).toBeVisible();
+    await expect(page.locator(".ev-when span")).toHaveText(["Now", "Tonight"]);
+    await expect(page.getByTestId("event-row-2").locator(".ev-when")).toHaveText("1 PM");
+  });
 
   test("each chip shows its events and the URL keeps the filter", async ({ page }) => {
     await open(page, "/events");

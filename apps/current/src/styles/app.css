@@ -1368,6 +1368,12 @@ button.merch-feature {
   .lad-a > li:nth-child(even) {
     margin-bottom: 14px;
   }
+  /* With complete pairs, cap both columns above the prizes. */
+  .lad-a > .lad-next:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-top: 0;
+  }
 }
 .lad-next {
   display: grid;
