@@ -26,7 +26,7 @@ import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDir
 import { ChipRow } from "../components/ChipRow";
 import { BrandPlate } from "../components/BrandPlate";
 import { brandProduct } from "../lib/brandProducts";
-import { brandFactLede, islandCoverage } from "../lib/brandDetail";
+import { islandCoverage } from "../lib/brandDetail";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
 import { brandContacts, needsOperator } from "../lib/brandDesks";
 
@@ -294,6 +294,9 @@ export function BrandDetailPage({
     });
   const selectedIsland = islands.find((row) => row.slug === territory);
   const branch = selectedIsland ?? islands[0]!;
+  const orderContact = branch.desks[0]?.name
+    ? `${branch.desks[0].name} in ${branch.island}`
+    : `the ${branch.island} office`;
   const islandSearch = marketId
     ? `?market=${marketId}`
     : selectedIsland
@@ -341,7 +344,8 @@ export function BrandDetailPage({
                 {brandProduct(brand)?.type ?? divisionName}
               </p>
               <p className="lede [overflow-wrap:anywhere]" data-testid="brand-detail-lede">
-                {realSummary ?? brandFactLede({ ...detail, territories: [], service_markets: [] })}
+                {realSummary ??
+                  `Ask ${orderContact} about case sizes and pricing. Include the quantity you need.`}
               </p>
 
               <div className="bd-actions">
@@ -368,12 +372,7 @@ export function BrandDetailPage({
             </div>
 
             <div className="bd-head-plate">
-              <BrandPlate
-                name={brand.name}
-                logo={brand.logo_media}
-                priority
-                testId="brand-detail-plate"
-              />
+              <BrandPlate name={brand.name} logo={brand.logo_media} testId="brand-detail-plate" />
             </div>
           </div>
         </div>
@@ -431,7 +430,10 @@ export function BrandDetailPage({
             ) : null}
 
             {division?.description ? (
-              <section className="space-y-3" aria-labelledby="brand-division-title">
+              <section
+                className="grid justify-items-start gap-3"
+                aria-labelledby="brand-division-title"
+              >
                 <h2 id="brand-division-title" className="h3 m-0">
                   The {divisionName} division
                 </h2>
@@ -495,7 +497,7 @@ export function BrandDetailPage({
             className="hair-section space-y-5 lg:border-t-[1.5px] lg:border-ink"
             aria-labelledby="brand-order-title"
           >
-            <div className="space-y-2">
+            <div className="grid gap-3">
               <p className="kicker">For retailers &amp; restaurants</p>
               <h2 id="brand-order-title" className="h3 m-0 [overflow-wrap:anywhere]">
                 How to order {brand.name}
@@ -603,11 +605,9 @@ export function BrandDetailPage({
                     className="bd-related-card"
                     data-testid={`brand-related-${item.slug}`}
                   >
-                    <BrandPlate name={item.name} logo={item.logo_media} size="card" />
-                    <span className="bd-related-text">
-                      <span>{item.name}</span>
+                    <BrandPlate name={item.name} logo={item.logo_media} size="card">
                       {item.supplier_name ? <small>{item.supplier_name}</small> : null}
-                    </span>
+                    </BrandPlate>
                   </Link>
                 </li>
               ))}

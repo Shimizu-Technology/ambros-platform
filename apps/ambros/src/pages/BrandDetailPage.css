@@ -1,48 +1,5 @@
 /* ---------- Brand detail page (/brands/:slug): logo plate, facts, islands, related ---------- */
 
-/* ---------- The plate: one frame for a logo ---------- */
-.bp {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--r-card);
-}
-.bp--hero {
-  aspect-ratio: 2 / 1;
-}
-@media (min-width: 1024px) {
-  .bp--hero {
-    aspect-ratio: 5 / 4;
-  }
-}
-.bp--card {
-  aspect-ratio: 4 / 3;
-  border-radius: var(--r-card) var(--r-card) 0 0;
-}
-/* Logos are drawn for light grounds (many square files carry their own white), so every logo
-   sits on the same white mat with a hairline, scaled to fit, never cropped. */
-.bp--logo {
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--line);
-}
-.bp--card.bp--logo {
-  box-shadow: none;
-}
-.bp--logo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  padding: 7% 14%;
-  object-fit: contain;
-}
-.bp--card.bp--logo img {
-  padding: 12% 16%;
-}
-
 .bd-head-plate:empty {
   display: none;
 }
@@ -50,18 +7,6 @@
   grid-template-columns: minmax(0, 1fr);
   max-width: 68ch;
 }
-.bd-related-card .bd-related-text:only-child {
-  grid-row: 1 / -1;
-  align-content: center;
-  min-height: 96px;
-  border: 0;
-  text-align: center;
-}
-.bd-related-text:only-child > span {
-  font: 600 clamp(1rem, 1.6vw, 1.25rem) / 1.2 var(--serif);
-  text-wrap: balance;
-}
-
 /* ---------- Header band ---------- */
 .bd-head {
   display: grid;
@@ -247,7 +192,7 @@
 .bd-related-card:active {
   transform: scale(0.99);
 }
-.bd-related-text {
+.bd-related-card .logo-name {
   display: grid;
   align-content: start;
   gap: 4px;
@@ -258,7 +203,7 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.bd-related-text small {
+.bd-related-card .logo-name small {
   font-size: 13px;
   font-weight: 400;
   color: var(--ink-2);
