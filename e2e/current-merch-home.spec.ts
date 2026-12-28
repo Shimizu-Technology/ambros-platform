@@ -317,7 +317,10 @@ test("the last step stays empty between drops on Home and Rewards", async ({ pag
   await page.goto("/?drop=over");
   await expect(page.locator(".merch-notice")).toContainText("Check here for the next drop.");
   for (const home of [true, false]) {
-    if (!home) await page.getByRole("link", { name: "Browse Rewards" }).click();
+    if (!home) {
+      await page.getByRole("link", { name: "Browse Rewards" }).click();
+      await expect(page).toHaveURL(/\/rewards/);
+    }
     const ladder = page.getByTestId("ladder");
     const next = ladder.getByTestId("next-drop");
     await expect(next).toHaveText("Next drop");
@@ -326,6 +329,12 @@ test("the last step stays empty between drops on Home and Rewards", async ({ pag
     await page.evaluate(() => document.fonts.ready);
     for (const width of [320, 390, 768, 1280, 1536]) {
       await page.setViewportSize({ width, height: 844 });
+      // Home remounts the ladder when it swaps places with the weekend section.
+      if (home) {
+        await expect(page.locator("#home-ladder, #h-wk")).toHaveText(
+          width < 768 ? ["This weekend", "The ladder"] : ["The ladder", "This weekend"],
+        );
+      }
       const cards = ladder.getByRole("button");
       const last = (await cards.last().boundingBox())!;
       const step = (await next.boundingBox())!;
