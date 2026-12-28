@@ -710,7 +710,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       );
       await expect(hubs.locator('a[href^="tel:"]')).toHaveCount(2);
       expect(await overflow()).toBe(0);
-      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 900 ? 1 : 0);
+      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 1024 ? 1 : 0);
       await expect(page.getByRole("link", { name: "How to order" })).toBeInViewport();
       const gap = await page.evaluate(
         () =>

@@ -135,11 +135,10 @@ export function AmbrosLayout({
     };
   }, [menuOpen]);
 
-  // Crossing into the desktop layout (>= 900px) hides the menu, so close it there too; that
-  // also releases the scroll lock above.
+  // Release the drawer's scroll lock when the desktop navigation takes over.
   useEffect(() => {
     if (!menuOpen || typeof window.matchMedia !== "function") return;
-    const desktop = window.matchMedia("(min-width: 900px)");
+    const desktop = window.matchMedia("(min-width: 1024px)");
     const onChange = () => {
       if (desktop.matches) setMenuOpen(false);
     };

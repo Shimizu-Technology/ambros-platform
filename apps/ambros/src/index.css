@@ -790,7 +790,7 @@ select:not([multiple], .appearance-none) {
 .menu-btn[aria-expanded="true"] .bars::after {
   transform: translateY(-3.5px) rotate(-45deg);
 }
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .nav {
     display: flex;
     align-items: center;
@@ -799,16 +799,15 @@ select:not([multiple], .appearance-none) {
   .hdr .c21 {
     display: inline-flex;
   }
+  .menu,
   .menu-btn {
     display: none;
   }
 }
-@media (900px <= width < 1024px) {
-  .nav {
-    gap: 14px;
-  }
-  .nav a {
-    font-size: 14px;
+/* Wider system fonts need extra space for the sixth link. The drawer keeps it at all sizes. */
+@media (width < 1180px) {
+  .nav a[href="/community"] {
+    display: none;
   }
 }
 .menu {
@@ -839,11 +838,6 @@ select:not([multiple], .appearance-none) {
   border-bottom: 0;
   font-size: 14px;
   margin-top: 8px;
-}
-@media (min-width: 900px) {
-  .menu {
-    display: none;
-  }
 }
 
 /* ---------- Hero (shared settled state) ---------- */

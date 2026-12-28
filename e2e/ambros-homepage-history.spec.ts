@@ -422,10 +422,10 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       );
       await page.goto("/about");
       const menu =
-        width < 900
+        width < 1024
           ? page.getByTestId("mobile-menu")
           : page.getByRole("navigation", { name: "Primary" });
-      if (width < 900) await page.getByRole("button", { name: "Open navigation menu" }).click();
+      if (width < 1024) await page.getByRole("button", { name: "Open navigation menu" }).click();
       await menu.getByRole("link", { name: /Island companies/ }).click();
       const card = page.getByTestId("branch-card-guam-hq");
       await expect(card).toBeVisible();
@@ -592,32 +592,78 @@ for (const width of [320, 390, 768, 1280, 1536]) {
   });
 }
 
-for (const width of [900, 1024, 1280, 1536]) {
-  test(`Community fits the primary menu on one line at ${width}px`, async ({ page }) => {
+test("the drawer keeps Community at 900px and closes when desktop navigation takes over", async ({
+  page,
+}) => {
+  test.skip(IS_LIVE_ENV, "Uses synthetic API responses.");
+  await page.setViewportSize({ width: 900, height: 844 });
+  await installRoutes(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  const drawer = page.getByTestId("mobile-menu");
+  await expect(drawer.getByRole("link", { name: "Community" })).toBeVisible();
+  await page.setViewportSize({ width: 1023, height: 844 });
+  await expect(drawer).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator("main")).not.toHaveAttribute("inert", "");
+  await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+});
+
+for (const width of [1024, 1179, 1180, 1200, 1280, 1536]) {
+  test(`primary menu fits on one line with system and wide fallback fonts at ${width}px`, async ({
+    page,
+  }) => {
     test.skip(IS_LIVE_ENV, "Uses synthetic API responses.");
     await page.setViewportSize({ width, height: 844 });
     await installRoutes(page);
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Primary" });
-    const link = nav.getByRole("link", { name: "Community" });
-    await expect(link).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const links = await nav.getByRole("link").evaluateAll((items) =>
-      items.map((item) => {
-        const range = document.createRange();
-        range.selectNodeContents(item);
-        const { height, left, right } = item.getBoundingClientRect();
-        return { height, left, right, textHeight: range.getBoundingClientRect().height };
-      }),
-    );
-    for (const [i, box] of links.entries()) {
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      expect(box.textHeight).toBeLessThan(32);
-      expect(box.right).toBeLessThan(width);
-      if (i > 0) expect(box.left - links[i - 1]!.right).toBeGreaterThanOrEqual(14);
+    await expect(nav).toBeVisible();
+    const community = nav.getByRole("link", { name: "Community" });
+    await expect(community).toBeVisible({ visible: width >= 1180 });
+    const links = nav.getByRole("link");
+    await expect(links).toHaveCount(width >= 1180 ? 7 : 6);
+    for (const font of ["", 'Verdana, "DejaVu Sans", sans-serif']) {
+      await nav.evaluate((el, font) => {
+        el.style.fontFamily = font;
+      }, font);
+      await page.evaluate(() => document.fonts.ready);
+      const boxes = await links.evaluateAll((items) =>
+        items.map((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          const { height, left, right } = item.getBoundingClientRect();
+          return {
+            height,
+            left,
+            right,
+            textHeight: range.getBoundingClientRect().height,
+            fontSize: getComputedStyle(item).fontSize,
+          };
+        }),
+      );
+      const brand = await page.locator(".hdr .brand").boundingBox();
+      expect(boxes[0]!.left - brand!.x - brand!.width).toBeGreaterThanOrEqual(40);
+      for (const [i, box] of boxes.entries()) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.textHeight).toBeLessThan(32);
+        expect(box.fontSize).toBe("16px");
+        expect(box.right).toBeLessThan(width);
+        if (i > 0)
+          expect(box.left - boxes[i - 1]!.right).toBeGreaterThanOrEqual(
+            Math.min(width * 0.02, 30) - 1,
+          );
+      }
+      await noSidewaysScroll(page);
     }
-    await link.click();
-    await expect(page).toHaveURL(/\/community$/);
-    await noSidewaysScroll(page);
+    if (width >= 1180) {
+      await community.click();
+      await expect(page).toHaveURL(/\/community$/);
+    } else {
+      await expect(
+        page.getByRole("contentinfo").getByRole("link", { name: "Community" }),
+      ).toBeVisible();
+    }
   });
 }
