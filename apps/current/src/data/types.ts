@@ -189,6 +189,7 @@ export interface CatalogCategory {
 }
 
 export interface Catalog {
+  pointsPerPack?: number;
   items: RewardItem[];
   /** The always-available rungs, in point order. The live drop's lead item joins them. */
   ladderIds: string[];

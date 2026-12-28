@@ -149,7 +149,9 @@ test("a short item sheet fits without scrolling", async ({ page }) => {
   );
   await page.goto("/rewards/shop");
   await page.getByTestId("tile-bl-trucker").click();
-  await expect(page.getByTestId("item-detail")).toContainText("Pack count starts at zero points.");
+  await expect(page.getByTestId("item-detail")).toContainText(
+    "8 packs if you're starting from zero.",
+  );
   await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
   await page.evaluate(() => document.fonts.ready);
   const body = page.locator(".pbody");
@@ -162,8 +164,19 @@ test("the last line of item details can clear the sticky actions", async ({ page
   await page.getByTestId("tile-bl-summer-tee").click();
   const actions = page.locator(".item-detail .pfoot");
   expect(await actions.evaluate((el) => getComputedStyle(el, "::before").height)).toBe("24px");
+  const underlyingY = await page.evaluate(() => window.scrollY);
   await page.locator(".pickup-locations summary").click();
   const body = page.locator(".pbody");
+  // The toggle event runs after the click. Wait for the disclosure to reach the sheet top.
+  await expect
+    .poll(() =>
+      body.evaluate((el) => {
+        const open = el.querySelector(".pickup-locations[open]");
+        return open && Math.abs(open.getBoundingClientRect().top - el.getBoundingClientRect().top);
+      }),
+    )
+    .toBeLessThan(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(underlyingY);
   await body.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
@@ -171,3 +184,135 @@ test("the last line of item details can clear the sticky actions", async ({ page
   const last = (await page.locator(".item-copy .p-text").last().boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(footer.y);
 });
+
+test.describe("shop taps", () => {
+  test.use({ hasTouch: true });
+
+  test("repeat taps keep every category in place", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/rewards/shop");
+    const row = page.getByTestId("shop-chips");
+    await expect(row).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const top = (await row.boundingBox())!.y;
+    for (const chip of await row.getByRole("link").all()) {
+      await chip.evaluate((el) =>
+        el.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" }),
+      );
+      await expect(chip).toBeInViewport({ ratio: 1 });
+      const box = (await chip.boundingBox())!;
+      for (let tap = 0; tap < 2; tap++) {
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 6);
+        await expect(chip).toHaveAttribute("aria-current", "page");
+        expect((await row.boundingBox())!.y).toBe(top);
+        expect((await chip.boundingBox())!.height).toBe(box.height);
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+    }
+  });
+
+  for (const [width, height] of [
+    [390, 844],
+    [375, 667],
+  ] as const) {
+    test(`opening pickup shows two complete stores above the actions at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto("/rewards/shop");
+      await page.getByTestId("tile-bl-summer-tee").tap();
+      await page.locator(".pickup-locations summary").tap();
+      const stores = page.locator(".pickup-locations dl > div");
+      await expect(stores.nth(1)).toBeVisible();
+      await expect
+        .poll(
+          async () => {
+            const first = (await stores.first().boundingBox())!;
+            const second = (await stores.nth(1).boundingBox())!;
+            const top = (await page.locator(".pbody").boundingBox())!.y;
+            const actions = (await page.locator(".item-detail .pfoot").boundingBox())!.y;
+            return Math.min(first.y - top, actions - 24 - second.y - second.height);
+          },
+          { timeout: 2000 },
+        )
+        .toBeGreaterThanOrEqual(0);
+    });
+  }
+});
+
+test("only the desktop towel fills the sheet, and light cutouts have a darker mat", async ({
+  page,
+}) => {
+  const catalog = catalogBody();
+  const towel = catalog.items.find((item) => item.id === "fokai-towel")!;
+  towel.image.path = "merch/fokai-towel.jpg";
+  towel.image.framed = true;
+  // Keep both photos in the shop under fresh IDs. The demo lists the originals as past drops.
+  for (const item of catalog.items) {
+    if (["king-grill-tee", "bad-day-hat"].includes(item.id)) item.id = `shop-${item.id}`;
+  }
+  await stubCatalog(page, () => catalog);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/rewards/shop");
+  for (const id of [
+    "bud-corduroy-hat",
+    "bl-nfl-tee",
+    "bud-winter-hat",
+    "shop-king-grill-tee",
+    "shop-bad-day-hat",
+  ]) {
+    await expect(page.getByTestId(`tile-${id}`).locator(".tile-ph")).toHaveCSS(
+      "background-color",
+      "rgb(223, 214, 199)",
+    );
+  }
+  await expect(page.getByTestId("tile-mich-golf-tee").locator(".tile-ph")).toHaveCSS(
+    "background-color",
+    "rgb(242, 236, 226)",
+  );
+  await page.getByTestId("tile-fokai-towel").click();
+  const mat = page.locator(".p-mat");
+  await expect(mat.locator("img")).toHaveCSS("object-fit", "cover");
+  expect((await mat.locator("img").boundingBox())!.width).toBe((await mat.boundingBox())!.width);
+  await page.goto("/rewards");
+  const rungPhoto = page.getByTestId("rung-bud-corduroy-hat").locator(".rc-ph");
+  await expect(rungPhoto).toBeVisible();
+  await expect(rungPhoto).not.toHaveCSS("background-color", "rgb(223, 214, 199)");
+});
+
+for (const rate of [10, 25, null, undefined]) {
+  test(`the catalog rate controls every price and explanation (${rate})`, async ({ page }) => {
+    await stubCatalog(page, () => ({ ...catalogBody(), points_per_pack: rate }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const url of ["/?drop=over", "/rewards", "/scan"]) {
+      await page.goto(url);
+      await expect(
+        page.getByText(/Scratch the card in each twelve-pack to earn points/).first(),
+      ).toBeVisible();
+      if (url !== "/scan") {
+        await expect(page.getByTestId("ladder")).toBeVisible();
+        const rung = page.getByTestId("rung-bl-trucker");
+        await expect(rung).toContainText("80 pts");
+        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} twelve-packs`);
+        else await expect(page.locator(".price-packs")).toHaveCount(0);
+      }
+      if (rate)
+        await expect(page.locator("body")).toContainText(
+          url.startsWith("/?") ? `${rate} pts per pack.` : `1 twelve-pack = ${rate} pts`,
+        );
+      else
+        await expect(page.locator("body")).not.toContainText(
+          /undefined|NaN|per pack|twelve-pack =/,
+        );
+    }
+    await page.goto("/rewards/shop");
+    const tile = page.getByTestId("tile-bl-trucker");
+    await expect(tile).toContainText("80 pts");
+    await expect(tile.locator(".price-packs")).toHaveCount(rate ? 1 : 0);
+    await tile.click();
+    const detail = page.getByTestId("item-detail");
+    await expect(detail).toContainText("80 pts");
+    await expect(detail.locator(".price-packs")).toHaveCount(rate ? 1 : 0);
+    if (!rate) await expect(detail).not.toContainText(/from zero|packs earn|undefined|NaN/);
+  });
+}

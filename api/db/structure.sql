@@ -3168,8 +3168,10 @@ CREATE TABLE public.site_settings (
     rewards_visit_same_day boolean DEFAULT false NOT NULL,
     rewards_visit_lead_minutes integer DEFAULT 0 NOT NULL,
     rewards_missed_visit_policy character varying DEFAULT 'refund'::character varying NOT NULL,
+    rewards_points_per_pack integer DEFAULT 10,
     CONSTRAINT site_settings_age_gate_copy_version_positive CHECK ((age_gate_copy_version >= 1)),
     CONSTRAINT site_settings_missed_visit_policy_valid CHECK (((rewards_missed_visit_policy)::text = ANY ((ARRAY['hold'::character varying, 'refund'::character varying])::text[]))),
+    CONSTRAINT site_settings_points_per_pack_positive CHECK ((rewards_points_per_pack > 0)),
     CONSTRAINT site_settings_rewards_daily_points_cap_range CHECK (((rewards_daily_points_cap IS NULL) OR ((rewards_daily_points_cap >= 1) AND (rewards_daily_points_cap <= 1000000)))),
     CONSTRAINT site_settings_singleton_guard_true CHECK ((singleton_guard = true)),
     CONSTRAINT site_settings_visit_days_ahead_range CHECK (((rewards_visit_days_ahead >= 1) AND (rewards_visit_days_ahead <= 60))),
@@ -8151,6 +8153,7 @@ ALTER TABLE ONLY public.reward_redemptions
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261229010000'),
 ('20261226090100'),
 ('20261226090000'),
 ('20261221170000'),

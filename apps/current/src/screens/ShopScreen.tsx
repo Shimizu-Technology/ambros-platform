@@ -53,7 +53,10 @@ export function ShopScreen() {
     // items are.
     return <Navigate to={`/rewards/shop/${cats[0].id}`} replace />;
   }
-  const items = itemsInCategory(all, current.id as CatalogCategory["id"]);
+  const items = [...itemsInCategory(all, current.id as CatalogCategory["id"])].sort(
+    (a, b) => a.points - b.points,
+  );
+  const { pointsPerPack } = app.data.catalog;
 
   return (
     <div className="wrap shop">
@@ -62,11 +65,13 @@ export function ShopScreen() {
         Rewards
       </Link>
       <h1 className="dh">{current.id === "all" ? "Shop all" : current.label}</h1>
-      {current.id === "all" ? (
-        <p className="line">Every item, by category.</p>
-      ) : current.id === "new" ? (
-        <p className="line">A few picks from the shop.</p>
-      ) : null}
+      <p className="line">
+        {current.id === "all"
+          ? "Every item, lowest points first."
+          : current.id === "new"
+            ? "A few picks from the shop."
+            : "Lowest points first."}
+      </p>
       <div className="shop-cols">
         <ChipRow
           label="Category"
@@ -92,6 +97,7 @@ export function ShopScreen() {
               key={i.id}
               name={i.name}
               points={formatPoints(i.points)}
+              pointsPerPack={pointsPerPack}
               photo={itemCardPhoto(i)}
               soldOut={i.soldOut}
               isNew={i.isNew}

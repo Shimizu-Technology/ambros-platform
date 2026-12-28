@@ -142,6 +142,7 @@ class SiteSetting < ApplicationRecord
   # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
   # rewards_daily_points_cap, under the member's lock.
   REWARDS_DAILY_POINTS_CAP_MAX = 1_000_000
+  validates :rewards_points_per_pack, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :rewards_daily_points_cap,
             numericality: { only_integer: true, greater_than_or_equal_to: 1,
                             less_than_or_equal_to: REWARDS_DAILY_POINTS_CAP_MAX },
@@ -183,6 +184,11 @@ class SiteSetting < ApplicationRecord
   # The daily limit alone, without loading the row and its photos. Nil means no limit.
   def self.rewards_daily_points_cap
     pick(:rewards_daily_points_cap)
+  end
+
+  # Before setup, use the column default without writing a row. A saved NULL hides estimates.
+  def self.rewards_points_per_pack
+    select(:rewards_points_per_pack).first_or_initialize.rewards_points_per_pack
   end
 
   def self.ensure_defaults!

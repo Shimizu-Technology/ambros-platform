@@ -306,13 +306,14 @@ for (const upcoming of [false, true]) {
   });
 }
 
-test("the framed feature fills its box above the name at every height", async ({ page }) => {
+test("the framed feature fits beside or above the name at every height", async ({ page }) => {
   const items = catalogItems().filter((item) => item.kind === "merch");
-  items[0]!.image.framed = true;
+  const umbrella = items.find((item) => item.id === "fokai-umbrella")!;
+  umbrella.image.framed = true;
   await stubCatalog(page, () => catalogBody(items));
   await page.clock.setFixedTime(guamTime(2026, 12, 11, 12));
   await stubEventsFeed(page, [feedRow(1, guamTime(2026, 12, 11, 20))]);
-  await page.route("**/merch/fokai-towel.webp", (route) =>
+  await page.route("**/merch/fokai-umbrella.webp", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420"/>',
@@ -336,12 +337,25 @@ test("the framed feature fills its box above the name at every height", async ({
     await page.setViewportSize({ width, height });
     const rect = (await box.boundingBox())!;
     expect(await photo.boundingBox(), String(width)).toEqual(rect);
-    expect(rect.width).toBe((await page.locator(".merch-feature").boundingBox())!.width);
-    expect(rect.width).toBeLessThanOrEqual(420);
-    expect(rect.height).toBeCloseTo(width < 900 ? height * 0.3 : 420, 1);
-    expect(rect.y + rect.height).toBeLessThanOrEqual(
-      (await page.locator(".merch-caption strong").boundingBox())!.y,
-    );
+    const caption = page.locator(".merch-caption");
+    await expect(caption).toContainText(umbrella.title);
+    await expect(caption).toContainText("100 pts");
+    if (height <= 740) {
+      expect(rect.x + rect.width).toBeLessThanOrEqual((await caption.boundingBox())!.x);
+      if (width === 375) {
+        const price = (await caption.locator(".price-packs").boundingBox())!;
+        expect(price.y + price.height).toBeLessThanOrEqual(
+          (await page.locator(".tabbar").boundingBox())!.y,
+        );
+      }
+    } else {
+      expect(rect.width).toBe((await page.locator(".merch-feature").boundingBox())!.width);
+      expect(rect.width).toBeLessThanOrEqual(420);
+      expect(rect.height).toBeCloseTo(width < 900 ? height * 0.3 : 420, 1);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(
+        (await caption.locator("strong").boundingBox())!.y,
+      );
+    }
     await expect(photo).toHaveCSS("object-fit", "cover");
     const rungs = page.getByTestId("ladder").getByRole("button");
     const first = (await rungs.first().boundingBox())!;
