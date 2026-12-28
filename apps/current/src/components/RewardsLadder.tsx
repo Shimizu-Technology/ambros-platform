@@ -105,7 +105,9 @@ export function RewardsLadder({
               <span>{release.kind === "drop" ? release.name : release.title}</span>
               <time dateTime={release.startsAt}>{dropWhenLong(Date.parse(release.startsAt))}</time>
             </>
-          ) : null}
+          ) : (
+            <span>Date to come.</span>
+          )}
         </li>
       ) : null}
     </ol>

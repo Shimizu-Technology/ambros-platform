@@ -471,15 +471,11 @@ main {
   text-decoration: none;
   box-shadow: inset 0 0 0 1px var(--line-2);
   transition:
-    transform 140ms var(--ease-out),
     background-color 160ms ease,
     color 160ms ease;
 }
 .chip .num {
   font-size: 14px;
-}
-.chip:active {
-  transform: scale(0.96);
 }
 .chip[aria-pressed="true"],
 .chip[aria-current="page"] {
@@ -1373,6 +1369,11 @@ button.merch-feature {
   margin: 8px 0 0;
   padding-inline-start: 1.25em;
 }
+/* Reserve the rate line before the catalog arrives so Join and the points row stay put. */
+.rew-hd .line .price-points {
+  display: block;
+  min-block-size: 1lh;
+}
 .lad-a {
   list-style: none;
   margin: 0;
@@ -1398,11 +1399,9 @@ button.merch-feature {
   .lad-a > li:nth-child(even) {
     margin-bottom: 14px;
   }
-  /* With complete pairs, cap both columns above the prizes. */
-  .lad-a > .lad-next:nth-child(odd):last-child {
+  .lad-a > .lad-next:last-child {
     grid-column: 1 / -1;
-    grid-row: 1;
-    margin-top: 0;
+    margin-block: 0;
   }
 }
 .lad-next {
@@ -1540,9 +1539,13 @@ button.merch-feature {
   margin-bottom: 18px;
 }
 
-/* Keep the full touch target while the category changes under a finger. */
-.shop-cats .chip:active {
-  transform: none;
+/* Results and the footer move when a filter shortens the list. Keep the
+   browser from anchoring the viewport to either instead of the tapped chip. */
+.shop .grid,
+.shop .foot,
+.evp-main,
+.evp .foot {
+  overflow-anchor: none;
 }
 
 /* Scan: full-screen camera prompt */
@@ -3172,6 +3175,12 @@ input.receipt-input[aria-invalid="true"],
   }
   .rc-n b {
     font-size: 40px;
+  }
+  .rc-n .price-packs {
+    display: block;
+  }
+  .rc-n .price-separator {
+    display: none;
   }
   .cat-rows {
     display: grid;

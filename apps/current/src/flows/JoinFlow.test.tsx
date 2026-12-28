@@ -77,7 +77,8 @@ it("describes the winter cap on the item sheet", async () => {
   );
   const detail = await screen.findByTestId("item-detail", {}, { timeout: 5000 });
   expect(within(detail).getByAltText("Cream Budweiser cap with a red brim")).toBeTruthy();
-  expect(detail.textContent).toContain("13 packs if you're starting from zero.");
+  expect(detail.textContent).toContain("13 × 12-packs");
+  expect(detail.textContent).not.toContain("starting from zero");
 });
 
 it("lets visitors check pickup days and windows and keeps their shirt size through Join", async () => {
@@ -101,6 +102,7 @@ it("lets visitors check pickup days and windows and keeps their shirt size throu
   expect(list.textContent).toContain("Hågat");
   expect(list.textContent).toContain("Inalåhan");
   expect(list.textContent).toContain("Piti");
+  expect(list.querySelector("dd br")).toBeNull();
   expect(list.textContent).toContain("Mon, Wed, Fri");
   expect(list.textContent).toContain("10 AM – 12 PM");
   fireEvent.click(within(detail).getByRole("button", { name: "M" }));

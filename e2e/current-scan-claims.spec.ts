@@ -158,6 +158,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("signed-in member", () => {
+  test("a legacy scan names Ambros HQ when no contact was supplied", async ({ page }) => {
+    await signedIn(page, 40);
+    await stubClaims(page, [[404, { code: "legacy_unavailable" }]]);
+    await page.goto("/?qr=SYN-aBc123456789");
+    await expect(page.getByTestId("scan-failed")).toContainText(
+      "Call Ambros HQ at +1 (671) 477-1826",
+    );
+  });
+
   for (const rate of [10, null]) {
     test(`scan keeps the server award with a display rate of ${rate}`, async ({ page }) => {
       await stubCatalog(page, () => ({ ...catalogBody(), points_per_pack: rate }));

@@ -175,6 +175,7 @@ class SiteSetting < ApplicationRecord
   validate :validate_founder_media_slots
   validate :validate_company_cards, if: -> { new_record? || will_save_change_to_company_cards? }
 
+  before_save :sync_default_terms_contact
   before_save :stamp_legal_text_changes
 
   def self.current
@@ -296,6 +297,16 @@ class SiteSetting < ApplicationRecord
   end
 
   private
+
+  # Follow contact edits only while the entire document is still the generated default.
+  def sync_default_terms_contact
+    return unless will_save_change_to_current_support_email? || will_save_change_to_current_support_phone?
+
+    previous = MemberSupportContact.from_values(current_support_email_in_database, current_support_phone_in_database)
+    return unless current_terms_markdown == LegalPageDefaults.current_terms(previous)
+
+    self.current_terms_markdown = LegalPageDefaults.current_terms(member_support)
+  end
 
   # Stamps "Last updated" on each legal text whose words changed, and gives a changed applicant
   # notice a new version on the server, so no client can record the wrong one.

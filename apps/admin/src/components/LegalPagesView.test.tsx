@@ -221,13 +221,13 @@ describe("LegalPagesView", () => {
     expect((contact as HTMLInputElement).required).toBe(false);
   });
 
-  it("edits Current Guam's member support contact, which falls back to the public inbox when empty", async () => {
+  it("edits Current Guam's member support contact, which falls back to the main line when empty", async () => {
     const withSupport = {
       ...SETTINGS,
       current_support_email: null,
       current_support_phone: null,
       current_support_label: null,
-      member_support: { email: "info@example.test", phone: null, label: null },
+      member_support: { email: null, phone: "671-000-0100", label: null },
     };
     const api = mockApi({
       getSiteSettings: vi.fn().mockResolvedValue({ site_settings: withSupport }),
@@ -235,7 +235,7 @@ describe("LegalPagesView", () => {
     render(<LegalPagesView api={api} />);
     const email = await screen.findByRole("textbox", { name: "Email" });
     expect(document.body.textContent).toContain(
-      "Leave it empty to show the island's public inbox (info@example.test).",
+      "Leave both email and phone empty to show the Ambros main line.",
     );
     fireEvent.change(email, { target: { value: " help@example.test " } });
     fireEvent.change(screen.getByRole("textbox", { name: "Phone (optional)" }), {

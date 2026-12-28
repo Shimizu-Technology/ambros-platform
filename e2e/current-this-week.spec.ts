@@ -97,6 +97,32 @@ test.describe("This Week filters in Pacific/Guam", () => {
     });
   }
 
+  test("at 6 AM Tonight leaves morning events in All and starts at 5 PM", async ({ page }) => {
+    await open(
+      page,
+      "/events",
+      [feedRow(1, guamTime(2026, 12, 10, 7, 30)), feedRow(2, guamTime(2026, 12, 10, 17))],
+      guamTime(2026, 12, 10, 6),
+    );
+    await expect(page.getByTestId("event-row-1")).toBeVisible();
+    await page.getByRole("button", { name: "Tonight", exact: true }).click();
+    await expect.poll(() => rowIds(page)).toEqual(["2"]);
+  });
+
+  test("Tonight includes a 4–10 PM event still running at 6 PM", async ({ page }) => {
+    await open(
+      page,
+      "/events?filter=tonight",
+      [
+        feedRow(1, guamTime(2026, 12, 10, 16), {
+          ends_at: new Date(guamTime(2026, 12, 10, 22)).toISOString(),
+        }),
+      ],
+      guamTime(2026, 12, 10, 18),
+    );
+    await expect(page.getByTestId("event-row-1").locator(".ev-when")).toContainText("Now");
+  });
+
   test("a dated list keeps live and evening labels without repeating Today", async ({ page }) => {
     await open(
       page,
@@ -234,6 +260,18 @@ test.describe("event sheet and partner links", () => {
 });
 
 test.describe("calm empty and degraded states", () => {
+  test("an empty feed makes no schedule promise", async ({ page }) => {
+    await open(page, "/events", []);
+    await expect(page.getByTestId("events-empty")).toHaveText("Nothing listed yet.");
+  });
+
+  test("an empty weekend on Home makes no schedule promise", async ({ page }) => {
+    await open(page, "/", []);
+    await expect(page.getByRole("region", { name: "This weekend" }).locator(".empty")).toHaveText(
+      "Nothing on the list yet.",
+    );
+  });
+
   test("an empty filter says so and offers the next one", async ({ page }) => {
     await open(page, "/events?filter=tonight", []);
     const empty = page.getByTestId("events-empty");

@@ -36,7 +36,7 @@ export function ChipRow({
   inset?: string;
   className?: string;
   as?: "div" | "ul";
-  /** Changes whenever the selection changes, so the active item is scrolled into view. */
+  /** Change to reveal the selection. Omit for filters that must stay put after a tap. */
   activeKey?: string | number | null;
   testId?: string;
 }) {

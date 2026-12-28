@@ -638,7 +638,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             holdMissed: app.data.catalog.holdMissed,
           });
     const { pointsPerPack } = app.data.catalog;
-    const packNote = raffle ? null : packBalanceText(item.points, pointsPerPack);
+    const packNote =
+      raffle || (!app.isMember && pointsPerPack && item.points % pointsPerPack === 0)
+        ? null
+        : packBalanceText(item.points, pointsPerPack);
     const stores = app.data.stores;
     const pickupLine = pickupWhereLine(stores.length);
     const pickupAt = !raffle && stores.length ? text.lastIndexOf(pickupLine) : -1;
@@ -743,8 +746,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
                       <dd>
                         {hasTimes(s) ? (
                           <>
-                            {storeDaysLabel(s)}
-                            <br />
+                            {storeDaysLabel(s)},{" "}
                             {(s.windows ?? pickup.windows()).map((w) => w.label).join(", ")}
                           </>
                         ) : (

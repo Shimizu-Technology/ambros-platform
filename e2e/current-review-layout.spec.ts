@@ -18,6 +18,32 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const width of [320, 390, 768, 1280, 1536]) {
+  test(`a single pickup window fits beside its weekday at ${width}px`, async ({ page }) => {
+    const catalog = catalogBody();
+    await stubCatalog(page, () => ({
+      ...catalog,
+      stores: catalog.stores.map((store) => ({
+        ...store,
+        pickup_weekdays: [2],
+        pickup_windows: catalog.pickup_windows.slice(-1),
+      })),
+    }));
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/rewards/shop");
+    await page.getByTestId("tile-bl-summer-tee").click();
+    await page.locator(".pickup-locations summary").click();
+    const times = page.locator(".pickup-locations dd");
+    await expect(times).toHaveCount(catalog.stores.length);
+    for (const time of await times.all()) {
+      await expect(time).toHaveText("Tue, 4 – 6 PM");
+      expect(
+        await time.evaluate(
+          (el) => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+        ),
+      ).toBe(true);
+    }
+  });
+
   test(`Shop opens with All fully visible and preserves the framed photo at ${width}px`, async ({
     page,
   }) => {
@@ -34,7 +60,12 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         }),
       )
       .toBe(true);
-    for (const id of ["footer-support-email", "footer-shimizu-credit"]) {
+    await expect(page.getByTestId("footer-support-email")).toHaveCount(0);
+    await expect(page.getByTestId("footer-support-phone")).toHaveAttribute(
+      "href",
+      "tel:+16714771826",
+    );
+    for (const id of ["footer-support-phone", "footer-shimizu-credit"]) {
       expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     const tile = page.getByTestId("tile-fokai-towel");
@@ -149,9 +180,8 @@ test("a short item sheet fits without scrolling", async ({ page }) => {
   );
   await page.goto("/rewards/shop");
   await page.getByTestId("tile-bl-trucker").click();
-  await expect(page.getByTestId("item-detail")).toContainText(
-    "8 packs if you're starting from zero.",
-  );
+  await expect(page.getByTestId("item-detail")).toContainText("8 × 12-packs");
+  await expect(page.getByTestId("item-detail")).not.toContainText("starting from zero");
   await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
   await page.evaluate(() => document.fonts.ready);
   const body = page.locator(".pbody");
@@ -185,31 +215,93 @@ test("the last line of item details can clear the sticky actions", async ({ page
   expect(last.y + last.height).toBeLessThanOrEqual(footer.y);
 });
 
-test.describe("shop taps", () => {
+test.describe("phone taps", () => {
   test.use({ hasTouch: true });
 
-  test("repeat taps keep every category in place", async ({ page }) => {
+  for (const [path, last] of [
+    ["/events?filter=tonight", '[data-testid="events-empty"] button'],
+    ["/events?filter=hafagolf", '[data-testid="event-row-202"]'],
+    ["/rewards/shop/holiday", '[data-testid="shop-grid"] > :last-child'],
+  ] as const) {
+    test(`short results keep the footer nearby on direct load of ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(path);
+      const content = page.locator(last);
+      await expect(content).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const box = (await content.boundingBox())!;
+      const footer = (await page.getByTestId("site-footer").boundingBox())!;
+      expect(footer.y - (box.y + box.height)).toBeLessThan(150);
+    });
+  }
+
+  test("scrolling again releases the space held for a second tap", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/rewards/shop");
-    const row = page.getByTestId("shop-chips");
-    await expect(row).toBeVisible();
+    await page.goto("/events");
+    const tonight = page.getByTestId("events-chips").getByRole("button", { name: "Tonight" });
+    await expect(tonight).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    const top = (await row.boundingBox())!.y;
-    for (const chip of await row.getByRole("link").all()) {
-      await chip.evaluate((el) =>
-        el.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" }),
-      );
-      await expect(chip).toBeInViewport({ ratio: 1 });
-      const box = (await chip.boundingBox())!;
-      for (let tap = 0; tap < 2; tap++) {
-        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 6);
-        await expect(chip).toHaveAttribute("aria-current", "page");
-        expect((await row.boundingBox())!.y).toBe(top);
-        expect((await chip.boundingBox())!.height).toBe(box.height);
-        await expect(page.getByRole("dialog")).toHaveCount(0);
-      }
-    }
+    await page.evaluate(() => window.scrollTo(0, 214));
+    const box = (await tonight.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByTestId("events-empty")).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(214);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(844);
   });
+
+  for (const area of ["shop", "events"]) {
+    for (const scroll of [0, area === "shop" ? 220 : 214]) {
+      test(`${area} repeat taps stay on every filter at scroll ${scroll}`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const feed = relativeFeed();
+        feed[0]!.giveaway = true;
+        await stubEventsFeed(page, feed);
+        const shop = area === "shop";
+        const path = shop ? "/rewards/shop" : "/events";
+        const row = page.getByTestId(`${area}-chips`);
+        const chips = row.getByRole(shop ? "link" : "button");
+        await page.goto(path);
+        await expect(chips.last()).toBeVisible();
+        const count = await chips.count();
+        expect(count).toBe(shop ? 7 : 6);
+        for (let index = 0; index < count; index++) {
+          if (index) await page.goto(path);
+          const chip = chips.nth(index);
+          await expect(chip).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          // Leave even partially visible chips where they are. Swipe only to reach hidden ones.
+          await chip.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            if (box.left > innerWidth - 50)
+              el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+          });
+          await page.evaluate((y) => window.scrollTo(0, y), scroll);
+          const box = (await chip.boundingBox())!;
+          const x = Math.min(box.x + box.width / 2, 350);
+          const y = box.y + box.height / 2;
+          const name = await chip.textContent();
+          const destination = shop ? await chip.getAttribute("href") : path;
+          expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+          for (let tap = 0; tap < 2; tap++) {
+            await page.touchscreen.tap(x, y);
+            await page.waitForTimeout(500);
+            await expect(page.getByRole("dialog"), name!).toHaveCount(0);
+            expect(new URL(page.url()).pathname).toBe(destination);
+            await expect(chip).toHaveAttribute(
+              shop ? "aria-current" : "aria-pressed",
+              shop ? "page" : "true",
+            );
+            const after = (await chip.boundingBox())!;
+            expect(Math.abs(after.x - box.x), name!).toBeLessThanOrEqual(3);
+            expect(Math.abs(after.y - box.y), name!).toBeLessThanOrEqual(3);
+            expect(after.height).toBe(box.height);
+            expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+          }
+        }
+      });
+    }
+  }
 
   for (const [width, height] of [
     [390, 844],
@@ -240,7 +332,7 @@ test.describe("shop taps", () => {
   }
 });
 
-test("only the desktop towel fills the sheet, and light cutouts have a darker mat", async ({
+test("the towel fills the sheet at every width, and light cutouts have a darker mat", async ({
   page,
 }) => {
   const catalog = catalogBody();
@@ -272,8 +364,11 @@ test("only the desktop towel fills the sheet, and light cutouts have a darker ma
   );
   await page.getByTestId("tile-fokai-towel").click();
   const mat = page.locator(".p-mat");
-  await expect(mat.locator("img")).toHaveCSS("object-fit", "cover");
-  expect((await mat.locator("img").boundingBox())!.width).toBe((await mat.boundingBox())!.width);
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(mat.locator("img")).toHaveCSS("object-fit", "cover");
+    expect((await mat.locator("img").boundingBox())!.width).toBe((await mat.boundingBox())!.width);
+  }
   await page.goto("/rewards");
   const rungPhoto = page.getByTestId("rung-bud-corduroy-hat").locator(".rc-ph");
   await expect(rungPhoto).toBeVisible();
@@ -288,24 +383,28 @@ for (const sent of [10, 25, null, undefined]) {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const url of ["/?drop=over", "/rewards", "/scan"]) {
       await page.goto(url);
-      await expect(
-        page.getByText(/Scratch the card in each twelve-pack to earn points/).first(),
-      ).toBeVisible();
+      if (url === "/rewards")
+        await expect(page.getByTestId("points-guide").getByRole("listitem").nth(1)).toContainText(
+          "Scratch the card and scan the code.",
+        );
+      else
+        await expect(
+          page.getByText(/Scratch the card in each 12-pack to earn points/).first(),
+        ).toBeVisible();
       if (url !== "/scan") {
         await expect(page.getByTestId("ladder")).toBeVisible();
+        if (url === "/rewards" && !rate)
+          await expect(page.getByTestId("points-guide").locator(".price-points")).toHaveCount(0);
         const rung = page.getByTestId("rung-bl-trucker");
         await expect(rung).toContainText("80 pts");
-        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} twelve-packs`);
+        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} × 12-packs`);
         else await expect(page.locator(".price-packs")).toHaveCount(0);
       }
       if (rate)
         await expect(page.locator("body")).toContainText(
-          url.startsWith("/?") ? `${rate} pts per pack.` : `1 twelve-pack = ${rate} pts`,
+          url.startsWith("/?") ? `${rate} pts per pack.` : `1 × 12-pack = ${rate} pts`,
         );
-      else
-        await expect(page.locator("body")).not.toContainText(
-          /undefined|NaN|per pack|twelve-pack =/,
-        );
+      else await expect(page.locator("body")).not.toContainText(/undefined|NaN|per pack|12-pack =/);
     }
     await page.goto("/rewards/shop");
     const tile = page.getByTestId("tile-bl-trucker");

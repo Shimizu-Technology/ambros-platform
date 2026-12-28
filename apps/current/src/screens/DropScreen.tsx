@@ -158,7 +158,8 @@ export function DropScreen() {
 
   const showMerch =
     hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
-  const dropLine = nextDrop ? "The next drop is on its way." : "Check here for the next drop.";
+  const dropLine =
+    nextDrop?.kind === "drop" ? "The next drop is on its way." : "Check here for the next drop.";
   const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
   const { pointsPerPack } = data.catalog;
   // Prefer an in-stock outdoor photo that is not already on the ladder.
@@ -331,9 +332,7 @@ export function DropScreen() {
             {hero.endedDrop ? `Drop ${hero.endedDrop.number} is gone` : "Next drop"}
           </p>
           <p className="cd-over" data-testid="drop-over">
-            {hero.endedDrop
-              ? "That one’s gone. The next drop is on its way."
-              : "The next drop is on its way."}
+            {dropLine}
           </p>
           <div className="cd-btn">
             {mode === "off" ? null : mode === "external" ? (
@@ -391,7 +390,7 @@ export function DropScreen() {
               className="line"
               data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
             >
-              {CURRENT_PACKS}. Scratch the card in each twelve-pack to earn points.
+              {CURRENT_PACKS}. Scratch the card in each 12-pack to earn points.
               {pointsPerPack ? (
                 <>
                   {" "}
@@ -563,11 +562,11 @@ export function DropScreen() {
             ) : (
               <>
                 <p className="pr-p">
-                  <b>Scratch the card in each twelve-pack to earn points.</b>
+                  <b>Scratch the card in each 12-pack to earn points.</b>
                   {pointsPerPack ? (
                     <>
                       {" "}
-                      1 twelve-pack = <span className="price-points">{pointsPerPack} pts.</span>
+                      1 × 12-pack = <span className="price-points">{pointsPerPack} pts.</span>
                     </>
                   ) : null}
                 </p>
@@ -638,7 +637,7 @@ export function DropScreen() {
               ))}
             </ul>
           ) : (
-            <p className="empty">Nothing on the list yet. Check back Thursday.</p>
+            <p className="empty">Nothing on the list yet.</p>
           )}
         </section>
 

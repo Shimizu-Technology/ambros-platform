@@ -351,21 +351,20 @@ export function RewardsScreen() {
           The ladder
         </h1>
         <div className="line" data-testid="points-guide">
-          <b>Scratch the card in each twelve-pack to earn points.</b>
           <ol>
             <li>Look for {fullPacks}.</li>
             <li>
+              Scratch the card and{" "}
               <Link className="linkbtn" to="/scan">
-                Scan the code
+                scan the code
               </Link>
               .
-              {data.catalog.pointsPerPack ? (
-                <>
-                  {" "}
-                  <span className="price-points">
-                    1 twelve-pack = {data.catalog.pointsPerPack} pts.
-                  </span>
-                </>
+              {data.status === "loading" || data.catalog.pointsPerPack ? (
+                <span className="price-points">
+                  {data.catalog.pointsPerPack
+                    ? `1 × 12-pack = ${data.catalog.pointsPerPack} pts.`
+                    : null}
+                </span>
               ) : null}
             </li>
             <li>Choose your gear and a pickup time.</li>

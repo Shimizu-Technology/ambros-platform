@@ -56,14 +56,12 @@
   font-weight: 700;
 }
 
-/* Keep small uploads at native size. The outdoor towel has room to fill the desktop panel. */
-@media (min-width: 1024px) {
-  .item-detail .p-mat.fr:has(img[src$="/merch/fokai-towel.jpg"]) {
-    padding: 0;
-  }
-  .item-detail .p-mat.fr img[src$="/merch/fokai-towel.jpg"] {
-    width: 100%;
-    max-height: min(48dvh, 480px);
-    object-fit: cover;
-  }
+/* Keep small uploads at native size. Only the outdoor towel fills the mat. */
+.item-detail .p-mat.fr:has(img[src$="/merch/fokai-towel.jpg"]) {
+  padding: 0;
+}
+.item-detail .p-mat.fr img[src$="/merch/fokai-towel.jpg"] {
+  width: 100%;
+  max-height: min(48dvh, 480px);
+  object-fit: cover;
 }

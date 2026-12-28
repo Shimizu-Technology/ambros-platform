@@ -573,7 +573,7 @@ export function ScanScreen() {
         <div className="scan-hd">
           {app.data.catalog.pointsPerPack ? (
             <p className="k">
-              1 twelve-pack ={" "}
+              1 × 12-pack ={" "}
               <span className="price-points">{app.data.catalog.pointsPerPack} pts</span>
             </p>
           ) : null}
@@ -583,7 +583,7 @@ export function ScanScreen() {
             Stack it.
           </h1>
           <p className="line">
-            {CURRENT_PACKS}. <strong>Scratch the card in each twelve-pack to earn points.</strong>
+            {CURRENT_PACKS}. <strong>Scratch the card in each 12-pack to earn points.</strong>
             {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>
         </div>
