@@ -365,9 +365,9 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
         await expect(page.getByTestId("journey-view-toggle")).toBeVisible();
         const toggle = await page.getByTestId("journey-view-toggle").evaluate((el) => ({
           chipRow: el.getAttribute("data-chip-row"),
-          overflowX: getComputedStyle(el).overflowX,
+          overflow: el.scrollWidth - el.clientWidth,
         }));
-        expect(toggle).toEqual({ chipRow: "true", overflowX: "auto" });
+        expect(toggle).toEqual({ chipRow: "true", overflow: 0 });
       }
       await expectNothingClipped(page, `${route} at ${width}px`);
       await context.close();

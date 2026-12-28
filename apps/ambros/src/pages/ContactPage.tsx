@@ -697,13 +697,7 @@ function ContactContent({
                   <h2 className="h3 m-0" id="message-title">
                     What do you need?
                   </h2>
-                  <ChipRow
-                    label="Inquiry doors"
-                    activeKey={activeDoor}
-                    testId="door-chips"
-                    inset="var(--door-row-inset)"
-                    className="door-chips"
-                  >
+                  <ChipRow label="Inquiry doors" wrap testId="door-chips">
                     {INQUIRY_DOORS.map((door) => {
                       const Icon = DOOR_ICONS[door.kind];
                       const isSelected = door.kind === activeDoor;
@@ -715,7 +709,7 @@ function ContactContent({
                           aria-pressed={isSelected}
                           data-testid={`door-chip-${door.kind}`}
                           onClick={(event) => {
-                            // ChipRow only scrolls sideways. Respect the page's sticky-header padding too.
+                            // Keep a partially visible button clear of the sticky header.
                             event.currentTarget.scrollIntoView?.({
                               block: "nearest",
                               inline: "nearest",

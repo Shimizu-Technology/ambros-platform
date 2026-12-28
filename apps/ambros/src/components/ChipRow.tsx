@@ -11,9 +11,37 @@ import {
   type ReactNode,
 } from "react";
 
+interface ChipRowProps {
+  children: ReactNode;
+  label?: string;
+  role?: AriaRole;
+  inset?: string;
+  className?: string;
+  as?: "div" | "ul";
+  /** Changes whenever the selection changes, so the active item is scrolled into view. */
+  activeKey?: string | number | null;
+  testId?: string;
+}
+
+/** Short groups wrap in place. Only long lists need scroll tracking and paging controls. */
+export function ChipRow({ wrap, ...props }: ChipRowProps & { wrap?: boolean }) {
+  if (!wrap) return <ScrollingChipRow {...props} />;
+  const { as: Tag = "div", className = "", role = "group", label, testId, children } = props;
+  return (
+    <Tag
+      className={`chip-row chip-row--wrap ${className}`.trim()}
+      role={Tag === "ul" ? undefined : role}
+      aria-label={label}
+      data-chip-row="true"
+      data-testid={testId}
+    >
+      {children}
+    </Tag>
+  );
+}
+
 /**
- * One horizontally scrolling row of chips, filters, tags or sub-navigation links (Shimizu
- * frontend-design rule: chip groups never wrap). Items are at least 44px tall, the scrollbar
+ * Long rows scroll horizontally. Items are at least 44px tall, the scrollbar
  * is hidden, items snap, an edge fade shows there is more to scroll, the active item is
  * scrolled into view, and the row bleeds to the gutter so the first item lines up with the
  * page text while the last item can peek past the edge.
@@ -25,7 +53,7 @@ import {
  * `inset` is the padding the row bleeds into: the page gutter by default, or a card's own
  * padding (for example "24px") when the row sits inside a card.
  */
-export function ChipRow({
+function ScrollingChipRow({
   children,
   label,
   role = "group",
@@ -34,17 +62,7 @@ export function ChipRow({
   as = "div",
   activeKey,
   testId,
-}: {
-  children: ReactNode;
-  label?: string;
-  role?: AriaRole;
-  inset?: string;
-  className?: string;
-  as?: "div" | "ul";
-  /** Changes whenever the selection changes, so the active item is scrolled into view. */
-  activeKey?: string | number | null;
-  testId?: string;
-}) {
+}: ChipRowProps) {
   const ref = useRef<HTMLElement | null>(null);
   const startButton = useRef<HTMLButtonElement | null>(null);
   const endButton = useRef<HTMLButtonElement | null>(null);

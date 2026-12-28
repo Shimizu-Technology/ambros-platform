@@ -45,7 +45,11 @@ const responses: Record<string, unknown> = {
       service_market_ids: [],
     },
   },
-  jobs: { jobs: [job], departments: ["Operations Division", "Marketing Division", "Beverage Division"], platform_mode: "preview" },
+  jobs: {
+    jobs: [job],
+    departments: ["Operations Division", "Marketing Division", "Beverage Division"],
+    platform_mode: "preview",
+  },
   "jobs/synthetic-role": {
     job,
     platform_mode: "preview",
@@ -85,25 +89,51 @@ async function expectGap(before: Locator) {
   expect(gap).toBeLessThanOrEqual(12);
 }
 
+test("a long division list keeps paging controls and a fade", async ({ page }) => {
+  await page.route("**/api/v1/public/jobs*", (route) =>
+    route.fulfill({
+      json: {
+        jobs: [job],
+        departments: Array.from({ length: 8 }, (_, i) => `Division ${i + 1}`),
+        platform_mode: "preview",
+      },
+    }),
+  );
+  await page.goto("/careers");
+  const row = page.getByRole("group", { name: "Filter open positions by division" });
+  await expect(row).toHaveCSS("flex-wrap", "nowrap");
+  await expect(row).toHaveCSS("mask-image", /6px/);
+  await page
+    .getByRole("button", { name: "Filter open positions by division: scroll right" })
+    .click();
+  await expect(row).toHaveAttribute("data-fade-start", "true");
+});
+
 for (const width of [320, 390, 768, 1280, 1536]) {
-  test("short form filters fit without swiping at " + width + "px", async ({page})=>{
-    await page.setViewportSize({width,height:844});
+  test("short form filters fit without swiping at " + width + "px", async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
     for (const path of ["/careers", "/contact"]) {
       await page.goto(path);
       const rows = page.locator("main [data-chip-row]");
       await expect(rows).toHaveCount(path === "/careers" ? 2 : 1);
-      await page.evaluate(()=>document.fonts.ready);
+      await page.evaluate(() => document.fonts.ready);
       for (const row of await rows.all()) {
-        const clipped = await row.evaluate(el => {
+        const clipped = await row.evaluate((el) => {
           const bounds = el.getBoundingClientRect();
-          return Array.from(el.children).filter(child => {
-            const box = child.getBoundingClientRect();
-            return box.height < 44 || box.left < Math.max(0, bounds.left) - 1 || box.right > Math.min(innerWidth, bounds.right) + 1;
-          }).map(child=>child.textContent);
+          return Array.from(el.children)
+            .filter((child) => {
+              const box = child.getBoundingClientRect();
+              return (
+                box.height < 44 ||
+                box.left < Math.max(0, bounds.left) - 1 ||
+                box.right > Math.min(innerWidth, bounds.right) + 1
+              );
+            })
+            .map((child) => child.textContent);
         });
-        expect.soft(clipped,path).toEqual([]);
+        expect(clipped, path).toEqual([]);
       }
-      await expect.soft(page.locator("main .chip-row-scroll")).toHaveCount(0, {timeout:500});
+      await expect(page.locator("main .chip-row-scroll")).toHaveCount(0);
     }
   });
 
@@ -309,7 +339,7 @@ for (const hasTouch of [false, true]) {
         const chip = page.getByTestId("door-chip-sponsorship");
         await expect(chip).toHaveAttribute("aria-pressed", "true");
         await expect(page.getByTestId("door-chips")).toHaveCSS("mask-image", "none");
-        await expect(chip).toBeInViewport({ratio:1});
+        await expect(chip).toBeInViewport({ ratio: 1 });
       });
     }
     for (const width of [390, 1280]) {
@@ -325,7 +355,7 @@ for (const hasTouch of [false, true]) {
           await expect(general).toHaveAttribute("aria-pressed", "true");
           await page.evaluate(() => document.fonts.ready);
           await expectGeneralInView(general);
-          expect(await row.evaluate(el=>el.scrollLeft)).toBe(0);
+          expect(await row.evaluate((el) => el.scrollLeft)).toBe(0);
         });
       }
     }

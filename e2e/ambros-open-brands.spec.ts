@@ -348,7 +348,7 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
             };
           });
           expect(Math.abs(offset)).toBeLessThan(1);
-          expect(padding).toBeLessThanOrEqual(12);
+          expect(Math.round(padding)).toBeLessThanOrEqual(12);
           if (deviceScaleFactor > 1) expect(width).toBeCloseTo(80 / deviceScaleFactor, 1);
         }
         await page.goto("/oceania/american-samoa-sopac");

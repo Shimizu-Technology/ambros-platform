@@ -193,6 +193,19 @@ describe("MosaicHero settled state", () => {
     ).toBe(false);
   });
 
+  it("finishes a phone fling before the next animation tick", () => {
+    stubMatchMedia({ phone: true });
+    vi.stubGlobal("scrollY", 0);
+    renderHero({ reducedMotionOverride: false, caption: "Headquarters" });
+    const hero = screen.getByTestId("mosaic-hero");
+    expect(screen.getByRole("button", { name: "Play mosaic" })).toBeTruthy();
+    vi.stubGlobal("scrollY", 1000);
+    fireEvent.scroll(window);
+    expect(hero.dataset.progress).toBe("1.000");
+    expect(screen.getByTestId("mosaic-hero-caption").textContent).toBe("Headquarters");
+    expect(hero.querySelector(".play")?.getAttribute("data-done")).toBe("true");
+  });
+
   it("builds the scroll-scrubbed mosaic after first paint, with fewer tiles on phones", () => {
     stubMatchMedia({ phone: false });
     const mosaic = {

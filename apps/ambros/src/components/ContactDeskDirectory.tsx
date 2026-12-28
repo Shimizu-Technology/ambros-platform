@@ -44,7 +44,7 @@ export function DeskChannelLinks({
               {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
             >
               <Icon className="desk-ic" aria-hidden="true" />
-              <span className="desk-link-label">{channel.label}</span>
+              <span className="desk-link-label">{channel.label}</span>{" "}
               <span className="desk-link-value">{channel.value}</span>
             </a>
           </li>
@@ -292,7 +292,7 @@ export function ContactDeskDirectory({
                     <li className="col-span-full pt-4">
                       <a className="desk-link" data-channel="main_line" href={href}>
                         <PhoneCall className="desk-ic" aria-hidden="true" />
-                        <span className="desk-link-label">Main line</span>
+                        <span className="desk-link-label">Main line</span>{" "}
                         <span className="desk-link-value">{main}</span>
                       </a>
                     </li>

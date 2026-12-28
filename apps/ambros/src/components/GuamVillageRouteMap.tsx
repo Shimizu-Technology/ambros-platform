@@ -457,12 +457,7 @@ export function OceaniaPillRow({
 }) {
   return (
     <div className="mt-3">
-      <ChipRow
-        label="Jump to an island"
-        inset="18px"
-        testId="oceania-pills"
-        activeKey={activeTarget.oceaniaPills.join(",")}
-      >
+      <ChipRow label="Jump to an island" wrap testId="oceania-pills">
         {OCEANIA_PILLS.map((pill) => {
           const isActive = activeTarget.oceaniaPills.includes(pill.key);
           const targetIdx = findMilestoneIndexForOceania(milestones, pill.key);

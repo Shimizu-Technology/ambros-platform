@@ -254,12 +254,11 @@ describe("apps/ambros flagship shell & routes", () => {
     // The founder portrait stays on Home.
     expect(screen.getByRole("heading", { name: /It started with Ambrosio\./i })).toBeTruthy();
 
-    const doorsNav = screen.getByRole("navigation", { name: "Start here" });
-    const doorLinks = within(doorsNav).getAllByRole("link");
-    expect(doorLinks).toHaveLength(2);
-    expect(doorLinks[0]?.getAttribute("href")).toBe("/contact?door=new_account#inquiry-form");
+    expect(screen.queryByRole("navigation", { name: "Start here" })).toBeNull();
     expect(document.querySelectorAll('main a[href="/careers"]')).toHaveLength(1);
-    expect(doorLinks[1]?.getAttribute("href")).toBe("/contact?door=brand_partner#inquiry-form");
+    expect(screen.getByRole("link", { name: "Send a message" }).getAttribute("href")).toBe(
+      "/contact",
+    );
 
     // Near-black footer greeting
     expect(screen.getByText(/Håfa adai\./i, { selector: "p" })).toBeTruthy();
@@ -817,19 +816,19 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(screen.getByTestId("home-event-card-synthetic-open-derby")).toBeTruthy();
 
-    // Primary header nav: Our story · Brands · Careers · Contact, then the Current Guam link
     const primaryNav = screen.getByRole("navigation", { name: "Primary" });
     const navLinkLabels = within(primaryNav)
       .getAllByRole("link")
       .map((el) => el.textContent?.replace(/\s+/g, " ").trim() ?? "");
-    expect(navLinkLabels.slice(0, 5)).toEqual([
+    expect(navLinkLabels.slice(0, 6)).toEqual([
       "Our story",
       "Brands",
       "Island companies",
+      "Community",
       "Careers",
       "Contact",
     ]);
-    expect(navLinkLabels[5]).toMatch(/^Current Guam ↗$/);
+    expect(navLinkLabels[6]).toMatch(/^Current Guam ↗$/);
     expect(navLinkLabels).not.toContain("Events");
     // Individual island pages remain in the companies row and footer.
     expect(
@@ -846,6 +845,7 @@ describe("apps/ambros flagship shell & routes", () => {
   ])("hides both signature controls for an $feed feed", ({ events }) => {
     const { unmount } = renderAtRoute("/community", { initialEvents: events });
     expect(screen.queryByRole("link", { name: "Explore signature events" })).toBeNull();
+    expect(screen.getByTestId("community-ctas").children).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Request sponsorship info" })).toBeTruthy();
     unmount();
 
@@ -854,6 +854,7 @@ describe("apps/ambros flagship shell & routes", () => {
     if (!events.length) {
       expect(screen.queryByRole("group", { name: "Filter community and events" })).toBeNull();
       expect(screen.getByText("No upcoming events")).toBeTruthy();
+      expect(screen.getByText(/Each listing shows whether the event is for all ages/)).toBeTruthy();
       expect(screen.queryByTestId("events-community-card-irecycle-guam")).toBeNull();
     } else {
       expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
@@ -882,7 +883,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
   });
 
-  it("keeps the Community buttons where they are while the events load, with or without a signature link", async () => {
+  it("adds the signature link after sponsorship only when events arrive", async () => {
     let answer: (events: unknown[]) => void = () => {};
     vi.stubGlobal(
       "fetch",
@@ -900,20 +901,13 @@ describe("apps/ambros flagship shell & routes", () => {
       </MemoryRouter>,
     );
     const row = await screen.findByTestId("community-ctas");
-    // Loading: the sponsorship link first, then a hidden slot the size of the signature link.
-    expect(row.children).toHaveLength(2);
+    expect(row.children).toHaveLength(1);
     expect(row.children[0]!.textContent).toBe("Request sponsorship info");
-    const slot = screen.getByTestId("signature-cta-slot");
-    expect(slot.getAttribute("aria-hidden")).toBe("true");
-    expect(slot.className).toContain("invisible");
-    expect(slot.textContent).toBe("Explore signature events");
 
     await act(async () => answer(FIXTURE_EVENTS));
     const link = screen.getByRole("link", { name: "Explore signature events" });
     expect(row.children[1]).toBe(link);
     expect(row.children[0]!.textContent).toBe("Request sponsorship info");
-    // Same box: only the visibility and the tag change.
-    expect(link.className).toBe(slot.className.replace(" invisible", ""));
     cleanup();
     vi.unstubAllGlobals();
   });
@@ -956,7 +950,7 @@ describe("apps/ambros flagship shell & routes", () => {
     const { unmount } = renderAtRoute("/events", { initialEvents: FIXTURE_EVENTS });
 
     const filterGroup = screen.getByRole("group", { name: "Filter community and events" });
-    expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(filterGroup.classList.contains("chip-row--wrap")).toBe(true);
 
     // Spec v8 §4.0: a 21+ event card lists like any other (venue, summary, plain eligibility
     // text), with no badge and no "verify" step.
@@ -1608,7 +1602,7 @@ describe("apps/ambros flagship shell & routes", () => {
     });
 
     const filterGroup = screen.getByRole("group", { name: "Filter open positions by island" });
-    expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(filterGroup.classList.contains("chip-row--wrap")).toBe(true);
     expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
     expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
 
@@ -1617,9 +1611,9 @@ describe("apps/ambros flagship shell & routes", () => {
       "https://api.example.test/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
     );
 
-    // Filter by division/department horizontal chip row (UI-01, UX-05)
+    // Filter by division/department (UI-01, UX-05)
     const divisionGroup = screen.getByRole("group", { name: "Filter open positions by division" });
-    expect(divisionGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(divisionGroup.classList.contains("chip-row--wrap")).toBe(true);
     fireEvent.click(within(divisionGroup).getByRole("button", { name: "Warehouse & Logistics" }));
     expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
     expect(screen.queryByTestId("job-card-synthetic-delivery-helper-saipan")).toBeNull();

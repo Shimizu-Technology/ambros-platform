@@ -151,16 +151,16 @@ export function EventsPage({
             Events across our islands.
           </h1>
           <p className="mt-4 max-w-[58ch] text-[16.5px] leading-[1.55] text-ink-2">
-            Find dates, places and details for our next events.
+            Each listing shows whether the event is for all ages or adults 21 and over.
           </p>
         </div>
       </section>
 
-      {/* Filter Bar — Single Horizontal Scroll Row (UI-01) */}
+      {/* Event filters */}
       {!eventsLoading && !noUpcoming && (
         <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
           <div className="ambros-wrap py-4">
-            <ChipRow label="Filter community and events" activeKey={activeFilter}>
+            <ChipRow wrap label="Filter community and events">
               {FILTER_CHIPS.map((chip) => {
                 if (chip.id === "signature" && !hasSignatureEvents) return null;
                 const selected = activeFilter === chip.id;

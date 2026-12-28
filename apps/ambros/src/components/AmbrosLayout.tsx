@@ -15,14 +15,6 @@ import { useHydrated } from "../lib/hydration";
 // responsibility notice (linked to responsibility.org), never a gate reset control.
 const RESPONSIBILITY_URL = "https://www.responsibility.org/";
 
-const PRIMARY_NAV = [
-  { to: "/about", label: "Our story" },
-  { to: "/brands", label: "Brands" },
-  { to: "/oceania", label: "Island companies" },
-  { to: "/careers", label: "Careers" },
-  { to: "/contact", label: "Contact" },
-] as const;
-
 const SISTER_COMPANIES = [
   { to: "/oceania/guam-hq", name: "Ambros Inc.", place: "Tamuning, Guam · headquarters" },
   { to: "/oceania/saipan-marpac", name: "MarPac", place: "Saipan, CNMI" },
@@ -40,7 +32,7 @@ const EXPLORE_LINKS = [
   { to: "/contact", label: "Contact" },
 ] as const;
 
-const MOBILE_NAV = EXPLORE_LINKS.filter((item) => item.to !== "/events");
+const PRIMARY_NAV = EXPLORE_LINKS.filter((item) => item.to !== "/events");
 
 interface AmbrosLayoutProps {
   siteSettings: PublicSiteSettings;
@@ -244,7 +236,7 @@ export function AmbrosLayout({
           style={menuTop === null ? undefined : { top: menuTop }}
         >
           <nav aria-label="Mobile navigation links">
-            {MOBILE_NAV.map((item, idx) => (
+            {PRIMARY_NAV.map((item, idx) => (
               <Link
                 key={item.to}
                 ref={idx === 0 ? firstMenuLinkRef : undefined}

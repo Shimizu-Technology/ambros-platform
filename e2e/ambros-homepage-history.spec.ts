@@ -34,7 +34,12 @@ function siteSettings() {
       { branch_slug: "guam-hq", name: "Ambros Inc.", detail: "Synthetic HQ", label: "Guam" },
       { branch_slug: "saipan-marpac", name: "MarPac", detail: "Synthetic", label: "Saipan" },
       { branch_slug: "palau-shimbros", name: "Shimbros", detail: "Synthetic", label: "Palau" },
-      { branch_slug: "american-samoa-sopac", name: "SoPac", detail: "Synthetic", label: "Synthetic label that spans two lines on desktop" },
+      {
+        branch_slug: "american-samoa-sopac",
+        name: "SoPac",
+        detail: "Synthetic",
+        label: "Synthetic label that spans two lines on desktop",
+      },
     ],
     headquarters: {
       name: "Synthetic Guam HQ",
@@ -134,17 +139,19 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await installRoutes(page);
     });
 
-    test("Home keeps company links level and shows one contact section", async ({page})=>{
+    test("Home keeps company links level and shows one contact section", async ({ page }) => {
       await page.goto("/");
       const links = page.locator(".co-link");
       await expect(links).toHaveCount(4);
-      await page.evaluate(()=>document.fonts.ready);
+      await page.evaluate(() => document.fonts.ready);
       if (width >= 900) {
-        const tops = await links.evaluateAll(items=>items.map(el=>el.getBoundingClientRect().top));
-        expect.soft(Math.max(...tops)-Math.min(...tops)).toBeLessThanOrEqual(1);
+        const tops = await links.evaluateAll((items) =>
+          items.map((el) => el.getBoundingClientRect().top),
+        );
+        expect.soft(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
       }
       await expect(page.locator("#contact a[href='/contact']")).toBeVisible();
-      await expect(page.getByRole("navigation",{name:"Start here"})).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Start here" })).toHaveCount(0);
       await noSidewaysScroll(page);
     });
 
@@ -301,7 +308,7 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await expect(page.getByText(/In 2007, Ambros helped start/)).toContainText("In 2023");
       await expectCommunityGap(page, ".card");
       const actions = page.getByTestId("community-ctas");
-      const link = actions.getByRole("link",{name:"Request sponsorship info"});
+      const link = actions.getByRole("link", { name: "Request sponsorship info" });
       expect((await actions.boundingBox())!.height).toBe((await link.boundingBox())!.height);
       await noSidewaysScroll(page);
     });
@@ -560,7 +567,7 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await expect(page.getByRole("button", { name: "Previous milestone" })).toHaveCount(1);
       await expect(page.getByRole("button", { name: "Next milestone" })).toHaveCount(1);
       await pills.scrollIntoViewIfNeeded();
-      expect(await pills.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+      expect(await pills.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
       await expect(map).toHaveAttribute("data-journey-kind", "guam");
       // Only the islands a stop is marked on can be jumped to: Saipan and the new Palau stop.
       await expect(pills.getByRole("button", { name: /Am\. Samoa/ })).toBeDisabled();
@@ -585,27 +592,29 @@ for (const width of [320, 390, 768, 1280, 1536]) {
   });
 }
 
-for (const width of [1024,1280,1536]) {
-  test(`Community fits the primary menu on one line at ${width}px`, async ({page})=>{
+for (const width of [900, 1024, 1280, 1536]) {
+  test(`Community fits the primary menu on one line at ${width}px`, async ({ page }) => {
     test.skip(IS_LIVE_ENV, "Uses synthetic API responses.");
-    await page.setViewportSize({width,height:844});
+    await page.setViewportSize({ width, height: 844 });
     await installRoutes(page);
     await page.goto("/");
-    const nav = page.getByRole("navigation",{name:"Primary"});
-    const link = nav.getByRole("link",{name:"Community"});
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    const link = nav.getByRole("link", { name: "Community" });
     await expect(link).toBeVisible();
-    await page.evaluate(()=>document.fonts.ready);
-    const links = await nav.getByRole("link").evaluateAll(items=>items.map(item => {
-      const range = document.createRange();
-      range.selectNodeContents(item);
-      const {height,left,right} = item.getBoundingClientRect();
-      return {height,left,right,textHeight:range.getBoundingClientRect().height};
-    }));
-    for (const [i,box] of links.entries()){
+    await page.evaluate(() => document.fonts.ready);
+    const links = await nav.getByRole("link").evaluateAll((items) =>
+      items.map((item) => {
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const { height, left, right } = item.getBoundingClientRect();
+        return { height, left, right, textHeight: range.getBoundingClientRect().height };
+      }),
+    );
+    for (const [i, box] of links.entries()) {
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.textHeight).toBeLessThan(32);
       expect(box.right).toBeLessThan(width);
-      if (i>0) expect(box.left-links[i-1]!.right).toBeGreaterThanOrEqual(14);
+      if (i > 0) expect(box.left - links[i - 1]!.right).toBeGreaterThanOrEqual(14);
     }
     await link.click();
     await expect(page).toHaveURL(/\/community$/);

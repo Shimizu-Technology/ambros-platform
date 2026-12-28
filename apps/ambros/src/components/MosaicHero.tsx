@@ -448,6 +448,11 @@ export function MosaicHero({
       target = fromScroll();
       // Scrolling back into the pinned stretch hands progress back to the scroll position.
       if (run && target < 1) run = null;
+      // A fling can leave the pin before the smoothed progress catches up.
+      if (!run && target === 1) {
+        current = target;
+        draw(current);
+      }
       kick();
     };
     let size = `${frame.clientWidth}x${frame.clientHeight}`;

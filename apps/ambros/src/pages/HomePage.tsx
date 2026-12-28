@@ -48,21 +48,6 @@ const DIVISIONS = [
   ["specialty-other", "Industrial Solutions"],
 ] as const satisfies ReadonlyArray<readonly [BrandDivisionSlug, string]>;
 
-const START_HERE_DOORS = [
-  {
-    number: "01",
-    title: "Become a customer",
-    description: "Open a wholesale account for your store, bar, hotel or restaurant.",
-    to: "/contact?door=new_account#inquiry-form",
-  },
-  {
-    number: "02",
-    title: "Brand partners",
-    description: "Distribution, compliance and events across four island markets.",
-    to: "/contact?door=brand_partner#inquiry-form",
-  },
-] as const;
-
 /** The company (for its crest) whose island page a card links to. */
 function companyKeyForSlug(slug: string) {
   return COMPANY_KEYS.find((key) => COMPANY_BRANCH_SLUGS[key] === slug) ?? null;
@@ -393,19 +378,6 @@ export function HomePage({
               </div>
             </Reveal>
           </div>
-
-          <nav aria-label="Start here" className="start-links">
-            {START_HERE_DOORS.map((door) => (
-              <Link key={door.number} to={door.to} className="start-link">
-                <span className="num">{door.number}</span>
-                <h3 className="h3">{door.title}</h3>
-                <p>{door.description}</p>
-                <span className="arr" aria-hidden="true">
-                  →
-                </span>
-              </Link>
-            ))}
-          </nav>
         </div>
       </section>
     </div>
