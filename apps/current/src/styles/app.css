@@ -696,8 +696,6 @@ main {
 .foot p + p {
   margin-top: 6px;
 }
-.pagree .linkbtn,
-.check .linkbtn,
 .rew-hd .line .linkbtn,
 .facts .linkbtn,
 .legal-x a {
@@ -708,6 +706,42 @@ main {
   padding-block: max(0px, (44px - 1lh) / 2);
   margin-block: min(0px, (1lh - 44px) / 2);
   vertical-align: baseline;
+}
+/*
+ * The Rewards steps: the Scan link takes whole lines, so its 44px target reaches over no other
+ * words and the steps keep their line rhythm.
+ */
+.rew-hd .line .linkbtn {
+  margin-block: calc(1lh - 22px);
+}
+/*
+ * Join's agreement line sits next to boxes and buttons: its links grow their own line to 44px
+ * instead of reaching over the lines above and below, so nearby words never open them.
+ */
+.pagree .linkbtn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: 8px;
+  vertical-align: middle;
+}
+/* Terms and Privacy under a consent box: a row of their own. */
+.legal-row {
+  display: block;
+  margin: 0;
+}
+.legal-row .linkbtn {
+  min-width: 44px;
+  min-height: 44px;
+  vertical-align: middle;
+}
+.check + .legal-row {
+  margin-top: -6px;
+  margin-bottom: 8px;
+  padding-left: 36px;
+  font-size: 14.5px;
+  color: var(--ink-2);
 }
 .foot .linkbtn {
   font-weight: 600;

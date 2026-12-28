@@ -62,6 +62,13 @@ function showFocusedField(body: HTMLElement | null) {
   if (!body || !(field instanceof HTMLElement) || !body.contains(field)) return;
   const dockPart = field.closest(".pfoot, .pagree, .pmsg");
   if (dockPart && getComputedStyle(dockPart).position === "sticky") return;
+  // The human check is a third-party frame: focus moving between its own controls never reaches
+  // this page, so keep the whole check above the pinned button as soon as focus enters it.
+  const check = field.closest<HTMLElement>(".ts");
+  if (check) {
+    revealInSheet(body, [check]);
+    return;
+  }
   const typed =
     (field instanceof HTMLInputElement && !NOT_TYPED.has(field.type)) ||
     field instanceof HTMLTextAreaElement ||
@@ -345,9 +352,19 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       frame = requestAnimationFrame(() => showFocusedField(bodyRef.current));
     };
     panel.addEventListener("focusin", onFocusIn);
+    // Focus moving into a third-party frame (the human check) only shows up here as the page
+    // losing focus. Then the frame is the active element.
+    const onBlur = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) showFocusedField(bodyRef.current);
+      });
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
       cancelAnimationFrame(frame);
       panel.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("blur", onBlur);
     };
   }, [isOpen]);
 

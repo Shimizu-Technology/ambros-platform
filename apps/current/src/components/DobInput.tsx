@@ -7,6 +7,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { cleanDobField, DOB_MAX_LENGTHS, splitPastedDob } from "../lib/dob";
+import { holdTaps } from "./tapShield";
 
 const FIELDS = [
   {
@@ -91,7 +92,7 @@ export function DobInput({
       {FIELDS.map((f, i) => (
         <span key={f.id} className="dob-f">
           {i > 0 ? (
-            <span className="dob-sep" aria-hidden="true">
+            <span className="dob-sep" aria-hidden="true" ref={holdTaps}>
               /
             </span>
           ) : null}

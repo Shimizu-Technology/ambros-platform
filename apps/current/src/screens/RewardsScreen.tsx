@@ -23,6 +23,7 @@ import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 import { RewardsHistory } from "./RewardsHistory";
 import { Packs } from "../components/Packs";
+import { holdTaps } from "../components/tapShield";
 
 function PointsHeader() {
   const app = useAppState();
@@ -351,7 +352,7 @@ export function RewardsScreen() {
         <h1 className="dh" id="h-ladder" tabIndex={-1}>
           The ladder
         </h1>
-        <div className="line" data-testid="points-guide">
+        <div className="line" data-testid="points-guide" ref={holdTaps}>
           <ol>
             <li>
               <Packs>{`Look for ${fullPacks}.`}</Packs>

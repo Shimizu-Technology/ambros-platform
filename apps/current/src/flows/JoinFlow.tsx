@@ -2,7 +2,8 @@ import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.jso
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
-import { ConsentText } from "../components/ConsentText";
+import { ConsentLinks, ConsentText } from "../components/ConsentText";
+import { holdTaps } from "../components/tapShield";
 import { IconCheck } from "../components/Icons";
 import { DobInput, type DobPartId } from "../components/DobInput";
 import { revealInSheet, useStepStartsAtTop, withItsError } from "../components/sheetScroll";
@@ -965,10 +966,14 @@ export function JoinFlow({
                 data-testid="join-sms-opt-in"
               />
               <span data-testid="join-sms-wording">
-                <b>Optional.</b>{" "}
-                <ConsentText wording={SMS_SIGNUP_WORDING} legalLinkProps={legalLinkProps} />
+                <b>Optional.</b> <ConsentText wording={SMS_SIGNUP_WORDING} linksBelow />
               </span>
             </label>
+            <ConsentLinks
+              wording={SMS_SIGNUP_WORDING}
+              legalLinkProps={legalLinkProps}
+              testId="join-sms-links"
+            />
             <div className="field">
               <label htmlFor="suEmail">Email (optional)</label>
               <input
@@ -1001,9 +1006,14 @@ export function JoinFlow({
             data-testid="join-email-opt-in"
           />
           <span>
-            <b>Optional.</b> <ConsentText wording={EMAIL_WORDING} legalLinkProps={legalLinkProps} />
+            <b>Optional.</b> <ConsentText wording={EMAIL_WORDING} linksBelow />
           </span>
         </label>
+        <ConsentLinks
+          wording={EMAIL_WORDING}
+          legalLinkProps={legalLinkProps}
+          testId="join-email-links"
+        />
         {emailOptIn && email.trim() === "" ? (
           <p className="hint" data-testid="join-email-needed">
             Add your email above to get Current Guam emails.
@@ -1023,7 +1033,7 @@ export function JoinFlow({
         </button>
       </div>
       {/* legal-compliance §6.4, the join agreement line. */}
-      <p className="pagree" data-testid="join-agreement">
+      <p className="pagree" data-testid="join-agreement" ref={holdTaps}>
         By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
         <Link className="linkbtn" to="/terms" {...legalLinkProps}>
           Terms

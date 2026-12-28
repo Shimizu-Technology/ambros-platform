@@ -45,7 +45,9 @@ function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): stri
     case "hafagolf":
       return `${picksLine(count)} Tee times and registration on HafaGolf.`;
     case "giveaways":
-      return `${picksLine(count)} Free merch while it lasts. Members only.`;
+      // The feed marks giveaways, spins and drawings alike and says nothing about who can take
+      // part or what's handed out, so the line makes no promise beyond the count.
+      return picksLine(count);
   }
 }
 

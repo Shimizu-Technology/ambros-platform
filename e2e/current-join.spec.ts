@@ -1423,3 +1423,190 @@ test("a Terms detour keeps Join in memory and the birth date out of storage", as
   expect(persisted.entry).toEqual({ sheet: expect.any(String) });
   expect(persisted.storage.replace(/\b\d{13}\b/g, "")).not.toContain(ADULT[2]);
 });
+
+/**
+ * Real taps on every word of the Join form. A capture listener records which control each tap
+ * reaches (and cancels it, so nothing navigates or toggles); it must be the word's own link, button
+ * or box label, or none for plain text. Safari moves a near miss to a nearby link or field, which
+ * hit-testing alone can't show.
+ */
+async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = ".pbody") {
+  await page.evaluate(() => {
+    const ids = new WeakMap<Element, number>();
+    let next = 1;
+    const w = window as unknown as {
+      ownerId: (el: Element | null) => number;
+      lastTap: number | null;
+    };
+    w.ownerId = (el) => {
+      const owner = el?.closest("a, button, label, input, [role='button']");
+      if (!owner) return 0;
+      if (!ids.has(owner)) ids.set(owner, next++);
+      return ids.get(owner)!;
+    };
+    w.lastTap = null;
+    document.addEventListener(
+      "click",
+      (event) => {
+        w.lastTap = w.ownerId(event.target as Element);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+  });
+  const body = page.locator(scroller ? `${root} ${scroller}` : root);
+  const misses: string[] = [];
+  const height = await body.evaluate((el) => el.scrollHeight);
+  for (let top = 0; top < height; top += 200) {
+    await body.evaluate((el, y) => (el.scrollTop = y), top);
+    const words = await page.locator(root).evaluate((sheet, scrollerSel) => {
+      const w = window as unknown as { ownerId: (el: Element | null) => number };
+      const found: { word: string; x: number; y: number; owner: number }[] = [];
+      const walker = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest("[hidden], .vh")) continue;
+        const owner = parent.closest("a, button, label, input, [role='button']");
+        // A button waiting on the form (aria-disabled) takes no taps of its own.
+        if (owner?.matches("[aria-disabled='true'], :disabled")) continue;
+        const text = node.textContent ?? "";
+        // Words only: a lone mark of punctuation right after a link is part of that link's reach.
+        for (const word of text.matchAll(/[\p{L}\p{N}][^\s]*/gu)) {
+          const range = document.createRange();
+          range.setStart(node, word.index!);
+          range.setEnd(node, word.index! + word[0].length);
+          for (const rect of range.getClientRects()) {
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            // Only words actually on screen at this scroll: not under the handle, the pinned
+            // dock (unless they're in it) or past the bottom edge.
+            if (
+              !hit ||
+              !hit.closest(scrollerSel) ||
+              (hit.closest(".pdock") && !parent.closest(".pdock"))
+            )
+              continue;
+            found.push({ word: word[0], x, y, owner: w.ownerId(parent) });
+          }
+        }
+      }
+      return found;
+    }, scroller || root);
+    for (const { word, x, y, owner } of words) {
+      await page.evaluate(() => ((window as unknown as { lastTap: null }).lastTap = null));
+      await page.touchscreen.tap(x, y);
+      const got = await page.evaluate(
+        () => (window as unknown as { lastTap: number | null }).lastTap,
+      );
+      if (got !== null && got !== owner)
+        misses.push(`"${word}" at ${Math.round(x)},${Math.round(y)}`);
+    }
+  }
+  return misses;
+}
+
+test.describe("only the links, boxes and buttons on Join take taps", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    for (const method of ["phone", "email"] as const) {
+      test(`${method} at ${width}px`, async ({ page }) => {
+        test.setTimeout(180_000);
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+        await stubJoinApi(page);
+        await openJoin(page, method);
+        await page.evaluate(() => document.fonts.ready);
+        // Terms and Privacy under each consent box: own row, full 44px.
+        const rows = page.locator(".check + .legal-row");
+        await expect(rows).toHaveCount(method === "phone" ? 2 : 1);
+        for (const link of await rows.getByRole("link").all()) {
+          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        expect(await sweepTaps(page)).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe("Tab through a pending human check in its own frame", () => {
+  for (const width of [320, 390]) {
+    test(`keeps it above the pinned button at ${width}px`, async ({ page, browserName }) => {
+      // Safari's Tab skips buttons and links unless Option is held (or the setting is on).
+      const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      // A cross-origin frame with three controls, like the real widget.
+      await page.route("https://challenges.cloudflare.com/e2e-check/**", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: "<button>Verify</button><br><button>Privacy</button><br><button>Help</button>",
+        }),
+      );
+      await page.addInitScript(() => {
+        (window as unknown as { turnstile: unknown }).turnstile = {
+          render(el: HTMLElement) {
+            const frame = document.createElement("iframe");
+            frame.src = "https://challenges.cloudflare.com/e2e-check/widget";
+            frame.title = "Human check";
+            frame.style.cssText = "width:300px;height:65px;border:0";
+            el.append(frame);
+            return "w1";
+          },
+          reset() {},
+          remove() {},
+        };
+      });
+      await stubJoinApi(page);
+      await openJoin(page);
+      const frame = page.frameLocator('iframe[title="Human check"]');
+      await expect(frame.getByRole("button", { name: "Help" })).toBeAttached();
+      // Start on the last link before the check, then Tab into the frame and through it.
+      await page
+        .locator(".check + .legal-row")
+        .last()
+        .getByRole("link", { name: "Privacy" })
+        .focus();
+      // Scroll so that link sits just above the pinned button and the check is hidden under it.
+      await page.locator('[data-testid="sheet"] .pbody').evaluate((body) => {
+        const rows = body.querySelectorAll<HTMLElement>(".check + .legal-row");
+        const link = rows[rows.length - 1]!.querySelector<HTMLElement>("a[href='/privacy']")!;
+        const dock = body.querySelector<HTMLElement>(".pdock")!;
+        body.scrollTop +=
+          link.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 2;
+      });
+      const hidden = (await page.locator('iframe[title="Human check"]').boundingBox())!;
+      const dockTop = (await page.locator(".pdock").boundingBox())!.y;
+      expect(hidden.y + hidden.height).toBeGreaterThan(dockTop);
+      for (const name of ["Verify", "Privacy", "Help"]) {
+        await page.keyboard.press(tab);
+        await expect(frame.getByRole("button", { name })).toBeFocused();
+        await expect
+          .poll(
+            async () => {
+              const box = (await page.locator('iframe[title="Human check"]').boundingBox())!;
+              const dock = (await page.locator(".pdock").boundingBox())!;
+              return box.y + box.height <= dock.y + 0.5;
+            },
+            { message: name },
+          )
+          .toBe(true);
+      }
+    });
+  }
+});
+
+test.describe("the Rewards points guide keeps taps on its words", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390, 768, 1280]) {
+    test(`at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await stubCatalog(page);
+      await page.goto("/rewards");
+      const guide = page.getByTestId("points-guide");
+      await expect(guide).toContainText("pts.");
+      await guide.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      expect(await sweepTaps(page, "[data-testid='points-guide']", "")).toEqual([]);
+    });
+  }
+});
