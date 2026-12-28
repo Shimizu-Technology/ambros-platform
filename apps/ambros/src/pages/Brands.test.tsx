@@ -225,7 +225,8 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     );
 
     // Category totals stay independent of the search and exclude the corporate listings.
-    expect(screen.getByText(/^4 brands in six divisions, plus tobacco/)).toBeTruthy();
+    expect(screen.getByText("Our brands · 4 total")).toBeTruthy();
+    expect(screen.getByText(/^Brands in six divisions, plus tobacco/)).toBeTruthy();
     // Single-row horizontal scroll filter bars (UI-01)
     const scrollRows = document.querySelectorAll("[data-scroll-row]");
     expect(scrollRows.length).toBeGreaterThanOrEqual(2);
@@ -297,8 +298,11 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       </MemoryRouter>,
     );
     const directory = screen.getByTestId("brands-directory-page");
-    expect(directory.textContent).toContain("4 brands in six divisions");
+    expect(screen.getByText("Our brands · 4 total")).toBeTruthy();
+    const intro = screen.getByText(/^Brands in six divisions, plus tobacco/).textContent;
     fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
+    expect(screen.getByText("Our brands")).toBeTruthy();
+    expect(screen.getByText(/^Brands in six divisions, plus tobacco/).textContent).toBe(intro);
     expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
     expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
     const filters = screen.getByTestId("brands-division-filters");
@@ -315,7 +319,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       "/contact?door=general&q=lager&branch=saipan-marpac#inquiry-form",
     );
     fireEvent.click(screen.getByRole("button", { name: "All islands" }));
-    expect(directory.textContent).toContain("4 brands in six divisions");
+    expect(screen.getByText("Our brands · 4 total")).toBeTruthy();
     expect(filters.textContent).toMatch(/Beer & Malt Beverages1/);
     expect(directory.textContent).not.toContain("Ask what we carry");
   });
