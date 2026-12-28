@@ -886,3 +886,33 @@ test.describe("Export inquiries", () => {
     });
   }
 });
+
+for (const [slug, island, code] of [
+  ["palau-shimbros", "Palau", "PW"],
+  ["saipan-marpac", "Saipan", "MP"],
+] as const) {
+  test(`company product keeps ${island} through ordering and inquiry`, async ({ page }) => {
+    test.skip(IS_LIVE_ENV, "Local fixtures only");
+    await installRoutes(page);
+    const branch = { ...BRANCH, id: 2, slug, name: `Synthetic ${island}`, territory_code: code };
+    await page.route("**/api/v1/public/branches", (route) =>
+      route.fulfill({ json: { branches: [BRANCH, branch] } }),
+    );
+    await page.route(`**/api/v1/public/branches/${slug}`, (route) =>
+      route.fulfill({ json: { branch } }),
+    );
+    await page.goto(`/oceania/${slug}`);
+    await page.getByTestId(`branch-brand-open-${LAGER.slug}`).click();
+    await expect(page.getByRole("link", { name: "How to order" })).toHaveAttribute(
+      "href",
+      `/brands/${LAGER.slug}?territory=${slug}#how-to-order`,
+    );
+    await page.getByRole("link", { name: "How to order" }).click();
+    await page.getByRole("link", { name: "Ask about this brand", exact: true }).click();
+    expect(new URL(page.url()).searchParams.get("branch")).toBe(slug);
+    await expect(page.getByRole("combobox", { name: /Island company/ })).toHaveValue(slug);
+    await expect(page.locator('textarea[name="message"]')).toHaveValue(
+      `Can you tell me if ${LAGER.name} is available on ${island}?`,
+    );
+  });
+}

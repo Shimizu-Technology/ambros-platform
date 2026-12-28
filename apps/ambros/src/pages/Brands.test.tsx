@@ -581,7 +581,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expect(section).toBeTruthy();
 
     const beerCard = screen.getByTestId("branch-brand-open-synthetic-beer-01");
-    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01");
+    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01?territory=guam-hq");
     expect(screen.queryByTestId("branch-brand-gated-synthetic-beer-01")).toBeNull();
     expect(section.textContent).not.toMatch(/Verify age|21\+/);
 
