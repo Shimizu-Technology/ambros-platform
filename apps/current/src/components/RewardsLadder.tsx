@@ -5,6 +5,7 @@ import { ItemFlow } from "../flows/ItemFlow";
 import { isRaffle } from "../lib/ladder";
 import { featuredSize, rungSize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
+import { dropWhenLong } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import type { DropView } from "../state/useDrop";
 import { ItemPhoto } from "./Media";
@@ -66,10 +67,17 @@ export function RewardsLadder({
   rungs,
   hero,
   goal,
+  release,
   featured,
-}: Pick<DropView, "rungs" | "hero" | "goal"> & { featured?: RewardItem }) {
+}: Pick<DropView, "rungs" | "hero" | "goal" | "release"> & { featured?: RewardItem }) {
   const app = useAppState();
   const drop = hero.kind === "drop" ? hero : null;
+  // Cap the offset for long catalogs. The final step is informational, never a points goal.
+  const top = Math.min(rungs.length, 6);
+  const stepStyle = (index: number) => {
+    const step = Math.min(index, top);
+    return { "--step": step, "--remaining": top - step } as CSSProperties;
+  };
   return (
     <ol className="lad-a" data-testid="ladder">
       {rungs.map((item, index) => {
@@ -83,15 +91,23 @@ export function RewardsLadder({
             ? `Drop · ${drop.drop.stockLeft} left`
             : `Drop${toGo}`
           : null;
-        // Keep long catalogs from stepping beyond the width of a phone.
-        const step = Math.min(index, 5);
-        const remaining = Math.min(rungs.length - 1, 5) - step;
         return (
-          <li key={item.id} style={{ "--step": step, "--remaining": remaining } as CSSProperties}>
+          <li key={item.id} style={stepStyle(index)}>
             <Rung item={item} goal={goal} dropBadge={badge} featured={item === featured} />
           </li>
         );
       })}
+      {rungs.length ? (
+        <li className="lad-next" style={stepStyle(top)} data-testid="next-drop">
+          <strong>Next drop</strong>
+          {release ? (
+            <>
+              <span>{release.kind === "drop" ? release.name : release.title}</span>
+              <time dateTime={release.startsAt}>{dropWhenLong(Date.parse(release.startsAt))}</time>
+            </>
+          ) : null}
+        </li>
+      ) : null}
     </ol>
   );
 }

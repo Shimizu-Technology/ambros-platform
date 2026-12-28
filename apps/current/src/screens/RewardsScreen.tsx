@@ -393,7 +393,7 @@ function RewardsLists() {
     app.session.status === "member" && app.session.kind === "live"
       ? app.session.account.public_reference
       : null;
-  const { rungs, hero, goal, now } = useDrop();
+  const { rungs, hero, goal, now, release } = useDrop();
   const sheet = useSheet();
 
   const drop = hero.kind === "drop" ? hero : null;
@@ -410,7 +410,7 @@ function RewardsLists() {
   return (
     <>
       <section className="rs rs-first" aria-label="Rewards ladder">
-        <RewardsLadder rungs={rungs} hero={hero} goal={goal} />
+        <RewardsLadder rungs={rungs} hero={hero} goal={goal} release={release} />
         {drop ? (
           <p className="fine lad-note">
             The {app.itemById(drop.drop.leadItemId)?.shortName ?? "drop item"} is Drop{" "}

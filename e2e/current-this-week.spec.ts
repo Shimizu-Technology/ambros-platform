@@ -27,8 +27,8 @@ const FEED = [
   feedRow(305, guamTime(2026, 12, 14, 0, 0), { title: "Synthetic Monday sunrise swim" }),
 ];
 
-async function open(page: Page, path: string, rows = FEED) {
-  await page.clock.setFixedTime(new Date(NOW));
+async function open(page: Page, path: string, rows = FEED, now = NOW) {
+  await page.clock.setFixedTime(new Date(now));
   await page.route(/media\.current-e2e\.invalid/, (route) => route.abort());
   await page.route(/api\.current-e2e\.invalid/, (route) => route.abort());
   // The Rewards shop catalog (p2.06) is live in this build too.
@@ -45,7 +45,7 @@ const rowIds = (page: Page) =>
     );
 
 test.describe("This Week filters in Pacific/Guam", () => {
-  for (const width of [320, 390, 1280, 1536]) {
+  for (const width of [320, 390, 768, 1280, 1536]) {
     test(`Tonight stays under a second tap at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await open(page, "/events", FEED.slice(1));
@@ -72,9 +72,14 @@ test.describe("This Week filters in Pacific/Guam", () => {
       await expect(chips.getByText("Giveaways")).toHaveCount(0);
       await expect(page.locator(".evp-intro")).not.toContainText("Dec 10");
       await chips.getByRole("button", { name: "All", exact: true }).click();
-      await page.getByTestId("event-row-302").click();
+      await expect(page.locator(".evp-main > .line")).toHaveText("Four picks. Dec 10 – Dec 16.");
+      const row = page.getByTestId("event-row-302");
+      await expect(page.getByRole("heading", { name: "Friday, Dec 11" })).toBeVisible();
+      await expect(row.locator(".ev-when")).toHaveText("12:30 AM");
+      await row.click();
       const sheet = page.getByTestId("event-sheet");
       await expect(sheet.locator(".p-date, .p-in > .k")).toHaveCount(1);
+      await expect(sheet.locator(".p-date")).toHaveCSS("clip-path", /^polygon/);
       const venue = sheet.getByRole("link", { name: "Synthetic Hall, Tumon" });
       // Read both rectangles in the same frame while the sheet slides into view.
       const { height, offset } = await venue.evaluate((link) => {
@@ -91,6 +96,22 @@ test.describe("This Week filters in Pacific/Guam", () => {
       );
     });
   }
+
+  test("a dated list keeps live and evening labels without repeating Today", async ({ page }) => {
+    await open(
+      page,
+      "/events",
+      [
+        feedRow(1, guamTime(2026, 12, 10, 11)),
+        feedRow(2, guamTime(2026, 12, 10, 13)),
+        feedRow(3, guamTime(2026, 12, 10, 17)),
+      ],
+      guamTime(2026, 12, 10, 12),
+    );
+    await expect(page.getByRole("heading", { name: "Today · Thursday, Dec 10" })).toBeVisible();
+    await expect(page.locator(".ev-when span")).toHaveText(["Now", "Tonight"]);
+    await expect(page.getByTestId("event-row-2").locator(".ev-when")).toHaveText("1 PM");
+  });
 
   test("each chip shows its events and the URL keeps the filter", async ({ page }) => {
     await open(page, "/events");

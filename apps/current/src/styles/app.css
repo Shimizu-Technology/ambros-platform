@@ -1024,7 +1024,7 @@ button.merch-feature {
 .merch-notice b {
   margin-right: 6px;
 }
-@media (min-width: 900px) {
+@media (min-width: 768px) {
   .merch-intro:has(.merch-feature) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4%;
@@ -1033,6 +1033,8 @@ button.merch-feature {
   .merch-intro .dh {
     --dh: min(4.6vw, 60px);
   }
+}
+@media (min-width: 900px) {
   .merch-intro .line {
     font-size: 18px;
     margin-block: 22px 28px;
@@ -1390,6 +1392,39 @@ button.merch-feature {
   .lad-a > li {
     margin-inline-start: 0;
   }
+  .lad-a > li:nth-child(odd) {
+    margin-top: 14px;
+  }
+  .lad-a > li:nth-child(even) {
+    margin-bottom: 14px;
+  }
+  /* With complete pairs, cap both columns above the prizes. */
+  .lad-a > .lad-next:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-top: 0;
+  }
+}
+.lad-next {
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  min-height: 84px;
+  padding: 14px;
+  border: 2px dashed var(--teal-ink);
+  border-radius: var(--r-tile);
+  color: var(--teal-ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.lad-next strong {
+  font: 600 23px/1.15 var(--fl);
+  text-transform: uppercase;
+}
+.lad-next span {
+  color: var(--ink);
+  font-weight: 600;
 }
 .rc {
   display: grid;
@@ -2134,9 +2169,22 @@ body[data-view="scan"] .tab[aria-current="page"] {
   align-items: baseline;
   justify-content: center;
   gap: 10px;
-  padding: 28px var(--g);
-  background: var(--sand);
+  padding: 28px var(--g) 36px;
+  background: var(--teal);
+  color: var(--ink);
   text-align: center;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 18px),
+    75% calc(100% - 18px),
+    75% calc(100% - 12px),
+    50% calc(100% - 12px),
+    50% calc(100% - 6px),
+    25% calc(100% - 6px),
+    25% 100%,
+    0 100%
+  );
 }
 .p-date b {
   font: 700 56px/1 var(--fl);
@@ -3103,6 +3151,11 @@ input.receipt-input[aria-invalid="true"],
   .lad-a {
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 16px;
+  }
+  /* Six prizes plus the release still fit one staircase at narrow desktop widths. */
+  .lad-a:has(> :nth-child(7):last-child) {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 12px;
   }
   .lad-a > li {
     margin-inline-start: 0;

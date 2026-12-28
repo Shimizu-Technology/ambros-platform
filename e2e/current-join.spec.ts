@@ -213,6 +213,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Join to signed in", () => {
+  test("explains residency separately from the two ways to get a code", async ({ page }) => {
+    await stubJoinApi(page);
+    await openJoin(page);
+    const form = page.getByTestId("join-form");
+    await expect(form).toContainText(
+      "Free for Guam residents 21 and older. Join with a mobile number or an email.",
+    );
+    await expect(form).toContainText("your +1 mobile number");
+    await form.getByTestId("join-method-email").click();
+    await expect(contactField(page, "phone")).toHaveCount(0);
+    await expect(form).toContainText("We’ll email you a 6-digit code.");
+    await expect(form).toContainText("I’m 21 or older and live in Guam.");
+  });
+
   for (const method of ["phone", "email"] as const) {
     test(`joins by ${method} and is signed in`, async ({ page }) => {
       const calls = await stubJoinApi(page);

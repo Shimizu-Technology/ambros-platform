@@ -28,8 +28,10 @@ function picksLine(n: number): string {
 function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): string {
   const count = events.length;
   switch (filter) {
-    case "all":
-      return `${picksLine(count)} ${monthDay(now)} – ${monthDay(now + 6 * DAY_MS)} and beyond.`;
+    case "all": {
+      const later = events.some((event) => guamDaysBetween(now, Date.parse(event.startsAt)) > 6);
+      return `${picksLine(count)} ${monthDay(now)} – ${monthDay(now + 6 * DAY_MS)}${later ? " and beyond" : ""}.`;
+    }
     case "tonight":
       return `${picksLine(count)} Tonight on Guam.`;
     case "weekend":
@@ -190,7 +192,7 @@ function EventDays({
       </Heading>
       <ul className="evs">
         {g.events.map((e) => (
-          <EventRow key={e.id} event={e} now={now} />
+          <EventRow key={e.id} event={e} now={now} dated />
         ))}
       </ul>
     </section>

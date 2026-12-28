@@ -6,10 +6,20 @@ import { clockLabel } from "../lib/time";
 import { IconOut } from "./Icons";
 import { useSheet } from "./Sheet";
 
-export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
+export function EventRow({
+  event,
+  now,
+  dated = false,
+}: {
+  event: CurrentEvent;
+  now: number;
+  dated?: boolean;
+}) {
   const sheet = useSheet();
   const onEvents = useMatch("/events");
   const at = Date.parse(event.startsAt);
+  const day = eventDayLabel(event, now);
+  const showDay = !dated || day === "Now" || day === "Tonight";
   return (
     <li>
       <button
@@ -25,7 +35,7 @@ export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
         data-testid={`event-row-${event.id}`}
       >
         <span className="ev-when">
-          <span>{eventDayLabel(event, now)}</span>
+          {showDay ? <span>{day}</span> : null}
           <b>{clockLabel(at)}</b>
         </span>
         <span className="ev-m">

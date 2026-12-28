@@ -28,6 +28,7 @@ import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 
+const STACKED_INTRO = "(max-width: 767px)";
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -122,15 +123,15 @@ function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
 
 export function DropScreen() {
   const app = useAppState();
-  const { hero, now, dropGoal, rungs, goal } = useDrop();
+  const { hero, now, dropGoal, rungs, goal, release: nextDrop } = useDrop();
   const sheet = useSheet();
   const openJoin = useOpenJoin();
   const mode = rewardsMode();
   const { data } = app;
   const reduceMotion = useReducedMotion();
-  const [stacked, setStacked] = useState(() => window.matchMedia?.("(max-width: 899px)").matches);
+  const [stacked, setStacked] = useState(() => window.matchMedia?.(STACKED_INTRO).matches);
   useEffect(() => {
-    const layout = window.matchMedia?.("(max-width: 899px)");
+    const layout = window.matchMedia?.(STACKED_INTRO);
     if (!layout) return;
     const update = () => setStacked(layout.matches);
     layout.addEventListener?.("change", update);
@@ -157,6 +158,7 @@ export function DropScreen() {
 
   const showMerch =
     hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
+  const dropLine = nextDrop ? "The next drop is on its way." : "Check here for the next drop.";
   const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
   const { pointsPerPack } = data.catalog;
   // Prefer an in-stock outdoor photo that is not already on the ladder.
@@ -468,7 +470,7 @@ export function DropScreen() {
           <div className="hero-tx">
             <p className="k hero-k">Current Guam</p>
             <h1 className="dh hero-h" id="h-drop">
-              The next drop <span>is on its way.</span>
+              {dropLine}
             </h1>
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
@@ -477,7 +479,7 @@ export function DropScreen() {
     );
   }
 
-  // Keep reading and tab order together when the feature stacks above the events.
+  // Put events first only when the intro stacks. Side-by-side layouts lead with the ladder.
   const eventsFirst = stacked && showMerch;
   const ladder = (
     <>
@@ -491,12 +493,18 @@ export function DropScreen() {
               Shop all <IconChevron />
             </Link>
           </div>
-          <RewardsLadder rungs={rungs} hero={hero} goal={goal} featured={first} />
+          <RewardsLadder
+            rungs={rungs}
+            hero={hero}
+            goal={goal}
+            release={nextDrop}
+            featured={first}
+          />
         </section>
       ) : null}
       {showMerch ? (
         <p className="merch-notice">
-          <b>The next drop is on its way.</b> A drop is limited merch, released at a set time.
+          <b>{dropLine}</b> A drop is limited merch, released at a set time.
         </p>
       ) : null}
     </>
