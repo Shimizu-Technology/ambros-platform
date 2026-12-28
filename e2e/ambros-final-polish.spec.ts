@@ -874,7 +874,17 @@ test.describe("what a visitor does before the app is ready", () => {
     const { start, errors } = await openEarly(page, "/contact?door=general&brand=Sample");
     await expect(page.getByTestId("contact-paths")).toHaveCount(0);
     await expect(page.locator("main form")).toHaveCount(0);
+    const gaps = () =>
+      page.locator(".page-band h1").evaluate((heading) => {
+        const box = heading.getBoundingClientRect();
+        return [
+          box.top - heading.previousElementSibling!.getBoundingClientRect().bottom,
+          heading.nextElementSibling!.getBoundingClientRect().top - box.bottom,
+        ];
+      });
+    expect(await gaps()).toEqual([16, 16]);
     await start();
+    expect(await gaps()).toEqual([16, 16]);
     await expect(page.getByTestId("door-chip-general")).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("contact-path-desks").tap();
     await expect(page).toHaveURL(/\/contact\?door=general&brand=Sample#who-to-contact$/);

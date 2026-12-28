@@ -248,7 +248,7 @@ export function ContactPage(props: ContactPageProps) {
     <div data-testid="contact-page">
       <section className="page-band text-ink">
         <div className="ambros-wrap space-y-5">
-          <div className="max-w-3xl space-y-3">
+          <div className="grid max-w-3xl gap-4">
             <p
               className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
               style={{ color: "var(--red-ink)" }}

@@ -241,9 +241,6 @@ main .bd-fact dt {
 .job-intro .back-link {
   margin-block: 0;
 }
-.page-band:has(.contact-paths) h1 {
-  margin-block: 16px;
-}
 
 /* WebKit's native popup button can ignore min-height. Keep the native menu and keyboard. */
 select:not([multiple], .appearance-none) {
