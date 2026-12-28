@@ -251,7 +251,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     fireEvent.click(screen.getByTestId("door-chip-new_account"));
-    expect(screen.getByText("Goes to: Saipan Branch")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Saipan Branch")).toBeTruthy();
     expect(screen.getByTestId("location-search").textContent).toBe(
       "/contact?door=new_account&branch=saipan-marpac",
     );
@@ -321,7 +321,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "events@example.test" },
     });
-    expect(screen.getByText("Goes to: Guam Headquarters")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Guam Headquarters")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Estimated cases/i), {
       target: { value: "30" },
     });
@@ -469,7 +469,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
 
     expect(screen.getByText(/flagged for review/)).toBeTruthy();
     expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
-    expect(screen.getByText("Goes to: Saipan Branch")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Saipan Branch")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Individual team request/i));
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Team Coach" },

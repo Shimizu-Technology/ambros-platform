@@ -733,7 +733,7 @@ export function ContactPage({
                     />
                     <div className="space-y-1">
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
-                        Inquiry logged &amp; routed
+                        Inquiry saved
                       </p>
                       <h2
                         id="message-title"
@@ -816,7 +816,7 @@ export function ContactPage({
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                       style={{ color: "var(--red-ink)" }}
                     >
-                      Goes to: {destination}
+                      Requested desk or office: {destination}
                     </p>
                     <span className="text-[13px] font-semibold text-ink-2">
                       {[market, requestedDesk && selectedBranch.name].filter(Boolean).join(" · ")}
