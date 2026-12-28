@@ -271,13 +271,14 @@
 
 /* A deeper sand behind the pale catalog cutouts, including their smaller previews. */
 .cg-cards
-  :is(span, .p-mat):has(
+  :is(.tile-ph, .p-mat):has(
     > img:is(
         [src*="/merch/bud-corduroy-hat"],
         [src*="/merch/bud-winter-hat"],
         [src*="/merch/bl-nfl-"],
         [src*="/merch/bud-henley"],
-        [src*="/merch/mich-golf-tee"]
+        [src*="/merch/king-grill-tee"],
+        [src*="/merch/bad-day-hat"]
       )
   ) {
   background-color: #dfd6c7;

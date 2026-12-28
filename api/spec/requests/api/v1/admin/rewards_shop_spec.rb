@@ -73,13 +73,27 @@ RSpec.describe "Admin Rewards shop", type: :request do
       expect(AuditLog.where(action: %w[reward_item.created reward_item.updated reward_item.deleted]).count).to eq(3)
     end
 
+    it "uses the default pack rate before setup and preserves an explicitly cleared rate" do
+      SiteSetting.delete_all
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body.fetch("points_per_pack")).to eq(10)
+      expect(SiteSetting.exists?).to be(false)
+
+      setting = SiteSetting.ensure_defaults!
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body.fetch("points_per_pack")).to eq(10)
+
+      setting.update!(rewards_points_per_pack: nil)
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body.fetch("points_per_pack")).to be_nil
+    end
+
     it "counts the stores members can book for the editor's preview, and says the mode" do
       shop_store!(slug: "spec-admin-sample-store").update!(is_sample: true)
       shop_store!(slug: "spec-admin-hidden-store", active: false)
       allow(PlatformMode).to receive(:current).and_return("preview")
       get "/api/v1/admin/reward_items", headers: h(marketer)
       expect(response.parsed_body).to include("bookable_store_count" => PickupStore.bookable.count, "platform_mode" => "preview")
-      expect(response.parsed_body.fetch("points_per_pack")).to eq(SiteSetting.pick(:rewards_points_per_pack))
       preview_count = response.parsed_body["bookable_store_count"]
 
       allow(PlatformMode).to receive(:current).and_return("production")

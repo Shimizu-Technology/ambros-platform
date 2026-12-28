@@ -40,6 +40,11 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
     end
 
     it "publishes the display rate and respects an explicitly cleared rate" do
+      SiteSetting.delete_all
+      get "/api/v1/public/rewards_catalog"
+      expect(response.parsed_body.fetch("points_per_pack")).to eq(10)
+      expect(SiteSetting.exists?).to be(false)
+
       setting = SiteSetting.ensure_defaults!
       expect(setting.rewards_points_per_pack).to eq(10)
       [ 10, 25, nil ].each do |rate|

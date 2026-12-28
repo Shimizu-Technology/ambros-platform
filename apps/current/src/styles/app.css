@@ -967,9 +967,14 @@ button.merch-feature {
   }
   button.merch-feature {
     --photo-height: min(34vw, 132px);
-    grid-template: auto / var(--photo-height) minmax(0, 1fr);
+    grid-template: minmax(var(--photo-height), auto) / var(--photo-height) minmax(0, 1fr);
     width: 100%;
     align-items: center;
+  }
+  .merch-feature > .merch-photo {
+    width: var(--photo-height);
+    height: var(--photo-height);
+    margin-inline: 0;
   }
   .merch-feature .merch-caption {
     padding: 8px 26px 8px 12px;

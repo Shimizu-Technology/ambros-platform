@@ -186,6 +186,11 @@ class SiteSetting < ApplicationRecord
     pick(:rewards_daily_points_cap)
   end
 
+  # Before setup, use the column default without writing a row. A saved NULL hides estimates.
+  def self.rewards_points_per_pack
+    select(:rewards_points_per_pack).first_or_initialize.rewards_points_per_pack
+  end
+
   def self.ensure_defaults!
     existing = includes(*MEDIA_INCLUDES).first
     return existing if existing

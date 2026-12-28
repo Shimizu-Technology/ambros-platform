@@ -164,8 +164,19 @@ test("the last line of item details can clear the sticky actions", async ({ page
   await page.getByTestId("tile-bl-summer-tee").click();
   const actions = page.locator(".item-detail .pfoot");
   expect(await actions.evaluate((el) => getComputedStyle(el, "::before").height)).toBe("24px");
+  const underlyingY = await page.evaluate(() => window.scrollY);
   await page.locator(".pickup-locations summary").click();
   const body = page.locator(".pbody");
+  // The toggle event runs after the click. Wait for the disclosure to reach the sheet top.
+  await expect
+    .poll(() =>
+      body.evaluate((el) => {
+        const open = el.querySelector(".pickup-locations[open]");
+        return open && Math.abs(open.getBoundingClientRect().top - el.getBoundingClientRect().top);
+      }),
+    )
+    .toBeLessThan(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(underlyingY);
   await body.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
@@ -236,19 +247,37 @@ test("only the desktop towel fills the sheet, and light cutouts have a darker ma
   const towel = catalog.items.find((item) => item.id === "fokai-towel")!;
   towel.image.path = "merch/fokai-towel.jpg";
   towel.image.framed = true;
+  // Keep both photos in the shop under fresh IDs. The demo lists the originals as past drops.
+  for (const item of catalog.items) {
+    if (["king-grill-tee", "bad-day-hat"].includes(item.id)) item.id = `shop-${item.id}`;
+  }
   await stubCatalog(page, () => catalog);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/rewards/shop");
-  for (const id of ["bud-corduroy-hat", "bl-nfl-tee", "bud-winter-hat"]) {
+  for (const id of [
+    "bud-corduroy-hat",
+    "bl-nfl-tee",
+    "bud-winter-hat",
+    "shop-king-grill-tee",
+    "shop-bad-day-hat",
+  ]) {
     await expect(page.getByTestId(`tile-${id}`).locator(".tile-ph")).toHaveCSS(
       "background-color",
       "rgb(223, 214, 199)",
     );
   }
+  await expect(page.getByTestId("tile-mich-golf-tee").locator(".tile-ph")).toHaveCSS(
+    "background-color",
+    "rgb(242, 236, 226)",
+  );
   await page.getByTestId("tile-fokai-towel").click();
   const mat = page.locator(".p-mat");
   await expect(mat.locator("img")).toHaveCSS("object-fit", "cover");
   expect((await mat.locator("img").boundingBox())!.width).toBe((await mat.boundingBox())!.width);
+  await page.goto("/rewards");
+  const rungPhoto = page.getByTestId("rung-bud-corduroy-hat").locator(".rc-ph");
+  await expect(rungPhoto).toBeVisible();
+  await expect(rungPhoto).not.toHaveCSS("background-color", "rgb(223, 214, 199)");
 });
 
 for (const rate of [10, 25, null, undefined]) {

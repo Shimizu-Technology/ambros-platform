@@ -713,7 +713,12 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <details
                 className="pickup-locations"
                 onToggle={({ currentTarget }) => {
-                  if (currentTarget.open) currentTarget.scrollIntoView?.({ block: "start" });
+                  if (!currentTarget.open) return;
+                  const body = currentTarget.closest<HTMLElement>(".pbody");
+                  if (body) {
+                    body.scrollTop +=
+                      currentTarget.getBoundingClientRect().top - body.getBoundingClientRect().top;
+                  }
                 }}
               >
                 <summary>
