@@ -13,6 +13,16 @@ import {
 
 const MEDIA = "https://media.example.test";
 
+it.each([10, 25, null, undefined, 0, -1, 1.5])(
+  "accepts only whole positive pack rates (%s)",
+  (rate) => {
+    const body = { ...catalog([]), points_per_pack: rate };
+    expect(catalogFromApi(body, MEDIA).catalog.pointsPerPack).toBe(
+      rate === 10 || rate === 25 ? rate : undefined,
+    );
+  },
+);
+
 function row(overrides: Partial<ApiCatalogItem> = {}): ApiCatalogItem {
   return {
     id: "spec-hat",

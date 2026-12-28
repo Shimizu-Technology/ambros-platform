@@ -9,7 +9,6 @@ export {
 export { itemPhotoClass, type CardPhoto } from "./photo";
 export type { ItemSheetTopProps, ItemTileProps } from "./ItemCards";
 export {
-  POINTS_PER_PACK,
   packsTo,
   packBalanceText,
   drawDateLabel,

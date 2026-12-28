@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, stubCatalog } from "./fixtures/current-catalog";
 
 // p2.05: the Scan tab on the live claims API (PR #54 contract), stubbed. Hermetic: the build's API
 // and media hosts are `.invalid`, and every API call is stubbed here or aborted by the catch-all.
@@ -158,6 +158,19 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("signed-in member", () => {
+  for (const rate of [10, null]) {
+    test(`scan keeps the server award with a display rate of ${rate}`, async ({ page }) => {
+      await stubCatalog(page, () => ({ ...catalogBody(), points_per_pack: rate }));
+      await signedIn(page, 5);
+      await stubClaims(page, [[200, claimed(15, 20)]]);
+      await page.goto(`/scan#code=${CODE}`);
+      await expect(page.getByTestId("scan-plus")).toHaveText("+15");
+      const say = page.getByTestId("scan-say");
+      await expect(say).toContainText("20 to the Fōkai towel");
+      if (rate) await expect(say).toContainText("2 more packs to go.");
+      else await expect(say.locator("small")).toHaveCount(0);
+    });
+  }
   for (const width of [390, 1280]) {
     test(`legacy landing offers support while batches move at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });

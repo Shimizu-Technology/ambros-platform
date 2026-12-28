@@ -83,9 +83,9 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(art!.querySelector(".scan-print + .scan-foil")).toBeTruthy();
     expect(art!.querySelector("path[stroke]")).toBeTruthy();
     const instructions = screen.getByTestId("scan-stage").textContent ?? "";
-    expect(instructions).toContain("Bud Family and Michelob Ultra 12-packs");
-    expect(instructions).toContain("Scratch off the silver to show the code.");
-    expect(instructions.indexOf("Scratch off")).toBeLessThan(
+    expect(instructions).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs");
+    expect(instructions).toContain("Scratch the card in each twelve-pack to earn points.");
+    expect(instructions.indexOf("Scratch the card")).toBeLessThan(
       instructions.indexOf("Tap “Scan with camera”"),
     );
     fireEvent.click(screen.getByRole("button", { name: "Type the code instead" }));

@@ -463,6 +463,13 @@ describe("Rewards item editor (slice R1a)", () => {
     expect(await screen.findByTestId("reward-redemptions-panel")).toBeTruthy();
   });
 
+  it.each([10, null])("uses the catalog rate in both previews (%s)", async (rate) => {
+    await renderPanel(makeApi({ points_per_pack: rate }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Synthetic Cap" }));
+    const preview = screen.getByTestId("reward-item-preview");
+    expect(preview.querySelectorAll(".price-packs")).toHaveLength(rate ? 2 : 0);
+  });
+
   it("uses the unsaved category to identify shirt cutouts in both member previews", async () => {
     const tee = { ...ITEMS[1]!, media_id: 81 };
     await renderPanel(makeApi({ reward_items: [BASE, tee] }));

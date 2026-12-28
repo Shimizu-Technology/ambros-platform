@@ -51,17 +51,33 @@ export function ItemPhoto({
 }
 
 /** Current supplies en-US grouped prices. The editor preview supplies raw numbers. */
-export function RewardPrice({ points, drawing }: { points: number | string; drawing?: boolean }) {
-  const packs = packsTo(typeof points === "string" ? Number(points.replaceAll(",", "")) : points);
+export function RewardPrice({
+  points,
+  drawing,
+  pointsPerPack,
+}: {
+  points: number | string;
+  drawing?: boolean;
+  pointsPerPack?: number | null;
+}) {
+  const packs = packsTo(
+    typeof points === "string" ? Number(points.replaceAll(",", "")) : points,
+    pointsPerPack,
+  );
   return (
     <>
       <span className="price-points">
         <b className="num">{points}</b> pts
       </span>
-      {drawing ? " an entry" : ""}{" "}
-      <span className="price-packs">
-        · {packs.toLocaleString("en-US")} {packs === 1 ? "twelve-pack" : "twelve-packs"}
-      </span>
+      {drawing ? " an entry" : ""}
+      {packs !== null ? (
+        <>
+          {" "}
+          <span className="price-packs">
+            · {packs.toLocaleString("en-US")} {packs === 1 ? "twelve-pack" : "twelve-packs"}
+          </span>
+        </>
+      ) : null}
     </>
   );
 }
@@ -69,6 +85,7 @@ export function RewardPrice({ points, drawing }: { points: number | string; draw
 export interface ItemTileProps {
   name: string;
   points: number | string;
+  pointsPerPack?: number | null;
   photo: CardPhoto;
   soldOut?: boolean;
   isNew?: boolean;
@@ -83,6 +100,7 @@ export interface ItemTileProps {
 export function ItemTile({
   name,
   points,
+  pointsPerPack,
   photo,
   soldOut = false,
   isNew = false,
@@ -101,7 +119,7 @@ export function ItemTile({
       </ItemPhoto>
       <span className="tile-n">{name}</span>
       <span className="tile-p">
-        <RewardPrice points={points} drawing={drawing} />
+        <RewardPrice pointsPerPack={pointsPerPack} points={points} drawing={drawing} />
       </span>
     </>
   );
@@ -132,6 +150,7 @@ export interface ItemSheetTopProps {
   kicker: string;
   name: string;
   points: number | string;
+  pointsPerPack?: number | null;
   drawing?: boolean;
   /** The rest of the sheet's text block, under the points (limits, notes, the description). */
   children?: ReactNode;
@@ -144,6 +163,7 @@ export function ItemSheetTop({
   kicker,
   name,
   points,
+  pointsPerPack,
   drawing = false,
   children,
 }: ItemSheetTopProps) {
@@ -166,7 +186,7 @@ export function ItemSheetTop({
         <p className="k">{kicker}</p>
         <h2 className="p-title">{name}</h2>
         <p className="p-pts">
-          <RewardPrice points={points} drawing={drawing} />
+          <RewardPrice pointsPerPack={pointsPerPack} points={points} drawing={drawing} />
         </p>
         {children}
       </div>

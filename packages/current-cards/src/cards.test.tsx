@@ -24,20 +24,31 @@ describe("whole packs from zero", () => {
     [175, 18, 180],
     [185, 19, 190],
   ])("shows the surplus for %i points", (price, packs, total) => {
-    expect(packBalanceText(price)).toBe(
+    expect(packBalanceText(price, 10)).toBe(
       `From zero, ${packs} packs earn ${total} pts. You’ll have 5 pts left.`,
     );
   });
   it("handles exact prices and a single point left", () => {
-    expect(packBalanceText(40)).toBe("Pack count starts at zero points.");
-    expect(packBalanceText(9)).toBe("From zero, 1 pack earns 10 pts. You’ll have 1 pt left.");
+    expect(packBalanceText(40, 10)).toBe("4 packs if you're starting from zero.");
+    expect(packBalanceText(40, 40)).toBe("1 pack if you're starting from zero.");
+    expect(packBalanceText(9, 10)).toBe("From zero, 1 pack earns 10 pts. You’ll have 1 pt left.");
   });
 });
 
 describe("ItemTile", () => {
   it("is a button with the New marker when it opens something", () => {
     const onClick = vi.fn();
-    render(<ItemTile name="Cap" points={80} photo={PHOTO} isNew onClick={onClick} testId="t" />);
+    render(
+      <ItemTile
+        pointsPerPack={10}
+        name="Cap"
+        points={80}
+        photo={PHOTO}
+        isNew
+        onClick={onClick}
+        testId="t"
+      />,
+    );
     const tile = screen.getByTestId("t");
     expect(tile.tagName).toBe("BUTTON");
     expect(tile.className).toBe("tile");
@@ -49,7 +60,18 @@ describe("ItemTile", () => {
   });
 
   it("is a plain block in the preview, sold out wins over New, and a drawing is per entry", () => {
-    render(<ItemTile name="Cooler" points={20} photo={PHOTO} soldOut isNew drawing testId="t" />);
+    render(
+      <ItemTile
+        pointsPerPack={10}
+        name="Cooler"
+        points={20}
+        photo={PHOTO}
+        soldOut
+        isNew
+        drawing
+        testId="t"
+      />,
+    );
     const tile = screen.getByTestId("t");
     expect(tile.tagName).toBe("DIV");
     expect(tile.className).toBe("tile out");
@@ -65,12 +87,36 @@ describe("ItemTile", () => {
   ] as const)("converts %s points on the tile and sheet", (points, expected) => {
     const { container } = render(
       <>
-        <ItemTile photo={PHOTO} name="Cap" points={points} />
-        <ItemSheetTop photo={PHOTO} name="Cap" kicker="Rewards" points={points} />
+        <ItemTile pointsPerPack={10} photo={PHOTO} name="Cap" points={points} />
+        <ItemSheetTop
+          pointsPerPack={10}
+          photo={PHOTO}
+          name="Cap"
+          kicker="Rewards"
+          points={points}
+        />
       </>,
     );
     expect(container.querySelector(".tile-p")?.textContent).toBe(expected);
     expect(container.querySelector(".p-pts")?.textContent).toBe(expected);
+  });
+
+  it.each([undefined, null, 0, -1, 1.5])("omits unknown or invalid rates (%s)", (pointsPerPack) => {
+    const { container } = render(
+      <>
+        <ItemTile photo={PHOTO} name="Cap" points={80} pointsPerPack={pointsPerPack} />
+        <ItemSheetTop
+          photo={PHOTO}
+          name="Cap"
+          kicker="Rewards"
+          points={80}
+          pointsPerPack={pointsPerPack}
+        />
+      </>,
+    );
+    expect(container.querySelector(".tile-p")?.textContent).toBe("80 pts");
+    expect(container.querySelector(".p-pts")?.textContent).toBe("80 pts");
+    expect(packBalanceText(80, pointsPerPack)).toBeNull();
   });
 
   it.each([false, true])("marks shirt cutouts on the tile and sheet (framed=%s)", (framed) => {

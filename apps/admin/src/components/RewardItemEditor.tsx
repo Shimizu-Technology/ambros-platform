@@ -584,6 +584,7 @@ export function RewardItemEditor({
           <RewardItemPreview
             values={{
               name: form.title,
+              pointsPerPack: data?.points_per_pack,
               points: form.points.trim() === "" ? null : Number(form.points),
               description: form.description,
               drawing,

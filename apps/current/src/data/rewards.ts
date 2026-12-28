@@ -216,6 +216,7 @@ function httpsOnly(url: string | null | undefined): string | null {
 }
 
 export interface ApiCatalog {
+  points_per_pack?: number | null;
   items: ApiCatalogItem[];
   categories: { id: string; label: string }[];
   stores: {
@@ -332,9 +333,11 @@ export function catalogFromApi(
       };
     });
   const windows = pickupWindows(body.pickup_windows);
+  const rate = body.points_per_pack;
   return {
     catalog: {
       items,
+      pointsPerPack: rate && Number.isSafeInteger(rate) && rate > 0 ? rate : undefined,
       ladderIds: byPoints.filter((i) => onLadder.has(i.id)).map((i) => i.id),
       raffleIds: byPoints.filter((i) => i.category === "raffle").map((i) => i.id),
       categories,

@@ -132,7 +132,7 @@ const ITEMS: RewardItem[] = [
     shortName: "NFL snapback",
     points: 130,
     category: "hats",
-    image: { path: "merch/bl-nfl-hat.webp", alt: "Bud Light NFL snapback hat" },
+    image: { path: "merch/bl-nfl-hat-r4.webp", alt: "Bud Light NFL snapback hat" },
   },
   {
     id: "bud-holiday-tee",
@@ -162,7 +162,7 @@ const ITEMS: RewardItem[] = [
     shortName: "corduroy hat",
     points: 160,
     category: "hats",
-    image: { path: "merch/bud-corduroy-hat.webp", alt: "Cream Budweiser corduroy hat" },
+    image: { path: "merch/bud-corduroy-hat-r4.webp", alt: "Cream Budweiser corduroy hat" },
   },
   {
     id: "mich-golf-tee",
@@ -464,6 +464,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
   };
 
   const catalog: Catalog = {
+    pointsPerPack: 10,
     items,
     ladderIds: ["raffle-canopy", "fokai-towel", "bl-trucker", "bud-stein", "bud-corduroy-hat"],
     raffleIds: ["raffle-canopy", "raffle-cooler", "raffle-speaker"],
