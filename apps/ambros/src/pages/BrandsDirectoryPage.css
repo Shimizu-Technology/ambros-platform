@@ -1,21 +1,3 @@
-/* Keep the fade inside the gutter, including the narrow inset beside the desktop arrows. */
-.b-tools .chip-row.tabs-chips[data-fade-start][data-fade-end] {
-  --chip-mask: linear-gradient(
-    90deg,
-    var(--fade-left, #000),
-    #000 6px,
-    #000 calc(100% - 6px),
-    var(--fade-right, #000)
-  );
-  -webkit-mask-image: var(--chip-mask);
-  mask-image: var(--chip-mask);
-}
-.b-tools .tabs-chips[data-fade-start="true"] {
-  --fade-left: transparent;
-}
-.b-tools .tabs-chips[data-fade-end="true"] {
-  --fade-right: transparent;
-}
 @media (max-width: 640px) {
   .b-tools .tab {
     font-size: 13px;
@@ -31,7 +13,7 @@
     display: none;
   }
 }
-/* Narrow windows with a mouse also need room for the two scroll buttons. */
+/* Narrow windows with a mouse also need room for the scroll buttons. */
 @media (max-width: 420px) and (hover: hover) and (pointer: fine) {
   .b-tools .tabs-chips {
     gap: 4px;

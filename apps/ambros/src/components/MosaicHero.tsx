@@ -257,14 +257,15 @@ export function MosaicHero({
       // Cover math, matching the settled <img> (object-fit: cover + its object-position).
       const iw = photo.width || photoEl.naturalWidth || 2000;
       const ih = photo.height || photoEl.naturalHeight || 1496;
-      const s = Math.max(W / iw, Hh / ih);
+      const photoHeight = photoEl.clientHeight || Hh;
+      const s = Math.max(W / iw, photoHeight / ih);
       const dw = iw * s;
       const dh = ih * s;
       const [px, py] = getComputedStyle(photoEl)
         .objectPosition.split(" ")
         .map((v) => parseFloat(v) / 100);
       const ox = (W - dw) * (Number.isFinite(px) ? px! : 0.5);
-      const oy = (Hh - dh) * (Number.isFinite(py) ? py! : 0.5);
+      const oy = (photoHeight - dh) * (Number.isFinite(py) ? py! : 0.5);
       const src = photoEl.currentSrc || photoEl.src;
 
       if (key !== gridKey) {

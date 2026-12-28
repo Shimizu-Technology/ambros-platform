@@ -103,8 +103,8 @@ export function ChipRow({
     measure();
   }, [measure]);
 
-  // The first scroll button narrows the desktop track. Switching edges while
-  // scrolling keeps the same space reserved and must not pull the row back.
+  // Reveal after the first button narrows the track. Paging to another edge
+  // must not pull the row back to the selected item.
   const hasScrollButtons = fade.start || fade.end;
   useLayoutEffect(() => {
     revealActive();

@@ -952,11 +952,12 @@ select:not([multiple], .appearance-none) {
   object-fit: cover;
   object-position: 62% 56%;
 }
-/* The greeting sits at the very bottom of the HQ photo. The mosaic reads
-   this same position when it calculates the final positions of the tiles. */
+/* The HQ source ends mid-sign. In tall frames cover crops only the sides,
+   so extend the image below the frame to keep the bottom 9% out of view. */
 @media (max-width: 899px) {
-  .hero-photo {
-    object-position: 82% 100%;
+  .hero-photo[src*="/ambros-front.jpg"] {
+    height: 110%;
+    object-position: 82% 56%;
   }
 }
 .hero-strip {
@@ -2695,6 +2696,9 @@ select:not([multiple], .appearance-none) {
   font-weight: 600;
   color: var(--red-ink);
 }
+.b-div-head + .b-note {
+  margin-top: 10px;
+}
 .b-note {
   margin: 0;
   font-size: 15px;
@@ -3382,24 +3386,23 @@ select:not([multiple], .appearance-none) {
 .chip-row--tags {
   min-height: 44px;
 }
-/* Edge fade only on the side that has more to scroll. */
-.chip-row[data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+/* Keep the fade inside the gutter, including the narrow inset beside the desktop arrows. */
+.chip-row:is([data-fade-start="true"], [data-fade-end="true"]) {
+  --chip-mask: linear-gradient(
+    90deg,
+    var(--fade-left, #000),
+    #000 6px,
+    #000 calc(100% - 6px),
+    var(--fade-right, #000)
+  );
+  -webkit-mask-image: var(--chip-mask);
+  mask-image: var(--chip-mask);
 }
 .chip-row[data-fade-start="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
-  mask-image: linear-gradient(90deg, transparent, #000 40px);
+  --fade-left: transparent;
 }
-.chip-row[data-fade-start="true"][data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 40px,
-    #000 calc(100% - 40px),
-    transparent
-  );
-  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+.chip-row[data-fade-end="true"] {
+  --fade-right: transparent;
 }
 .tabs-chips {
   margin-top: 10px;
@@ -3414,14 +3417,14 @@ select:not([multiple], .appearance-none) {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  /* Keep both arrow slots at the trailing edge so the first chip aligns with the text
-     and the row stays the same width as either arrow appears or disappears. */
+  /* Only visible arrows take space. Keep the rightmost one flush with the search field. */
   .chip-row-frame:has(.chip-row-scroll) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: 44px;
     gap: 4px;
     align-items: center;
-    margin-inline: -6px;
+    margin-inline-start: -6px;
   }
   .chip-row-frame:has(.chip-row-scroll) .chip-row {
     grid-area: 1 / 1;
@@ -3454,12 +3457,6 @@ select:not([multiple], .appearance-none) {
   .chip-row-scroll:focus-visible {
     outline: 2px solid var(--red-ink);
     outline-offset: 2px;
-  }
-  .chip-row-scroll--start {
-    grid-column: 2;
-  }
-  .chip-row-scroll--end {
-    grid-column: 3;
   }
 }
 
