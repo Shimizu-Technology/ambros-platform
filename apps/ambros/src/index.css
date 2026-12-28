@@ -2746,6 +2746,8 @@ select:not([multiple], .appearance-none) {
     transition-property: none;
   }
   .hero--mosaic .hero-photo {
+    /* A new photo must use its own crop on the first reduced-motion frame. */
+    transition-property: none;
     opacity: 1 !important;
   }
   .mosaic {

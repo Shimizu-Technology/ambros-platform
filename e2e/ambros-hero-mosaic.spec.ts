@@ -155,6 +155,7 @@ test.describe("Mosaic hero (p1.13)", () => {
       await page.setViewportSize({ width, height: 844 });
       const frame = page.getByTestId("mosaic-hero-frame");
       await expect(frame).toHaveCSS("overflow", "hidden");
+      await expect(frame.locator("img")).toHaveCSS("transition-property", "none");
       expect(
         await frame.evaluate((el) => el.clientHeight / el.querySelector("img")!.clientHeight),
       ).toBeLessThan(0.93);
