@@ -325,4 +325,9 @@ test("a HåfaPass 21+ event asks for photo ID without promising how age is check
   await expect(sheet.getByText("21+ event. Bring a valid photo ID.")).toBeVisible();
   await expect(sheet).not.toContainText("checks age");
   await expect(sheet).not.toContainText("at the door");
+  await page.goto("/events?filter=hafapass");
+  await expect(page.locator(".evp-main .line")).toContainText(
+    "Tickets run through HåfaPass. Bring your ID.",
+  );
+  await expect(page.locator(".evp-main")).not.toContainText("21+ check");
 });

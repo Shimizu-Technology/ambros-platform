@@ -41,7 +41,7 @@ function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): stri
         ? `${picksLine(count)} Bring your ID.`
         : picksLine(count);
     case "hafapass":
-      return `${picksLine(count)} Tickets and the 21+ check run through HåfaPass.`;
+      return `${picksLine(count)} Tickets run through HåfaPass. Bring your ID.`;
     case "hafagolf":
       return `${picksLine(count)} Tee times and registration on HafaGolf.`;
     case "giveaways":

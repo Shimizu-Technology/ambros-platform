@@ -569,7 +569,8 @@ export function DropScreen() {
                   {pointsPerPack ? (
                     <>
                       {" "}
-                      1 × 12-pack = <span className="price-points">{pointsPerPack} pts.</span>
+                      <span className="nowrap">1 × 12-pack</span> ={" "}
+                      <span className="price-points">{pointsPerPack} pts.</span>
                     </>
                   ) : null}
                 </p>
