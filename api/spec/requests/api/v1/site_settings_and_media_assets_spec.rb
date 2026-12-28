@@ -181,7 +181,9 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
   end
 
   describe "public GET /api/v1/public/site_settings" do
-    it "returns 200 without auth with live updated values and IARD terms" do
+    it "returns 200 without auth with updated values and the adult audience notice" do
+      SiteSetting.delete_all
+      SiteSetting.ensure_defaults!
       patch "/api/v1/admin/homepage",
             params: { hero_headline: "500 cases in 1949. Live updated Oceania." },
             as: :json,
@@ -200,7 +202,8 @@ RSpec.describe "Site Settings & Media Assets API", type: :request do
       settings = response.parsed_body["site_settings"]
       expect(settings["hero_headline"]).to eq("500 cases in 1949. Live updated Oceania.")
       expect(settings["age_gate_copy_version"]).to eq(3)
-      expect(settings["terms_markdown"]).to include("IARD")
+      expect(settings["terms_markdown"]).to include("adults aged 21")
+      expect(settings["terms_markdown"]).not_to match(/DISCUS|Beer Institute|IARD/)
       expect(settings["terms_markdown"]).not_to include("ICAP")
       expect(settings["footer_greeting"]).to eq("Håfa Adai!")
     end

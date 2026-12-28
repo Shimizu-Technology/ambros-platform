@@ -309,7 +309,7 @@ describe("prerendered pages", () => {
     await actClick(container.querySelector<HTMLElement>("footer a[href='/privacy']")!);
     await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toMatch(/Privacy/));
     expect(container.textContent).not.toContain(baked);
-    expect(container.textContent).toContain("encrypted at rest");
+    expect(container.textContent).toContain("Staff need permission to view applications.");
   });
 
   it("waits for the live photo pair before offering the slider", async () => {

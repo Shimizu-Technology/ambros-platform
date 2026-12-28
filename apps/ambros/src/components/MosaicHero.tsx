@@ -60,7 +60,6 @@ export interface MosaicHeroProps {
   eyebrow: string;
   headline: string;
   lede: string;
-  brandNames?: string[];
   photo: MosaicHeroPhoto | null;
   /** undefined = still loading; null = unavailable (settle on the photo). */
   mosaic: PublicHeroMosaic | null | undefined;
@@ -91,7 +90,6 @@ export function MosaicHero({
   eyebrow,
   headline,
   lede,
-  brandNames,
   photo,
   mosaic,
   reducedMotionOverride,
@@ -553,7 +551,6 @@ export function MosaicHero({
                 Our story
               </Link>
             </div>
-            {brandNames?.length ? <p className="hero-brands">{brandNames.join(", ")}</p> : null}
           </div>
         </div>
         <figure

@@ -242,9 +242,18 @@ test.describe("Mosaic hero (p1.13)", () => {
         expect(clear).toBe(true);
       } else if (width === 768) {
         await expect(hero.locator(".t-mem img").first()).toHaveCSS("object-fit", "contain");
-      } else {
-        await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "77% 100%");
       }
+      const photo = hero.locator(".hero-photo");
+      await expect(photo).toHaveCSS("object-position", width < 900 ? "77% 100%" : "62% 100%");
+      // The sign is at the lower edge. The last row of slices must land on that
+      // same edge before the full photo fades in, even when cover crops the sky.
+      const bottomError = await hero.evaluate((root) => {
+        const tile = root.querySelector<HTMLElement>(".tile:last-child")!;
+        const slice = tile.querySelector<HTMLElement>(".t-slice")!;
+        const height = parseFloat(slice.style.backgroundSize.split(" ")[1]!);
+        return Math.abs(parseFloat(slice.style.backgroundPositionY) + height - tile.offsetHeight);
+      });
+      expect(bottomError).toBeLessThan(1);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
       ).toBe(false);
@@ -265,7 +274,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await page.goto("/");
     const hero = page.getByTestId("mosaic-hero");
     await expect(hero).toHaveAttribute("data-hero-state", "settled");
-    await expect(hero.getByText(/Fiji Water/)).toBeVisible();
+    await expect(page.getByTestId("brands-door").getByText(/Fiji Water/)).toBeVisible();
     for (const link of await hero.getByRole("link").all())
       await expect(link).toBeInViewport({ ratio: 1 });
     await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
@@ -274,7 +283,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await page.addStyleTag({
       content: ".hero-side { letter-spacing: 1px } .hero-side .btn { letter-spacing: 2px }",
     });
-    await expect(hero.locator(".hero-brands")).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-lede")).toBeInViewport({ ratio: 1 });
     for (const link of await hero.getByRole("link").all())
       await expect(link).toBeInViewport({ ratio: 1 });
     await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });

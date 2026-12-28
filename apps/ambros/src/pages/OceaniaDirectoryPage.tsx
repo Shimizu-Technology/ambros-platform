@@ -1,3 +1,4 @@
+import { ShippingInquiryLink } from "../components/ShippingInquiryLink";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePageTitle } from "../lib/pageTitle";
@@ -313,11 +314,7 @@ export function OceaniaDirectoryPage({
                             className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                           >
                             <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
-                            {market.description && (
-                              <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">
-                                {market.description}
-                              </p>
-                            )}
+                            <ShippingInquiryLink market={market.name} />
                           </div>
                         ))}
                       </div>
@@ -334,11 +331,7 @@ export function OceaniaDirectoryPage({
                             className="rounded-[10px] border border-line bg-mat p-4 flex flex-col gap-1.5"
                           >
                             <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
-                            {market.description && (
-                              <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">
-                                {market.description}
-                              </p>
-                            )}
+                            <ShippingInquiryLink market={market.name} />
                           </div>
                         ))}
                       </div>

@@ -1,3 +1,4 @@
+import { ShippingInquiryLink } from "../components/ShippingInquiryLink";
 import { useEffect, useState } from "react";
 import { telHref } from "@ambros/contact-links";
 import { Link, useParams } from "react-router-dom";
@@ -626,7 +627,12 @@ export function BranchHubPage({
                 <h2 className="ambros-display m-0 text-[24px] font-bold uppercase text-ink">
                   Selected brands
                 </h2>
-                <p className="m-0 text-ink-2">Ask if it’s available on your island.</p>
+                <Link
+                  className="text-link inline-flex min-h-11 items-center"
+                  to={`/contact?door=general&branch=${encodeURIComponent(branch.slug)}#inquiry-form`}
+                >
+                  Ask what we carry for your island
+                </Link>
               </div>
               <Link
                 to={`/brands?territory=${branch.slug}`}
@@ -828,11 +834,7 @@ export function BranchHubPage({
                         : "Marshall Islands"}
                     </p>
                     <p className="m-0 text-[16px] font-bold text-ink">{market.name}</p>
-                    {market.description && (
-                      <p className="m-0 text-[13.5px] leading-[1.5] text-ink-2">
-                        {market.description}
-                      </p>
-                    )}
+                    <ShippingInquiryLink market={market.name} />
                   </div>
                 ))}
               </div>

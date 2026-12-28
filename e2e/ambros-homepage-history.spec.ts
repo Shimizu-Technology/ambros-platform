@@ -43,6 +43,7 @@ function siteSettings() {
       map_url: null,
     },
     brand_count: 42,
+    home_brand_names: ["Synthetic brand"],
     responsible_drinking_notice: "21+ · Enjoy responsibly",
     terms_markdown: "# Terms",
     privacy_markdown: "# Privacy",
@@ -152,14 +153,14 @@ for (const width of [320, 390, 768, 1280, 1536]) {
             );
             return 0.2126 * r + 0.7152 * g + 0.0722 * b;
           };
-          return Array.from(el.querySelectorAll("p, h2"), (line) => {
+          return Array.from(el.querySelectorAll("p, h2, a"), (line) => {
             paint("white");
             const background = paint(getComputedStyle(el, "::before").backgroundColor);
             const text = paint(getComputedStyle(line).color);
             return (text + 0.05) / (background + 0.05);
           });
         });
-        expect(ratios).toHaveLength(3);
+        expect(ratios).toHaveLength(9);
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
       });
     }
@@ -257,6 +258,20 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         page.locator("#story").getByText(/500 cases sold out in two days/),
       ).toBeVisible();
       await noSidewaysScroll(page);
+    });
+
+    test("warehouse links open the chosen division by keyboard", async ({ page }) => {
+      await page.goto("/");
+      const door = page.getByTestId("brands-door");
+      await expect(door.getByText("Synthetic brand")).toBeVisible();
+      const links = door.getByRole("link");
+      await expect(links).toHaveCount(6);
+      for (const link of await links.all()) {
+        expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await noSidewaysScroll(page);
+      await door.getByRole("link", { name: "Household & Family" }).press("Enter");
+      await expect(page).toHaveURL(/\/brands\?category=sweets-snacks$/);
     });
 
     test("community support uses dated examples", async ({ page }) => {
@@ -401,7 +416,9 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       }
       const selection = page.getByTestId("branch-territory-brands-section");
       await expect(selection).not.toContainText("93");
-      await expect(selection).toContainText("Ask if it’s available on your island.");
+      await expect(
+        selection.getByRole("link", { name: "Ask what we carry for your island" }),
+      ).toHaveAttribute("href", "/contact?door=general&branch=guam-hq#inquiry-form");
       await expect(selection.getByRole("link", { name: "See all brands" })).toHaveAttribute(
         "href",
         "/brands?territory=guam-hq",
