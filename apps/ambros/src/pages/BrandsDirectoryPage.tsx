@@ -4,6 +4,7 @@ import { Search, Sparkles, X } from "lucide-react";
 import {
   brandDestination,
   brandsDirectoryLede,
+  brandsDoorHeading,
   fetchPublicBrandCategories,
   fetchPublicBrands,
   isBrandDivisionSlug,
@@ -157,8 +158,7 @@ export function BrandsDirectoryPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialCategories, categoriesAttempt]);
 
-  // Ask for every division in the selected market so the chip counts stay
-  // accurate. Division selection and ranked text search happen locally.
+  // Division selection and ranked text search happen locally.
   useEffect(() => {
     if (initialBrands) {
       setBrands(initialBrands);
@@ -288,6 +288,7 @@ export function BrandsDirectoryPage({
     matches: displayedBrands,
     suggestion,
     beerFormat,
+    browse,
   } = useMemo(
     () =>
       searchBrands(
@@ -443,7 +444,8 @@ export function BrandsDirectoryPage({
     : onlyNewArrivals
       ? "No new arrivals right now"
       : "No brands listed for this filter";
-  const showCount = !destination || Boolean(activeCategory || urlQuery.trim());
+  const showCount = !activeTerritory && activeMarketId === null;
+  const inquiryUrl = brandInquiryUrl({ q: urlQuery }, activeTerritory, "general", market?.name);
   const announcement = displayedBrands.length
     ? `${showCount ? countLabel : "Results updated"}${urlQuery.trim() ? ` for “${urlQuery.trim()}”` : ""}.`
     : `${emptyLabel}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`;
@@ -470,11 +472,19 @@ export function BrandsDirectoryPage({
         </h1>
         <p className="lede">
           {fixedCategoryMeta?.description ||
-            brandsDirectoryLede(
-              destination
-                ? null
-                : browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
-            )}
+            (showCount
+              ? brandsDirectoryLede(
+                  browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
+                )
+              : brandsDoorHeading(null))}
+          {(island || market) && (
+            <>
+              {" "}
+              <Link to={inquiryUrl} className="text-link inline-flex min-h-11 items-center">
+                Ask what we carry for your island
+              </Link>
+            </>
+          )}
         </p>
       </div>
 
@@ -554,13 +564,15 @@ export function BrandsDirectoryPage({
                 onClick={() => updateFilters({ category: cat.slug })}
               >
                 <span>{cat.name}</span>
-                <span className="n">
-                  {cat.slug === "tobacco"
-                    ? cat.brand_count
-                    : brandsLoading || brandsError
-                      ? "…"
-                      : portfolio.filter((brand) => brand.category_slug === cat.slug).length}
-                </span>
+                {showCount && (
+                  <span className="n">
+                    {cat.slug === "tobacco"
+                      ? cat.brand_count
+                      : brandsLoading || brandsError
+                        ? "…"
+                        : portfolio.filter((brand) => brand.category_slug === cat.slug).length}
+                  </span>
+                )}
               </button>
             ))}
           </ChipRow>
@@ -749,8 +761,13 @@ export function BrandsDirectoryPage({
               {showCount && <span className="num">{countLabel}</span>}
             </div>
             {market && <p className="b-note mt-3">For {market.name}, contact our Guam office.</p>}
-            {fixedCategoryMeta?.description && destination && (
-              <p className="b-note mt-3">Ask if it’s available on your island.</p>
+            {browse && (
+              <Link
+                to={`/brands/${browse}${destination}`}
+                className="text-link inline-flex min-h-11 items-center"
+              >
+                Browse all {browse} brands
+              </Link>
             )}
             {beerFormat && displayedBrands.length > 0 && (
               <p className="b-note mt-3">
@@ -778,14 +795,6 @@ export function BrandsDirectoryPage({
                 className="grid grid-cols-1 gap-3 border-b border-line py-8"
               >
                 <p className="h3 m-0 [overflow-wrap:anywhere]">{emptyLabel}</p>
-                {/^(red wine|chardonnay)$/i.test(urlQuery.trim()) && (
-                  <Link
-                    to={`/brands/wine${destination}`}
-                    className="text-link inline-flex min-h-11 items-center justify-self-start"
-                  >
-                    Browse all wine brands
-                  </Link>
-                )}
                 {suggestion && (
                   <button
                     type="button"
@@ -811,12 +820,7 @@ export function BrandsDirectoryPage({
                     </button>
                   )}
                   <Link
-                    to={brandInquiryUrl(
-                      { q: urlQuery.trim() },
-                      activeTerritory,
-                      "general",
-                      market?.name,
-                    )}
+                    to={inquiryUrl}
                     className="btn btn-secondary"
                     data-testid="brands-empty-contact"
                   >

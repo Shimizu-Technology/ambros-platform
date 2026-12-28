@@ -688,9 +688,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
         await card.evaluate(
           (el) =>
             el.getBoundingClientRect().top -
-            document
-              .querySelector(".b-search-bar")!
-              .getBoundingClientRect().bottom,
+            document.querySelector(".b-search-bar")!.getBoundingClientRect().bottom,
         ),
       ).toBeGreaterThanOrEqual(0);
       await expect(card).toBeVisible();
@@ -816,29 +814,57 @@ test.describe("Directory layout", () => {
       const territory = "american-samoa-sopac";
       const market = { id: 11, name: "Chuuk", slug: "chuuk", region_group: "fsm", sort_order: 1 };
       await page.route("**/public/branches", (route) =>
-        route.fulfill({ json: { branches: [
-          { ...BRANCH, service_markets: [market] },
-          { ...BRANCH, id: 2, slug: territory, name: "American Samoa", phone: "(684) 000-0103" },
-        ] } }),
+        route.fulfill({
+          json: {
+            branches: [
+              { ...BRANCH, service_markets: [market] },
+              {
+                ...BRANCH,
+                id: 2,
+                slug: territory,
+                name: "American Samoa",
+                phone: "(684) 000-0103",
+              },
+            ],
+          },
+        }),
       );
       await page.route("**/public/contact_desks", (route) =>
-        route.fulfill({ json: { contact_desks: [{
-          name: "Household and industrial supplies", branch: { slug: "guam-hq" },
-          brand_category_slugs: ["sweets-snacks"], phone: "(671) 000-0102",
-        }] } }),
+        route.fulfill({
+          json: {
+            contact_desks: [
+              {
+                name: "Household and industrial supplies",
+                branch: { slug: "guam-hq" },
+                brand_category_slugs: ["sweets-snacks"],
+                phone: "(671) 000-0102",
+              },
+            ],
+          },
+        }),
       );
       await page.route("**/public/brand_categories", (route) =>
-        route.fulfill({ json: { brand_categories: [
-          category(1, "beer", "Beer & Seltzers", 27, true),
-          category(2, "wine", "Wine", 19, true),
-          ...CATEGORIES.slice(2),
-        ] } }),
+        route.fulfill({
+          json: {
+            brand_categories: [
+              category(1, "beer", "Beer & Seltzers", 27, true),
+              category(2, "wine", "Wine", 19, true),
+              ...CATEGORIES.slice(2),
+            ],
+          },
+        }),
       );
       const brands = [
         ...[1, 2].map((id) => ({
-          ...TEA, id, slug: `sample-${id}`, name: `Sample diapers ${id}`,
-          category_slug: "sweets-snacks", category_name: "Household & Family",
-          territory_slugs: [territory], service_market_ids: [market.id],
+          ...TEA,
+          id,
+          slug: `sample-${id}`,
+          name: `Sample diapers ${id}`,
+          summary: null,
+          category_slug: "sweets-snacks",
+          category_name: "Household & Family",
+          territory_slugs: [territory],
+          service_market_ids: [market.id],
         })),
         ...Array.from({ length: 27 }, (_, i) => ({ ...LAGER, id: 100 + i, slug: `lager-${i}` })),
       ];
@@ -856,6 +882,14 @@ test.describe("Directory layout", () => {
         });
       });
       expect.soft(lines).toEqual([1, 1]);
+      await expect(beer).toHaveCSS("flex-direction", "row");
+      await expect(beer).toHaveCSS("white-space", "nowrap");
+      if (width === 390) {
+        const wine = page
+          .getByTestId("brands-division-filters")
+          .getByRole("button", { name: /Wine/ });
+        await expect(wine).toBeInViewport({ ratio: 1 });
+      }
       for (const state of ["diap", "American Samoa", "Chuuk"]) {
         if (state === "diap") await page.getByRole("searchbox").fill(state);
         else {
@@ -864,13 +898,27 @@ test.describe("Directory layout", () => {
         }
         const contacts = page.locator('.logos a[href^="tel:"]');
         await expect(contacts).toHaveCount(2);
-        await expect(contacts.first()).toContainText(state === "American Samoa" ? "Main line" : "Household");
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        await expect(contacts.first()).toContainText(
+          state === "American Samoa" ? "Main line" : "Household",
+        );
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
         expect.soft(overflow, state).toBe(0);
-        expect.soft(await contacts.evaluateAll((links) =>
-          links.every((link) => link.scrollWidth <= link.clientWidth && link.clientWidth <= link.parentElement!.clientWidth)
-        ), state).toBe(true);
-        if (state === "American Samoa") await saveScreenshot(page, `directory-${browserName}-${width}`);
+        expect
+          .soft(
+            await contacts.evaluateAll((links) =>
+              links.every(
+                (link) =>
+                  link.scrollWidth <= link.clientWidth &&
+                  link.clientWidth <= link.parentElement!.clientWidth,
+              ),
+            ),
+            state,
+          )
+          .toBe(true);
+        if (state === "American Samoa")
+          await saveScreenshot(page, `directory-${browserName}-${width}`);
       }
     });
   }
