@@ -79,6 +79,43 @@ describe("JobApplyPage role details (slice C1-HR)", () => {
     expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
   });
 
+  it("shows a saved receipt in production even if the application response says preview", async () => {
+    vi.stubGlobal("__PLATFORM_MODE__", "production");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            application: {
+              public_reference: "APP-20261209-TEST01",
+              job_title: SAMPLE_JOB.title,
+              branch_name: SAMPLE_JOB.branch.name,
+              preview_mode: true,
+              confirmation_notice: "Synthetic preview notice",
+            },
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    renderJobApplyPage();
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: "Synthetic Candidate" },
+    });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "candidate@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/Phone number/i), { target: { value: "0000000000" } });
+    fireEvent.click(screen.getByLabelText(/^Yes$/i));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Applicant privacy notice/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Submit application/i }));
+
+    expect((await screen.findByTestId("application-confirmation-notice")).textContent).toBe(
+      "Your application was saved.",
+    );
+    expect(screen.queryByText("Synthetic preview notice")).toBeNull();
+  });
+
   it("renders the full unbroken position title", () => {
     const title = "MicronesiaInternationalChampionshipCollectorsEdition2027";
     renderJobApplyPage({ ...SAMPLE_JOB, title });

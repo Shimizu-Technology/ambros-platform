@@ -92,6 +92,47 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     }
   });
 
+  it("shows a normal receipt in production even if the inquiry response says preview", async () => {
+    vi.stubGlobal("__PLATFORM_MODE__", "production");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            public_reference: "INQ-20261209-TEST01",
+            branch_slug: "guam-hq",
+            preview_mode: true,
+            confirmation_message: "Synthetic preview message",
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/contact?door=general"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText(/Your name/i), { target: { value: "Synthetic Buyer" } });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "buyer@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/How can we help/i), {
+      target: { value: "When can I collect an order?" },
+    });
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+
+    expect((await screen.findByTestId("inquiry-confirmation")).textContent).toContain(
+      "Thank you. We received your inquiry.",
+    );
+    expect(screen.queryByTestId("inquiry-preview-confirmation-notice")).toBeNull();
+    expect(screen.queryByText("Synthetic preview message")).toBeNull();
+  });
+
   it("directs delivery questions to the island office without promising posted cutoffs", () => {
     render(
       <MemoryRouter initialEntries={["/contact"]}>

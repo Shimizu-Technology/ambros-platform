@@ -225,16 +225,57 @@ for (const width of [390, 1280]) {
     const tap = (await general.boundingBox())!;
     await page.mouse.click(tap.x + tap.width / 2, tap.y + tap.height - 8);
     await expect(general).toHaveAttribute("aria-pressed", "true");
-    const bounds = await general.evaluate((button) => {
-      const box = button.getBoundingClientRect();
-      const row = button.parentElement!.getBoundingClientRect();
-      return {
-        clearance:
-          box.top - document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
-        fits: box.left >= row.left && box.right <= row.right && box.bottom <= innerHeight,
-      };
-    });
-    expect(bounds.clearance).toBeGreaterThanOrEqual(0);
-    expect(bounds.fits).toBe(true);
+    await expectGeneralInView(general);
+  });
+}
+
+async function expectGeneralInView(general: Locator) {
+  const bounds = await general.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    const row = button.parentElement!.getBoundingClientRect();
+    return {
+      clearance: box.top - document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+      fits: box.left >= row.left && box.right <= row.right && box.bottom <= innerHeight,
+    };
+  });
+  expect(bounds.clearance).toBeGreaterThanOrEqual(0);
+  expect(bounds.fits).toBe(true);
+}
+
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? "touch" : "mouse", () => {
+    test.use({ hasTouch });
+    for (const width of [390, 1280]) {
+      for (const path of [
+        "/contact?door=general",
+        "/contact?door=general&brand=Synthetic#inquiry-form",
+      ]) {
+        test(`direct General inquiry at ${width}px via ${path}`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 844 });
+          await page.goto(path);
+          const general = page.getByTestId("door-chip-general");
+          const row = page.getByTestId("door-chips");
+          await expect(general).toHaveAttribute("aria-pressed", "true");
+          await page.evaluate(() => document.fonts.ready);
+          if (width === 390) {
+            await expect(row).toHaveAttribute("data-fade-start", "true");
+            await expect(page.getByTestId("door-chips-scroll-start")).toBeVisible({
+              visible: !hasTouch,
+            });
+          }
+          await expectGeneralInView(general);
+          await expect(row).toHaveAttribute("data-fade-end", "false");
+          if (width === 390) {
+            // Looking back at other topics must not snap the row back to the selection.
+            await row.evaluate((el) => {
+              el.scrollLeft = 0;
+            });
+            await expect(row).toHaveAttribute("data-fade-start", "false");
+            await expect(row).toHaveAttribute("data-fade-end", "true");
+            expect(await row.evaluate((el) => el.scrollLeft)).toBe(0);
+          }
+        });
+      }
+    }
   });
 }
