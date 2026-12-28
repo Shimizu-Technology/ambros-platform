@@ -708,6 +708,13 @@ main {
   vertical-align: baseline;
 }
 /*
+ * The Rewards steps: the Scan link takes whole lines, so its 44px target reaches over no other
+ * words and the steps keep their line rhythm.
+ */
+.rew-hd .line .linkbtn {
+  margin-block: calc(1lh - 22px);
+}
+/*
  * Join's agreement line sits next to boxes and buttons: its links grow their own line to 44px
  * instead of reaching over the lines above and below, so nearby words never open them.
  */
@@ -1411,8 +1418,6 @@ button.merch-feature {
 .rew-hd .line .price-points {
   display: block;
   min-block-size: 1lh;
-  /* Clear of the Scan link's 44px target on the line above. */
-  margin-top: 8px;
 }
 .lad-a {
   list-style: none;

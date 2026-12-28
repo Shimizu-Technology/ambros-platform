@@ -1430,7 +1430,7 @@ test("a Terms detour keeps Join in memory and the birth date out of storage", as
  * or box label, or none for plain text. Safari moves a near miss to a nearby link or field, which
  * hit-testing alone can't show.
  */
-async function sweepJoinTaps(page: Page) {
+async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = ".pbody") {
   await page.evaluate(() => {
     const ids = new WeakMap<Element, number>();
     let next = 1;
@@ -1455,12 +1455,12 @@ async function sweepJoinTaps(page: Page) {
       true,
     );
   });
-  const body = page.locator('[data-testid="sheet"] .pbody');
+  const body = page.locator(scroller ? `${root} ${scroller}` : root);
   const misses: string[] = [];
   const height = await body.evaluate((el) => el.scrollHeight);
   for (let top = 0; top < height; top += 200) {
     await body.evaluate((el, y) => (el.scrollTop = y), top);
-    const words = await page.getByTestId("sheet").evaluate((sheet) => {
+    const words = await page.locator(root).evaluate((sheet, scrollerSel) => {
       const w = window as unknown as { ownerId: (el: Element | null) => number };
       const found: { word: string; x: number; y: number; owner: number }[] = [];
       const walker = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
@@ -1484,7 +1484,7 @@ async function sweepJoinTaps(page: Page) {
             // dock (unless they're in it) or past the bottom edge.
             if (
               !hit ||
-              !hit.closest(".pbody") ||
+              !hit.closest(scrollerSel) ||
               (hit.closest(".pdock") && !parent.closest(".pdock"))
             )
               continue;
@@ -1493,7 +1493,7 @@ async function sweepJoinTaps(page: Page) {
         }
       }
       return found;
-    });
+    }, scroller || root);
     for (const { word, x, y, owner } of words) {
       await page.evaluate(() => ((window as unknown as { lastTap: null }).lastTap = null));
       await page.touchscreen.tap(x, y);
@@ -1523,7 +1523,7 @@ test.describe("only the links, boxes and buttons on Join take taps", () => {
         for (const link of await rows.getByRole("link").all()) {
           expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         }
-        expect(await sweepJoinTaps(page)).toEqual([]);
+        expect(await sweepTaps(page)).toEqual([]);
       });
     }
   }
@@ -1591,6 +1591,22 @@ test.describe("Tab through a pending human check in its own frame", () => {
           )
           .toBe(true);
       }
+    });
+  }
+});
+
+test.describe("the Rewards points guide keeps taps on its words", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390, 768, 1280]) {
+    test(`at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await stubCatalog(page);
+      await page.goto("/rewards");
+      const guide = page.getByTestId("points-guide");
+      await expect(guide).toContainText("pts.");
+      await guide.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      expect(await sweepTaps(page, "[data-testid='points-guide']", "")).toEqual([]);
     });
   }
 });
