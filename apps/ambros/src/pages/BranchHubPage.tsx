@@ -677,7 +677,10 @@ export function BranchHubPage({
                 {brandPreview.map((brand) => (
                   <Link
                     key={brand.slug ?? brand.id}
-                    to={brand.slug ? `/brands/${brand.slug}` : "/brands"}
+                    to={{
+                      pathname: brand.slug ? `/brands/${brand.slug}` : "/brands",
+                      search: `?territory=${encodeURIComponent(branch.slug)}`,
+                    }}
                     data-testid={`branch-brand-open-${brand.slug ?? brand.id}`}
                     className="card island-brand"
                   >

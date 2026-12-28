@@ -13,6 +13,7 @@ import {
   type PublicBrandItem,
 } from "../lib/brands";
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
+import { brandProduct } from "../lib/brandProducts";
 import { searchBrands } from "../lib/brandSearch";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
 import { brandContacts, needsOperator } from "../lib/brandDesks";
@@ -23,6 +24,7 @@ import {
   type PublicContactDesk,
 } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
+import { BrandPlate } from "../components/BrandPlate";
 import { ChipRow } from "../components/ChipRow";
 import { usePageSearchParams } from "../lib/pageSearchParams";
 import { usePageTitle } from "../lib/pageTitle";
@@ -157,8 +159,7 @@ export function BrandsDirectoryPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialCategories, categoriesAttempt]);
 
-  // Ask for every division in the selected market so the chip counts stay
-  // accurate. Division selection and ranked text search happen locally.
+  // Division selection and ranked text search happen locally.
   useEffect(() => {
     if (initialBrands) {
       setBrands(initialBrands);
@@ -288,6 +289,7 @@ export function BrandsDirectoryPage({
     matches: displayedBrands,
     suggestion,
     beerFormat,
+    browse,
   } = useMemo(
     () =>
       searchBrands(
@@ -343,7 +345,6 @@ export function BrandsDirectoryPage({
   const office = island?.label ?? "Guam";
   const deskCategory = activeCategory || (beerFormat ? "beer" : "");
   const renderBrandCard = (brand: PublicBrandItem) => {
-    const logoUrl = brand.logo_media?.url ?? null;
     const summary =
       brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
         ? brand.summary
@@ -354,24 +355,21 @@ export function BrandsDirectoryPage({
     );
     const contactHref = telHref(contactNumber);
     const body = (
-      <>
-        <span className="logo-img">
-          {logoUrl ? (
-            <img src={logoUrl} alt="" loading="lazy" decoding="async" />
-          ) : (
-            <span className="logo-wordmark">{brand.name}</span>
-          )}
-        </span>
-        {(logoUrl || summary || brand.is_new_arrival) && (
-          <span className="logo-name">
-            {logoUrl && <span>{brand.name}</span>}
+      <BrandPlate
+        name={brand.name}
+        logo={brand.logo_media}
+        size="card"
+        fallbackCaption={summary ? undefined : brandProduct(brand)?.type}
+      >
+        {summary || brand.is_new_arrival ? (
+          <>
             {summary ? (
               <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">{summary}</span>
             ) : null}
             <CardBadges isNew={brand.is_new_arrival} />
-          </span>
-        )}
-      </>
+          </>
+        ) : null}
+      </BrandPlate>
     );
 
     return (
@@ -443,7 +441,9 @@ export function BrandsDirectoryPage({
     : onlyNewArrivals
       ? "No new arrivals right now"
       : "No brands listed for this filter";
-  const showCount = !destination || Boolean(activeCategory || urlQuery.trim());
+  const showCount = !activeTerritory && activeMarketId === null;
+  const catalogueTotal = browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0);
+  const inquiryUrl = brandInquiryUrl({ q: urlQuery }, activeTerritory, "general", market?.name);
   const announcement = displayedBrands.length
     ? `${showCount ? countLabel : "Results updated"}${urlQuery.trim() ? ` for “${urlQuery.trim()}”` : ""}.`
     : `${emptyLabel}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`;
@@ -459,74 +459,71 @@ export function BrandsDirectoryPage({
 
   return (
     <div data-testid="brands-directory-page">
-      {/* A division chip updates the results below the controls. The portfolio
-          total belongs only on the all-islands view. */}
+      {/* Keep the all-islands count on the short line so toggling an island
+          never reflows the paragraph above the filters. */}
       <div className="wrap page-intro">
         <p className="kicker">
-          {fixedCategoryMeta ? `Our brands · ${fixedCategoryMeta.name}` : "Our brands"}
+          Our brands
+          {fixedCategoryMeta && ` · ${fixedCategoryMeta.name}`}
+          {!fixedCategory && showCount && catalogueTotal > 0 && ` · ${catalogueTotal} total`}
         </p>
         <h1 id="brands-page-heading" className="h1 h1--page">
           {fixedCategoryMeta ? fixedCategoryMeta.name : "Brand portfolio"}
         </h1>
-        <p className="lede">
-          {fixedCategoryMeta?.description ||
-            brandsDirectoryLede(
-              destination
-                ? null
-                : browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0),
-            )}
-        </p>
+        <p className="lede">{fixedCategoryMeta?.description || brandsDirectoryLede(null)}</p>
       </div>
 
       <div className="b-tools">
-        <div className="wrap b-search-bar">
-          <div className="b-search" role="search">
-            <Search aria-hidden="true" />
-            <label htmlFor="brands-search-input" className="sr-only">
-              Search brands by name, product, division or supplier
-            </label>
-            <input
-              ref={searchInput}
-              id="brands-search-input"
-              type="search"
-              value={searchDraft}
-              autoComplete="off"
-              enterKeyHint="search"
-              onChange={(event) => {
-                const nextValue = event.target.value;
-                setSearchDraft(nextValue);
-                updateFilters({ q: nextValue });
-              }}
-              placeholder="Search brands or products"
-            />
-            <a
-              href="#brand-results"
-              className="skip"
-              onClick={(event) => {
-                event.preventDefault();
-                const target =
-                  results.current?.querySelector<HTMLElement>("a[data-brand-id]") ??
-                  results.current;
-                target?.focus({ preventScroll: true });
-                target?.scrollIntoView({ block: "start" });
-              }}
-            >
-              Skip to results
-            </a>
-            {searchDraft.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchDraft("");
-                  updateFilters({ q: "" });
-                  searchInput.current?.focus();
+        <div className="b-search-bar">
+          <div className="wrap">
+            <div className="b-search" role="search">
+              <Search aria-hidden="true" />
+              <label htmlFor="brands-search-input" className="sr-only">
+                Search brands by name, product, division or supplier
+              </label>
+              <input
+                ref={searchInput}
+                id="brands-search-input"
+                type="search"
+                value={searchDraft}
+                autoComplete="off"
+                enterKeyHint="search"
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setSearchDraft(nextValue);
+                  updateFilters({ q: nextValue });
                 }}
-                aria-label="Clear search"
-                className="absolute top-1/2 right-0.5 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2"
+                placeholder="Search brands or products"
+              />
+              <a
+                href="#brand-results"
+                className="skip"
+                onClick={(event) => {
+                  event.preventDefault();
+                  const target =
+                    results.current?.querySelector<HTMLElement>("a[data-brand-id]") ??
+                    results.current;
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: "start" });
+                }}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
+                Skip to results
+              </a>
+              {searchDraft.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchDraft("");
+                    updateFilters({ q: "" });
+                    searchInput.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-0.5 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -554,13 +551,15 @@ export function BrandsDirectoryPage({
                 onClick={() => updateFilters({ category: cat.slug })}
               >
                 <span>{cat.name}</span>
-                <span className="n">
-                  {cat.slug === "tobacco"
-                    ? cat.brand_count
-                    : brandsLoading || brandsError
-                      ? "…"
-                      : portfolio.filter((brand) => brand.category_slug === cat.slug).length}
-                </span>
+                {showCount && (
+                  <span className="n">
+                    {cat.slug === "tobacco"
+                      ? cat.brand_count
+                      : brandsLoading || brandsError
+                        ? "…"
+                        : portfolio.filter((brand) => brand.category_slug === cat.slug).length}
+                  </span>
+                )}
               </button>
             ))}
           </ChipRow>
@@ -748,9 +747,21 @@ export function BrandsDirectoryPage({
               </h2>
               {showCount && <span className="num">{countLabel}</span>}
             </div>
+            {(island || market) && (
+              <div className="mt-3">
+                <Link to={inquiryUrl} className="text-link inline-flex min-h-11 items-center">
+                  Ask what we carry for your island
+                </Link>
+              </div>
+            )}
             {market && <p className="b-note mt-3">For {market.name}, contact our Guam office.</p>}
-            {fixedCategoryMeta?.description && destination && (
-              <p className="b-note mt-3">Ask if it’s available on your island.</p>
+            {browse && (
+              <Link
+                to={`/brands/${browse}${destination}`}
+                className="text-link inline-flex min-h-11 items-center"
+              >
+                Browse all {browse} brands
+              </Link>
             )}
             {beerFormat && displayedBrands.length > 0 && (
               <p className="b-note mt-3">
@@ -778,14 +789,6 @@ export function BrandsDirectoryPage({
                 className="grid grid-cols-1 gap-3 border-b border-line py-8"
               >
                 <p className="h3 m-0 [overflow-wrap:anywhere]">{emptyLabel}</p>
-                {/^(red wine|chardonnay)$/i.test(urlQuery.trim()) && (
-                  <Link
-                    to={`/brands/wine${destination}`}
-                    className="text-link inline-flex min-h-11 items-center justify-self-start"
-                  >
-                    Browse all wine brands
-                  </Link>
-                )}
                 {suggestion && (
                   <button
                     type="button"
@@ -811,12 +814,7 @@ export function BrandsDirectoryPage({
                     </button>
                   )}
                   <Link
-                    to={brandInquiryUrl(
-                      { q: urlQuery.trim() },
-                      activeTerritory,
-                      "general",
-                      market?.name,
-                    )}
+                    to={inquiryUrl}
                     className="btn btn-secondary"
                     data-testid="brands-empty-contact"
                   >

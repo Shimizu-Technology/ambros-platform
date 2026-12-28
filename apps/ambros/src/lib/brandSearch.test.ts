@@ -449,6 +449,54 @@ describe("buyer searches", () => {
   });
 
   it.each([
+    "rose",
+    "rosé",
+    "cabernet",
+    "cabernet sauvignon",
+    "merlot",
+    "chardonnay",
+    "pinot",
+    "pinot noir",
+    "pinot grigio",
+    "sauvignon",
+    "sauvignon blanc",
+    "red wine",
+    "white wine",
+    "sweet wine",
+    "riesling",
+    "champagne",
+    "moscato",
+    "malbec",
+  ])("offers only the wine division for an unlisted style like %s", (query) => {
+    expect(searchBrands(directory, query)).toMatchObject({
+      browse: "wine",
+      suggestion: null,
+      matches: [],
+    });
+  });
+
+  it.each([
+    ["prosecco", "martini-and-rossi"],
+    ["vermouth", "martini-and-rossi"],
+    ["asti", "martini-and-rossi"],
+    ["sparkling wine", "martini-and-rossi"],
+    ["boxed wine", "franzia"],
+  ])("keeps the exact match and wine division for %s", (query, slug) => {
+    const result = searchBrands(directory, query);
+    expect(result.browse).toBe("wine");
+    expect(result.suggestion).toBeNull();
+    expect(result.matches.map((item) => item.slug)).toEqual([slug]);
+  });
+
+  it.each(["craft beer", "ipa", "IPA beer"])("offers only the beer division for %s", (query) => {
+    expect(searchBrands(directory, query)).toMatchObject({
+      browse: "beer",
+      suggestion: null,
+      matches: [],
+    });
+  });
+
+  it.each([
     ["hard seltzer", ["bud-light-seltzer", "michelob-ultra-seltzer", "nutrl"]],
     ["non alcoholic beer", ["budweiser-zero"]],
     ["korean beer", ["oriental-brewery"]],
@@ -457,6 +505,7 @@ describe("buyer searches", () => {
     ["drain cleaner", ["drano"]],
     ["air freshener", ["glade"]],
     ["adult diapers", ["depend"]],
+    ["beef jerky", ["werner-gourmet"]],
     ["pads", ["u-by-kotex"]],
     ["garbage bags", ["heritage-bag"]],
     ["laundry", ["shout"]],

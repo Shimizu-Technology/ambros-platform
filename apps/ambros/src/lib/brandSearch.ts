@@ -29,6 +29,7 @@ const divisions: Record<PublicBrandItem["category_slug"], string[]> = {
 // Abbreviations, phonetic spellings and short forms outside the typo rules.
 const variants = new Map(
   Object.entries({
+    beefjerky: "jerky",
     ob: "Oriental Brewery",
     obbeer: "Oriental Brewery",
     budlite: "Bud Light",
@@ -202,6 +203,21 @@ function closestName(brands: PublicBrandItem[], query: string) {
   return suggestion;
 }
 
+// Offer a route to the division without treating a style as a product
+// of every brand in it. Keep the link even when a specific listing matches.
+const wineTerms = new Set(
+  `wine wines rose cabernet merlot chardonnay pinot sauvignon riesling malbec
+   moscato syrah shiraz zinfandel prosecco champagne vermouth asti bordeaux
+   burgundy chianti sangiovese gewurztraminer tempranillo grenache sherry
+   port sangria cava viognier chenin gamay muscat lambrusco`.split(/\s+/),
+);
+
+function browseDivision(input: string[]) {
+  if (/^(?:craft beers?|ipas?(?: beer)?|india pale ale)$/.test(input.join(" "))) return "beer";
+  if (input.some((term) => wineTerms.has(term))) return "wine";
+  return null;
+}
+
 export function searchBrands(brands: PublicBrandItem[], text: string) {
   const eligible = brands.filter(
     (b) => !b.is_tobacco_corporate_only && b.category_slug !== "tobacco",
@@ -227,5 +243,10 @@ export function searchBrands(brands: PublicBrandItem[], text: string) {
   if (!matches.length && query.length <= 64) {
     matches.push(...eligible.filter((brand) => matchesMisspelledName(brand, foldedTerms)));
   }
-  return { matches, beerFormat, suggestion: matches.length ? null : closestName(eligible, query) };
+  return {
+    matches,
+    beerFormat,
+    browse: browseDivision(input),
+    suggestion: matches.length ? null : closestName(eligible, query),
+  };
 }

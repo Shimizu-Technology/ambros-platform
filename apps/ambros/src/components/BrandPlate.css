@@ -1,0 +1,74 @@
+.bp {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: #fff;
+}
+.bp--hero {
+  aspect-ratio: 2 / 1;
+  border-radius: var(--r-card);
+  box-shadow: 0 0 0 1px var(--line);
+}
+@media (min-width: 1024px) {
+  .bp--hero {
+    aspect-ratio: 5 / 4;
+  }
+}
+.bp--card {
+  aspect-ratio: 4 / 3;
+  border-radius: var(--r-card) var(--r-card) 0 0;
+}
+/* A new brand may have neither a supplier nor a known product type. */
+.bp--card:only-child {
+  grid-row: 1 / -1;
+  align-self: stretch;
+  border-radius: var(--r-card);
+}
+/* Center at intrinsic size, shrinking only to fit. Absolute positioning reserves the
+   same frame before the image decodes, including for wide marks on square canvases. */
+.bp--logo img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: auto;
+  height: auto;
+  max-width: 88%;
+  max-height: 84%;
+  object-fit: contain;
+}
+.bp--logo img.bp-wide {
+  max-width: 100%;
+  max-height: none;
+}
+.bp--hero:has(.bp-wide) {
+  aspect-ratio: 5 / 2;
+  max-width: 380px;
+  margin-inline: auto;
+}
+.bp--type {
+  container-type: inline-size;
+  min-height: min-content;
+  padding: 10px;
+  background: var(--grain), var(--paper);
+}
+.logo-wordmark {
+  display: grid;
+  justify-items: center;
+  gap: clamp(6px, 5cqi, 12px);
+  font: 600 clamp(1rem, 12cqi, 1.6rem) / 1.12 var(--serif);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.logo-wordmark::before,
+.logo-wordmark::after {
+  content: "";
+  width: 2em;
+  height: 1px;
+  background: var(--kraft);
+}

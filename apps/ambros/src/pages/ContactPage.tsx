@@ -677,7 +677,7 @@ export function ContactPage({
               {/* Once the inquiry is sent, the confirmation takes over the section (and its
                   heading id), so the door picker and its heading step aside. */}
               {!confirmation ? (
-                <div className="grid grid-cols-1 gap-3 pb-5" data-testid="message-header">
+                <div className="flex flex-col gap-2 pb-5" data-testid="message-header">
                   <p className="kicker m-0">Send us a message</p>
                   <h2 className="h3 m-0" id="message-title">
                     What do you need?
@@ -810,7 +810,7 @@ export function ContactPage({
                 className={confirmation ? "hidden" : "space-y-6"}
               >
                 {/* Active Door Summary */}
-                <div className="space-y-1.5 border-b border-line pb-5">
+                <div className="grid gap-3 border-b border-line pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
