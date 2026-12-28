@@ -357,7 +357,11 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     const onBlur = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (document.activeElement instanceof HTMLIFrameElement) showFocusedField(bodyRef.current);
+        // The check's widget may sit in a shadow root: the page then reports its host (a div in
+        // the check) as focused, not the frame.
+        const active = document.activeElement;
+        if (active instanceof HTMLIFrameElement || active?.closest(".ts"))
+          showFocusedField(bodyRef.current);
       });
     };
     window.addEventListener("blur", onBlur);

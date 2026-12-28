@@ -1530,8 +1530,17 @@ test.describe("only the links, boxes and buttons on Join take taps", () => {
 });
 
 test.describe("Tab through a pending human check in its own frame", () => {
-  for (const width of [320, 390]) {
-    test(`keeps it above the pinned button at ${width}px`, async ({ page, browserName }) => {
+  // The real widget never finishes here (nothing answers it), and it may put its frame inside a
+  // shadow root, in which case the page reports the root's host, a div in the check, as focused.
+  for (const [width, shadow] of [
+    [320, false],
+    [390, false],
+    [390, true],
+  ] as const) {
+    test(`keeps it above the pinned button at ${width}px${shadow ? ", frame in a shadow root" : ""}`, async ({
+      page,
+      browserName,
+    }) => {
       // Safari's Tab skips buttons and links unless Option is held (or the setting is on).
       const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
@@ -1542,20 +1551,24 @@ test.describe("Tab through a pending human check in its own frame", () => {
           body: "<button>Verify</button><br><button>Privacy</button><br><button>Help</button>",
         }),
       );
-      await page.addInitScript(() => {
+      await page.addInitScript((inShadow) => {
         (window as unknown as { turnstile: unknown }).turnstile = {
           render(el: HTMLElement) {
             const frame = document.createElement("iframe");
             frame.src = "https://challenges.cloudflare.com/e2e-check/widget";
             frame.title = "Human check";
             frame.style.cssText = "width:300px;height:65px;border:0";
-            el.append(frame);
+            if (inShadow) {
+              const host = document.createElement("div");
+              host.attachShadow({ mode: "open" }).append(frame);
+              el.append(host);
+            } else el.append(frame);
             return "w1";
           },
           reset() {},
           remove() {},
         };
-      });
+      }, shadow);
       await stubJoinApi(page);
       await openJoin(page);
       const frame = page.frameLocator('iframe[title="Human check"]');
