@@ -653,7 +653,7 @@ export function JobApplyPage({
           </label>
         ) : null}
 
-        {field.help_text && <p className="m-0 text-[13px] text-ink-2">{field.help_text}</p>}
+        {field.help_text && <p className="mt-0 mb-2.5 text-[13px] text-ink-2">{field.help_text}</p>}
 
         {field.field_type === "yes_no" && (
           <div
@@ -1037,6 +1037,20 @@ export function JobApplyPage({
                 <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
                   Online employment application
                 </h2>
+                {preview && (
+                  <p className="m-0 border-l-4 border-red pl-3 text-[14px] font-semibold text-ink">
+                    This is a test copy. Don’t submit this form or upload documents.
+                  </p>
+                )}
+                <div className="grid gap-2 text-[15px]">
+                  <h3 className="m-0 font-semibold">Have these ready</h3>
+                  <ul className="m-0 list-disc pl-5">
+                    <li>Your contact details</li>
+                    <li>The shift you can work</li>
+                    <li>Your work experience</li>
+                    <li>Your résumé (optional)</li>
+                  </ul>
+                </div>
                 <p className="m-0 text-[14px] text-ink-2">
                   Fields marked <span className="text-red-ink">*</span> are required.
                 </p>

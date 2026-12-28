@@ -182,7 +182,7 @@ export function TobaccoDivisionPage({
         )}
         <p data-testid="tobacco-trade-contact" className="text-[16px] text-ink">
           Licensed accounts can call{" "}
-          <a className="underline" href="tel:+16714771826">
+          <a className="inline-flex min-h-11 items-center underline" href="tel:+16714771826">
             (671) 477-1826
           </a>{" "}
           and{" "}

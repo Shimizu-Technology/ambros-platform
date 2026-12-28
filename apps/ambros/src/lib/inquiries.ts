@@ -25,7 +25,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     summary:
       "Set up a wholesale trade account for your store, restaurant, hotel, bar, or island retail business.",
     messagePlaceholder:
-      "Tell us about your business location, expected delivery cadence, and the product divisions you want to carry.",
+      "Tell us about your business location, how often you need deliveries, and the product divisions you want to carry.",
   },
   {
     kind: "bulk_event",
@@ -63,7 +63,7 @@ export const INQUIRY_DOORS: readonly InquiryDoorMeta[] = [
     title: "General island inquiry",
     teamLabel: "Questions",
     summary:
-      "Reach your local island desk for general questions, warehouse directions, or routing assistance.",
+      "Reach your local island desk for general questions, warehouse directions, or help finding the right person.",
     messagePlaceholder: "How can our local island desk help you today?",
   },
 ] as const;

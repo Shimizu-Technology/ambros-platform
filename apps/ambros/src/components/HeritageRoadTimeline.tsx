@@ -59,7 +59,6 @@ function shortenStopLabel(stopLocation: string): string {
     .replace("Ypao Road, Tamuning", "Tamuning")
     .replace("Malakal, Koror, Palau", "Palau")
     .replace("Guam Schools & Villages", "Guam schools")
-    .replace("Guam & Chuuk (FSM)", "Guam & Micronesia")
     .replace("All Four Island Hubs", "Four companies")
     .replace(", Guam", "");
 }

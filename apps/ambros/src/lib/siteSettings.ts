@@ -97,7 +97,7 @@ export function normalizeHomeBrandNames(value: unknown): string[] {
 export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   age_gate_copy_version: 1,
   home_brand_names: ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"],
-  hero_eyebrow: "A Guam family business, founded 1949",
+  hero_eyebrow: "A Guam family business",
   hero_headline: "Generations serving Micronesia.",
   hero_subheadline:
     "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",

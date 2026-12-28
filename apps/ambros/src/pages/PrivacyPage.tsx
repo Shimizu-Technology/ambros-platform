@@ -114,7 +114,7 @@ export function PrivacyPage({
               For questions or data requests, contact our team through the{" "}
               <Link
                 to="/contact?door=general#inquiry-form"
-                className="font-semibold text-ink underline"
+                className="inline-flex min-h-11 items-center font-semibold text-ink underline"
               >
                 General inquiry desk
               </Link>

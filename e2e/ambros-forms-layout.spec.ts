@@ -21,6 +21,12 @@ const job = {
       label: "Preferred shift",
       options: ["Morning", "Evening"],
     },
+    {
+      key: "experience",
+      field_type: "textarea",
+      label: "Experience",
+      help_text: "Describe your past roles.",
+    },
   ],
 };
 const responses: Record<string, unknown> = {
@@ -71,6 +77,14 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+async function expectGap(before: Locator) {
+  const gap = await before.evaluate(
+    (el) => el.nextElementSibling!.getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+  );
+  expect(gap).toBeGreaterThanOrEqual(8);
+  expect(gap).toBeLessThanOrEqual(12);
+}
+
 for (const width of [320, 390, 768, 1280, 1536]) {
   test("headings, job requirements and native selectors at " + width + "px", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -105,7 +119,15 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         const height = path === "/contact" ? 48 : 44;
         await expect(control).toHaveCSS("height", height + "px");
         expect((await control.boundingBox())!.height).toBe(height);
+        await expect(page.locator("form")).toContainText("Don’t submit this form");
         if (path === "/contact") {
+          await expectGap(page.getByText("Looking for careers?"));
+          await expectGap(page.getByText(/Call your island office for delivery/));
+          await expect(page.getByPlaceholder(/how often you need deliveries/)).toBeVisible();
+          await page.getByTestId("door-chip-general").click();
+          await expect(page.getByText(/help finding the right person/)).toBeVisible();
+          await page.getByTestId("door-chip-sponsorship").click();
+          await expectGap(page.getByTestId("sponsorship-scope-fieldset").locator(":scope > p"));
           await expect(page.getByTestId("contact-preview-banner")).toContainText("test inbox");
           await expect(
             page.getByRole("link", { name: "Apply on the Careers page." }),
@@ -115,6 +137,7 @@ for (const width of [320, 390, 768, 1280, 1536]) {
           await expect(caret).toHaveCount(1);
           await expect(caret).toBeVisible();
         } else {
+          await expectGap(page.getByText("Describe your past roles."));
           await expect(page.getByTestId("careers-preview-notice")).toContainText("test inbox");
           await expect(control).toHaveCSS("background-image", /linear-gradient/);
         }
@@ -140,6 +163,19 @@ for (const width of [320, 390, 768, 1280, 1536]) {
     }
   });
 }
+
+test("privacy and trade phone links have full tap rows", async ({ page }) => {
+  await page.goto("/privacy");
+  await expect(page.getByRole("link", { name: "General inquiry desk" })).toHaveCSS(
+    "min-height",
+    "44px",
+  );
+  await page.goto("/brands/tobacco");
+  await expect(page.getByTestId("tobacco-trade-contact").locator("a[href^='tel:']")).toHaveCSS(
+    "min-height",
+    "44px",
+  );
+});
 
 test("long names fit on mobile and the application download is easy to tap", async ({ page }) => {
   for (const path of [
@@ -245,6 +281,25 @@ async function expectGeneralInView(general: Locator) {
 for (const hasTouch of [false, true]) {
   test.describe(hasTouch ? "touch" : "mouse", () => {
     test.use({ hasTouch });
+    for (const width of [320, 390]) {
+      test(`Sponsorship clears both fades at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto("/contact?door=sponsorship");
+        const chip = page.getByTestId("door-chip-sponsorship");
+        await expect(chip).toHaveAttribute("aria-pressed", "true");
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.getByTestId("door-chips")).toHaveCSS("mask-image", /\b6px\b/);
+        await expect
+          .poll(() =>
+            chip.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const row = el.parentElement!.getBoundingClientRect();
+              return Math.round(Math.min(box.left - row.left, row.right - box.right));
+            }),
+          )
+          .toBeGreaterThanOrEqual(6);
+      });
+    }
     for (const width of [390, 1280]) {
       for (const path of [
         "/contact?door=general",

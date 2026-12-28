@@ -239,7 +239,7 @@ function renderAtRoute(
 }
 
 describe("apps/ambros flagship shell & routes", () => {
-  it("renders the v4 mosaic hero, founder story, 3 doors in careers and contact, near-black Håfa adai footer, and settles the hero when the API fails", async () => {
+  it("renders the v4 mosaic hero, founder story, careers and contact, near-black Håfa adai footer, and settles the hero when the API fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network down")));
 
     render(
@@ -254,13 +254,12 @@ describe("apps/ambros flagship shell & routes", () => {
     // The founder portrait stays on Home.
     expect(screen.getByRole("heading", { name: /It started with Ambrosio\./i })).toBeTruthy();
 
-    // 3 Work With Ambros Doors (placed after family heritage & portfolio)
     const doorsNav = screen.getByRole("navigation", { name: "Start here" });
     const doorLinks = within(doorsNav).getAllByRole("link");
-    expect(doorLinks).toHaveLength(3);
+    expect(doorLinks).toHaveLength(2);
     expect(doorLinks[0]?.getAttribute("href")).toBe("/contact?door=new_account#inquiry-form");
-    expect(doorLinks[1]?.getAttribute("href")).toBe("/careers");
-    expect(doorLinks[2]?.getAttribute("href")).toBe("/contact?door=brand_partner#inquiry-form");
+    expect(document.querySelectorAll('main a[href="/careers"]')).toHaveLength(1);
+    expect(doorLinks[1]?.getAttribute("href")).toBe("/contact?door=brand_partner#inquiry-form");
 
     // Near-black footer greeting
     expect(screen.getByText(/Håfa adai\./i, { selector: "p" })).toBeTruthy();
@@ -695,7 +694,8 @@ describe("apps/ambros flagship shell & routes", () => {
       id,
       slug: "sample-" + id,
       name: "Sample " + id,
-      category_slug: "sweets-snacks" as const,
+      logo_media: id < 2 ? FIXTURE_BRANCHES[0]!.crest_media : null,
+      category_slug: id === 1 ? ("beer" as const) : ("sweets-snacks" as const),
       category_name: "Snacks",
       is_tobacco_corporate_only: false,
       is_new_arrival: false,
@@ -708,7 +708,13 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("branch-announcements-section").textContent).toMatch(
       /No special alerts posted/,
     );
-    expect(screen.getAllByTestId(/^branch-brand-open-/)).toHaveLength(8);
+    const selection = screen.getAllByTestId(/^branch-brand-open-/);
+    expect(selection).toHaveLength(8);
+    expect(selection[0]!.querySelector("img")).toBeTruthy();
+    expect(selection[1]!.querySelector("img")).toBeNull();
+    expect(selection[2]!.querySelector(".logo-wordmark")?.textContent).toBe("Sample 2");
+    fireEvent.error(selection[0]!.querySelector("img")!);
+    expect(selection[0]!.querySelector(".logo-wordmark")?.textContent).toBe("Sample 0");
     expect(screen.getByRole("heading", { name: "Selected brands" })).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Ask what we carry for your island" }).getAttribute("href"),

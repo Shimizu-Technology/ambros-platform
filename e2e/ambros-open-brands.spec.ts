@@ -818,12 +818,14 @@ test.describe("Directory layout", () => {
     });
   }
 
-  test.describe("mouse at 390px", () => {
-    test.use({ hasTouch: false });
-    test("division counts and result contacts fit", async ({ page, browserName }) => {
-      await checkDirectory(page, browserName, 390, false);
+  for (const width of [320, 390]) {
+    test.describe(`mouse at ${width}px`, () => {
+      test.use({ hasTouch: false });
+      test("division counts and result contacts fit", async ({ page, browserName }) => {
+        await checkDirectory(page, browserName, width, false);
+      });
     });
-  });
+  }
 
   async function checkDirectory(page: Page, browserName: string, width: number, touch: boolean) {
     await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
@@ -903,7 +905,24 @@ test.describe("Directory layout", () => {
     await expect(beer.locator(".n")).toHaveText("27");
     await expect(wine.locator(".n")).toHaveText("19");
     await page.evaluate(() => document.fonts.ready);
-    if (!touch) await expect(page.getByTestId("brands-division-filters-scroll-end")).toBeVisible();
+    await expect(page.locator(".b-div-head + .b-note").first()).toHaveCSS("margin-top", "10px");
+    if (width <= 390) {
+      const search = (await page.getByRole("searchbox").boundingBox())!;
+      for (const id of ["brands-division-filters", "brands-island-filters"]) {
+        const row = page.getByTestId(id);
+        const arrow = page.getByTestId(id + "-scroll-end");
+        await expect(row).toHaveCSS("mask-image", /\b6px\b/);
+        if (touch) {
+          await expect(arrow).toBeHidden();
+        } else {
+          await expect(arrow).toBeVisible();
+          const box = (await arrow.boundingBox())!;
+          const strip = (await row.boundingBox())!;
+          expect(box.x + box.width).toBeCloseTo(search.x + search.width, 0);
+          expect(box.x - strip.x - strip.width).toBeCloseTo(4, 0);
+        }
+      }
+    }
     for (const chip of [beer, wine]) {
       const lines = await chip.evaluate((button) => {
         const range = document.createRange();
@@ -928,6 +947,17 @@ test.describe("Directory layout", () => {
         if (touch) await button.tap();
         else await button.click();
         await expect(button).toHaveAttribute("aria-pressed", "true");
+        if (width <= 390) {
+          await expect
+            .poll(() =>
+              button.evaluate((el) => {
+                const box = el.getBoundingClientRect();
+                const row = el.parentElement!.getBoundingClientRect();
+                return Math.round(Math.min(box.left - row.left, row.right - box.right));
+              }),
+            )
+            .toBeGreaterThanOrEqual(6);
+        }
         expect.soft(await rowTop(), state).toBe(initialTop);
       }
       const contacts = page.locator('.logos a[href^="tel:"]');

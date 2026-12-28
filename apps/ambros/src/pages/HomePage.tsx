@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { telHref } from "@ambros/contact-links";
-import { comparisonPhoto, type PublicSiteSettings } from "../lib/siteSettings";
+import {
+  comparisonPhoto,
+  DEFAULT_SITE_SETTINGS,
+  type PublicSiteSettings,
+} from "../lib/siteSettings";
 import type { PublicEventItem } from "../lib/communityEvents";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { fetchPublicBranches, type PublicBranch } from "../lib/oceania";
@@ -53,12 +57,6 @@ const START_HERE_DOORS = [
   },
   {
     number: "02",
-    title: "Explore careers",
-    description: "Warehouse, delivery, merchandising and office roles. Apply online or by PDF.",
-    to: "/careers",
-  },
-  {
-    number: "03",
     title: "Brand partners",
     description: "Distribution, compliance and events across four island markets.",
     to: "/contact?door=brand_partner#inquiry-form",
@@ -135,9 +133,21 @@ export function HomePage({
     <div>
       {/* 1. Mosaic hero */}
       <MosaicHero
-        eyebrow={siteSettings.hero_eyebrow}
+        eyebrow={
+          [
+            "Ambros Inc. · Family-owned since 1949",
+            "A Guam family business, founded 1949",
+          ].includes(siteSettings.hero_eyebrow)
+            ? DEFAULT_SITE_SETTINGS.hero_eyebrow
+            : siteSettings.hero_eyebrow
+        }
         headline={siteSettings.hero_headline}
-        lede={siteSettings.hero_subheadline}
+        lede={
+          siteSettings.hero_subheadline ===
+          "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949."
+            ? DEFAULT_SITE_SETTINGS.hero_subheadline
+            : siteSettings.hero_subheadline
+        }
         photo={heroPhoto}
         mosaic={mosaic}
         reducedMotionOverride={reducedMotionOverride}
@@ -303,7 +313,7 @@ export function HomePage({
         </Reveal>
       ) : null}
 
-      {/* 7. Careers and contact, with the three doors */}
+      {/* 7. Careers and contact */}
       <section className="section" aria-label="Careers and contact">
         <div className="wrap">
           <div className="cc">
@@ -384,9 +394,9 @@ export function HomePage({
             </Reveal>
           </div>
 
-          <nav aria-label="Start here" className="doors3">
+          <nav aria-label="Start here" className="start-links">
             {START_HERE_DOORS.map((door) => (
-              <Link key={door.number} to={door.to} className="door3">
+              <Link key={door.number} to={door.to} className="start-link">
                 <span className="num">{door.number}</span>
                 <h3 className="h3">{door.title}</h3>
                 <p>{door.description}</p>

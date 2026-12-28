@@ -73,10 +73,26 @@ afterEach(() => {
 });
 
 describe("JobApplyPage role details (slice C1-HR)", () => {
+  it("puts the preview warning and preparation list before the first field", () => {
+    vi.stubGlobal("__PLATFORM_MODE__", "preview");
+    renderJobApplyPage();
+    const name = screen.getByLabelText(/Full name/i);
+    const heading = screen.getByRole("heading", { name: "Have these ready" });
+    expect(name.closest("form")?.textContent).toContain(
+      "Don’t submit this form or upload documents",
+    );
+    expect(heading.nextElementSibling?.textContent).toBe(
+      "Your contact detailsThe shift you can workYour work experienceYour résumé (optional)",
+    );
+    expect(heading.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("omits test notices in a production build even with preview job data", () => {
     vi.stubGlobal("__PLATFORM_MODE__", "production");
     renderJobApplyPage();
     expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
+    expect(screen.queryByText(/Don’t submit this form/)).toBeNull();
+    expect(screen.getByText("Have these ready")).toBeTruthy();
   });
 
   it("shows a saved receipt in production even if the application response says preview", async () => {

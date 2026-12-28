@@ -129,12 +129,13 @@ async function hydrate(
 }
 
 describe("prerendered pages", () => {
-  it("covers the homepage, the story, the brands and the careers page", () => {
+  it("covers the homepage, the story, the brands, careers and contact", () => {
     expect(PRERENDERED_ROUTES.map((entry) => entry.pattern)).toEqual([
       "/",
       "/about",
       "/brands",
       "/careers",
+      "/contact",
     ]);
   });
 
@@ -164,6 +165,27 @@ describe("prerendered pages", () => {
       if (pattern === "/") expect(hero?.getAttribute("data-hero-state")).toBe("settled");
     });
   }
+
+  it("waits for the contact link before restoring its saved draft", async () => {
+    const page = await renderPage("/contact", null, OPTIONS);
+    const search = "?door=general&branch=guam-hq&brand=Sample";
+    const { container, errors, recovered } = await hydrate("/contact", page, {
+      search,
+      before(root, win) {
+        expect(root.querySelector("form, textarea, [data-testid=contact-paths]")).toBeNull();
+        win.sessionStorage.setItem(
+          "ambros_contact_draft_v2:" + search.slice(1),
+          JSON.stringify({ message: "A saved question" }),
+        );
+      },
+    });
+    expect(errors).not.toHaveBeenCalled();
+    expect(recovered).toEqual([]);
+    expect(container.querySelector("textarea")?.value).toBe("A saved question");
+    expect(container.querySelector("[data-testid=contact-path-desks]")?.getAttribute("href")).toBe(
+      "/contact" + search + "#who-to-contact",
+    );
+  });
 
   it("keeps a brand search typed before React took over, on a filtered link too", async () => {
     const page = await renderPage("/brands", null, OPTIONS);

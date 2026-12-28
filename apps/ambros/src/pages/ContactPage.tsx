@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getPlatformMode } from "../lib/siteSettings";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useHydrated } from "../lib/hydration";
 import {
   ArrowDown,
   ArrowLeft,
@@ -231,19 +232,82 @@ function normalizeBranchSlug(raw: string | null | undefined, options: BranchOpti
   return options[0]?.slug ?? "guam-hq";
 }
 
-export function ContactPage({
+export function ContactPage(props: ContactPageProps) {
+  const ready = useHydrated();
+  const { search } = useLocation();
+  usePageTitle("Contact");
+  const contactDesks = useContactDesks({
+    apiBaseUrl: props.apiBaseUrl,
+    skipRemoteFetch: props.skipRemoteFetch,
+    initialDesks: props.initialContactDesks,
+  });
+  // The directory renders nothing once it loads empty (loading and error states still show).
+  const hasDeskDirectory = !(contactDesks.status === "ok" && contactDesks.desks.length === 0);
+
+  return (
+    <div data-testid="contact-page">
+      <section className="page-band text-ink">
+        <div className="ambros-wrap space-y-5">
+          <div className="grid max-w-3xl gap-4">
+            <p
+              className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
+              style={{ color: "var(--red-ink)" }}
+            >
+              Contact
+            </p>
+            <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
+              Contact Ambros Inc.
+            </h1>
+            <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
+              Tell us what you need and which island you&rsquo;re on, and your message goes straight
+              to the team that can help.
+            </p>
+          </div>
+
+          {/* Two clear paths right under the intro, so neither is buried below the other. A
+              pair of actions: one line where it fits, stacked full-width on phones, never
+              half-hidden off the edge of a scrolling row. */}
+          {ready ? (
+            <nav
+              aria-label="Ways to reach us"
+              className="contact-paths"
+              data-testid="contact-paths"
+            >
+              {/* No desks published: the directory renders nothing, so there is nowhere to go. */}
+              {hasDeskDirectory ? (
+                <Link to={{ search, hash: "#who-to-contact" }} data-testid="contact-path-desks">
+                  <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+                  <span>Find the right desk</span>
+                  <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+                </Link>
+              ) : null}
+              <Link to={{ search, hash: "#inquiry-form" }} data-testid="contact-path-message">
+                <Send className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+                <span>Send us a message</span>
+                <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+              </Link>
+            </nav>
+          ) : null}
+        </div>
+      </section>
+
+      {/* The draft key depends on the full URL. Mount once the browser has supplied it. */}
+      {ready ? (
+        <ContactContent {...props} contactDesks={contactDesks} />
+      ) : (
+        <div className="min-h-screen" aria-busy="true" />
+      )}
+    </div>
+  );
+}
+
+function ContactContent({
   apiBaseUrl,
   skipRemoteFetch = false,
   initialBranches,
-  initialContactDesks,
-}: ContactPageProps) {
+  contactDesks,
+}: ContactPageProps & { contactDesks: ReturnType<typeof useContactDesks> }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  usePageTitle("Contact");
-  const contactDesks = useContactDesks({
-    apiBaseUrl,
-    skipRemoteFetch,
-    initialDesks: initialContactDesks,
-  });
   const [branchOptions, setBranchOptions] = useState<BranchOption[]>(() => {
     if (initialBranches && initialBranches.length > 0) {
       return initialBranches.map((branch) => ({
@@ -257,10 +321,6 @@ export function ContactPage({
   });
 
   const activeDoor = normalizeInquiryDoor(searchParams.get("door"));
-  // The directory renders nothing once it loads empty (loading and error states still show).
-  const hasDeskDirectory = !(contactDesks.status === "ok" && contactDesks.desks.length === 0);
-  // The path links keep the chosen door and island in the URL while jumping to a section.
-  const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const activeDoorMeta = getInquiryDoorMeta(activeDoor);
   const market = cleanTopic(searchParams.get("market"));
   const selectedBranchSlug = market
@@ -616,52 +676,7 @@ export function ContactPage({
   }
 
   return (
-    <div data-testid="contact-page">
-      <section className="page-band text-ink">
-        <div className="ambros-wrap space-y-5">
-          <div className="max-w-3xl space-y-3">
-            <p
-              className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--red-ink)" }}
-            >
-              Contact
-            </p>
-            <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
-              Contact Ambros Inc.
-            </h1>
-            <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
-              Tell us what you need and which island you&rsquo;re on, and your message goes straight
-              to the team that can help.
-            </p>
-          </div>
-
-          {/* Two clear paths right under the intro, so neither is buried below the other. A
-              pair of actions: one line where it fits, stacked full-width on phones, never
-              half-hidden off the edge of a scrolling row. */}
-          <nav aria-label="Ways to reach us" className="contact-paths" data-testid="contact-paths">
-            {/* No desks published: the directory renders nothing, so there is nowhere to go. */}
-            {hasDeskDirectory ? (
-              <Link
-                to={{ search: currentSearch, hash: "#who-to-contact" }}
-                data-testid="contact-path-desks"
-              >
-                <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-                <span>Find a desk phone number</span>
-                <ArrowDown className="contact-path-arrow" aria-hidden="true" />
-              </Link>
-            ) : null}
-            <Link
-              to={{ search: currentSearch, hash: "#inquiry-form" }}
-              data-testid="contact-path-message"
-            >
-              <Send className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-              <span>Send us a message</span>
-              <ArrowDown className="contact-path-arrow" aria-hidden="true" />
-            </Link>
-          </nav>
-        </div>
-      </section>
-
+    <>
       {/* Send us a message: the door selector sits directly above the form it controls, so
           picking a door never needs a scroll to reach the first field. */}
       <section
@@ -851,8 +866,9 @@ export function ContactPage({
                   >
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
-                      <strong>This is a test copy of the site.</strong> It saves your message here.
-                      Only a Shimizu Technology test inbox gets an email alert.
+                      <strong>This is a test copy of the site. Don’t submit this form.</strong> It
+                      saves your message here. Only a Shimizu Technology test inbox gets an email
+                      alert.
                     </p>
                   </div>
                 )}
@@ -896,7 +912,7 @@ export function ContactPage({
                     <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                       Sponsorship scope <span className="text-red-ink">*</span>
                     </legend>
-                    <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
+                    <p className="mt-0 mb-2.5 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
                       still received and flagged for review.
@@ -1380,7 +1396,7 @@ export function ContactPage({
             {/* Sidebar: island companies and careers, as hairline sections rather than boxes
                 (shape rule: a card is only for a real item). */}
             <aside className="lg:col-span-4 space-y-10">
-              <div className="hair-section space-y-4" data-testid="contact-island-companies">
+              <div className="hair-section grid gap-2.5" data-testid="contact-island-companies">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                   style={{ color: "var(--red-ink)" }}
@@ -1407,7 +1423,7 @@ export function ContactPage({
                 </ul>
               </div>
 
-              <div className="hair-section space-y-3">
+              <div className="hair-section grid justify-items-start gap-2.5">
                 <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                   Looking for careers?
                 </p>
@@ -1434,6 +1450,6 @@ export function ContactPage({
       {/* "Who to contact for what" (spec §2 item 11a): compact, Guam open and the other islands
           behind a disclosure each. It sits after the form, so loading it never moves the form. */}
       <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
-    </div>
+    </>
   );
 }

@@ -241,9 +241,6 @@ main .bd-fact dt {
 .job-intro .back-link {
   margin-block: 0;
 }
-.page-band:has(.contact-paths) h1 {
-  margin-block: 16px;
-}
 
 /* WebKit's native popup button can ignore min-height. Keep the native menu and keyboard. */
 select:not([multiple], .appearance-none) {
@@ -952,11 +949,12 @@ select:not([multiple], .appearance-none) {
   object-fit: cover;
   object-position: 62% 56%;
 }
-/* The greeting sits at the very bottom of the HQ photo. The mosaic reads
-   this same position when it calculates the final positions of the tiles. */
+/* The HQ source ends mid-sign. In tall frames cover crops only the sides,
+   so extend the image below the frame to keep the bottom 9% out of view. */
 @media (max-width: 899px) {
-  .hero-photo {
-    object-position: 82% 100%;
+  .hero-photo[src*="/ambros-front.jpg"] {
+    height: 110%;
+    object-position: 82% 56%;
   }
 }
 .hero-strip {
@@ -1021,8 +1019,6 @@ select:not([multiple], .appearance-none) {
   min-height: var(--stage-height);
 }
 .hero.is-settled .hero-frame {
-  /* The settled image already fits its frame. Only the moving tiles need clipping. */
-  overflow: visible;
   min-height: 120px;
 }
 .hero.is-pinned:not(.is-formed) .hero-frame {
@@ -2073,7 +2069,7 @@ select:not([multiple], .appearance-none) {
   padding-top: 12px;
 }
 
-/* ---------- Careers and contact + 3 doors ---------- */
+/* ---------- Careers and contact ---------- */
 .cc {
   display: grid;
   gap: 64px;
@@ -2166,18 +2162,18 @@ select:not([multiple], .appearance-none) {
 .contact-list dt + dd .tap-row {
   margin-top: 4px;
 }
-.doors3 {
+.start-links {
   display: grid;
   margin-top: clamp(56px, 6vw, 88px);
   border-top: 1.5px solid var(--ink);
 }
 @media (min-width: 900px) {
-  .doors3 {
-    grid-template-columns: repeat(3, 1fr);
+  .start-links {
+    grid-template-columns: repeat(2, 1fr);
     border-bottom: 1px solid var(--line);
   }
 }
-.door3 {
+.start-link {
   position: relative;
   display: grid;
   gap: 8px;
@@ -2188,33 +2184,33 @@ select:not([multiple], .appearance-none) {
   color: var(--ink);
   transition: transform 140ms var(--ease-out);
 }
-.door3:active {
+.start-link:active {
   transform: scale(0.99);
 }
 @media (min-width: 900px) {
-  .door3 {
+  .start-link {
     padding: 28px 48px 30px 28px;
     border-bottom: 0;
   }
-  .door3:first-child {
+  .start-link:first-child {
     padding-left: 0;
   }
-  .door3 + .door3 {
+  .start-link + .start-link {
     border-left: 1px solid var(--line);
   }
 }
-.door3 .num {
+.start-link .num {
   font-size: 14px;
   color: var(--red-ink);
   letter-spacing: 0.08em;
 }
-.door3 p {
+.start-link p {
   margin: 0;
   color: var(--ink-2);
   font-size: 16px;
   max-width: 32ch;
 }
-.door3 .arr {
+.start-link .arr {
   position: absolute;
   right: 4px;
   top: 26px;
@@ -2223,7 +2219,7 @@ select:not([multiple], .appearance-none) {
   transition: transform 160ms var(--ease-out);
 }
 @media (min-width: 900px) {
-  .door3 .arr {
+  .start-link .arr {
     right: 20px;
     top: 30px;
   }
@@ -2590,30 +2586,12 @@ select:not([multiple], .appearance-none) {
 .island-directory .ambros-btn svg {
   flex-shrink: 0;
 }
-.island-brand {
-  display: grid;
-  gap: 8px;
-  align-content: center;
-  min-height: 112px;
-  padding: 14px;
-  text-decoration: none;
-  text-align: center;
-}
 .island-brand small {
   color: var(--kraft-ink);
   font-family: var(--label);
   font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.island-brand span {
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: clamp(1rem, 1.6vw, 1.25rem);
-  line-height: 1.2;
-  text-wrap: balance;
-  text-align: center;
-  overflow-wrap: anywhere;
 }
 .logo .logo-name {
   display: grid;
@@ -2695,6 +2673,9 @@ select:not([multiple], .appearance-none) {
   font-weight: 600;
   color: var(--red-ink);
 }
+.b-div-head + .b-note {
+  margin-top: 10px;
+}
 .b-note {
   margin: 0;
   font-size: 15px;
@@ -2744,7 +2725,7 @@ select:not([multiple], .appearance-none) {
   .tab:not([aria-pressed="true"]):hover {
     box-shadow: inset 0 0 0 1.5px var(--ink);
   }
-  .door3:hover .arr {
+  .start-link:hover .arr {
     transform: translate(3px, -3px);
   }
   .foot a:hover {
@@ -2762,6 +2743,8 @@ select:not([multiple], .appearance-none) {
     transition-property: none;
   }
   .hero--mosaic .hero-photo {
+    /* A new photo must use its own crop on the first reduced-motion frame. */
+    transition-property: none;
     opacity: 1 !important;
   }
   .mosaic {
@@ -3382,24 +3365,23 @@ select:not([multiple], .appearance-none) {
 .chip-row--tags {
   min-height: 44px;
 }
-/* Edge fade only on the side that has more to scroll. */
-.chip-row[data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+/* Keep the fade inside the gutter, including the narrow inset beside the desktop arrows. */
+.chip-row:is([data-fade-start="true"], [data-fade-end="true"]) {
+  --chip-mask: linear-gradient(
+    90deg,
+    var(--fade-left, #000),
+    #000 6px,
+    #000 calc(100% - 6px),
+    var(--fade-right, #000)
+  );
+  -webkit-mask-image: var(--chip-mask);
+  mask-image: var(--chip-mask);
 }
 .chip-row[data-fade-start="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
-  mask-image: linear-gradient(90deg, transparent, #000 40px);
+  --fade-left: transparent;
 }
-.chip-row[data-fade-start="true"][data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 40px,
-    #000 calc(100% - 40px),
-    transparent
-  );
-  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+.chip-row[data-fade-end="true"] {
+  --fade-right: transparent;
 }
 .tabs-chips {
   margin-top: 10px;
@@ -3414,14 +3396,14 @@ select:not([multiple], .appearance-none) {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  /* Keep both arrow slots at the trailing edge so the first chip aligns with the text
-     and the row stays the same width as either arrow appears or disappears. */
+  /* Only visible arrows take space. Keep the rightmost one flush with the search field. */
   .chip-row-frame:has(.chip-row-scroll) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: 44px;
     gap: 4px;
     align-items: center;
-    margin-inline: -6px;
+    margin-inline-start: -6px;
   }
   .chip-row-frame:has(.chip-row-scroll) .chip-row {
     grid-area: 1 / 1;
@@ -3454,12 +3436,6 @@ select:not([multiple], .appearance-none) {
   .chip-row-scroll:focus-visible {
     outline: 2px solid var(--red-ink);
     outline-offset: 2px;
-  }
-  .chip-row-scroll--start {
-    grid-column: 2;
-  }
-  .chip-row-scroll--end {
-    grid-column: 3;
   }
 }
 

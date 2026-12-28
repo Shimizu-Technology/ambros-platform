@@ -176,6 +176,9 @@ test.describe("Who to contact for what (p1.14)", () => {
       await installRoutes(page);
       await page.goto(`${baseURL}/contact`, { waitUntil: "load" });
 
+      await expect(page.getByTestId("contact-path-desks")).toHaveAccessibleName(
+        "Find the right desk",
+      );
       const directory = page.getByTestId("contact-desk-directory");
       await expect(directory).toBeVisible();
       const beer = page.getByTestId("desk-synthetic-beer-wine");
@@ -226,6 +229,11 @@ async function expectLanded(page: Page, index: number) {
   const map = page.getByTestId("heritage-journey-map");
   await expect(map).toHaveAttribute("data-journey-kind", KINDS[index]!);
   await expect(map).toHaveAttribute("data-journey-settled", "true", { timeout: 6000 });
+  if (KINDS[index] === "export") {
+    await expect(page.getByRole("tab", { selected: true })).toContainText("Guam & Micronesia");
+    await expect(page.getByTestId("heritage-active-card")).toContainText("Guam & Micronesia");
+    await expect(map).toContainText("Guam & Micronesia");
+  }
   const state = await mapState(page);
   expect(state.layer).toBe(KINDS[index] === "guam" ? "guam" : "oceania");
   if (state.layer === "oceania") {
