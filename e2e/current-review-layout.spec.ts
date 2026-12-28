@@ -280,9 +280,11 @@ test("only the desktop towel fills the sheet, and light cutouts have a darker ma
   await expect(rungPhoto).not.toHaveCSS("background-color", "rgb(223, 214, 199)");
 });
 
-for (const rate of [10, 25, null, undefined]) {
-  test(`the catalog rate controls every price and explanation (${rate})`, async ({ page }) => {
-    await stubCatalog(page, () => ({ ...catalogBody(), points_per_pack: rate }));
+// undefined drops the key from the JSON, like an API that predates the setting: the legacy 10 applies.
+for (const sent of [10, 25, null, undefined]) {
+  test(`the catalog rate controls every price and explanation (${sent})`, async ({ page }) => {
+    const rate = sent === undefined ? 10 : sent;
+    await stubCatalog(page, () => ({ ...catalogBody(), points_per_pack: sent }));
     await page.setViewportSize({ width: 390, height: 844 });
     for (const url of ["/?drop=over", "/rewards", "/scan"]) {
       await page.goto(url);
