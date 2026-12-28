@@ -17,9 +17,9 @@ describe("member support contact", () => {
   it("names the main line until the API sends a contact", () => {
     expect(getMemberSupport()).toEqual(DEFAULT_MEMBER_SUPPORT);
     expect(ERROR_COPY.account_suspended).toBe(
-      "This account is paused. Contact Current Guam at +1 (671) 477-1826.",
+      "This account is paused. Call Ambros HQ at +1 (671) 477-1826.",
     );
-    expect(ERROR_COPY.claim_closed).toContain("Contact Current Guam at +1 (671) 477-1826 if");
+    expect(ERROR_COPY.claim_closed).toContain("Call Ambros HQ at +1 (671) 477-1826 if");
   });
 
   it("uses the phone alone and recognizes the previous API default", () => {

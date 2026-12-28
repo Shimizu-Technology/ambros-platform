@@ -36,8 +36,10 @@ module MemberSupportContact
     [ contact[:email], contact[:phone] ].compact.join(" or ")
   end
 
-  # "Contact Current Guam at <reach>". No full stop.
+  # Match the Terms when the only contact is the published main line.
   def phrase(contact = current)
+    return "Call Ambros HQ at #{contact[:phone]}" if !contact[:email] && contact[:phone] == DEFAULT[:phone]
+
     "Contact Current Guam at #{reach(contact)}"
   end
 

@@ -566,7 +566,7 @@ export function DropScreen() {
                   {pointsPerPack ? (
                     <>
                       {" "}
-                      1 12-pack = <span className="price-points">{pointsPerPack} pts.</span>
+                      1 × 12-pack = <span className="price-points">{pointsPerPack} pts.</span>
                     </>
                   ) : null}
                 </p>
@@ -637,7 +637,7 @@ export function DropScreen() {
               ))}
             </ul>
           ) : (
-            <p className="empty">Nothing on the list yet. Check back Thursday.</p>
+            <p className="empty">Nothing on the list yet.</p>
           )}
         </section>
 

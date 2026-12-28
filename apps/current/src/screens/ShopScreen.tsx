@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
+import { useFilterScroll } from "../components/useFilterScroll";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack } from "../components/Icons";
 import { itemCardPhoto } from "../components/Media";
@@ -21,6 +22,7 @@ function watchWidth(onChange: () => void) {
 
 /** Shop all, one category at a time (never one long grid). */
 export function ShopScreen() {
+  const { page, holdScroll } = useFilterScroll();
   const app = useAppState();
   const sheet = useSheet();
   // Reveal on entry or resize only. A category tap must leave the strip under the finger.
@@ -59,7 +61,7 @@ export function ShopScreen() {
   const { pointsPerPack } = app.data.catalog;
 
   return (
-    <div className="wrap shop">
+    <div ref={page} className="wrap shop">
       <Link className="back" to="/rewards">
         <IconBack />
         Rewards
@@ -78,6 +80,7 @@ export function ShopScreen() {
             <Link
               key={c.id}
               className="chip"
+              onClick={holdScroll}
               to={`/rewards/shop/${c.id}`}
               replace
               aria-current={c.id === current.id ? "page" : undefined}

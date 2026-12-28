@@ -180,7 +180,7 @@ test("a short item sheet fits without scrolling", async ({ page }) => {
   );
   await page.goto("/rewards/shop");
   await page.getByTestId("tile-bl-trucker").click();
-  await expect(page.getByTestId("item-detail")).toContainText("8 12-packs");
+  await expect(page.getByTestId("item-detail")).toContainText("8 × 12-packs");
   await expect(page.getByTestId("item-detail")).not.toContainText("starting from zero");
   await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
   await page.evaluate(() => document.fonts.ready);
@@ -217,6 +217,38 @@ test("the last line of item details can clear the sticky actions", async ({ page
 
 test.describe("phone taps", () => {
   test.use({ hasTouch: true });
+
+  for (const [path, last] of [
+    ["/events?filter=tonight", '[data-testid="events-empty"] button'],
+    ["/events?filter=hafagolf", '[data-testid="event-row-202"]'],
+    ["/rewards/shop/holiday", '[data-testid="shop-grid"] > :last-child'],
+  ] as const) {
+    test(`short results keep the footer nearby on direct load of ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(path);
+      const content = page.locator(last);
+      await expect(content).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const box = (await content.boundingBox())!;
+      const footer = (await page.getByTestId("site-footer").boundingBox())!;
+      expect(footer.y - (box.y + box.height)).toBeLessThan(150);
+    });
+  }
+
+  test("scrolling again releases the space held for a second tap", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/events");
+    const tonight = page.getByTestId("events-chips").getByRole("button", { name: "Tonight" });
+    await expect(tonight).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => window.scrollTo(0, 214));
+    const box = (await tonight.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByTestId("events-empty")).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(214);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(844);
+  });
 
   for (const area of ["shop", "events"]) {
     for (const scroll of [0, area === "shop" ? 220 : 214]) {
@@ -361,14 +393,16 @@ for (const sent of [10, 25, null, undefined]) {
         ).toBeVisible();
       if (url !== "/scan") {
         await expect(page.getByTestId("ladder")).toBeVisible();
+        if (url === "/rewards" && !rate)
+          await expect(page.getByTestId("points-guide").locator(".price-points")).toHaveCount(0);
         const rung = page.getByTestId("rung-bl-trucker");
         await expect(rung).toContainText("80 pts");
-        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} 12-packs`);
+        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} × 12-packs`);
         else await expect(page.locator(".price-packs")).toHaveCount(0);
       }
       if (rate)
         await expect(page.locator("body")).toContainText(
-          url.startsWith("/?") ? `${rate} pts per pack.` : `1 12-pack = ${rate} pts`,
+          url.startsWith("/?") ? `${rate} pts per pack.` : `1 × 12-pack = ${rate} pts`,
         );
       else await expect(page.locator("body")).not.toContainText(/undefined|NaN|per pack|12-pack =/);
     }

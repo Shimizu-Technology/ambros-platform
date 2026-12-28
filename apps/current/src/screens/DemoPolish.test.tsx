@@ -52,7 +52,7 @@ describe("Drop fine print (B-03)", () => {
   it("names the draw item when the catalog has it", async () => {
     renderDrop(liveClients());
     const hero = await screen.findByTestId("drop-hero");
-    expect(hero.querySelector(".cd-fine")?.textContent).toContain("100 pts · 10 12-packs");
+    expect(hero.querySelector(".cd-fine")?.textContent).toContain("100 pts · 10 × 12-packs");
     expect(hero.querySelector(".cd-fine")?.textContent).toMatch(/The .+ is a draw\.$/);
   });
 

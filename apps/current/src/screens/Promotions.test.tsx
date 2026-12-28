@@ -98,7 +98,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
         .getByRole("img", { name: /Fōkai beach umbrella/ })
         .getAttribute("src"),
     ).toMatch(/merch\/fokai-umbrella.jpg$/);
-    expect(hero.textContent).toContain("100 pts · 10 12-packs");
+    expect(hero.textContent).toContain("100 pts · 10 × 12-packs");
     expect(hero.textContent).toContain("Guam residents · 21+");
     expect(hero.textContent).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs.");
     expect(hero.textContent).toContain("Scratch the card in each 12-pack to earn points.");
@@ -113,7 +113,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /^Join/ })).toHaveLength(1);
     const homeSteps = screen.getByTestId("ladder").textContent;
-    expect(homeSteps).toContain("40 pts · 4 12-packs");
+    expect(homeSteps).toContain("40 pts · 4 × 12-packs");
     fireEvent.click(within(hero).getByRole("link", { name: "Browse Rewards" }));
     await screen.findByTestId("shop-categories");
     const ladder = await screen.findByTestId("ladder");
@@ -130,11 +130,11 @@ describe("Promotions on the Drop tab (p2.03)", () => {
         .getAllByRole("button")
         .map((row) => row.querySelector(".rc-n")?.textContent),
     ).toEqual([
-      "20 pts · 2 12-packs",
-      "40 pts · 4 12-packs",
-      "80 pts · 8 12-packs",
-      "120 pts · 12 12-packs",
-      "160 pts · 16 12-packs",
+      "20 pts · 2 × 12-packs",
+      "40 pts · 4 × 12-packs",
+      "80 pts · 8 × 12-packs",
+      "120 pts · 12 × 12-packs",
+      "160 pts · 16 × 12-packs",
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -167,7 +167,17 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(rate?.textContent).toBe("");
     await screen.findByTestId("ladder");
     expect(guide.querySelector(".price-points")).toBe(rate);
-    expect(rate?.textContent).toBe("1 12-pack = 25 pts.");
+    expect(rate?.textContent).toBe("1 × 12-pack = 25 pts.");
+  });
+
+  it("removes the reserved line when the catalog has no pack rate", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    delete catalog.pointsPerPack;
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/rewards", source);
+    await screen.findByTestId("ladder");
+    expect(screen.getByTestId("points-guide").querySelector(".price-points")).toBeNull();
   });
 
   it("keeps points and the scratch instructions when no pack rate is published", async () => {
@@ -179,7 +189,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     const hero = await screen.findByTestId("drop-hero");
     expect(hero.textContent).toContain("Scratch the card in each 12-pack to earn points.");
     expect(hero.textContent).toContain("100 pts");
-    expect(hero.textContent).not.toMatch(/per pack|pts · \d+ 12-packs|undefined/);
+    expect(hero.textContent).not.toMatch(/per pack|pts · \d+ × 12-packs|undefined/);
     expect(screen.getByTestId("ladder").querySelector(".price-packs")).toBeNull();
   });
 
@@ -210,6 +220,14 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(weekend.compareDocumentPosition(ladder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("makes no schedule promise when the weekend preview is empty", async () => {
+    const source = betweenDrops();
+    source.events = { source: "live", listEvents: async () => [] };
+    renderAt("/", source);
+    const weekend = await screen.findByRole("region", { name: "This weekend" });
+    expect(await within(weekend).findByText("Nothing on the list yet.")).toBeTruthy();
+  });
+
   it("opens the full events list from the weekend preview", async () => {
     renderAt("/", betweenDrops());
     const preview = await screen.findByRole("region", { name: "This weekend" });
@@ -229,7 +247,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     renderAt("/", source);
     const hero = await screen.findByTestId("drop-hero");
     expect(hero.textContent).toContain(hat.name);
-    expect(hero.textContent).toContain("31 pts · 4 12-packs");
+    expect(hero.textContent).toContain("31 pts · 4 × 12-packs");
     expect(within(hero).getByRole("img").getAttribute("alt")).toBe(hat.image.alt);
   });
 
@@ -260,7 +278,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(within(hero).getByTestId("item-photo-placeholder")).toBeTruthy();
     expect(hero.querySelector("img")).toBeNull();
     expect(hero.textContent).toContain(towel.name);
-    expect(hero.textContent).toContain("40 pts · 4 12-packs");
+    expect(hero.textContent).toContain("40 pts · 4 × 12-packs");
   });
 
   it("keeps browsing available without inventing a price for an empty demo ladder", async () => {

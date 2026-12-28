@@ -74,15 +74,28 @@ describe("Tonight in Pacific/Guam", () => {
     [16, 59],
     [17, 0],
     [23, 30],
-  ] as const)("keeps only evening starts at %i:%i Guam time", (hour, minute) => {
+  ] as const)(
+    "keeps only evening starts when end times are unknown at %i:%i Guam time",
+    (hour, minute) => {
+      const rows = [
+        ev("morning", THU(7, 30)),
+        ev("afternoon", THU(16, 59)),
+        ev("evening", THU(17)),
+        ev("late", THU(23, 59)),
+        ev("tomorrow", FRI(0)),
+      ];
+      expect(ids(filterEvents(rows, "tonight", THU(hour, minute)))).toEqual(["evening", "late"]);
+    },
+  );
+
+  it("includes earlier starts that run past 5 PM until they finish", () => {
     const rows = [
-      ev("morning", THU(7, 30)),
-      ev("afternoon", THU(16, 59)),
-      ev("evening", THU(17)),
-      ev("late", THU(23, 59)),
-      ev("tomorrow", FRI(0)),
+      ev("day", THU(12), { endsAt: new Date(THU(17)).toISOString() }),
+      ev("evening", THU(16), { endsAt: new Date(THU(22)).toISOString() }),
     ];
-    expect(ids(filterEvents(rows, "tonight", THU(hour, minute)))).toEqual(["evening", "late"]);
+    expect(ids(filterEvents(rows, "tonight", THU(16)))).toEqual(["evening"]);
+    expect(ids(filterEvents(rows, "tonight", THU(18)))).toEqual(["evening"]);
+    expect(filterEvents(rows, "tonight", THU(22))).toEqual([]);
   });
 
   it("uses Guam's day even when the instant is a different date in UTC and on the device", () => {
@@ -198,6 +211,7 @@ describe("Row day labels and finished events (B-02)", () => {
     const list = [golf, party, open];
     expect(ids(filterEvents(list, "all", SUN(8)))).toEqual(["golf", "open", "party"]);
     expect(ids(filterEvents(list, "all", SUN(13)))).toEqual(["open", "party"]);
-    expect(ids(filterEvents(list, "tonight", SUN(23)))).toEqual([]);
+    const late = ev("late", SUN(16), { endsAt: new Date(MON(1)).toISOString() });
+    expect(ids(filterEvents([...list, late], "tonight", SUN(23)))).toEqual(["late"]);
   });
 });

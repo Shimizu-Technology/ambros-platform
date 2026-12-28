@@ -93,8 +93,10 @@ export function useMemberSupport(): MemberSupport {
   return useSyncExternalStore(subscribe, getMemberSupport, getMemberSupport);
 }
 
-/** "Contact Current Guam at info@example.com" (" or <phone>" when set). No full stop. */
+/** Match the Terms when the only contact is the published main line. */
 export function contactCurrentGuam(support: MemberSupport = current): string {
+  if (!support.email && support.phone === DEFAULT_MEMBER_SUPPORT.phone)
+    return `Call Ambros HQ at ${support.phone}`;
   const reach = [support.email, support.phone].filter(Boolean).join(" or ");
   return `Contact Current Guam at ${reach}`;
 }

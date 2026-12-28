@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { EventSheet } from "../flows/EventSheet";
+import { useFilterScroll } from "../components/useFilterScroll";
 import { ChipRow } from "../components/ChipRow";
 import { EventRow } from "../components/EventRow";
 import { ScreenState } from "../components/ScreenState";
@@ -61,6 +62,7 @@ const EMPTY_COPY: Record<EventFilter, { text: string; next: EventFilter | null }
 };
 
 export function EventsScreen() {
+  const { page, holdScroll } = useFilterScroll();
   const { data, reload } = useAppState();
   const now = useNow(60_000);
   const [params, setParams] = useSearchParams();
@@ -112,7 +114,7 @@ export function EventsScreen() {
   const empty = EMPTY_COPY[filter];
 
   return (
-    <div className="wrap evp">
+    <div ref={page} className="wrap evp">
       <div className="evp-side">
         <header className="evp-intro">
           <p className="k">Guam</p>
@@ -127,7 +129,10 @@ export function EventsScreen() {
               type="button"
               className="chip"
               aria-pressed={filter === o.id}
-              onClick={() => choose(o.id)}
+              onClick={() => {
+                holdScroll();
+                choose(o.id);
+              }}
             >
               {o.label}
             </button>

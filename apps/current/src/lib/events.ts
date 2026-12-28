@@ -80,7 +80,13 @@ export function filterEvents(
       const at = Date.parse(e.startsAt);
       if (Number.isNaN(at)) return false;
       if (eventHasEnded(e, now)) return false;
-      if (range) return at >= range[0] && at < range[1];
+      if (range) {
+        const [from, to] = range;
+        if (at >= to) return false;
+        if (at >= from) return true;
+        // An earlier start only belongs to Tonight if a known end overlaps the evening.
+        return filter === "tonight" && !!e.endsAt && Date.parse(e.endsAt) > from;
+      }
       if (at < today) return false;
       if (filter === "hafapass") return eventSource(e) === "hafapass" && e.adultOnly;
       if (filter === "hafagolf") return eventSource(e) === "hafagolf";

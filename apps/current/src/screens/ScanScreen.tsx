@@ -573,7 +573,8 @@ export function ScanScreen() {
         <div className="scan-hd">
           {app.data.catalog.pointsPerPack ? (
             <p className="k">
-              1 12-pack = <span className="price-points">{app.data.catalog.pointsPerPack} pts</span>
+              1 × 12-pack ={" "}
+              <span className="price-points">{app.data.catalog.pointsPerPack} pts</span>
             </p>
           ) : null}
           <h1 className="dh">

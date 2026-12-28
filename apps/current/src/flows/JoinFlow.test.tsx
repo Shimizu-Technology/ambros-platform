@@ -77,7 +77,7 @@ it("describes the winter cap on the item sheet", async () => {
   );
   const detail = await screen.findByTestId("item-detail", {}, { timeout: 5000 });
   expect(within(detail).getByAltText("Cream Budweiser cap with a red brim")).toBeTruthy();
-  expect(detail.textContent).toContain("13 12-packs");
+  expect(detail.textContent).toContain("13 × 12-packs");
   expect(detail.textContent).not.toContain("starting from zero");
 });
 

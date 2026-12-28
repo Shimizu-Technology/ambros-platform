@@ -471,15 +471,11 @@ main {
   text-decoration: none;
   box-shadow: inset 0 0 0 1px var(--line-2);
   transition:
-    transform 140ms var(--ease-out),
     background-color 160ms ease,
     color 160ms ease;
 }
 .chip .num {
   font-size: 14px;
-}
-.chip:active {
-  transform: scale(0.96);
 }
 .chip[aria-pressed="true"],
 .chip[aria-current="page"] {
@@ -1543,25 +1539,13 @@ button.merch-feature {
   margin-bottom: 18px;
 }
 
-/* A retained result can move up several rows when filtered. Keep the browser
-   from anchoring the viewport to that item instead of the filter. */
+/* Results and the footer move when a filter shortens the list. Keep the
+   browser from anchoring the viewport to either instead of the tapped chip. */
 .shop .grid,
-.evp-main {
+.shop .foot,
+.evp-main,
+.evp .foot {
   overflow-anchor: none;
-}
-
-/* Keep enough page below the filters for a short result to preserve scrollY.
-   The footer and bottom tabs already occupy the last 200px. */
-@media (width < 1024px) {
-  .shop-cols,
-  .evp-main {
-    min-height: calc(100dvh - 200px);
-  }
-}
-
-/* Keep the full touch target while the category changes under a finger. */
-.shop-cats .chip:active {
-  transform: none;
 }
 
 /* Scan: full-screen camera prompt */
