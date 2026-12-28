@@ -19,16 +19,26 @@ export interface BrandPlateProps {
   name: string;
   logo?: PublicMediaAsset | null;
   size?: "hero" | "card";
+  /** Replaces the caption name when the name moves onto the paper tile. */
+  fallbackCaption?: string;
   children?: ReactNode;
   testId?: string;
 }
 
 /** Cards name the brand once, either on paper or below its logo. The hero already has an h1. */
-export function BrandPlate({ name, logo, size = "hero", children, testId }: BrandPlateProps) {
+export function BrandPlate({
+  name,
+  logo,
+  size = "hero",
+  fallbackCaption,
+  children,
+  testId,
+}: BrandPlateProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const url = logo?.url && logo.url !== failedUrl ? logo.url : null;
   const hero = size === "hero";
   if (!url && hero) return null;
+  const caption = url ? name : fallbackCaption;
 
   return (
     <>
@@ -51,9 +61,9 @@ export function BrandPlate({ name, logo, size = "hero", children, testId }: Bran
           <span className="logo-wordmark">{name}</span>
         )}
       </span>
-      {!hero && (url || children) && (
+      {!hero && (caption || children) && (
         <span className="logo-name">
-          {url && <span>{name}</span>}
+          {caption && <span>{caption}</span>}
           {children}
         </span>
       )}

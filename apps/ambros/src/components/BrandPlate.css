@@ -21,6 +21,12 @@
   aspect-ratio: 4 / 3;
   border-radius: var(--r-card) var(--r-card) 0 0;
 }
+/* A new brand may have neither a supplier nor a known product type. */
+.bp--card:only-child {
+  grid-row: 1 / -1;
+  align-self: stretch;
+  border-radius: var(--r-card);
+}
 /* Center at intrinsic size, shrinking only to fit. Absolute positioning reserves the
    same frame before the image decodes, including for wide marks on square canvases. */
 .bp--logo img {

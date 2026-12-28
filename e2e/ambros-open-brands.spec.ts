@@ -932,6 +932,11 @@ test.describe("Island orders and brand presentation", () => {
       route.fulfill({
         json: {
           brand: { ...LAGER, logo_media: mark },
+          related_brands: [
+            { ...TEA, slug: "qure", name: "Synthetic Island Water", supplier_name: null },
+            { ...TEA, id: 103, supplier_name: null },
+            { ...LAGER, slug: "synthetic-companion" },
+          ],
           division: CATEGORIES[0],
           territories: [],
           service_markets: [],
@@ -974,8 +979,20 @@ test.describe("Island orders and brand presentation", () => {
       expect(mat.height).toBeCloseTo(mat.width * 0.4, 0);
       expect(image.width).toBeCloseTo(Math.min(300, mat.width), 0);
       expect(image.y + image.height / 2).toBeCloseTo(mat.y + mat.height / 2, 0);
+      expect(await below("#brand-notes-title")).toBeCloseTo(12, 0);
+      expect(await below("#brand-islands-title")).toBeCloseTo(16, 0);
       expect(await below("#brand-division-title")).toBeCloseTo(12, 0);
       expect(await below("#brand-order-title")).toBeCloseTo(12, 0);
+      const related = page.getByTestId("brand-related-qure");
+      await expect(related.locator(".logo-name")).toHaveText("Bottled water");
+      // An unmapped brand with no caption uses the full height of the row.
+      const uncaptioned = page.getByTestId(`brand-related-${TEA.slug}`);
+      const title = uncaptioned.locator('[data-plate="name"]');
+      expect((await title.boundingBox())!.height).toBeCloseTo(
+        (await uncaptioned.boundingBox())!.height,
+        0,
+      );
+      if (width === 390 || width === 1280) await saveScreenshot(page, `brand-spacing-${width}`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     }
 

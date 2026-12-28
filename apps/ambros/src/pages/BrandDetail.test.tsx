@@ -231,6 +231,21 @@ describe("brand detail page", () => {
     ).toBe("/brands/beer");
   });
 
+  it.each([
+    ["angels-ink", "Wine"],
+    ["qure", "Bottled water"],
+  ])("shows a product caption for %s without a logo or supplier", (slug, product) => {
+    const data = detail({});
+    const item = data.related_brands![0]!;
+    renderDetail({
+      ...data,
+      related_brands: [{ ...item, slug, supplier_name: null, logo_media: null }],
+    });
+    const card = screen.getByTestId(`brand-related-${slug}`);
+    expect(card.querySelector(".logo-wordmark")?.textContent).toBe(item.name);
+    expect(card.querySelector(".logo-name")?.textContent).toBe(product);
+  });
+
   it("uses a single paper title when a related logo fails", () => {
     renderDetail(detail({}));
     const card = screen.getByTestId("brand-related-synthetic-harbor-ale");

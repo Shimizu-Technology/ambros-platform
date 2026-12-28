@@ -419,7 +419,7 @@ export function BrandDetailPage({
             {/* The brand's own summary is the lede above; tasting notes, when staff wrote them,
                 sit here, then what the division carries (from the division's own record). */}
             {brand.tasting_notes ? (
-              <section className="space-y-3" aria-labelledby="brand-notes-title">
+              <section className="grid gap-3" aria-labelledby="brand-notes-title">
                 <h2 id="brand-notes-title" className="h3 m-0">
                   Profile &amp; notes
                 </h2>
@@ -451,7 +451,7 @@ export function BrandDetailPage({
               </section>
             ) : null}
 
-            <section className="space-y-4" aria-labelledby="brand-islands-title">
+            <section className="grid gap-4" aria-labelledby="brand-islands-title">
               <h2 id="brand-islands-title" className="h3 m-0 scroll-mt-24">
                 {market
                   ? `Ask about availability on ${market.name}`
@@ -598,19 +598,22 @@ export function BrandDetailPage({
               ) : null}
             </div>
             <ul className="bd-related">
-              {related.map((item) => (
-                <li key={item.slug}>
-                  <Link
-                    to={brandPath(item.slug)}
-                    className="bd-related-card"
-                    data-testid={`brand-related-${item.slug}`}
-                  >
-                    <BrandPlate name={item.name} logo={item.logo_media} size="card">
-                      {item.supplier_name ? <small>{item.supplier_name}</small> : null}
-                    </BrandPlate>
-                  </Link>
-                </li>
-              ))}
+              {related.map((item) => {
+                const caption = item.supplier_name?.trim() || brandProduct(item)?.type;
+                return (
+                  <li key={item.slug}>
+                    <Link
+                      to={brandPath(item.slug)}
+                      className="bd-related-card"
+                      data-testid={`brand-related-${item.slug}`}
+                    >
+                      <BrandPlate name={item.name} logo={item.logo_media} size="card">
+                        {caption ? <small>{caption}</small> : null}
+                      </BrandPlate>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </section>
