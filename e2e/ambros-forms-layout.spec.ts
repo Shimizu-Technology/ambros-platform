@@ -45,7 +45,7 @@ const responses: Record<string, unknown> = {
       service_market_ids: [],
     },
   },
-  jobs: { jobs: [job], departments: [], platform_mode: "preview" },
+  jobs: { jobs: [job], departments: ["Operations Division", "Marketing Division", "Beverage Division"], platform_mode: "preview" },
   "jobs/synthetic-role": {
     job,
     platform_mode: "preview",
@@ -86,6 +86,27 @@ async function expectGap(before: Locator) {
 }
 
 for (const width of [320, 390, 768, 1280, 1536]) {
+  test("short form filters fit without swiping at " + width + "px", async ({page})=>{
+    await page.setViewportSize({width,height:844});
+    for (const path of ["/careers", "/contact"]) {
+      await page.goto(path);
+      const rows = page.locator("main [data-chip-row]");
+      await expect(rows).toHaveCount(path === "/careers" ? 2 : 1);
+      await page.evaluate(()=>document.fonts.ready);
+      for (const row of await rows.all()) {
+        const clipped = await row.evaluate(el => {
+          const bounds = el.getBoundingClientRect();
+          return Array.from(el.children).filter(child => {
+            const box = child.getBoundingClientRect();
+            return box.height < 44 || box.left < Math.max(0, bounds.left) - 1 || box.right > Math.min(innerWidth, bounds.right) + 1;
+          }).map(child=>child.textContent);
+        });
+        expect.soft(clipped,path).toEqual([]);
+      }
+      await expect.soft(page.locator("main .chip-row-scroll")).toHaveCount(0, {timeout:500});
+    }
+  });
+
   test("headings, job requirements and native selectors at " + width + "px", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     for (const path of ["/careers", "/careers/synthetic-role/apply", "/contact"]) {
@@ -282,22 +303,13 @@ for (const hasTouch of [false, true]) {
   test.describe(hasTouch ? "touch" : "mouse", () => {
     test.use({ hasTouch });
     for (const width of [320, 390]) {
-      test(`Sponsorship clears both fades at ${width}px`, async ({ page }) => {
+      test(`Sponsorship is fully visible without a fade at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 844 });
         await page.goto("/contact?door=sponsorship");
         const chip = page.getByTestId("door-chip-sponsorship");
         await expect(chip).toHaveAttribute("aria-pressed", "true");
-        await page.evaluate(() => document.fonts.ready);
-        await expect(page.getByTestId("door-chips")).toHaveCSS("mask-image", /\b6px\b/);
-        await expect
-          .poll(() =>
-            chip.evaluate((el) => {
-              const box = el.getBoundingClientRect();
-              const row = el.parentElement!.getBoundingClientRect();
-              return Math.round(Math.min(box.left - row.left, row.right - box.right));
-            }),
-          )
-          .toBeGreaterThanOrEqual(6);
+        await expect(page.getByTestId("door-chips")).toHaveCSS("mask-image", "none");
+        await expect(chip).toBeInViewport({ratio:1});
       });
     }
     for (const width of [390, 1280]) {
@@ -312,23 +324,8 @@ for (const hasTouch of [false, true]) {
           const row = page.getByTestId("door-chips");
           await expect(general).toHaveAttribute("aria-pressed", "true");
           await page.evaluate(() => document.fonts.ready);
-          if (width === 390) {
-            await expect(row).toHaveAttribute("data-fade-start", "true");
-            await expect(page.getByTestId("door-chips-scroll-start")).toBeVisible({
-              visible: !hasTouch,
-            });
-          }
           await expectGeneralInView(general);
-          await expect(row).toHaveAttribute("data-fade-end", "false");
-          if (width === 390) {
-            // Looking back at other topics must not snap the row back to the selection.
-            await row.evaluate((el) => {
-              el.scrollLeft = 0;
-            });
-            await expect(row).toHaveAttribute("data-fade-start", "false");
-            await expect(row).toHaveAttribute("data-fade-end", "true");
-            expect(await row.evaluate((el) => el.scrollLeft)).toBe(0);
-          }
+          expect(await row.evaluate(el=>el.scrollLeft)).toBe(0);
         });
       }
     }

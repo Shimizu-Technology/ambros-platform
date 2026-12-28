@@ -282,6 +282,7 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
   for (const [width, deviceScaleFactor] of [
     [320, 2],
     [390, 3],
+    [768, 2],
     [1280, 1],
     [1280, 2],
     [1536, 2],
@@ -337,15 +338,17 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
         const marks = page.locator(".co-crest > :is(img, svg)");
         await expect(marks).toHaveCount(4);
         for (const mark of await marks.all()) {
-          const { offset, width } = await mark.evaluate((el) => {
+          const { offset, width, padding } = await mark.evaluate((el) => {
             const mat = el.parentElement!.getBoundingClientRect();
             const logo = el.getBoundingClientRect();
             return {
               offset: logo.left + logo.width / 2 - (mat.left + mat.width / 2),
               width: logo.width,
+              padding: mat.width - logo.width,
             };
           });
           expect(Math.abs(offset)).toBeLessThan(1);
+          expect(padding).toBeLessThanOrEqual(12);
           if (deviceScaleFactor > 1) expect(width).toBeCloseTo(80 / deviceScaleFactor, 1);
         }
         await page.goto("/oceania/american-samoa-sopac");
