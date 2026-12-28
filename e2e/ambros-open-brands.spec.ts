@@ -947,6 +947,17 @@ test.describe("Directory layout", () => {
         if (touch) await button.tap();
         else await button.click();
         await expect(button).toHaveAttribute("aria-pressed", "true");
+        if (width <= 390) {
+          await expect
+            .poll(() =>
+              button.evaluate((el) => {
+                const box = el.getBoundingClientRect();
+                const row = el.parentElement!.getBoundingClientRect();
+                return Math.round(Math.min(box.left - row.left, row.right - box.right));
+              }),
+            )
+            .toBeGreaterThanOrEqual(6);
+        }
         expect.soft(await rowTop(), state).toBe(initialTop);
       }
       const contacts = page.locator('.logos a[href^="tel:"]');

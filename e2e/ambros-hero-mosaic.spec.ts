@@ -151,6 +151,14 @@ test.describe("Mosaic hero (p1.13)", () => {
     ).toBe("1");
     await expect(hero.locator(".tile")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Play mosaic/ })).toHaveCount(0);
+    for (const width of [390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      const frame = page.getByTestId("mosaic-hero-frame");
+      await expect(frame).toHaveCSS("overflow", "hidden");
+      expect(
+        await frame.evaluate((el) => el.clientHeight / el.querySelector("img")!.clientHeight),
+      ).toBeLessThan(0.93);
+    }
     await context.close();
   });
 
@@ -293,7 +301,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await expect(page.getByTestId("brands-door").getByText(/Fiji Water/)).toBeVisible();
     for (const link of await hero.getByRole("link").all())
       await expect(link).toBeInViewport({ ratio: 1 });
-    await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-frame")).toBeInViewport({ ratio: 1 });
     await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "82% 56%");
     // Exercise wider system font metrics even on machines with narrow defaults.
     await page.addStyleTag({
@@ -302,7 +310,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await expect(hero.locator(".hero-lede")).toBeInViewport({ ratio: 1 });
     for (const link of await hero.getByRole("link").all())
       await expect(link).toBeInViewport({ ratio: 1 });
-    await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-frame")).toBeInViewport({ ratio: 1 });
   });
 
   test("a tap on the photos starts the same reveal", async ({ page }) => {

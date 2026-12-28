@@ -281,6 +281,25 @@ async function expectGeneralInView(general: Locator) {
 for (const hasTouch of [false, true]) {
   test.describe(hasTouch ? "touch" : "mouse", () => {
     test.use({ hasTouch });
+    for (const width of [320, 390]) {
+      test(`Sponsorship clears both fades at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto("/contact?door=sponsorship");
+        const chip = page.getByTestId("door-chip-sponsorship");
+        await expect(chip).toHaveAttribute("aria-pressed", "true");
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.getByTestId("door-chips")).toHaveCSS("mask-image", /\b6px\b/);
+        await expect
+          .poll(() =>
+            chip.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const row = el.parentElement!.getBoundingClientRect();
+              return Math.round(Math.min(box.left - row.left, row.right - box.right));
+            }),
+          )
+          .toBeGreaterThanOrEqual(6);
+      });
+    }
     for (const width of [390, 1280]) {
       for (const path of [
         "/contact?door=general",

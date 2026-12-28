@@ -1022,8 +1022,6 @@ select:not([multiple], .appearance-none) {
   min-height: var(--stage-height);
 }
 .hero.is-settled .hero-frame {
-  /* The settled image already fits its frame. Only the moving tiles need clipping. */
-  overflow: visible;
   min-height: 120px;
 }
 .hero.is-pinned:not(.is-formed) .hero-frame {
