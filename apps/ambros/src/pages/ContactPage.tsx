@@ -309,7 +309,7 @@ export function ContactPage({
     typeof import.meta.env.VITE_TURNSTILE_SITE_KEY === "string"
       ? import.meta.env.VITE_TURNSTILE_SITE_KEY.trim()
       : "";
-  const isPreviewBannerVisible = getPlatformMode() !== "production";
+  const preview = getPlatformMode() === "preview";
 
   useEffect(() => {
     if (skipRemoteFetch || (initialBranches && initialBranches.length > 0)) return;
@@ -699,7 +699,14 @@ export function ContactPage({
                           disabled={submitting}
                           aria-pressed={isSelected}
                           data-testid={`door-chip-${door.kind}`}
-                          onClick={() => handleDoorSelect(door.kind)}
+                          onClick={(event) => {
+                            // ChipRow only scrolls sideways. Respect the page's sticky-header padding too.
+                            event.currentTarget.scrollIntoView?.({
+                              block: "nearest",
+                              inline: "nearest",
+                            });
+                            handleDoorSelect(door.kind);
+                          }}
                           className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[6px] border px-3.5 py-2 text-[14px] font-semibold transition-colors ${
                             isSelected
                               ? "border-red-ink bg-red-ink text-white"
@@ -726,7 +733,7 @@ export function ContactPage({
                     />
                     <div className="space-y-1">
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
-                        Inquiry logged &amp; routed
+                        Inquiry saved
                       </p>
                       <h2
                         id="message-title"
@@ -737,16 +744,14 @@ export function ContactPage({
                     </div>
                   </div>
 
-                  {confirmation.preview_mode && (
+                  {preview && confirmation.preview_mode ? (
                     <div
                       data-testid="inquiry-preview-confirmation-notice"
                       className="border-l-4 border-red pl-4 text-[14.5px] leading-[1.55] text-ink"
                     >
                       <p className="m-0 font-semibold">{confirmation.confirmation_message}</p>
                     </div>
-                  )}
-
-                  {!confirmation.preview_mode && (
+                  ) : (
                     <p className="m-0 text-[15.5px] leading-[1.6] text-ink">
                       Thank you. We received your inquiry.
                     </p>
@@ -811,7 +816,7 @@ export function ContactPage({
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                       style={{ color: "var(--red-ink)" }}
                     >
-                      Goes to: {destination}
+                      Requested desk or office: {destination}
                     </p>
                     <span className="text-[13px] font-semibold text-ink-2">
                       {[market, requestedDesk && selectedBranch.name].filter(Boolean).join(" · ")}
@@ -839,16 +844,15 @@ export function ContactPage({
                   </p>
                 </div>
 
-                {isPreviewBannerVisible && (
+                {preview && !confirmation && (
                   <div
                     data-testid="contact-preview-banner"
                     className="flex items-start gap-2.5 border-l-2 border-red pl-3 text-[13.5px] text-ink"
                   >
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
-                      <strong>Preview — Demo Mode:</strong> Test inquiries are stored encrypted and
-                      routed to our preview sandbox inbox (not sent to Ambros Inc. Sales or
-                      Operations).
+                      <strong>This is a test copy of the site.</strong> It saves your message here.
+                      Only a Shimizu Technology test inbox gets an email alert.
                     </p>
                   </div>
                 )}
@@ -1407,15 +1411,11 @@ export function ContactPage({
                 <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                   Looking for careers?
                 </p>
-                <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  Employment applications are handled separately through our private HR Careers
-                  portal so applicant details stay protected.
-                </p>
                 <Link
                   to="/careers"
-                  className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
+                  className="ambros-btn ambros-btn--line min-h-11 px-4 text-[13.5px]"
                 >
-                  <span>Explore open roles</span>
+                  <span>Apply on the Careers page.</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>

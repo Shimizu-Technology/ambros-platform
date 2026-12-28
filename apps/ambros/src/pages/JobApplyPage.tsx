@@ -29,7 +29,7 @@ import {
   type SubmittedJobApplicationReceipt,
 } from "../lib/careers";
 import { EqualOpportunityNotice } from "../components/EqualOpportunityNotice";
-import type { PublicSiteSettings } from "../lib/siteSettings";
+import { getPlatformMode, type PublicSiteSettings } from "../lib/siteSettings";
 import {
   forgetTurnstileScript,
   loadTurnstileScript,
@@ -857,6 +857,7 @@ export function JobApplyPage({
   }
 
   const { job, applicantPrivacyNotice, platformMode } = state;
+  const preview = getPlatformMode() === "preview" && platformMode === "preview";
   const invalidFields = errorFieldOrder(job.effective_fields).filter(
     (field) => (fieldErrors[field.key] ?? []).length > 0,
   );
@@ -916,12 +917,13 @@ export function JobApplyPage({
       </section>
 
       <div className="ambros-wrap max-w-4xl py-10 sm:py-12 space-y-8">
-        {platformMode === "preview" && !receipt && (
+        {preview && !receipt && (
           <div
             data-testid="careers-preview-notice"
             className="border-l-4 border-red pl-4 text-[14.5px] text-ink"
           >
-            Preview applications go to a sandbox inbox. Ambros HR won’t receive them.
+            This is a test copy of the site. It saves your application here. Only a Shimizu
+            Technology test inbox gets an email alert.
           </div>
         )}
 
@@ -969,7 +971,9 @@ export function JobApplyPage({
                   data-testid="application-confirmation-notice"
                   className="m-0 rounded-[10px] border border-emerald-200 bg-mat px-4 py-3 text-[14.5px] text-ink"
                 >
-                  {receipt.confirmation_notice}
+                  {receipt.preview_mode && !preview
+                    ? "Your application was saved."
+                    : receipt.confirmation_notice}
                 </p>
               </div>
             </div>

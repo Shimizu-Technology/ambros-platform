@@ -146,7 +146,7 @@ RSpec.describe "5-Door Routed Inquiries API, Encryption, Throttling & Admin Queu
         expect(body["assigned_team_label"]).to eq(label)
         expect(body["branch_slug"]).to eq("guam-hq")
         expect(body["preview_mode"]).to be(true)
-        expect(body["confirmation_message"]).to eq("Preview mode — NOT sent to Ambros HR/Sales.")
+        expect(body["confirmation_message"]).to eq("This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.")
         expect(body["is_individual_team_request"]).to eq(kind == "sponsorship")
 
         record = Inquiry.find_by!(public_reference: body["public_reference"])

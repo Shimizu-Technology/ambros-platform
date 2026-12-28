@@ -1688,7 +1688,7 @@ describe("apps/ambros flagship shell & routes", () => {
     };
 
     const lockedPreviewNotice =
-      "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
+      "This test site saved your application. Only a Shimizu Technology test inbox gets an email alert.";
 
     const fetchMock = vi.fn().mockResolvedValue({
       status: 201,
@@ -1714,7 +1714,7 @@ describe("apps/ambros flagship shell & routes", () => {
     });
 
     expect(screen.getByTestId("careers-preview-notice").textContent).toBe(
-      "Preview applications go to a sandbox inbox. Ambros HR won’t receive them.",
+      "This is a test copy of the site. It saves your application here. Only a Shimizu Technology test inbox gets an email alert.",
     );
     expect(screen.queryByText(lockedPreviewNotice)).toBeNull();
     expect(screen.getByTestId("turnstile-container")).toBeTruthy();
@@ -1769,7 +1769,7 @@ describe("apps/ambros flagship shell & routes", () => {
       lockedPreviewNotice,
     );
     expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
-    expect(screen.getAllByText(/sandbox inbox/i)).toHaveLength(1);
+    expect(screen.getAllByText(/test inbox/i)).toHaveLength(1);
     // Draft is cleared on successful 201 submission
     expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
     remounted.unmount();
@@ -1960,7 +1960,8 @@ describe("apps/ambros flagship shell & routes", () => {
           branch_name: "Guam Headquarters",
           is_individual_team_request: false,
           preview_mode: true,
-          confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+          confirmation_message:
+            "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
         }),
       });
     vi.stubGlobal("fetch", fetchMock);

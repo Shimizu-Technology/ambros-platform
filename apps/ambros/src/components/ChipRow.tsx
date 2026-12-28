@@ -103,9 +103,12 @@ export function ChipRow({
     measure();
   }, [measure]);
 
+  // The first scroll button narrows the desktop track. Switching edges while
+  // scrolling keeps the same space reserved and must not pull the row back.
+  const hasScrollButtons = fade.start || fade.end;
   useLayoutEffect(() => {
     revealActive();
-  }, [activeKey, revealActive]);
+  }, [activeKey, hasScrollButtons, revealActive]);
 
   // Items can arrive after mount (for example divisions loading from the API), so check again
   // whenever the row's children change.

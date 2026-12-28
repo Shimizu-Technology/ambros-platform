@@ -64,6 +64,7 @@ function LocationMirror() {
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -71,6 +72,67 @@ afterEach(() => {
 beforeAll(preloadAllPages);
 
 describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
+  it.each(["preview", "production"])("links to Careers and respects the %s build", (mode) => {
+    vi.stubGlobal("__PLATFORM_MODE__", mode);
+    render(
+      <MemoryRouter initialEntries={["/contact"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBranches={SAMPLE_BRANCHES} />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole("link", { name: "Apply on the Careers page." });
+    expect(link.getAttribute("href")).toBe("/careers");
+    const notice = screen.queryByTestId("contact-preview-banner");
+    if (mode === "preview") {
+      expect(notice?.textContent).toContain("It saves your message here.");
+      expect(notice?.textContent).toContain(
+        "Only a Shimizu Technology test inbox gets an email alert.",
+      );
+    } else {
+      expect(notice).toBeNull();
+    }
+  });
+
+  it("shows a normal receipt in production even if the inquiry response says preview", async () => {
+    vi.stubGlobal("__PLATFORM_MODE__", "production");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            public_reference: "INQ-20261209-TEST01",
+            branch_slug: "guam-hq",
+            preview_mode: true,
+            confirmation_message: "Synthetic preview message",
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/contact?door=general"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          apiBaseUrl="https://api.example.test"
+          initialBranches={SAMPLE_BRANCHES}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText(/Your name/i), { target: { value: "Synthetic Buyer" } });
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: "buyer@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText(/How can we help/i), {
+      target: { value: "When can I collect an order?" },
+    });
+    fireEvent.click(screen.getByTestId("inquiry-submit-btn"));
+
+    expect((await screen.findByTestId("inquiry-confirmation")).textContent).toContain(
+      "Thank you. We received your inquiry.",
+    );
+    expect(screen.queryByTestId("inquiry-preview-confirmation-notice")).toBeNull();
+    expect(screen.queryByText("Synthetic preview message")).toBeNull();
+  });
+
   it("directs delivery questions to the island office without promising posted cutoffs", () => {
     render(
       <MemoryRouter initialEntries={["/contact"]}>
@@ -230,7 +292,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     });
 
     fireEvent.click(screen.getByTestId("door-chip-new_account"));
-    expect(screen.getByText("Goes to: Saipan Branch")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Saipan Branch")).toBeTruthy();
     expect(screen.getByTestId("location-search").textContent).toBe(
       "/contact?door=new_account&branch=saipan-marpac",
     );
@@ -278,7 +340,8 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
         preview_mode: true,
-        confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+        confirmation_message:
+          "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
       }),
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -299,7 +362,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     fireEvent.change(screen.getByLabelText(/Email address/i), {
       target: { value: "events@example.test" },
     });
-    expect(screen.getByText("Goes to: Guam Headquarters")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Guam Headquarters")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Estimated cases/i), {
       target: { value: "30" },
     });
@@ -334,7 +397,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(screen.queryByTestId("message-header")).toBeNull();
     expect(document.getElementById("message-title")?.textContent).toContain("INQ-20261209-EVT123");
     expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toBe(
-      "Preview mode — NOT sent to Ambros HR/Sales.",
+      "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
     );
 
     const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
@@ -358,7 +421,8 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
         preview_mode: true,
-        confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+        confirmation_message:
+          "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
       }),
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -446,7 +510,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
 
     expect(screen.getByText(/flagged for review/)).toBeTruthy();
     expect(screen.getByTestId("sponsorship-scope-fieldset")).toBeTruthy();
-    expect(screen.getByText("Goes to: Saipan Branch")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Saipan Branch")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Individual team request/i));
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
       target: { value: "Synthetic Team Coach" },

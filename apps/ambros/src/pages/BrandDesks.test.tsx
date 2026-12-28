@@ -447,7 +447,7 @@ describe("buyer routing", () => {
       expect((screen.getByLabelText(/How can we help/) as HTMLTextAreaElement).value).toContain(
         name,
       );
-      expect(screen.getByText("Goes to: Synthetic Juice Desk")).toBeTruthy();
+      expect(screen.getByText("Requested desk or office: Synthetic Juice Desk")).toBeTruthy();
     },
   );
 
@@ -505,7 +505,7 @@ it("uses the published Palau desk for all topics and confirmation, ignoring othe
   );
   for (const kind of ["general", "brand_partner", "sponsorship", "bulk_event", "new_account"]) {
     fireEvent.click(screen.getByTestId("door-chip-" + kind));
-    expect(screen.getByText("Goes to: Palau general desk")).toBeTruthy();
+    expect(screen.getByText("Requested desk or office: Palau general desk")).toBeTruthy();
   }
   fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Synthetic Buyer" } });
   fireEvent.change(screen.getByLabelText(/Email address/), {

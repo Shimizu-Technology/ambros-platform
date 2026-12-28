@@ -107,7 +107,7 @@ RSpec.describe CareersApplicationPdfBuilder do
     branch.update!(slug: "saipan-test", name: "Sample Saipan", address: "12 Sample Road\nSaipan")
     allow(SiteSetting).to receive(:public_headquarters).and_return({ address: "Wrong address" })
     text = drawn_text(build_pdf).join(" ")
-    expect(text).to include("bring it to Sample Saipan", "Drop off at Sample Saipan, 12 Sample Road, Saipan")
+    expect(text).to include("bring it to Sample Saipan", "Drop off at Sample Saipan reception, 12 Sample Road, Saipan")
     expect(text).not_to include("Guam HQ", "Wrong address")
   end
 
