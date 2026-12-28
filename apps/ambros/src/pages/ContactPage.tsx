@@ -646,7 +646,7 @@ export function ContactPage({
                 data-testid="contact-path-desks"
               >
                 <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-                <span>Find a desk phone number</span>
+                <span>Find the right desk</span>
                 <ArrowDown className="contact-path-arrow" aria-hidden="true" />
               </Link>
             ) : null}
@@ -851,8 +851,9 @@ export function ContactPage({
                   >
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
-                      <strong>This is a test copy of the site.</strong> It saves your message here.
-                      Only a Shimizu Technology test inbox gets an email alert.
+                      <strong>This is a test copy of the site. Don’t submit this form.</strong> It
+                      saves your message here. Only a Shimizu Technology test inbox gets an email
+                      alert.
                     </p>
                   </div>
                 )}
@@ -896,7 +897,7 @@ export function ContactPage({
                     <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                       Sponsorship scope <span className="text-red-ink">*</span>
                     </legend>
-                    <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
+                    <p className="mt-0 mb-2.5 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
                       still received and flagged for review.
@@ -1380,7 +1381,7 @@ export function ContactPage({
             {/* Sidebar: island companies and careers, as hairline sections rather than boxes
                 (shape rule: a card is only for a real item). */}
             <aside className="lg:col-span-4 space-y-10">
-              <div className="hair-section space-y-4" data-testid="contact-island-companies">
+              <div className="hair-section grid gap-2.5" data-testid="contact-island-companies">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                   style={{ color: "var(--red-ink)" }}
@@ -1407,7 +1408,7 @@ export function ContactPage({
                 </ul>
               </div>
 
-              <div className="hair-section space-y-3">
+              <div className="hair-section grid justify-items-start gap-2.5">
                 <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                   Looking for careers?
                 </p>

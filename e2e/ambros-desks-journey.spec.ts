@@ -176,6 +176,9 @@ test.describe("Who to contact for what (p1.14)", () => {
       await installRoutes(page);
       await page.goto(`${baseURL}/contact`, { waitUntil: "load" });
 
+      await expect(page.getByTestId("contact-path-desks")).toHaveAccessibleName(
+        "Find the right desk",
+      );
       const directory = page.getByTestId("contact-desk-directory");
       await expect(directory).toBeVisible();
       const beer = page.getByTestId("desk-synthetic-beer-wine");

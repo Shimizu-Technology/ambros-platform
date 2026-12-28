@@ -83,12 +83,14 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(link.getAttribute("href")).toBe("/careers");
     const notice = screen.queryByTestId("contact-preview-banner");
     if (mode === "preview") {
+      expect(notice?.textContent).toContain("Don’t submit this form.");
       expect(notice?.textContent).toContain("It saves your message here.");
       expect(notice?.textContent).toContain(
         "Only a Shimizu Technology test inbox gets an email alert.",
       );
     } else {
       expect(notice).toBeNull();
+      expect(screen.queryByText(/Don’t submit this form/)).toBeNull();
     }
   });
 
