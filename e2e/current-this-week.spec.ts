@@ -97,6 +97,18 @@ test.describe("This Week filters in Pacific/Guam", () => {
     });
   }
 
+  test("at 6 AM Tonight leaves morning events in All and starts at 5 PM", async ({ page }) => {
+    await open(
+      page,
+      "/events",
+      [feedRow(1, guamTime(2026, 12, 10, 7, 30)), feedRow(2, guamTime(2026, 12, 10, 17))],
+      guamTime(2026, 12, 10, 6),
+    );
+    await expect(page.getByTestId("event-row-1")).toBeVisible();
+    await page.getByRole("button", { name: "Tonight", exact: true }).click();
+    await expect.poll(() => rowIds(page)).toEqual(["2"]);
+  });
+
   test("a dated list keeps live and evening labels without repeating Today", async ({ page }) => {
     await open(
       page,

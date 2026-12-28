@@ -128,6 +128,33 @@ test("Official Rules agrees with Rewards when an open drawing carries a demo not
   await expect(page.getByText(/No prize drawings are running now/)).toHaveCount(demo ? 1 : 0);
 });
 
+test("phone-only support links to the same number in Terms and the footer", async ({ page }) => {
+  await stub(page);
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    route.fulfill({
+      json: {
+        legal_pages: {
+          ...LEGAL.legal_pages,
+          terms: {
+            markdown: "# Contact us\n\nCall [+1 (671) 000-0100](tel:+16710000100).",
+            updated_at: null,
+          },
+        },
+        member_support: { email: null, phone: "+1 (671) 000-0100", label: "Main line" },
+      },
+    }),
+  );
+  await page.goto("/terms");
+  await expect(
+    page.getByTestId("legal-body").getByRole("link", { name: "+1 (671) 000-0100" }),
+  ).toHaveAttribute("href", "tel:+16710000100");
+  await expect(page.getByTestId("footer-support-phone")).toHaveAttribute(
+    "href",
+    "tel:+16710000100",
+  );
+  await expect(page.getByTestId("footer-support-email")).toHaveCount(0);
+});
+
 test("the footer names the member support contact the legal pages send", async ({ page }) => {
   await stub(page);
   await page.goto("/privacy");
