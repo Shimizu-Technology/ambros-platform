@@ -269,7 +269,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(body["public_reference"]).to match(/\AAPP-\d{8}-[A-Z0-9]{6}\z/)
       expect(body["preview_mode"]).to be(true)
       expect(body["confirmation_notice"]).to eq(
-        "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales."
+        "This test site saved your application. Only a Shimizu Technology test inbox gets an email alert."
       )
 
       app = JobApplication.find_by!(public_reference: body["public_reference"])

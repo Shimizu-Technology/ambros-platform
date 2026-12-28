@@ -195,7 +195,7 @@ module Api
 
         def build_confirmation_message(inquiry, preview_mode:)
           if preview_mode
-            "Preview mode — NOT sent to Ambros HR/Sales."
+            "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert."
           else
             "Thank you. Your inquiry (#{inquiry.public_reference}) has been routed to the " \
               "#{inquiry.assigned_team_label} team for #{inquiry.branch.name}."

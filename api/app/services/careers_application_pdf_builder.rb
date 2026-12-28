@@ -90,8 +90,8 @@ class CareersApplicationPdfBuilder
     hq = branch.slug == SiteSetting::HEADQUARTERS_BRANCH_SLUG
     address = hq ? SiteSetting.public_headquarters&.dig(:address) : branch.address
     if address.present?
-      office = hq ? "Guam HQ reception" : branch.name
-      "Drop off at #{office}, #{address.lines.map(&:strip).compact_blank.join(', ')}"
+      office = hq ? "Guam HQ" : branch.name
+      "Drop off at #{office} reception, #{address.lines.map(&:strip).compact_blank.join(', ')}"
     else
       [ "Drop off at the #{branch.name} office", branch.phone ].compact_blank.join(", ")
     end

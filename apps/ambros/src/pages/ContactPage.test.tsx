@@ -64,6 +64,7 @@ function LocationMirror() {
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -71,6 +72,26 @@ afterEach(() => {
 beforeAll(preloadAllPages);
 
 describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
+  it.each(["preview", "production"])("links to Careers and respects the %s build", (mode) => {
+    vi.stubGlobal("__PLATFORM_MODE__", mode);
+    render(
+      <MemoryRouter initialEntries={["/contact"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBranches={SAMPLE_BRANCHES} />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole("link", { name: "Apply on the Careers page." });
+    expect(link.getAttribute("href")).toBe("/careers");
+    const notice = screen.queryByTestId("contact-preview-banner");
+    if (mode === "preview") {
+      expect(notice?.textContent).toContain("It saves your message here.");
+      expect(notice?.textContent).toContain(
+        "Only a Shimizu Technology test inbox gets an email alert.",
+      );
+    } else {
+      expect(notice).toBeNull();
+    }
+  });
+
   it("directs delivery questions to the island office without promising posted cutoffs", () => {
     render(
       <MemoryRouter initialEntries={["/contact"]}>
@@ -278,7 +299,8 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
         preview_mode: true,
-        confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+        confirmation_message:
+          "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
       }),
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -334,7 +356,7 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     expect(screen.queryByTestId("message-header")).toBeNull();
     expect(document.getElementById("message-title")?.textContent).toContain("INQ-20261209-EVT123");
     expect(screen.getByTestId("inquiry-preview-confirmation-notice").textContent).toBe(
-      "Preview mode — NOT sent to Ambros HR/Sales.",
+      "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
     );
 
     const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
@@ -358,7 +380,8 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
         branch_name: "Guam Headquarters",
         is_individual_team_request: false,
         preview_mode: true,
-        confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+        confirmation_message:
+          "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
       }),
     });
     vi.stubGlobal("fetch", fetchMock);

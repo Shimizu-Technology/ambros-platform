@@ -68,10 +68,17 @@ function renderJobApplyPage(job: PublicJobDetail = SAMPLE_JOB) {
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe("JobApplyPage role details (slice C1-HR)", () => {
+  it("omits test notices in a production build even with preview job data", () => {
+    vi.stubGlobal("__PLATFORM_MODE__", "production");
+    renderJobApplyPage();
+    expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
+  });
+
   it("renders the full unbroken position title", () => {
     const title = "MicronesiaInternationalChampionshipCollectorsEdition2027";
     renderJobApplyPage({ ...SAMPLE_JOB, title });
@@ -479,7 +486,7 @@ describe("JobApplyPage private applicant document upload", () => {
               retain_until: "2027-12-09T03:00:00Z",
               preview_mode: true,
               confirmation_notice:
-                "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.",
+                "This test site saved your application. Only a Shimizu Technology test inbox gets an email alert.",
               documents_count: 1,
               documents: [
                 {

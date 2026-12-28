@@ -9,7 +9,8 @@ const job = {
   branch: { id: 1, name: "Guam", slug: "guam", territory_code: "GU", timezone: "Pacific/Guam" },
   summary: "Synthetic opening.",
   application_pdf_url: "/api/v1/public/jobs/synthetic-role/application.pdf",
-  qualifications: "Morning shifts; Weekend availability; Reliable transportation",
+  qualifications:
+    "High school diploma; Valid driver’s license; Lift 50 lb and work weeknights and weekends",
   responsibilities: "Prepare outgoing deliveries.",
   location_label: "Sample location",
   effective_fields: [
@@ -87,9 +88,15 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       });
       expect(gaps, path).toEqual([16, 16]);
       if (path === "/careers") {
-        await expect(
-          page.getByRole("list", { name: "Qualifications" }).getByRole("listitem"),
-        ).toHaveCount(3);
+        const requirements = page.getByRole("list", { name: "Qualifications" });
+        await expect(requirements.getByRole("listitem")).toHaveText([
+          "High school diploma",
+          "Valid driver’s license",
+          "Lift 50 lb and work weeknights and weekends",
+        ]);
+        const apply = page.getByRole("link", { name: "Apply online" });
+        const box = (await requirements.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual((await apply.boundingBox())!.y);
       } else {
         const control = page.getByRole("combobox", {
           name: path === "/contact" ? /Island company/i : /Preferred shift/i,
@@ -99,11 +106,16 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         await expect(control).toHaveCSS("height", height + "px");
         expect((await control.boundingBox())!.height).toBe(height);
         if (path === "/contact") {
+          await expect(page.getByTestId("contact-preview-banner")).toContainText("test inbox");
+          await expect(
+            page.getByRole("link", { name: "Apply on the Careers page." }),
+          ).toHaveAttribute("href", "/careers");
           await expect(control).toHaveCSS("background-image", "none");
           const caret = control.locator("..").locator("svg");
           await expect(caret).toHaveCount(1);
           await expect(caret).toBeVisible();
         } else {
+          await expect(page.getByTestId("careers-preview-notice")).toContainText("test inbox");
           await expect(control).toHaveCSS("background-image", /linear-gradient/);
         }
       }
@@ -193,4 +205,36 @@ async function expectBorderContrast(field: Locator) {
     });
   });
   expect(Math.min(...ratios), field.toString()).toBeGreaterThanOrEqual(3);
+}
+
+for (const width of [390, 1280]) {
+  test("General inquiry clears the sticky header at " + width + "px", async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/contact");
+    const general = page.getByTestId("door-chip-general");
+    await expect(general).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+    // Leave the lower part of the button tappable, as after scrolling down to the fields.
+    await general.evaluate((button) => {
+      const row = button.parentElement!;
+      row.scrollLeft = row.scrollWidth;
+      const header = document.querySelector("[data-header]")!.getBoundingClientRect();
+      window.scrollBy(0, button.getBoundingClientRect().top - header.bottom + 12);
+    });
+    // Locator.click() scrolls the target into view itself, hiding sticky-header regressions.
+    const tap = (await general.boundingBox())!;
+    await page.mouse.click(tap.x + tap.width / 2, tap.y + tap.height - 8);
+    await expect(general).toHaveAttribute("aria-pressed", "true");
+    const bounds = await general.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const row = button.parentElement!.getBoundingClientRect();
+      return {
+        clearance:
+          box.top - document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+        fits: box.left >= row.left && box.right <= row.right && box.bottom <= innerHeight,
+      };
+    });
+    expect(bounds.clearance).toBeGreaterThanOrEqual(0);
+    expect(bounds.fits).toBe(true);
+  });
 }
