@@ -8,16 +8,25 @@ namespace :current do
     abort "Use DRY_RUN=1 or DRY_RUN=0" unless %w[0 1].include?(mode)
     dry_run = mode == "1"
 
+    require Rails.root.join("db/migrate/20261221120600_refresh_stale_legal_defaults")
+    old = RefreshStaleLegalDefaults
     SiteSetting.transaction(requires_new: true) do
       setting = SiteSetting.lock(!dry_run).first
       next puts "Skipped SiteSetting (missing)" unless setting
 
-      # Match the whole document after review_r2_content. Never patch a staff paragraph in place.
-      previous = [ nil, setting.current_support_phone ].uniq.map do |phone|
-        LegalPageDefaults.current_terms(email: MemberSupportContact::DEFAULT_EMAIL, phone: phone)
-      end
-      corrected = LegalPageDefaults.current_terms(setting.member_support)
-      unless previous.include?(setting.current_terms_markdown) && setting.current_terms_markdown != corrected
+      # Recognize both shipped templates, whether or not review_r2_content ran first.
+      # Replace only the contact in an exact full-document match.
+      stored = setting.current_terms_markdown
+      replacement = LegalPageDefaults.support_paragraph(setting.member_support)
+      corrected = [ nil, setting.current_support_phone ].uniq.filter_map do |phone|
+        contact = { email: MemberSupportContact::DEFAULT_EMAIL, phone: phone }
+        paragraph = LegalPageDefaults.support_paragraph(contact)
+        original = "#{old::TERMS_BODY}\n\n# Contact us\n\n#{paragraph}\n\n#{old::TERMS_CHANGES}"
+        next unless stored == original || stored == LegalPageDefaults.current_terms(contact)
+
+        stored.sub(paragraph) { replacement }
+      end.first
+      unless corrected && corrected != stored
         next puts "Skipped SiteSetting #{setting.id} current_terms_markdown (edited or already current)"
       end
 

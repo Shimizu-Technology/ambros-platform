@@ -1,5 +1,6 @@
 require "rails_helper"
 require "rake"
+require Rails.root.join("db/migrate/20261221120600_refresh_stale_legal_defaults")
 
 RSpec.describe "current:review_r5_fixes" do
   let(:setting) { SiteSetting.ensure_defaults! }
@@ -39,6 +40,22 @@ RSpec.describe "current:review_r5_fixes" do
     applied = setting.updated_at
     expect { run_task }.to output(/Skipped/).to_stdout
     expect(setting.reload.updated_at).to eq(applied)
+  end
+
+  it "recognizes the earlier template without changing the rest of the document" do
+    old = RefreshStaleLegalDefaults
+    paragraph = LegalPageDefaults.support_paragraph(email: old::DEFAULT_SUPPORT_EMAIL)
+    original = "#{old::TERMS_BODY}\n\n# Contact us\n\n#{paragraph}\n\n#{old::TERMS_CHANGES}"
+    setting.update_columns(current_terms_markdown: original)
+    ENV["DRY_RUN"] = "0"
+    expect { run_task }.to output(/Updated/).to_stdout
+    expect(setting.reload.current_terms_markdown).to eq(original.sub(paragraph, LegalPageDefaults.support_paragraph(setting.member_support)))
+  end
+
+  it "rejects an invalid dry run switch" do
+    ENV["DRY_RUN"] = "invalid"
+    expect { run_task }.to raise_error(SystemExit)
+    expect(setting.reload.updated_at).to eq(stamp)
   end
 
   it "uses the configured contact and leaves it in place" do
