@@ -39,6 +39,17 @@ RSpec.describe "Rewards shop: catalog and redemptions", type: :request do
       expect(body["raffle_notice"]).to eq("Demo — Official Rules / AMOE required before live launch")
     end
 
+    it "publishes the display rate and respects an explicitly cleared rate" do
+      setting = SiteSetting.ensure_defaults!
+      expect(setting.rewards_points_per_pack).to eq(10)
+      [ 10, 25, nil ].each do |rate|
+        setting.update!(rewards_points_per_pack: rate)
+        get "/api/v1/public/rewards_catalog"
+        expect(response.parsed_body.fetch("points_per_pack")).to eq(rate)
+      end
+      expect(setting.update(rewards_points_per_pack: 0)).to be(false)
+    end
+
     it "marks a sold-out item out of stock" do
       hat.update!(stock_qty: 0)
       get "/api/v1/public/rewards_catalog"

@@ -142,6 +142,7 @@ class SiteSetting < ApplicationRecord
   # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
   # rewards_daily_points_cap, under the member's lock.
   REWARDS_DAILY_POINTS_CAP_MAX = 1_000_000
+  validates :rewards_points_per_pack, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :rewards_daily_points_cap,
             numericality: { only_integer: true, greater_than_or_equal_to: 1,
                             less_than_or_equal_to: REWARDS_DAILY_POINTS_CAP_MAX },

@@ -24,6 +24,7 @@ module Api
             # Slice R4: the visit rules, so the app can say them (the server still checks each one).
             visit_rules: rules.as_json.except(:missed_policy).merge(hold_missed: rules.hold_missed?),
             hold_days: RewardRedemption::HOLD_AFTER_WINDOW.in_days.to_i,
+            points_per_pack: SiteSetting.pick(:rewards_points_per_pack),
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
             eligibility_note: RewardItem::ELIGIBILITY_NOTE
           }

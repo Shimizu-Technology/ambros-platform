@@ -42,6 +42,7 @@ module Api
             can_manage_brands: current_ability.can_any?("ambros.brands", :manage),
             # The restock form's "Why?" choices, in order.
             restock_reasons: RewardItem::RESTOCK_REASONS.map { |id, label| { id: id, label: label } },
+            points_per_pack: SiteSetting.pick(:rewards_points_per_pack),
             raffle_notice: RewardItem::RAFFLE_DEMO_NOTICE,
             # The Overview's "running low" number: the list highlights items at or under it.
             low_stock_at: OverviewController::LOW_STOCK_AT,

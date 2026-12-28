@@ -79,6 +79,7 @@ RSpec.describe "Admin Rewards shop", type: :request do
       allow(PlatformMode).to receive(:current).and_return("preview")
       get "/api/v1/admin/reward_items", headers: h(marketer)
       expect(response.parsed_body).to include("bookable_store_count" => PickupStore.bookable.count, "platform_mode" => "preview")
+      expect(response.parsed_body.fetch("points_per_pack")).to eq(SiteSetting.pick(:rewards_points_per_pack))
       preview_count = response.parsed_body["bookable_store_count"]
 
       allow(PlatformMode).to receive(:current).and_return("production")
