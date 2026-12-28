@@ -23,6 +23,12 @@ it.each([10, 25, null, undefined, 0, -1, 1.5])(
   },
 );
 
+it("falls back to the fixed rate when an older API omits the field", () => {
+  const body: Partial<ApiCatalog> = { ...catalog([]) };
+  delete body.points_per_pack;
+  expect(catalogFromApi(body as ApiCatalog, MEDIA).catalog.pointsPerPack).toBe(10);
+});
+
 function row(overrides: Partial<ApiCatalogItem> = {}): ApiCatalogItem {
   return {
     id: "spec-hat",
