@@ -22,9 +22,7 @@
     line-height: 1.15;
     gap: 4px;
     padding: 4px 8px;
-    max-width: calc(50% - 4px);
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
   .b-tools .tab .n {
     font-size: 13px;
@@ -33,12 +31,17 @@
     display: none;
   }
 }
-@media (max-width: 374px) {
-  .b-tools .tab:has(.n) {
-    flex-direction: column;
+/* Narrow windows with a mouse also need room for the two scroll buttons. */
+@media (max-width: 420px) and (hover: hover) and (pointer: fine) {
+  .b-tools .tabs-chips {
+    gap: 4px;
+  }
+  .b-tools .tab {
+    font-family: var(--label);
+    font-weight: 500;
+    min-width: 44px;
     justify-content: center;
-    gap: 2px;
-    padding-inline: 5px;
+    padding-inline: 4px;
   }
 }
 .b-tools .skip:not(:focus) {
@@ -54,28 +57,24 @@
   padding-block: 0;
   border: 0;
 }
-/* The document already reserves the header. Leave space for the sticky
-   search and filters when the skip link moves focus. */
-.brand-results:focus,
-.brand-results .logo:focus {
-  scroll-margin-top: 260px;
+/* The phone link includes a desk and an island as well as the number. */
+.brand-results .logos a[href^="tel:"] {
+  white-space: normal;
 }
 
-@media (max-width: 767.98px) {
-  /* Let the search bar stick to the page independently of the filter rows. */
-  .b-tools {
-    display: contents;
-  }
-  .b-search-bar {
-    position: sticky;
-    top: var(--hdr);
-    z-index: 20;
-    background: var(--grain), var(--paper);
-    border-bottom: 1px solid var(--line);
-    padding-block: 8px;
-  }
-  .brand-results:focus,
-  .brand-results .logo:focus {
-    scroll-margin-top: 65px;
-  }
+/* The document reserves the header. Only search stays above the results. */
+.b-tools {
+  display: contents;
+}
+.b-search-bar {
+  position: sticky;
+  top: var(--hdr);
+  z-index: 20;
+  background: var(--grain), var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding-block: 8px;
+}
+.brand-results:focus,
+.brand-results .logo:focus {
+  scroll-margin-top: 65px;
 }

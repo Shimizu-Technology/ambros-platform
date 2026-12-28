@@ -202,7 +202,7 @@ test.describe("p1.16 final Phase 1 polish", () => {
 
   for (const width of [320, 390, 768, 1280, 1536]) {
     test(`sticky search leaves room for results at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 844 });
+      await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
       await installRoutes(page);
       await page.goto("/brands");
       await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
@@ -214,15 +214,13 @@ test.describe("p1.16 final Phase 1 polish", () => {
       const box = (await search.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
       expect(box.y + box.height).toBeLessThanOrEqual(144);
-      if (width < 768) {
-        expect((await page.locator(".b-search-bar").boundingBox())!.height).toBeLessThanOrEqual(76);
-      }
+      const bar = (await page.locator(".b-search-bar").boundingBox())!;
+      expect(bar.x).toBe(0);
+      expect(bar.width).toBe(width);
+      expect(bar.height).toBeLessThanOrEqual(76);
+      expect(bar.y + bar.height).toBeLessThanOrEqual(156);
       for (const row of ["brands-division-filters", "brands-island-filters"]) {
-        if (width < 768) {
-          await expect(page.getByTestId(row)).not.toBeInViewport();
-        } else {
-          await expect(page.getByTestId(row)).toBeInViewport();
-        }
+        await expect(page.getByTestId(row)).not.toBeInViewport();
       }
     });
   }

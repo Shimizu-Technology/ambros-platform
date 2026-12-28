@@ -2415,14 +2415,6 @@ select:not([multiple], .appearance-none) {
 }
 
 /* ---------- Brands page ---------- */
-.b-tools {
-  position: sticky;
-  top: var(--hdr);
-  z-index: 20;
-  background: var(--grain), var(--paper);
-  border-bottom: 1px solid var(--line);
-  padding-block: 12px;
-}
 .b-search {
   position: relative;
   max-width: 520px;
