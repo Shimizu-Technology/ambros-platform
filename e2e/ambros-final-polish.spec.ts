@@ -215,6 +215,8 @@ test.describe("p1.16 final Phase 1 polish", () => {
       expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
       expect(box.y + box.height).toBeLessThanOrEqual(144);
       const bar = (await page.locator(".b-search-bar").boundingBox())!;
+      expect(bar.x).toBe(0);
+      expect(bar.width).toBe(width);
       expect(bar.height).toBeLessThanOrEqual(76);
       expect(bar.y + bar.height).toBeLessThanOrEqual(156);
       for (const row of ["brands-division-filters", "brands-island-filters"]) {

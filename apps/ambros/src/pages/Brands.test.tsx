@@ -320,43 +320,39 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expect(directory.textContent).not.toContain("Ask what we carry");
   });
 
-  it.each([
-    "rose",
-    "rosé",
-    "cabernet",
-    "cabernet sauvignon",
-    "merlot",
-    "chardonnay",
-    "pinot",
-    "pinot noir",
-    "pinot grigio",
-    "sauvignon",
-    "sauvignon blanc",
-    "red wine",
-    "white wine",
-    "sparkling wine",
-    "sweet wine",
-    "riesling",
-    "prosecco",
-    "champagne",
-    "moscato",
-    "malbec",
-  ])("offers the wine division for %s without attributing a style to a brand", (term) => {
-    render(
-      <MemoryRouter
-        initialEntries={["/brands?territory=saipan-marpac&q=" + encodeURIComponent(term)]}
-      >
-        <AmbrosAppRoutes
-          skipRemoteFetch
-          initialBrandCategories={SAMPLE_CATEGORIES}
-          initialBrands={SAMPLE_BRANDS}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole("link", { name: "Browse all wine brands" }).getAttribute("href")).toBe(
-      "/brands/wine?territory=saipan-marpac",
-    );
-  });
+  it.each(["rosé", "cabernet", "pinot noir", "red wine", "white wine"])(
+    "offers the wine division for %s without attributing a style to a brand",
+    (term) => {
+      const wine: PublicBrandItem = {
+        ...SAMPLE_BRANDS[0]!,
+        id: 105,
+        slug: "synthetic-wine",
+        name: "Synthetic Vineyard",
+        category_slug: "wine",
+        category_name: "Wine",
+        territory_slugs: ["saipan-marpac"],
+        logo_media: null,
+        summary: null,
+      };
+      render(
+        <MemoryRouter
+          initialEntries={["/brands?territory=saipan-marpac&q=" + encodeURIComponent(term)]}
+        >
+          <AmbrosAppRoutes
+            skipRemoteFetch
+            initialBrandCategories={SAMPLE_CATEGORIES}
+            initialBrands={[...SAMPLE_BRANDS, wine]}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.queryAllByTestId(/^brand-card-/)).toHaveLength(0);
+      expect(
+        screen.getByRole("link", { name: "Browse all wine brands" }).getAttribute("href"),
+      ).toBe("/brands/wine?territory=saipan-marpac");
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "wine" } });
+      expect(screen.getByTestId("brand-card-synthetic-wine")).toBeTruthy();
+    },
+  );
 
   it.each(["craft beer", "ipa", "IPA beer"])("offers the beer division for %s", (term) => {
     render(

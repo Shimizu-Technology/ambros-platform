@@ -805,122 +805,166 @@ test.describe("Ambros mobile navigation and link targets", () => {
 
 test.describe("Directory layout", () => {
   test.skip(IS_LIVE_ENV, "Uses synthetic desks and island listings.");
-  test.use({ hasTouch: true, reducedMotion: "reduce" });
+  test.use({ reducedMotion: "reduce" });
 
   for (const width of [320, 390, 768, 1280, 1536]) {
-    test(`division counts and result contacts fit at ${width}px`, async ({ page, browserName }) => {
-      await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
-      await installRoutes(page);
-      const territory = "american-samoa-sopac";
-      const market = { id: 11, name: "Chuuk", slug: "chuuk", region_group: "fsm", sort_order: 1 };
-      await page.route("**/public/branches", (route) =>
-        route.fulfill({
-          json: {
-            branches: [
-              { ...BRANCH, service_markets: [market] },
-              {
-                ...BRANCH,
-                id: 2,
-                slug: territory,
-                name: "American Samoa",
-                phone: "(684) 000-0103",
-              },
-            ],
-          },
-        }),
-      );
-      await page.route("**/public/contact_desks", (route) =>
-        route.fulfill({
-          json: {
-            contact_desks: [
-              {
-                name: "Household and industrial supplies",
-                branch: { slug: "guam-hq" },
-                brand_category_slugs: ["sweets-snacks"],
-                phone: "(671) 000-0102",
-              },
-            ],
-          },
-        }),
-      );
-      await page.route("**/public/brand_categories", (route) =>
-        route.fulfill({
-          json: {
-            brand_categories: [
-              category(1, "beer", "Beer & Seltzers", 27, true),
-              category(2, "wine", "Wine", 19, true),
-              ...CATEGORIES.slice(2),
-            ],
-          },
-        }),
-      );
-      const brands = [
-        ...[1, 2].map((id) => ({
-          ...TEA,
-          id,
-          slug: `sample-${id}`,
-          name: `Sample diapers ${id}`,
-          summary: null,
-          category_slug: "sweets-snacks",
-          category_name: "Household & Family",
-          territory_slugs: [territory],
-          service_market_ids: [market.id],
-        })),
-        ...Array.from({ length: 27 }, (_, i) => ({ ...LAGER, id: 100 + i, slug: `lager-${i}` })),
-      ];
-      await page.route(/\/public\/brands(\?.*)?$/, (route) => route.fulfill({ json: { brands } }));
-      await page.goto("/brands");
-      await waitForApp(page);
-      const beer = page.getByRole("button", { name: /Beer & Seltzers/ });
-      await expect(beer.locator(".n")).toHaveText("27");
-      await page.evaluate(() => document.fonts.ready);
-      const lines = await beer.evaluate((chip) => {
+    test.describe(`touch at ${width}px`, () => {
+      test.use({ hasTouch: true });
+      test("division counts and result contacts fit", async ({ page, browserName }) => {
+        await checkDirectory(page, browserName, width, true);
+      });
+    });
+  }
+
+  test.describe("mouse at 390px", () => {
+    test.use({ hasTouch: false });
+    test("division counts and result contacts fit", async ({ page, browserName }) => {
+      await checkDirectory(page, browserName, 390, false);
+    });
+  });
+
+  async function checkDirectory(page: Page, browserName: string, width: number, touch: boolean) {
+    await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
+    await installRoutes(page);
+    const territory = "american-samoa-sopac";
+    const market = { id: 11, name: "Chuuk", slug: "chuuk", region_group: "fsm", sort_order: 1 };
+    await page.route("**/public/branches", (route) =>
+      route.fulfill({
+        json: {
+          branches: [
+            { ...BRANCH, service_markets: [market] },
+            {
+              ...BRANCH,
+              id: 2,
+              slug: territory,
+              name: "American Samoa",
+              phone: "(684) 000-0103",
+            },
+          ],
+        },
+      }),
+    );
+    await page.route("**/public/contact_desks", (route) =>
+      route.fulfill({
+        json: {
+          contact_desks: [
+            {
+              name: "Household and industrial supplies",
+              branch: { slug: "guam-hq" },
+              brand_category_slugs: ["sweets-snacks"],
+              phone: "(671) 000-0102",
+            },
+          ],
+        },
+      }),
+    );
+    await page.route("**/public/brand_categories", (route) =>
+      route.fulfill({
+        json: {
+          brand_categories: [
+            category(1, "beer", "Beer & Seltzers", 27, true),
+            category(2, "wine", "Wine", 19, true),
+            ...CATEGORIES.slice(2),
+          ],
+        },
+      }),
+    );
+    const brands = [
+      ...[1, 2].map((id) => ({
+        ...TEA,
+        id,
+        slug: `sample-${id}`,
+        name: `Sample diapers ${id}`,
+        summary: null,
+        category_slug: "sweets-snacks",
+        category_name: "Household & Family",
+        territory_slugs: [territory],
+        service_market_ids: [market.id],
+      })),
+      ...Array.from({ length: 27 }, (_, i) => ({ ...LAGER, id: 100 + i, slug: `lager-${i}` })),
+      ...Array.from({ length: 19 }, (_, i) => ({
+        ...TEA,
+        id: 200 + i,
+        slug: `wine-${i}`,
+        name: `Sample wine ${i}`,
+        category_slug: "wine",
+        category_name: "Wine",
+        summary: null,
+      })),
+    ];
+    await page.route(/\/public\/brands(\?.*)?$/, (route) => route.fulfill({ json: { brands } }));
+    await page.goto("/brands");
+    await waitForApp(page);
+    const divisions = page.getByTestId("brands-division-filters");
+    const beer = divisions.getByRole("button", { name: /Beer & Seltzers/ });
+    const wine = divisions.getByRole("button", { name: /Wine/ });
+    await expect(beer.locator(".n")).toHaveText("27");
+    await expect(wine.locator(".n")).toHaveText("19");
+    await page.evaluate(() => document.fonts.ready);
+    if (!touch) await expect(page.getByTestId("brands-division-filters-scroll-end")).toBeVisible();
+    for (const chip of [beer, wine]) {
+      const lines = await chip.evaluate((button) => {
         const range = document.createRange();
-        return Array.from(chip.children, (span) => {
+        return Array.from(button.children, (span) => {
           range.selectNodeContents(span);
           return range.getClientRects().length;
         });
       });
-      expect.soft(lines).toEqual([1, 1]);
-      await expect(beer).toHaveCSS("flex-direction", "row");
-      await expect(beer).toHaveCSS("white-space", "nowrap");
-      if (width === 390) {
-        const wine = page
-          .getByTestId("brands-division-filters")
-          .getByRole("button", { name: /Wine/ });
-        await expect(wine).toBeInViewport({ ratio: 1 });
+      expect(lines).toEqual([1, 1]);
+      await expect(chip).toHaveCSS("flex-direction", "row");
+      await expect(chip).toHaveCSS("white-space", "nowrap");
+      if (width === 390) await expect(chip).toBeInViewport({ ratio: 1 });
+    }
+    const islands = page.getByTestId("brands-island-filters");
+    const rowTop = async () => (await islands.boundingBox())!.y;
+    const initialTop = await rowTop();
+    for (const state of ["diap", "American Samoa", "Chuuk"]) {
+      if (state === "diap") await page.getByRole("searchbox").fill(state);
+      else {
+        await page.getByRole("searchbox").fill("");
+        const button = islands.getByRole("button", { name: state, exact: true });
+        if (touch) await button.tap();
+        else await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+        expect.soft(await rowTop(), state).toBe(initialTop);
       }
-      for (const state of ["diap", "American Samoa", "Chuuk"]) {
-        if (state === "diap") await page.getByRole("searchbox").fill(state);
-        else {
-          await page.getByRole("searchbox").fill("");
-          await page.getByRole("button", { name: state, exact: true }).tap();
-        }
-        const contacts = page.locator('.logos a[href^="tel:"]');
-        await expect(contacts).toHaveCount(2);
-        await expect(contacts.first()).toContainText(
-          state === "American Samoa" ? "Main line" : "Household",
-        );
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect.soft(overflow, state).toBe(0);
-        expect
-          .soft(
-            await contacts.evaluateAll((links) =>
-              links.every(
-                (link) =>
-                  link.scrollWidth <= link.clientWidth &&
-                  link.clientWidth <= link.parentElement!.clientWidth,
-              ),
+      const contacts = page.locator('.logos a[href^="tel:"]');
+      await expect(contacts).toHaveCount(2);
+      await expect(contacts.first()).toContainText(
+        state === "American Samoa" ? "Main line" : "Household",
+      );
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect.soft(overflow, state).toBe(0);
+      expect
+        .soft(
+          await contacts.evaluateAll((links) =>
+            links.every(
+              (link) =>
+                link.scrollWidth <= link.clientWidth &&
+                link.clientWidth <= link.parentElement!.clientWidth,
             ),
-            state,
-          )
-          .toBe(true);
-        if (state === "American Samoa")
-          await saveScreenshot(page, `directory-${browserName}-${width}`);
+          ),
+          state,
+        )
+        .toBe(true);
+      if (state !== "diap") {
+        await expect(
+          page.locator("#brand-results").getByRole("link", {
+            name: "Ask what we carry for your island",
+          }),
+        ).toBeVisible();
+        expect(await rowTop(), state).toBe(initialTop);
       }
-    });
+      if (state === "American Samoa" && touch)
+        await saveScreenshot(page, `directory-${browserName}-${width}`);
+    }
+    const all = islands.getByRole("button", { name: "All islands" });
+    if (touch) await all.tap();
+    else await all.click();
+    await expect(wine.locator(".n")).toHaveText("19");
+    expect(await rowTop()).toBe(initialTop);
   }
 });
 
