@@ -61,15 +61,21 @@ test("six rewards fit in a single ascending row at narrow desktop widths", async
   );
   const cards = page.getByTestId("ladder").getByRole("button");
   await expect(cards).toHaveCount(6);
+  const next = page.getByTestId("next-drop");
+  await expect(next).toContainText("The Fōkai drop");
+  await expect(next.locator("time")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1024, 1100, 1160]) {
     await page.setViewportSize({ width, height: 900 });
-    const steps = await cards.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const { left, top, right } = node.getBoundingClientRect();
-        return { left, top, right, overflow: node.scrollWidth - node.clientWidth };
-      }),
-    );
+    const steps = await page
+      .getByTestId("ladder")
+      .getByRole("listitem")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { left, top, right } = node.getBoundingClientRect();
+          return { left, top, right, overflow: node.scrollWidth - node.clientWidth };
+        }),
+      );
     for (const [index, step] of steps.entries()) {
       expect(step.overflow).toBe(0);
       expect(step.right).toBeLessThanOrEqual(width);
@@ -306,6 +312,31 @@ for (const upcoming of [false, true]) {
   });
 }
 
+test("the last step stays empty between drops on Home and Rewards", async ({ page }) => {
+  await stubCatalog(page);
+  await page.goto("/?drop=over");
+  await expect(page.locator(".merch-notice")).toContainText("Check here for the next drop.");
+  for (const home of [true, false]) {
+    if (!home) await page.getByRole("link", { name: "Browse Rewards" }).click();
+    const ladder = page.getByTestId("ladder");
+    const next = ladder.getByTestId("next-drop");
+    await expect(next).toHaveText("Next drop");
+    await expect(next).toHaveCSS("border-top-style", "dashed");
+    await expect(next.getByRole("button")).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 390, 768, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 844 });
+      const cards = ladder.getByRole("button");
+      const last = (await cards.last().boundingBox())!;
+      const step = (await next.boundingBox())!;
+      expect(step.x).toBeGreaterThan(last.x);
+      if (width >= 768) expect(step.y).toBeLessThan(last.y);
+      else expect(step.y).toBeGreaterThan(last.y);
+      expect(step.x + step.width).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
 test("the framed feature fills its box above the name at every height", async ({ page }) => {
   const items = catalogItems().filter((item) => item.kind === "merch");
   items[0]!.image.framed = true;
@@ -352,7 +383,10 @@ test("the framed feature fills its box above the name at every height", async ({
     }
     if (width === 768) {
       const second = (await rungs.nth(1).boundingBox())!;
-      expect(second.y).toBe(first.y);
+      expect(second.y).toBeLessThan(first.y);
+      const heading = (await page.locator("#h-drop").boundingBox())!;
+      expect(rect.x).toBeGreaterThan(heading.x + heading.width);
+      expect(rect.y).toBeLessThan(heading.y + heading.height);
       expect(second.x).toBeGreaterThan(first.x);
       expect((await rungs.nth(2).boundingBox())!.y).toBeGreaterThan(first.y);
     }

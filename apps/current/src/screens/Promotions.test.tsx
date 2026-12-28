@@ -105,6 +105,12 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     );
     expect(hero.textContent).toContain("Trade points for hats, shirts and more.");
     expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
+    expect(screen.getByText("Check here for the next drop.")).toBeTruthy();
+    expect(screen.queryByText(/on its way/)).toBeNull();
+    const next = screen.getByTestId("next-drop");
+    expect(next.textContent).toBe("Next drop");
+    expect(next).toBe(screen.getByTestId("ladder").lastElementChild);
+    expect(within(next).queryByRole("button")).toBeNull();
     expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /^Join/ })).toHaveLength(1);
     const homeSteps = screen.getByTestId("ladder").textContent;
@@ -120,7 +126,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(ladder.textContent).toBe(homeSteps);
     expect(
       within(ladder)
-        .getAllByRole("listitem")
+        .getAllByRole("button")
         .map((row) => row.querySelector(".rc-n")?.textContent),
     ).toEqual([
       "20 pts · 2 twelve-packs",
@@ -130,6 +136,24 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       "160 pts · 16 twelve-packs",
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("uses the first scheduled promotion on the empty rung and keeps the scheduled notice", async () => {
+    const soon = { ...livePromo(), startsAt: new Date(Date.now() + DAY).toISOString() };
+    const later = {
+      ...soon,
+      id: "later",
+      title: "Later",
+      startsAt: new Date(Date.now() + 2 * DAY).toISOString(),
+    };
+    renderAt(
+      "/",
+      clients([], async () => ({ promotions: [later, soon], drops: [], pastDrops: [] })),
+    );
+    const next = await screen.findByTestId("next-drop");
+    expect(next.textContent).toContain(soon.title);
+    expect(next.querySelector("time")?.dateTime).toBe(soon.startsAt);
+    expect(screen.getByText("The next drop is on its way.")).toBeTruthy();
   });
 
   it("explains the contact options and opens Join from the banner", async () => {
@@ -247,6 +271,9 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       renderAt("/", heroClients());
       const hero = await screen.findByTestId("drop-hero");
       expect(hero.classList.contains(layout)).toBe(true);
+      expect(within(hero).getByTestId("drop-over").textContent).toBe(
+        "The next drop is on its way.",
+      );
       expect(hero.querySelector("img") !== null).toBe(Boolean(promotions[0]?.photo));
       const title = promotions[0]!.title;
       expect(within(hero).getByRole("region", { name: title })).toBeTruthy();
