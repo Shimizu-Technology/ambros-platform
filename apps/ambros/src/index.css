@@ -1983,13 +1983,8 @@ select:not([multiple], .appearance-none) {
   content: "";
   position: absolute;
   inset: 0;
-  background: rgba(28, 25, 22, 0.68);
+  background: rgba(20, 17, 15, 0.72);
   z-index: 1;
-}
-@media (max-width: 767.98px) {
-  .door::before {
-    background: rgba(20, 17, 15, 0.72);
-  }
 }
 .door-in {
   position: relative;
@@ -2783,6 +2778,12 @@ select:not([multiple], .appearance-none) {
 
 /* ---------- Reduced motion: every moment shows its settled state ---------- */
 @media (prefers-reduced-motion: reduce) {
+  /* The global short duration below would transition every inherited color
+     from dark ink to white after the warehouse photo has already appeared. */
+  .door,
+  .door * {
+    transition-property: none;
+  }
   .hero--mosaic .hero-photo {
     opacity: 1 !important;
   }
