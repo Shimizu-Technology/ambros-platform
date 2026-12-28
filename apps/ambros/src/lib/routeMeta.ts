@@ -121,6 +121,7 @@ export const ROUTE_META: readonly RouteMetaEntry[] = [
   {
     pattern: "/contact",
     shell: "contact",
+    prerender: true,
     title: formatPageTitle("Contact"),
     description: "Find your island’s main line or send an inquiry to the right Ambros Inc. team.",
   },

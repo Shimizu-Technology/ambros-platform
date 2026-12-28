@@ -697,7 +697,7 @@ test.describe("what a visitor does before the app is ready", () => {
   const heroPhotoWidth = (page: Page) =>
     page.getByTestId("mosaic-hero-photo").evaluate((img: HTMLImageElement) => img.naturalWidth);
 
-  for (const path of ["/", "/about", "/brands", "/careers"]) {
+  for (const path of ["/", "/about", "/brands", "/careers", "/contact"]) {
     test(`the menu opens once from impatient early taps on ${path}`, async ({ page }) => {
       const { errors, start } = await openEarly(page, path);
       const button = page.getByRole("button", { name: "Open navigation menu" });
@@ -865,6 +865,19 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page.getByRole("searchbox")).toHaveValue("snack");
     await expect(page.getByText("Synthetic Snack 200").first()).toBeVisible();
     await expect(page.getByText("Synthetic Tea 100")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("Contact waits for the selected topic before offering the form and desk links", async ({
+    page,
+  }) => {
+    const { start, errors } = await openEarly(page, "/contact?door=general&brand=Sample");
+    await expect(page.getByTestId("contact-paths")).toHaveCount(0);
+    await expect(page.locator("main form")).toHaveCount(0);
+    await start();
+    await expect(page.getByTestId("door-chip-general")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("contact-path-desks").tap();
+    await expect(page).toHaveURL(/\/contact\?door=general&brand=Sample#who-to-contact$/);
     expect(errors).toEqual([]);
   });
 
