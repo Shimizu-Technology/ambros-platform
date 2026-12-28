@@ -1398,11 +1398,9 @@ button.merch-feature {
   .lad-a > li:nth-child(even) {
     margin-bottom: 14px;
   }
-  /* With complete pairs, cap both columns above the prizes. */
-  .lad-a > .lad-next:nth-child(odd):last-child {
+  .lad-a > .lad-next:last-child {
     grid-column: 1 / -1;
-    grid-row: 1;
-    margin-top: 0;
+    margin-block: 0;
   }
 }
 .lad-next {
@@ -3188,6 +3186,12 @@ input.receipt-input[aria-invalid="true"],
   }
   .rc-n b {
     font-size: 40px;
+  }
+  .rc-n .price-packs {
+    display: block;
+  }
+  .rc-n .price-separator {
+    display: none;
   }
   .cat-rows {
     display: grid;

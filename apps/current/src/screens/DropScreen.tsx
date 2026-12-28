@@ -390,7 +390,7 @@ export function DropScreen() {
               className="line"
               data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
             >
-              {CURRENT_PACKS}. Scratch the card in each twelve-pack to earn points.
+              {CURRENT_PACKS}. Scratch the card in each 12-pack to earn points.
               {pointsPerPack ? (
                 <>
                   {" "}
@@ -562,11 +562,11 @@ export function DropScreen() {
             ) : (
               <>
                 <p className="pr-p">
-                  <b>Scratch the card in each twelve-pack to earn points.</b>
+                  <b>Scratch the card in each 12-pack to earn points.</b>
                   {pointsPerPack ? (
                     <>
                       {" "}
-                      1 twelve-pack = <span className="price-points">{pointsPerPack} pts.</span>
+                      1 12-pack = <span className="price-points">{pointsPerPack} pts.</span>
                     </>
                   ) : null}
                 </p>

@@ -74,7 +74,8 @@ export function RewardPrice({
         <>
           {" "}
           <span className="price-packs">
-            · {packs.toLocaleString("en-US")} {packs === 1 ? "twelve-pack" : "twelve-packs"}
+            <span className="price-separator">· </span>
+            {packs.toLocaleString("en-US")} {packs === 1 ? "12-pack" : "12-packs"}
           </span>
         </>
       ) : null}

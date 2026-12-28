@@ -18,6 +18,32 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const width of [320, 390, 768, 1280, 1536]) {
+  test(`a single pickup window fits beside its weekday at ${width}px`, async ({ page }) => {
+    const catalog = catalogBody();
+    await stubCatalog(page, () => ({
+      ...catalog,
+      stores: catalog.stores.map((store) => ({
+        ...store,
+        pickup_weekdays: [2],
+        pickup_windows: catalog.pickup_windows.slice(-1),
+      })),
+    }));
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/rewards/shop");
+    await page.getByTestId("tile-bl-summer-tee").click();
+    await page.locator(".pickup-locations summary").click();
+    const times = page.locator(".pickup-locations dd");
+    await expect(times).toHaveCount(catalog.stores.length);
+    for (const time of await times.all()) {
+      await expect(time).toHaveText("Tue, 4 – 6 PM");
+      expect(
+        await time.evaluate(
+          (el) => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+        ),
+      ).toBe(true);
+    }
+  });
+
   test(`Shop opens with All fully visible and preserves the framed photo at ${width}px`, async ({
     page,
   }) => {
@@ -154,9 +180,8 @@ test("a short item sheet fits without scrolling", async ({ page }) => {
   );
   await page.goto("/rewards/shop");
   await page.getByTestId("tile-bl-trucker").click();
-  await expect(page.getByTestId("item-detail")).toContainText(
-    "8 packs if you're starting from zero.",
-  );
+  await expect(page.getByTestId("item-detail")).toContainText("8 12-packs");
+  await expect(page.getByTestId("item-detail")).not.toContainText("starting from zero");
   await page.locator(".p-mat img").evaluate((img: HTMLImageElement) => img.decode());
   await page.evaluate(() => document.fonts.ready);
   const body = page.locator(".pbody");
@@ -207,7 +232,7 @@ test.describe("phone taps", () => {
         await page.goto(path);
         await expect(chips.last()).toBeVisible();
         const count = await chips.count();
-        expect(count).toBeGreaterThan(4);
+        expect(count).toBe(shop ? 7 : 6);
         for (let index = 0; index < count; index++) {
           if (index) await page.goto(path);
           const chip = chips.nth(index);
@@ -275,7 +300,7 @@ test.describe("phone taps", () => {
   }
 });
 
-test("only the desktop towel fills the sheet, and light cutouts have a darker mat", async ({
+test("the towel fills the sheet at every width, and light cutouts have a darker mat", async ({
   page,
 }) => {
   const catalog = catalogBody();
@@ -307,8 +332,11 @@ test("only the desktop towel fills the sheet, and light cutouts have a darker ma
   );
   await page.getByTestId("tile-fokai-towel").click();
   const mat = page.locator(".p-mat");
-  await expect(mat.locator("img")).toHaveCSS("object-fit", "cover");
-  expect((await mat.locator("img").boundingBox())!.width).toBe((await mat.boundingBox())!.width);
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(mat.locator("img")).toHaveCSS("object-fit", "cover");
+    expect((await mat.locator("img").boundingBox())!.width).toBe((await mat.boundingBox())!.width);
+  }
   await page.goto("/rewards");
   const rungPhoto = page.getByTestId("rung-bud-corduroy-hat").locator(".rc-ph");
   await expect(rungPhoto).toBeVisible();
@@ -323,24 +351,26 @@ for (const sent of [10, 25, null, undefined]) {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const url of ["/?drop=over", "/rewards", "/scan"]) {
       await page.goto(url);
-      await expect(
-        page.getByText(/Scratch the card in each twelve-pack to earn points/).first(),
-      ).toBeVisible();
+      if (url === "/rewards")
+        await expect(page.getByTestId("points-guide").getByRole("listitem").nth(1)).toContainText(
+          "Scratch the card and scan the code.",
+        );
+      else
+        await expect(
+          page.getByText(/Scratch the card in each 12-pack to earn points/).first(),
+        ).toBeVisible();
       if (url !== "/scan") {
         await expect(page.getByTestId("ladder")).toBeVisible();
         const rung = page.getByTestId("rung-bl-trucker");
         await expect(rung).toContainText("80 pts");
-        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} twelve-packs`);
+        if (rate) await expect(rung).toContainText(`${Math.ceil(80 / rate)} 12-packs`);
         else await expect(page.locator(".price-packs")).toHaveCount(0);
       }
       if (rate)
         await expect(page.locator("body")).toContainText(
-          url.startsWith("/?") ? `${rate} pts per pack.` : `1 twelve-pack = ${rate} pts`,
+          url.startsWith("/?") ? `${rate} pts per pack.` : `1 12-pack = ${rate} pts`,
         );
-      else
-        await expect(page.locator("body")).not.toContainText(
-          /undefined|NaN|per pack|twelve-pack =/,
-        );
+      else await expect(page.locator("body")).not.toContainText(/undefined|NaN|per pack|12-pack =/);
     }
     await page.goto("/rewards/shop");
     const tile = page.getByTestId("tile-bl-trucker");

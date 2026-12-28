@@ -52,7 +52,7 @@ describe("Drop fine print (B-03)", () => {
   it("names the draw item when the catalog has it", async () => {
     renderDrop(liveClients());
     const hero = await screen.findByTestId("drop-hero");
-    expect(hero.querySelector(".cd-fine")?.textContent).toContain("100 pts · 10 twelve-packs");
+    expect(hero.querySelector(".cd-fine")?.textContent).toContain("100 pts · 10 12-packs");
     expect(hero.querySelector(".cd-fine")?.textContent).toMatch(/The .+ is a draw\.$/);
   });
 
@@ -84,7 +84,7 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(art!.querySelector("path[stroke]")).toBeTruthy();
     const instructions = screen.getByTestId("scan-stage").textContent ?? "";
     expect(instructions).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs");
-    expect(instructions).toContain("Scratch the card in each twelve-pack to earn points.");
+    expect(instructions).toContain("Scratch the card in each 12-pack to earn points.");
     expect(instructions.indexOf("Scratch the card")).toBeLessThan(
       instructions.indexOf("Tap “Scan with camera”"),
     );

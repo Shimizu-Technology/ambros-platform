@@ -54,7 +54,7 @@ describe("ItemTile", () => {
     expect(tile.className).toBe("tile");
     expect(tile.querySelector("img.shirt-cutout")).toBeNull();
     expect(tile.textContent).toContain("New");
-    expect(tile.textContent).toContain("80 pts · 8 twelve-packs");
+    expect(tile.textContent).toContain("80 pts · 8 12-packs");
     fireEvent.click(tile);
     expect(onClick).toHaveBeenCalledOnce();
   });
@@ -77,13 +77,13 @@ describe("ItemTile", () => {
     expect(tile.className).toBe("tile out");
     expect(tile.textContent).toContain("Out of stock");
     expect(tile.textContent).not.toContain("New");
-    expect(tile.textContent).toContain("20 pts an entry · 2 twelve-packs");
+    expect(tile.textContent).toContain("20 pts an entry · 2 12-packs");
   });
 
   it.each([
-    [10, "10 pts · 1 twelve-pack"],
-    [81, "81 pts · 9 twelve-packs"],
-    ["1,200", "1,200 pts · 120 twelve-packs"],
+    [10, "10 pts · 1 12-pack"],
+    [81, "81 pts · 9 12-packs"],
+    ["1,200", "1,200 pts · 120 12-packs"],
   ] as const)("converts %s points on the tile and sheet", (points, expected) => {
     const { container } = render(
       <>

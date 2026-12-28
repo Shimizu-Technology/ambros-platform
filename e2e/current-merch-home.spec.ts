@@ -312,7 +312,7 @@ for (const upcoming of [false, true]) {
   });
 }
 
-test("the last step stays empty between drops on Home and Rewards", async ({ page }) => {
+test("the last step gives no date between drops on Home and Rewards", async ({ page }) => {
   await stubCatalog(page);
   await page.goto("/?drop=over");
   await expect(page.locator(".merch-notice")).toContainText("Check here for the next drop.");
@@ -323,7 +323,7 @@ test("the last step stays empty between drops on Home and Rewards", async ({ pag
     }
     const ladder = page.getByTestId("ladder");
     const next = ladder.getByTestId("next-drop");
-    await expect(next).toHaveText("Next drop");
+    await expect(next).toContainText("Date to come.");
     await expect(next).toHaveCSS("border-top-style", "dashed");
     await expect(next.getByRole("button")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
@@ -338,9 +338,16 @@ test("the last step stays empty between drops on Home and Rewards", async ({ pag
       const cards = ladder.getByRole("button");
       const last = (await cards.last().boundingBox())!;
       const step = (await next.boundingBox())!;
-      expect(step.x).toBeGreaterThan(last.x);
-      if (width >= 768) expect(step.y).toBeLessThan(last.y);
-      else expect(step.y).toBeGreaterThan(last.y);
+      if (width !== 768) expect(step.x).toBeGreaterThan(last.x);
+      if (width >= 1024) {
+        expect(step.y).toBeLessThan(last.y);
+        for (const card of await cards.all()) {
+          const packs = card.locator(".price-packs");
+          await expect(packs.locator(".price-separator")).toBeHidden();
+          const points = (await card.locator(".price-points").boundingBox())!;
+          expect((await packs.boundingBox())!.y).toBeGreaterThan(points.y);
+        }
+      } else expect(step.y).toBeGreaterThan(last.y);
       expect(step.x + step.width).toBeLessThanOrEqual(width);
     }
   }
@@ -419,8 +426,7 @@ test("the framed feature fits beside or above the name at every height", async (
       const last = (await rungs.last().boundingBox())!;
       expect(next.x).toBe(grid.x);
       expect(next.width).toBe(grid.width);
-      expect(next.y).toBe(grid.y);
-      expect(next.y + next.height).toBeLessThanOrEqual(last.y);
+      expect(next.y).toBeGreaterThanOrEqual(last.y + last.height);
       const first = (await rungs.first().boundingBox())!;
       const second = (await rungs.nth(1).boundingBox())!;
       expect(second.y).toBeLessThan(first.y);
