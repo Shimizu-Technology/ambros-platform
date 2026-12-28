@@ -133,6 +133,12 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         });
         expect(clipped, path).toEqual([]);
       }
+      if (path === "/contact" && width <= 390) {
+        const lines = await rows.evaluate(
+          (el) => new Set(Array.from(el.children, (chip) => chip.getBoundingClientRect().top)).size,
+        );
+        expect(lines).toBeLessThanOrEqual(3);
+      }
       await expect(page.locator("main .chip-row-scroll")).toHaveCount(0);
     }
   });

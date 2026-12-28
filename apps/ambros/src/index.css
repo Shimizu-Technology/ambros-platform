@@ -3289,6 +3289,7 @@ select:not([multiple], .appearance-none) {
 }
 .chip-row--wrap {
   flex-wrap: wrap;
+  align-items: stretch;
   margin-inline: 0;
   padding-inline: 0;
   overflow: visible;

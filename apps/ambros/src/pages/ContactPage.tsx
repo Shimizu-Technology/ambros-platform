@@ -716,13 +716,13 @@ function ContactContent({
                             });
                             handleDoorSelect(door.kind);
                           }}
-                          className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[6px] border px-3.5 py-2 text-[14px] font-semibold transition-colors ${
+                          className={`ambros-press inline-flex w-[calc(50%-4px)] items-center justify-center gap-2 rounded-[6px] border px-2 py-2 text-[14px] font-semibold leading-tight transition-colors sm:w-auto sm:px-3.5 ${
                             isSelected
                               ? "border-red-ink bg-red-ink text-white"
                               : "border-line bg-mat text-ink hover:border-ink"
                           }`}
                         >
-                          <Icon className="h-4 w-4 shrink-0 lg:hidden" aria-hidden="true" />
+                          <Icon className="h-4 w-4 shrink-0 md:hidden" aria-hidden="true" />
                           <span>{door.shortLabel}</span>
                         </button>
                       );
