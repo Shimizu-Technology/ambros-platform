@@ -13,6 +13,7 @@ import {
   type PublicBrandItem,
 } from "../lib/brands";
 import { OCEANIA_HUB_LINKS } from "../lib/oceania";
+import { brandProduct } from "../lib/brandProducts";
 import { searchBrands } from "../lib/brandSearch";
 import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
 import { brandContacts, needsOperator } from "../lib/brandDesks";
@@ -23,6 +24,7 @@ import {
   type PublicContactDesk,
 } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
+import { BrandPlate } from "../components/BrandPlate";
 import { ChipRow } from "../components/ChipRow";
 import { usePageSearchParams } from "../lib/pageSearchParams";
 import { usePageTitle } from "../lib/pageTitle";
@@ -343,7 +345,6 @@ export function BrandsDirectoryPage({
   const office = island?.label ?? "Guam";
   const deskCategory = activeCategory || (beerFormat ? "beer" : "");
   const renderBrandCard = (brand: PublicBrandItem) => {
-    const logoUrl = brand.logo_media?.url ?? null;
     const summary =
       brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
         ? brand.summary
@@ -354,24 +355,21 @@ export function BrandsDirectoryPage({
     );
     const contactHref = telHref(contactNumber);
     const body = (
-      <>
-        <span className="logo-img">
-          {logoUrl ? (
-            <img src={logoUrl} alt="" loading="lazy" decoding="async" />
-          ) : (
-            <span className="logo-wordmark">{brand.name}</span>
-          )}
-        </span>
-        {(logoUrl || summary || brand.is_new_arrival) && (
-          <span className="logo-name">
-            {logoUrl && <span>{brand.name}</span>}
+      <BrandPlate
+        name={brand.name}
+        logo={brand.logo_media}
+        size="card"
+        fallbackCaption={summary ? undefined : brandProduct(brand)?.type}
+      >
+        {summary || brand.is_new_arrival ? (
+          <>
             {summary ? (
               <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">{summary}</span>
             ) : null}
             <CardBadges isNew={brand.is_new_arrival} />
-          </span>
-        )}
-      </>
+          </>
+        ) : null}
+      </BrandPlate>
     );
 
     return (

@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicBrandDetailResponse } from "../lib/brands";
 import type { PublicContactDesk } from "../lib/contactDesks";
-import { brandFactLede, brandInitials, islandCoverage, joinList } from "../lib/brandDetail";
+import { brandInitials, islandCoverage, joinList } from "../lib/brandDetail";
 import { BrandDetailPage } from "./BrandDetailPage";
 
 // Synthetic fixtures only: the three brand cases the page must handle (everything, no logo,
@@ -121,9 +121,9 @@ function detail(overrides: {
   };
 }
 
-function renderDetail(data: PublicBrandDetailResponse) {
+function renderDetail(data: PublicBrandDetailResponse, search = "") {
   return render(
-    <MemoryRouter initialEntries={[`/brands/${data.brand.slug}`]}>
+    <MemoryRouter initialEntries={[`/brands/${data.brand.slug}${search}`]}>
       <BrandDetailPage
         slugOverride={data.brand.slug ?? ""}
         skipRemoteFetch
@@ -216,7 +216,7 @@ describe("brand detail page", () => {
     const limeCard = screen.getByTestId("brand-related-synthetic-reef-lime");
     expect(limeCard.querySelector("img")).toBeNull();
     expect(limeCard.textContent?.match(/Synthetic Reef Lime/g)).toHaveLength(1);
-    expect(limeCard.querySelector("[data-plate]")).toBeNull();
+    expect(limeCard.querySelector('[data-plate="name"]')?.textContent).toBe("Synthetic Reef Lime");
     // The card's link text names the brand, so its logo is decorative (empty alt), and lazy.
     const harborLogo = screen
       .getByTestId("brand-related-synthetic-harbor-ale")
@@ -231,6 +231,41 @@ describe("brand detail page", () => {
     ).toBe("/brands/beer");
   });
 
+  it.each([
+    ["angels-ink", "Wine"],
+    ["qure", "Bottled water"],
+  ])("shows a product caption for %s without a logo or supplier", (slug, product) => {
+    const data = detail({});
+    const item = data.related_brands![0]!;
+    renderDetail({
+      ...data,
+      related_brands: [{ ...item, slug, supplier_name: null, logo_media: null }],
+    });
+    const card = screen.getByTestId(`brand-related-${slug}`);
+    expect(card.querySelector(".logo-wordmark")?.textContent).toBe(item.name);
+    expect(card.querySelector(".logo-name")?.textContent).toBe(product);
+  });
+
+  it("uses a single paper title when a related logo fails", () => {
+    renderDetail(detail({}));
+    const card = screen.getByTestId("brand-related-synthetic-harbor-ale");
+    fireEvent.error(card.querySelector("img")!);
+    expect(card.querySelector(".logo-wordmark")?.textContent).toBe("Synthetic Harbor Ale");
+    expect(card.textContent?.match(/Synthetic Harbor Ale/g)).toHaveLength(1);
+    expect(card.textContent).toContain("Synthetic Ales");
+  });
+
+  it.each(["bread-and-butter.jpg", "bombay-sapphire.png", "stella-artois.jpg"])(
+    "fits the wide logo in %s and preserves the published label",
+    (file) => {
+      const logo = detail({}).brand.logo_media!;
+      renderDetail(
+        detail({ brand: { logo_media: { ...logo, object_key: `poc-v1/ambros-brands/${file}` } } }),
+      );
+      expect(screen.getByRole("img", { name: logo.alt_text }).className).toBe("bp-wide");
+    },
+  );
+
   it("uses the full heading alone when there is no logo", () => {
     renderDetail(detail({ brand: { logo_media: null, name: "Synthetic Bay Ice" } }));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Synthetic Bay Ice");
@@ -243,7 +278,7 @@ describe("brand detail page", () => {
     expect(screen.queryByTestId("brand-detail-plate")).toBeNull();
   });
 
-  it("writes a factual lede and shows the division when the brand has no description", () => {
+  it("gives ordering advice and shows the division when the brand has no description", () => {
     renderDetail(
       detail({
         brand: {
@@ -255,7 +290,7 @@ describe("brand detail page", () => {
     );
     const lede = screen.getByTestId("brand-detail-lede").textContent ?? "";
     expect(lede).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager, from Synthetic Brewing Co., in its Beer & Seltzers division.",
+      "Ask the Synthetic Beer Desk in Guam about case sizes and pricing. Include the quantity you need.",
     );
     expect(lede).not.toMatch(/lorem|sample|placeholder/i);
     expect(screen.queryByRole("heading", { name: "Profile & notes" })).toBeNull();
@@ -280,9 +315,7 @@ describe("brand detail page", () => {
         },
       }),
     );
-    expect(screen.getByTestId("brand-detail-lede").textContent).toMatch(
-      /^Ambros Inc\. distributes Synthetic Reef Lager, from Synthetic Tea Co\. \(Hawaii\), in its/,
-    );
+    expect(screen.getByTestId("brand-detail-lede").textContent).not.toContain("Synthetic Tea Co.");
     expect(screen.getByTestId("brand-detail-content").textContent).not.toContain("Pacific network");
   });
 
@@ -299,12 +332,18 @@ describe("brand detail page", () => {
       }),
     );
     expect(screen.getByTestId("brand-detail-lede").textContent).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
+      "Ask the Synthetic Beer Desk in Guam about case sizes and pricing. Include the quantity you need.",
     );
     expect(screen.queryByTestId("brand-related")).toBeNull();
     expect(screen.getByRole("link", { name: "Ask about this brand" }).getAttribute("href")).toBe(
       "/contact?door=general&brand=Synthetic+Reef+Lager&branch=guam-hq&desk=synthetic-beer-desk#inquiry-form",
     );
+  });
+
+  it("names the selected office when it has no assigned desk", () => {
+    renderDetail(detail({ brand: { summary: null } }), "?territory=palau-shimbros");
+    expect(screen.getByTestId("brand-detail-lede").textContent).toContain("Ask the Palau office");
+    expect(screen.queryByTestId("brand-detail-desk")).toBeNull();
   });
 
   it("keeps tobacco plain text with the statutory notice: no plate, facts or related brands", () => {
@@ -364,12 +403,5 @@ describe("brand detail helpers", () => {
     ]);
     expect(rows.map((r) => r.code)).toEqual(["GU", "MP", "PW", "AS", "SY"]);
     expect(rows[4]).toMatchObject({ island: "Synthetic Atoll", carried: true });
-  });
-
-  it("leaves the supplier out of the lede when it is the brand itself", () => {
-    const data = detail({ brand: { supplier_name: "Synthetic Reef Lager" } });
-    expect(brandFactLede({ ...data, service_markets: [] })).toBe(
-      "Ambros Inc. distributes Synthetic Reef Lager in its Beer & Seltzers division.",
-    );
   });
 });

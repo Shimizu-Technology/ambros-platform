@@ -394,6 +394,29 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expectNoGate(appRoot);
   });
 
+  it("replaces a failed directory logo with the name and product type", () => {
+    const brand = {
+      ...SAMPLE_BRANDS[0]!,
+      slug: "budweiser",
+      summary: null,
+      is_new_arrival: false,
+    };
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={[brand]}
+        />
+      </MemoryRouter>,
+    );
+    const card = screen.getByTestId(`brand-card-${brand.slug}`);
+    expect(card.querySelector(".logo-name")?.textContent).toBe(brand.name);
+    fireEvent.error(card.querySelector("img")!);
+    expect(card.querySelector(".logo-wordmark")?.textContent).toBe(brand.name);
+    expect(card.querySelector(".logo-name")?.textContent).toBe("Lager beer");
+  });
+
   it("ignores accents and punctuation in search, and offers Contact when nothing matches", () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
     const base = SAMPLE_BRANDS.find((b) => b.category_slug === "liquor") ?? SAMPLE_BRANDS[0]!;
@@ -648,7 +671,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expect(section).toBeTruthy();
 
     const beerCard = screen.getByTestId("branch-brand-open-synthetic-beer-01");
-    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01");
+    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01?territory=guam-hq");
     expect(screen.queryByTestId("branch-brand-gated-synthetic-beer-01")).toBeNull();
     expect(section.textContent).not.toMatch(/Verify age|21\+/);
 

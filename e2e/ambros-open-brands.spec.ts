@@ -600,6 +600,8 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await search.fill("adult diap");
       const card = page.getByTestId("brand-card-depend").locator("a[data-brand-id]");
       await expect(card).toBeVisible();
+      await expect(card.locator(".logo-wordmark")).toHaveText(item.name);
+      await expect(card.locator(".logo-name")).toHaveText("Adult incontinence underwear");
       await expect(page.getByTestId(`brand-card-${LAGER.slug}`)).toHaveCount(0);
       await card.press("Enter");
       const product = page.getByTestId("brand-product");
@@ -1048,4 +1050,123 @@ test.describe("Export inquiries", () => {
       await expect(page.getByTestId("inquiry-form")).toContainText(name);
     });
   }
+});
+
+test.describe("Island orders and brand presentation", () => {
+  test.skip(IS_LIVE_ENV, "Local brand fixtures only.");
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  for (const [slug, island, code] of [
+    ["palau-shimbros", "Palau", "PW"],
+    ["saipan-marpac", "Saipan", "MP"],
+  ] as const) {
+    test(`company product keeps ${island} through ordering and inquiry`, async ({ page }) => {
+      await installRoutes(page);
+      const branch = { ...BRANCH, id: 2, slug, name: `Synthetic ${island}`, territory_code: code };
+      await page.route("**/api/v1/public/branches", (route) =>
+        route.fulfill({ json: { branches: [BRANCH, branch] } }),
+      );
+      await page.route(`**/api/v1/public/branches/${slug}`, (route) =>
+        route.fulfill({ json: { branch } }),
+      );
+      await page.goto(`/oceania/${slug}`);
+      await page.getByTestId(`branch-brand-open-${LAGER.slug}`).click();
+      await expect(page.getByRole("link", { name: "How to order" })).toHaveAttribute(
+        "href",
+        `/brands/${LAGER.slug}?territory=${slug}#how-to-order`,
+      );
+      await page.getByRole("link", { name: "How to order" }).click();
+      await page.getByRole("link", { name: "Ask about this brand", exact: true }).click();
+      expect(new URL(page.url()).searchParams.get("branch")).toBe(slug);
+      await expect(page.getByRole("combobox", { name: /Island company/ })).toHaveValue(slug);
+      await expect(page.locator('textarea[name="message"]')).toHaveValue(
+        `Can you tell me if ${LAGER.name} is available on ${island}?`,
+      );
+    });
+  }
+
+  test("brand frames and buyer headings keep their spacing across widths", async ({ page }) => {
+    await installRoutes(page);
+    const mark = { ...LAGER.logo_media, object_key: "poc-v1/ambros-brands/stella-artois.jpg" };
+    await page.route(mark.url, (route) =>
+      route.fulfill({ contentType: "image/svg+xml", body: svg("Synthetic", 300, 300) }),
+    );
+    await page.route(`**/api/v1/public/brands/${LAGER.slug}`, (route) =>
+      route.fulfill({
+        json: {
+          brand: { ...LAGER, logo_media: mark },
+          related_brands: [
+            { ...TEA, slug: "qure", name: "Synthetic Island Water", supplier_name: null },
+            { ...TEA, id: 103, supplier_name: null },
+            { ...LAGER, slug: "synthetic-companion" },
+          ],
+          division: CATEGORIES[0],
+          territories: [],
+          service_markets: [],
+        },
+      }),
+    );
+    const widths = [320, 390, 768, 1280, 1536];
+    const resize = async (width: number) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => document.fonts.ready);
+    };
+    const below = (selector: string) =>
+      page
+        .locator(selector)
+        .evaluate(
+          (el) =>
+            el.nextElementSibling!.getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+        );
+
+    await page.goto("/brands");
+    const paper = page.getByTestId(`brand-card-${TEA.slug}`).locator('[data-plate="name"]');
+    const frame = page.getByTestId(`brand-card-${LAGER.slug}`).locator('[data-plate="logo"]');
+    await expect(paper).toBeVisible();
+    for (const width of widths) {
+      await resize(width);
+      const photo = (await frame.boundingBox())!;
+      const text = (await paper.boundingBox())!;
+      expect(text.width).toBeCloseTo(photo.width, 0);
+      expect(text.height).toBeCloseTo(photo.height, 0);
+      expect(await paper.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    }
+
+    await page.goto(`/brands/${LAGER.slug}`);
+    const plate = page.getByTestId("brand-detail-plate");
+    await expect(plate.locator("img")).toHaveJSProperty("naturalWidth", 300);
+    for (const width of widths) {
+      await resize(width);
+      const mat = (await plate.boundingBox())!;
+      const image = (await plate.locator("img").boundingBox())!;
+      expect(mat.height).toBeCloseTo(mat.width * 0.4, 0);
+      expect(image.width).toBeCloseTo(Math.min(300, mat.width), 0);
+      expect(image.y + image.height / 2).toBeCloseTo(mat.y + mat.height / 2, 0);
+      expect(await below("#brand-notes-title")).toBeCloseTo(12, 0);
+      expect(await below("#brand-islands-title")).toBeCloseTo(16, 0);
+      expect(await below("#brand-division-title")).toBeCloseTo(12, 0);
+      expect(await below("#brand-order-title")).toBeCloseTo(12, 0);
+      const related = page.getByTestId("brand-related-qure");
+      await expect(related.locator(".logo-name")).toHaveText("Bottled water");
+      // An unmapped brand with no caption uses the full height of the row.
+      const uncaptioned = page.getByTestId(`brand-related-${TEA.slug}`);
+      const title = uncaptioned.locator('[data-plate="name"]');
+      expect((await title.boundingBox())!.height).toBeCloseTo(
+        (await uncaptioned.boundingBox())!.height,
+        0,
+      );
+      if (width === 390 || width === 1280) await saveScreenshot(page, `brand-spacing-${width}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    }
+
+    await page.goto("/contact?door=new_account");
+    await expect(page.getByRole("heading", { name: "Open a business account" })).toBeVisible();
+    for (const width of widths) {
+      await resize(width);
+      expect(await below('[data-testid="message-header"] .kicker')).toBeCloseTo(8, 0);
+      expect(
+        await below('[data-testid="inquiry-form"] h3:has-text("Open a business account")'),
+      ).toBeCloseTo(12, 0);
+    }
+  });
 });
