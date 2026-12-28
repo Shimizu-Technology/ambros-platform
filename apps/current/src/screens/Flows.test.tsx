@@ -1014,15 +1014,17 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
     expect(within(chips).getByRole("link", { name: /^All/ }).getAttribute("aria-current")).toBe(
       "page",
     );
+    expect(screen.getByText("Every item, lowest points first.")).toBeTruthy();
     fireEvent.click(within(chips).getByRole("link", { name: /^Featured/ }));
     expect(await screen.findByRole("heading", { name: "Featured" })).toBeTruthy();
     expect(screen.getByText("A few picks from the shop.")).toBeTruthy();
-    expect(screen.queryByText("Every item, by category.")).toBeNull();
+    expect(screen.queryByText("Every item, lowest points first.")).toBeNull();
     cleanup();
 
     renderApp("/rewards/shop/beach-gear", { session: DEMO, clients });
     expect(await screen.findByRole("heading", { name: "Beach Gear" })).toBeTruthy();
-    expect(screen.queryByText("Every item, by category.")).toBeNull();
+    expect(screen.queryByText("Every item, lowest points first.")).toBeNull();
+    expect(screen.getByText("Lowest points first.")).toBeTruthy();
     const grid = await screen.findByTestId("shop-grid");
     expect(within(grid).getByTestId(`tile-${first!.id}`)).toBeTruthy();
     expect(within(grid).queryByTestId(`tile-${second!.id}`)).toBeNull();

@@ -87,7 +87,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
   const betweenDrops = () =>
     clients([], async () => ({ promotions: [], drops: [], pastDrops: [] }));
 
-  it("leads with the first merch prize, one header Join and a free path to Rewards", async () => {
+  it("leads with a photo outside the ladder, one header Join and a free path to Rewards", async () => {
     renderAt("/", betweenDrops());
     const hero = await screen.findByTestId("drop-hero");
     expect(
@@ -95,15 +95,14 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     ).toBeTruthy();
     expect(
       within(hero)
-        .getByRole("img", { name: /Fōkai towel/ })
+        .getByRole("img", { name: /Fōkai beach umbrella/ })
         .getAttribute("src"),
-    ).toMatch(/merch\/fokai-towel.jpg$/);
-    expect(hero.textContent).toContain("40 pts · 4 twelve-packs");
+    ).toMatch(/merch\/fokai-umbrella.jpg$/);
+    expect(hero.textContent).toContain("100 pts · 10 twelve-packs");
     expect(hero.textContent).toContain("Guam residents · 21+");
-    expect(hero.textContent).toContain(
-      "Budweiser, Bud Light and Michelob Ultra 12-packs for 10 pts",
-    );
-    expect(hero.textContent).toContain("Trade points for hats, shirts and more.");
+    expect(hero.textContent).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs.");
+    expect(hero.textContent).toContain("Scratch the card in each twelve-pack to earn points.");
+    expect(hero.textContent).toContain("10 pts per pack.");
     expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
     expect(screen.getByText("Check here for the next drop.")).toBeTruthy();
     expect(screen.queryByText(/on its way/)).toBeNull();
@@ -156,6 +155,19 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(screen.getByText("The next drop is on its way.")).toBeTruthy();
   });
 
+  it("keeps points and the scratch instructions when no pack rate is published", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    delete catalog.pointsPerPack;
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(hero.textContent).toContain("Scratch the card in each twelve-pack to earn points.");
+    expect(hero.textContent).toContain("100 pts");
+    expect(hero.textContent).not.toMatch(/per pack|twelve-packs|undefined/);
+    expect(screen.getByTestId("ladder").querySelector(".price-packs")).toBeNull();
+  });
+
   it("explains the contact options and opens Join from the banner", async () => {
     renderAt("/", betweenDrops());
     const hero = await screen.findByTestId("drop-hero");
@@ -196,6 +208,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     const source = betweenDrops();
     const catalog = await source.catalog.getCatalog();
     const hat = catalog.items.find((item) => item.id === "bl-trucker")!;
+    catalog.items.find((item) => item.id === "fokai-umbrella")!.soldOut = true;
     hat.points = 31;
     source.catalog.getCatalog = async () => catalog;
     renderAt("/", source);
@@ -210,7 +223,8 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     async (allSoldOut) => {
       const source = betweenDrops();
       const catalog = await source.catalog.getCatalog();
-      for (const item of catalog.items) item.soldOut = allSoldOut || item.id === "fokai-towel";
+      for (const item of catalog.items)
+        item.soldOut = allSoldOut || ["fokai-towel", "fokai-umbrella"].includes(item.id);
       source.catalog.getCatalog = async () => catalog;
       renderAt("/", source);
       const hero = await screen.findByTestId("drop-hero");
@@ -223,6 +237,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     const source = betweenDrops();
     const catalog = await source.catalog.getCatalog();
     const towel = catalog.items.find((item) => item.id === "fokai-towel")!;
+    catalog.items = [towel];
     towel.image = { path: "", alt: towel.name };
     source.catalog.getCatalog = async () => catalog;
     renderAt("/", source);

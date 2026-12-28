@@ -2058,6 +2058,7 @@ export interface AdminRewardItemsResponse {
   /** The restock form's "Why?" choices, in order. */
   restock_reasons?: { id: string; label: string }[];
   raffle_notice: string;
+  points_per_pack?: number | null;
   /** The Overview's "running low" number: items at or under it are highlighted. */
   low_stock_at?: number;
   /** The description's limit (one or two sentences). */

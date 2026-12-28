@@ -1,5 +1,4 @@
-import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
-import { POINTS_PER_PACK } from "@ambros/current-cards";
+import { fullPacks as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
@@ -495,8 +494,8 @@ export function ScanScreen() {
       });
       say = g.say;
       if (g.goal) {
-        const packs = packsTo(g.remaining);
-        sub = `${packs} more ${packs === 1 ? "pack" : "packs"} to go.`;
+        const packs = packsTo(g.remaining, app.data.catalog.pointsPerPack);
+        if (packs !== null) sub = `${packs} more ${packs === 1 ? "pack" : "packs"} to go.`;
       }
     }
     overlay = (
@@ -534,7 +533,7 @@ export function ScanScreen() {
         ) : null}
         <p className={`sr-say${sayIn ? " in" : ""}`} data-testid="scan-say">
           {say}
-          <small>{sub}</small>
+          {sub ? <small>{sub}</small> : null}
         </p>
         <div className="sr-act">
           <button
@@ -572,17 +571,19 @@ export function ScanScreen() {
       />
       <div className="scan-ui">
         <div className="scan-hd">
-          <p className="k">
-            1 twelve-pack = <span className="price-points">{POINTS_PER_PACK} pts</span>
-          </p>
+          {app.data.catalog.pointsPerPack ? (
+            <p className="k">
+              1 twelve-pack ={" "}
+              <span className="price-points">{app.data.catalog.pointsPerPack} pts</span>
+            </p>
+          ) : null}
           <h1 className="dh">
             Scan it.
             <br />
             Stack it.
           </h1>
           <p className="line">
-            Find the card inside {CURRENT_PACKS}.{" "}
-            <strong>Scratch off the silver to show the code.</strong>
+            {CURRENT_PACKS}. <strong>Scratch the card in each twelve-pack to earn points.</strong>
             {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>
         </div>

@@ -1,5 +1,4 @@
 import { fullPacks } from "../../../../api/config/current_packs.json";
-import { POINTS_PER_PACK } from "@ambros/current-cards";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -123,8 +122,7 @@ function PointsHeader() {
           ) : null}
           {app.points === 0 ? (
             <p className="zero-note" data-testid="rewards-zero">
-              No points yet. Open Scan and tap “Scan with camera” to get your first{" "}
-              {POINTS_PER_PACK}.
+              No points yet. Open Scan and tap “Scan with camera” to earn points.
             </p>
           ) : null}
           {memberCode ? (
@@ -353,17 +351,22 @@ export function RewardsScreen() {
           The ladder
         </h1>
         <div className="line" data-testid="points-guide">
-          <b>
-            1 twelve-pack = <span className="price-points">{POINTS_PER_PACK} pts.</span>
-          </b>
+          <b>Scratch the card in each twelve-pack to earn points.</b>
           <ol>
-            <li>Buy a qualifying pack. Look for {fullPacks}.</li>
+            <li>Look for {fullPacks}.</li>
             <li>
-              Scratch the card inside and{" "}
               <Link className="linkbtn" to="/scan">
-                scan the code
+                Scan the code
               </Link>
               .
+              {data.catalog.pointsPerPack ? (
+                <>
+                  {" "}
+                  <span className="price-points">
+                    1 twelve-pack = {data.catalog.pointsPerPack} pts.
+                  </span>
+                </>
+              ) : null}
             </li>
             <li>Choose your gear and a pickup time.</li>
           </ol>

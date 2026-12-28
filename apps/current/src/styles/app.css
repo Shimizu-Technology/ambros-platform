@@ -902,13 +902,18 @@ body:has(.merch-home) .top.over {
   font-size: 14px;
 }
 .merch-feature {
-  --photo-height: min(74vw, 420px);
+  --photo-size: 420px;
+  --photo-height: min(74vw, var(--photo-size));
   justify-self: center;
-  width: min(100%, 74vw, 420px);
+  width: min(100%, 74vw, var(--photo-size));
   background: var(--sand);
   min-width: 0;
   border-radius: var(--r-tile);
   overflow: hidden;
+}
+/* The catalog umbrella is a 400px square. Match its native width on wide screens. */
+.merch-feature:has(img[src$="/merch/fokai-umbrella.jpg"]) {
+  --photo-size: 400px;
 }
 /* Reserve the row before the file arrives. Small images stay centered at
    their own size without moving the caption or the sections below it. */
@@ -948,7 +953,32 @@ button.merch-feature {
 }
 @media (max-width: 899px) {
   .merch-feature {
-    --photo-height: min(74vw, 30svh, 420px);
+    --photo-height: min(74vw, 30svh, var(--photo-size));
+  }
+}
+/* On short phones keep the price beside the photo, above the fixed tabs. */
+@media (max-width: 599px) and (max-height: 740px) {
+  .merch-intro {
+    gap: 12px;
+    padding-block: 14px;
+  }
+  .merch-intro .line {
+    margin-block: 10px;
+  }
+  button.merch-feature {
+    --photo-height: min(34vw, 132px);
+    grid-template: minmax(var(--photo-height), auto) / var(--photo-height) minmax(0, 1fr);
+    width: 100%;
+    align-items: center;
+  }
+  .merch-feature > .merch-photo {
+    width: var(--photo-height);
+    height: var(--photo-height);
+    margin-inline: 0;
+  }
+  .merch-feature .merch-caption {
+    padding: 8px 26px 8px 12px;
+    font-size: 15px;
   }
 }
 .merch-placeholder .ph-empty {
@@ -1502,12 +1532,17 @@ button.merch-feature {
   height: 20px;
 }
 .shop .dh {
-  --dh: 48px;
+  --dh: min(12vw, 48px);
   margin-top: 4px;
 }
 .shop-cats {
   margin-top: 18px;
   margin-bottom: 18px;
+}
+
+/* Keep the full touch target while the category changes under a finger. */
+.shop-cats .chip:active {
+  transform: none;
 }
 
 /* Scan: full-screen camera prompt */

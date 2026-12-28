@@ -106,7 +106,7 @@ test.describe("open browsing, no age gate", () => {
   test("Scan names the packs before joining", async ({ page }) => {
     await page.goto("/scan");
     await expect(page.getByTestId("scan-stage")).toContainText(
-      "Bud Family and Michelob Ultra 12-packs",
+      "Budweiser, Bud Light and Michelob Ultra 12-packs",
     );
   });
 

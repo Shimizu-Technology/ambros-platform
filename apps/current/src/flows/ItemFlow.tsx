@@ -637,6 +637,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             perMemberLimit: raffle ? limit : undefined,
             holdMissed: app.data.catalog.holdMissed,
           });
+    const { pointsPerPack } = app.data.catalog;
+    const packNote = raffle ? null : packBalanceText(item.points, pointsPerPack);
     const stores = app.data.stores;
     const pickupLine = pickupWhereLine(stores.length);
     const pickupAt = !raffle && stores.length ? text.lastIndexOf(pickupLine) : -1;
@@ -649,8 +651,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           name={item.name}
           points={formatPoints(item.points)}
           drawing={raffle}
+          pointsPerPack={pointsPerPack}
         >
-          {!raffle ? <p className="fine">{packBalanceText(item.points)}</p> : null}
+          {packNote ? <p className="fine">{packNote}</p> : null}
           {isLead && drop ? (
             <p className="p-limit">
               <span>{drop.perMemberLimit} per member</span>
@@ -707,7 +710,17 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           ) : (
             <>
               {pickupAt > 0 ? <p className="p-text">{text.slice(0, pickupAt)}</p> : null}
-              <details className="pickup-locations">
+              <details
+                className="pickup-locations"
+                onToggle={({ currentTarget }) => {
+                  if (!currentTarget.open) return;
+                  const body = currentTarget.closest<HTMLElement>(".pbody");
+                  if (body) {
+                    body.scrollTop +=
+                      currentTarget.getBoundingClientRect().top - body.getBoundingClientRect().top;
+                  }
+                }}
+              >
                 <summary>
                   {stores.length === 1
                     ? "See the pickup store and hours"

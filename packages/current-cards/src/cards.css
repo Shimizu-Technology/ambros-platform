@@ -268,3 +268,18 @@
   aspect-ratio: 1;
   background: var(--sand, #f1ede6);
 }
+
+/* A deeper sand behind the pale catalog cutouts, including their smaller previews. */
+.cg-cards
+  :is(.tile-ph, .p-mat):has(
+    > img:is(
+        [src*="/merch/bud-corduroy-hat"],
+        [src*="/merch/bud-winter-hat"],
+        [src*="/merch/bl-nfl-"],
+        [src*="/merch/bud-henley"],
+        [src*="/merch/king-grill-tee"],
+        [src*="/merch/bad-day-hat"]
+      )
+  ) {
+  background-color: #dfd6c7;
+}

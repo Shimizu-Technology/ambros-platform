@@ -45,7 +45,10 @@ function Rung({
       <ItemPhoto item={item} className="rc-ph" drawn={featured ? featuredSize : rungSize} />
       <span className="rc-tx">
         <span className="rc-n">
-          <RewardPrice points={formatPoints(item.points)} />
+          <RewardPrice
+            pointsPerPack={app.data.catalog.pointsPerPack}
+            points={formatPoints(item.points)}
+          />
         </span>
         <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
         {marker ? (

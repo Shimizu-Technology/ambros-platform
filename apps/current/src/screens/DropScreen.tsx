@@ -1,5 +1,6 @@
 import { fullPacks as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
-import { itemPhotoClass, POINTS_PER_PACK, RewardPrice } from "@ambros/current-cards";
+import { itemPhotoClass, RewardPrice } from "@ambros/current-cards";
+import { shopItems } from "../lib/shop";
 import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -159,7 +160,19 @@ export function DropScreen() {
     hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
   const dropLine = nextDrop ? "The next drop is on its way." : "Check here for the next drop.";
   const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
-  const first = merch.find((item) => !item.soldOut) ?? merch[0];
+  const { pointsPerPack } = data.catalog;
+  // Prefer an in-stock outdoor photo that is not already on the ladder.
+  const feature = showMerch
+    ? shopItems(data.catalog, data.promotions.pastDrops).find(
+        (item) =>
+          !item.soldOut &&
+          item.category === "outdoor" &&
+          item.image.framed &&
+          !data.catalog.ladderIds.includes(item.id) &&
+          (item.image.path || item.image.url),
+      )
+    : undefined;
+  const first = feature ?? merch.find((item) => !item.soldOut) ?? merch[0];
   let top;
   if (hero.kind === "drop") {
     const { drop, phase } = hero;
@@ -275,7 +288,8 @@ export function DropScreen() {
             {lead ? (
               <>
                 {lead.shortName.replace(/^./, (c) => c.toUpperCase())}{" "}
-                <RewardPrice points={formatPoints(lead.points)} /> ·{" "}
+                <RewardPrice pointsPerPack={pointsPerPack} points={formatPoints(lead.points)} />{" "}
+                ·{" "}
               </>
             ) : null}
             {drop.perMemberLimit} per member · {drop.stockTotal} on island.
@@ -377,9 +391,13 @@ export function DropScreen() {
               className="line"
               data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
             >
-              Ambros brings you rewards and events on Guam. Scan codes from {CURRENT_PACKS} for{" "}
-              <b className="price-points">{POINTS_PER_PACK} pts</b> per pack. Trade points for hats,
-              shirts and more.
+              {CURRENT_PACKS}. Scratch the card in each twelve-pack to earn points.
+              {pointsPerPack ? (
+                <>
+                  {" "}
+                  <b className="price-points">{pointsPerPack} pts</b> per pack.
+                </>
+              ) : null}
             </p>
             <div className="merch-actions">
               <Link className="btn btn-primary" to="/rewards">
@@ -423,7 +441,7 @@ export function DropScreen() {
               <span className="merch-caption">
                 <strong>{first.name}</strong>
                 <span>
-                  <RewardPrice points={formatPoints(first.points)} />
+                  <RewardPrice pointsPerPack={pointsPerPack} points={formatPoints(first.points)} />
                 </span>
                 {first.soldOut ? <b>Out of stock</b> : null}
                 <IconChevron />
@@ -545,10 +563,13 @@ export function DropScreen() {
             ) : (
               <>
                 <p className="pr-p">
-                  <b>
-                    1 twelve-pack = <span className="price-points">{POINTS_PER_PACK} pts.</span>
-                  </b>{" "}
-                  Trade points for hats, shirts and more.
+                  <b>Scratch the card in each twelve-pack to earn points.</b>
+                  {pointsPerPack ? (
+                    <>
+                      {" "}
+                      1 twelve-pack = <span className="price-points">{pointsPerPack} pts.</span>
+                    </>
+                  ) : null}
                 </p>
                 {hero.kind === "drop" ? (
                   <button

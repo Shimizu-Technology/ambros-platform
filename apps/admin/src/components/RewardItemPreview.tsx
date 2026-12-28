@@ -15,6 +15,7 @@ import "@ambros/current-cards/cards.css";
 export interface RewardItemPreviewValues {
   name: string;
   points: number | null;
+  pointsPerPack?: number | null;
   description: string;
   /** A prize drawing (kind "raffle" in the API): points are per entry. */
   drawing: boolean;
@@ -90,6 +91,7 @@ export function RewardItemPreview({
           <ItemTile
             name={name}
             points={points}
+            pointsPerPack={values.pointsPerPack}
             photo={photo}
             soldOut={soldOut}
             isNew={values.isNew}
@@ -107,6 +109,7 @@ export function RewardItemPreview({
             kicker={shopItemKicker({ drawing: values.drawing, drawWhen, isNew: values.isNew })}
             name={name}
             points={points}
+            pointsPerPack={values.pointsPerPack}
             drawing={values.drawing}
           >
             {!values.drawing && !soldOut ? <LowStockLine left={stock} /> : null}

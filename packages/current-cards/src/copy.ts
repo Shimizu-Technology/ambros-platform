@@ -1,17 +1,19 @@
 // Words shared by Current Guam's item sheet and the admin preview (@ambros/current-cards).
 
-export const POINTS_PER_PACK = 10;
-
-export function packsTo(points: number): number {
-  return Math.max(0, Math.ceil(points / POINTS_PER_PACK));
+/** The catalog's optional display estimate. Actual awards come from the claim response. */
+export function packsTo(points: number, rate: number | null | undefined): number | null {
+  if (!rate || !Number.isSafeInteger(rate) || rate < 0) return null;
+  return Math.max(0, Math.ceil(points / rate));
 }
 
 /** Count whole packs from zero, independent of the member’s current balance. */
-export function packBalanceText(points: number): string {
-  const packs = packsTo(points);
-  const earned = packs * POINTS_PER_PACK;
+export function packBalanceText(points: number, rate: number | null | undefined): string | null {
+  const packs = packsTo(points, rate);
+  if (packs === null || !rate) return null;
+  const earned = packs * rate;
   const left = earned - points;
-  if (!left) return "Pack count starts at zero points.";
+  if (!left)
+    return `${packs.toLocaleString("en-US")} ${packs === 1 ? "pack" : "packs"} if you're starting from zero.`;
   return `From zero, ${packs} ${packs === 1 ? "pack earns" : "packs earn"} ${earned.toLocaleString("en-US")} pts. You’ll have ${left} ${left === 1 ? "pt" : "pts"} left.`;
 }
 
