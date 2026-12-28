@@ -696,14 +696,22 @@ main {
 .foot p + p {
   margin-top: 6px;
 }
-/*
- * A link inside running text is a full 44px target that grows its own line instead of reaching
- * over the lines above and below, so a tap on nearby words never opens it.
- */
-.pagree .linkbtn,
 .rew-hd .line .linkbtn,
 .facts .linkbtn,
 .legal-x a {
+  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: inherit;
+  padding-block: max(0px, (44px - 1lh) / 2);
+  margin-block: min(0px, (1lh - 44px) / 2);
+  vertical-align: baseline;
+}
+/*
+ * Join's agreement line sits next to boxes and buttons: its links grow their own line to 44px
+ * instead of reaching over the lines above and below, so nearby words never open them.
+ */
+.pagree .linkbtn {
   display: inline-flex;
   align-items: center;
   min-width: 44px;
