@@ -67,7 +67,7 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
           <Photo media={event.photo} />
         </div>
       ) : (
-        <div className="p-date" style={{ background: "var(--teal)", color: "var(--ink)" }}>
+        <div className="p-date">
           <span className="sh">{dayLong(at)}</span>
         </div>
       )}

@@ -2099,9 +2099,22 @@ body[data-view="scan"] .tab[aria-current="page"] {
   align-items: baseline;
   justify-content: center;
   gap: 10px;
-  padding: 28px var(--g);
-  background: var(--sand);
+  padding: 28px var(--g) 36px;
+  background: var(--teal);
+  color: var(--ink);
   text-align: center;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 18px),
+    75% calc(100% - 18px),
+    75% calc(100% - 12px),
+    50% calc(100% - 12px),
+    50% calc(100% - 6px),
+    25% calc(100% - 6px),
+    25% 100%,
+    0 100%
+  );
 }
 .p-date b {
   font: 700 56px/1 var(--fl);

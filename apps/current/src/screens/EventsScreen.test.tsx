@@ -7,7 +7,7 @@ import { createFixtureClients, type DataClients } from "../data/clients";
 import { createLiveEventsClient } from "../data/events";
 import type { CurrentEvent } from "../data/types";
 import type { RewardsApi } from "../lib/rewardsApi";
-import { DAY_MS, guamTime, startOfGuamDay, weekendFriday } from "../lib/time";
+import { DAY_MS, guamTime, monthDay, startOfGuamDay, weekendFriday } from "../lib/time";
 
 const rewardsApi = { available: false, restore: vi.fn(async () => null) } as unknown as RewardsApi;
 
@@ -75,6 +75,20 @@ describe.each([
 
   const live = () =>
     clientsWith(now, { source: "live", listEvents: async () => eventsFor(Date.now()) });
+
+  it.each([
+    [-1, ""],
+    [0, " and beyond"],
+  ])("checks the last pick against Guam midnight (%i ms)", async (offset, suffix) => {
+    const nextWeek = startOfGuamDay(now) + 7 * DAY_MS;
+    const pick = event("late", nextWeek + offset);
+    renderAt("/events", clientsWith(now, { source: "live", listEvents: async () => [pick] }));
+    const row = await screen.findByTestId("event-row-late");
+    expect(row.querySelector(".ev-when")?.textContent).toBe(offset ? "11:59 PM" : "12 AM");
+    expect(screen.getByText(/^One pick/).textContent).toBe(
+      `One pick. ${monthDay(now)} – ${monthDay(nextWeek - 1)}${suffix}.`,
+    );
+  });
 
   it("hides partners without events and keeps the chosen one in the URL", async () => {
     renderAt("/events", live());

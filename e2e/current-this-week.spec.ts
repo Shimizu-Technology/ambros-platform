@@ -45,7 +45,7 @@ const rowIds = (page: Page) =>
     );
 
 test.describe("This Week filters in Pacific/Guam", () => {
-  for (const width of [320, 390, 1280, 1536]) {
+  for (const width of [320, 390, 768, 1280, 1536]) {
     test(`Tonight stays under a second tap at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await open(page, "/events", FEED.slice(1));
@@ -72,9 +72,14 @@ test.describe("This Week filters in Pacific/Guam", () => {
       await expect(chips.getByText("Giveaways")).toHaveCount(0);
       await expect(page.locator(".evp-intro")).not.toContainText("Dec 10");
       await chips.getByRole("button", { name: "All", exact: true }).click();
-      await page.getByTestId("event-row-302").click();
+      await expect(page.locator(".evp-main > .line")).toHaveText("Four picks. Dec 10 – Dec 16.");
+      const row = page.getByTestId("event-row-302");
+      await expect(page.getByRole("heading", { name: "Friday, Dec 11" })).toBeVisible();
+      await expect(row.locator(".ev-when")).toHaveText("12:30 AM");
+      await row.click();
       const sheet = page.getByTestId("event-sheet");
       await expect(sheet.locator(".p-date, .p-in > .k")).toHaveCount(1);
+      await expect(sheet.locator(".p-date")).toHaveCSS("clip-path", /^polygon/);
       const venue = sheet.getByRole("link", { name: "Synthetic Hall, Tumon" });
       // Read both rectangles in the same frame while the sheet slides into view.
       const { height, offset } = await venue.evaluate((link) => {

@@ -133,11 +133,25 @@ it("hides size choices when the shirt is sold out", async () => {
   expect(screen.queryByRole("group", { name: "Size" })).toBeNull();
 });
 
+it("sends a +1 number outside the local area code with the residency attestation", async () => {
+  const api = fakeApi();
+  const form = await openJoin(api);
+  fill(form, ["01", "15", "1990"], "2020000000");
+  submit(form);
+  await screen.findByTestId("join-otp");
+  expect(api.signup).toHaveBeenCalledWith(
+    expect.objectContaining({ contact: { phone: "+12020000000" }, attested: true }),
+  );
+});
+
 describe("Join: DOB input", () => {
   it("explains what to bring and flags an underage date immediately, until corrected", async () => {
     const api = fakeApi();
     const form = await openJoin(api);
-    expect(form.textContent).toContain("phone number or email and your birth date");
+    expect(form.textContent).toContain(
+      "Free for Guam residents 21 and older. Join with a mobile number or an email.",
+    );
+    expect(form.textContent).toContain("your +1 mobile number");
     expect(form.textContent).not.toContain("Scan with camera");
     expect(form.textContent).not.toContain("about a minute");
     expect(within(form).getAllByRole("checkbox", { name: /^Optional/ })).toHaveLength(2);
@@ -294,7 +308,7 @@ describe("Join: error states", () => {
 
   it.each<[RewardsErrorCode, string]>([
     ["sandbox_number_not_allowed", "This preview only accepts the reserved demo numbers."],
-    ["phone_country_not_supported", "We can only text codes to US and Guam mobile numbers."],
+    ["phone_country_not_supported", "We can’t text a code to this number. Use your email instead."],
     ["sms_opted_out", "Text START to our number first, or use your email instead."],
     // Joining by phone: texting is off or over budget, so email is suggested.
     ["otp_delivery_unavailable", "We can’t text codes right now. Use your email instead"],

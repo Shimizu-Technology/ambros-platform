@@ -199,8 +199,7 @@ export const ERROR_COPY: Record<RewardsErrorCode, string> = {
   invalid_phone: "Enter a 10-digit mobile number.",
   sandbox_number_not_allowed:
     "This preview only accepts the reserved demo numbers. Use one from your test list.",
-  phone_country_not_supported:
-    "We can only text codes to US and Guam mobile numbers. Use your email instead.",
+  phone_country_not_supported: "We can’t text a code to this number. Use your email instead.",
   // The number replied STOP to our texts, which blocks every text: codes, and offers turned on in
   // the app, until it texts START.
   sms_opted_out:

@@ -349,7 +349,7 @@ export function JoinFlow({
         ? "After joining, you’ll return to this item."
         : pending?.type === "notify"
           ? pending.lead
-          : "Free for Guam residents 21 and older. You’ll need a phone number or email and your birth date.";
+          : "Free for Guam residents 21 and older. Join with a mobile number or an email.";
 
   // Match the server's Guam birthday boundary, including March 1 for leap-day birthdays.
   // This is an early hint only. Signup still gets the server's verdict.
@@ -867,7 +867,7 @@ export function JoinFlow({
         />
       </div>
       {messageFor("suPhone")}
-      <p className="hint">A Guam mobile number. We’ll text you a 6-digit code.</p>
+      <p className="hint">We’ll text a 6-digit code to your +1 mobile number.</p>
     </div>
   );
 

@@ -2,11 +2,19 @@ import { useMatch } from "react-router-dom";
 import type { CurrentEvent } from "../data/types";
 import { EventMarker, EventSheet } from "../flows/EventSheet";
 import { eventDayLabel, eventWhere } from "../lib/events";
-import { clockLabel } from "../lib/time";
+import { clockLabel, guamDaysBetween } from "../lib/time";
 import { IconOut } from "./Icons";
 import { useSheet } from "./Sheet";
 
-export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
+export function EventRow({
+  event,
+  now,
+  dated = false,
+}: {
+  event: CurrentEvent;
+  now: number;
+  dated?: boolean;
+}) {
   const sheet = useSheet();
   const onEvents = useMatch("/events");
   const at = Date.parse(event.startsAt);
@@ -25,7 +33,9 @@ export function EventRow({ event, now }: { event: CurrentEvent; now: number }) {
         data-testid={`event-row-${event.id}`}
       >
         <span className="ev-when">
-          <span>{eventDayLabel(event, now)}</span>
+          {!dated || guamDaysBetween(now, at) === 0 ? (
+            <span>{eventDayLabel(event, now)}</span>
+          ) : null}
           <b>{clockLabel(at)}</b>
         </span>
         <span className="ev-m">
