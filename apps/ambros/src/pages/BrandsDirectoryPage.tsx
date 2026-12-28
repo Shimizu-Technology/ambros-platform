@@ -333,9 +333,10 @@ export function BrandsDirectoryPage({
     categories.find((cat) => cat.slug === "tobacco" && cat.brand_count > 0) ?? null;
   const browseCategories = categories.filter((cat) => cat.slug !== "tobacco");
   // Unfiltered browsing with nothing to show falls through to the empty state below.
-  const hasBrowseContent =
-    tobaccoCategory !== null ||
-    browseCategories.some((cat) => displayedBrands.some((b) => b.category_slug === cat.slug));
+  const visibleDivisions = browseCategories.filter((cat) =>
+    displayedBrands.some((brand) => brand.category_slug === cat.slug),
+  );
+  const hasBrowseContent = tobaccoCategory !== null || visibleDivisions.length > 0;
 
   const destination = activeMarketId
     ? `?market=${activeMarketId}`
@@ -421,9 +422,13 @@ export function BrandsDirectoryPage({
       /infant formula or jerky[^.]*\boperator\b/i.test(desk.description ?? ""),
     );
     if (explained) return null;
-    return (
-      <p className="b-note mt-3">For infant formula or jerky, ask the operator to connect you.</p>
-    );
+    const query = urlQuery.trim();
+    const product = /milk|formula/i.test(query)
+      ? "infant formula"
+      : /jerky/i.test(query)
+        ? "jerky"
+        : "infant formula or jerky";
+    return <p className="b-note mt-3">For {product}, ask the operator to connect you.</p>;
   }
 
   const mainLine = phoneLink && (
@@ -683,9 +688,15 @@ export function BrandsDirectoryPage({
         ) : isBrowseAll && hasBrowseContent ? (
           <>
             {mainLine && <p className="m-0 text-ink-2">{mainLine}</p>}
-            {browseCategories.map((cat) => {
+            {visibleDivisions.map((cat) => {
               const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);
-              if (inDivision.length === 0) return null;
+              // A desk shared across divisions appears with the first one on this page.
+              const divisionDesks = desks.filter(
+                (desk) =>
+                  visibleDivisions.find((division) =>
+                    desk.brand_category_slugs.includes(division.slug),
+                  ) === cat,
+              );
               return (
                 <section key={cat.slug} aria-labelledby={`division-${cat.slug}`}>
                   <div className="b-div-head">
@@ -701,7 +712,7 @@ export function BrandsDirectoryPage({
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
                   {inDivision.some(needsOperator) && operatorNote(cat.slug)}
                   <DivisionDesks
-                    desks={desks}
+                    desks={divisionDesks}
                     categorySlugs={[cat.slug]}
                     testId={`division-desk-${cat.slug}`}
                   />

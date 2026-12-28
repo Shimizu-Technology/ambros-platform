@@ -2591,30 +2591,12 @@ select:not([multiple], .appearance-none) {
 .island-directory .ambros-btn svg {
   flex-shrink: 0;
 }
-.island-brand {
-  display: grid;
-  gap: 8px;
-  align-content: center;
-  min-height: 112px;
-  padding: 14px;
-  text-decoration: none;
-  text-align: center;
-}
 .island-brand small {
   color: var(--kraft-ink);
   font-family: var(--label);
   font-size: 13px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.island-brand span {
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: clamp(1rem, 1.6vw, 1.25rem);
-  line-height: 1.2;
-  text-wrap: balance;
-  text-align: center;
-  overflow-wrap: anywhere;
 }
 .logo .logo-name {
   display: grid;

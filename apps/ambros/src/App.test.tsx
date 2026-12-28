@@ -694,7 +694,8 @@ describe("apps/ambros flagship shell & routes", () => {
       id,
       slug: "sample-" + id,
       name: "Sample " + id,
-      category_slug: "sweets-snacks" as const,
+      logo_media: id < 2 ? FIXTURE_BRANCHES[0]!.crest_media : null,
+      category_slug: id === 1 ? ("beer" as const) : ("sweets-snacks" as const),
       category_name: "Snacks",
       is_tobacco_corporate_only: false,
       is_new_arrival: false,
@@ -707,7 +708,13 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByTestId("branch-announcements-section").textContent).toMatch(
       /No special alerts posted/,
     );
-    expect(screen.getAllByTestId(/^branch-brand-open-/)).toHaveLength(8);
+    const selection = screen.getAllByTestId(/^branch-brand-open-/);
+    expect(selection).toHaveLength(8);
+    expect(selection[0]!.querySelector("img")).toBeTruthy();
+    expect(selection[1]!.querySelector("img")).toBeNull();
+    expect(selection[2]!.querySelector(".logo-wordmark")?.textContent).toBe("Sample 2");
+    fireEvent.error(selection[0]!.querySelector("img")!);
+    expect(selection[0]!.querySelector(".logo-wordmark")?.textContent).toBe("Sample 0");
     expect(screen.getByRole("heading", { name: "Selected brands" })).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Ask what we carry for your island" }).getAttribute("href"),

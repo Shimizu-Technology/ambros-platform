@@ -391,6 +391,7 @@ for (const width of [320, 390, 768, 1280, 1536]) {
               name: "Sample " + i,
               category_name: "Household",
               category_slug: "specialty-other",
+              logo_media: i === 0 ? comparisonPhotos.hero_now_media : null,
             })),
           },
         }),
@@ -423,6 +424,8 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         ).toBeGreaterThanOrEqual(12);
       }
       const selection = page.getByTestId("branch-territory-brands-section");
+      await expect(selection.locator('[data-plate="logo"] img')).toHaveCount(1);
+      await expect(selection.locator('[data-plate="name"]')).toHaveCount(7);
       await expect(selection).not.toContainText("93");
       await expect(
         selection.getByRole("link", { name: "Ask what we carry for your island" }),

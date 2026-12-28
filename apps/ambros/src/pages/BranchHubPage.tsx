@@ -35,8 +35,18 @@ import {
 } from "../lib/oceania";
 import { ArchivalMediaFrame, inferMediaFraming } from "../components/ArchivalMediaFrame";
 import { usePageTitle } from "../lib/pageTitle";
+import { BrandPlate } from "../components/BrandPlate";
 import { ChipRow } from "../components/ChipRow";
 import { AmbrosCrestMark } from "../components/BrandMarks";
+
+// The directory also serves alcohol imagery. Island pages only use open corporate marks.
+function islandLogo(brand: PublicBrandItem) {
+  const logo = brand.logo_media;
+  if (!logo || !["open_corporate", "archival_corporate"].includes(logo.usage_scope)) return null;
+  return ["non-alcoholic", "sweets-snacks", "specialty-other"].includes(brand.category_slug)
+    ? logo
+    : null;
+}
 
 /** Plain place names for the hub kicker (never an IANA time zone ID). */
 const HUB_PLACE_LABELS: Record<string, string> = {
@@ -688,10 +698,11 @@ export function BranchHubPage({
                       search: `?territory=${encodeURIComponent(branch.slug)}`,
                     }}
                     data-testid={`branch-brand-open-${brand.slug ?? brand.id}`}
-                    className="card island-brand"
+                    className="card logo island-brand"
                   >
-                    <span>{brand.name}</span>
-                    <small>{brand.category_name}</small>
+                    <BrandPlate name={brand.name} logo={islandLogo(brand)} size="card">
+                      <small>{brand.category_name}</small>
+                    </BrandPlate>
                   </Link>
                 ))}
               </div>
