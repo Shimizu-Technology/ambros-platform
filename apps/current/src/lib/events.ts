@@ -16,6 +16,7 @@ export const FILTER_OPTIONS: { id: EventFilter; label: string }[] = [
   { id: "giveaways", label: "Giveaways" },
 ];
 
+const EVENING_HOUR = 17;
 const FILTER_IDS = new Set<string>(FILTER_OPTIONS.map((o) => o.id));
 
 /** The filter in the URL (`?filter=`). Older `?when=` links still work; anything else is All. */
@@ -33,7 +34,7 @@ export const eventSource = (e: CurrentEvent): EventSource => e.source;
 /** [from, to) instants of a time filter, or null for the source filters (all upcoming days). */
 export function filterWindow(filter: EventFilter, now: number): [number, number] | null {
   const today = startOfGuamDay(now);
-  if (filter === "tonight") return [today, today + DAY_MS];
+  if (filter === "tonight") return [today + EVENING_HOUR * 3_600_000, today + DAY_MS];
   if (filter === "weekend") {
     const fri = weekendFriday(now);
     return [Math.max(today, fri), fri + 3 * DAY_MS];
@@ -62,7 +63,7 @@ const guamHour = (at: number) => new Date(at + 10 * 3600 * 1000).getUTCHours();
 export function eventDayLabel(e: CurrentEvent, now: number): string {
   const at = Date.parse(e.startsAt);
   if (eventIsHappening(e, now)) return "Now";
-  if (guamDaysBetween(now, at) === 0) return guamHour(at) >= 17 ? "Tonight" : "Today";
+  if (guamDaysBetween(now, at) === 0) return guamHour(at) >= EVENING_HOUR ? "Tonight" : "Today";
   return weekdayShort(at);
 }
 

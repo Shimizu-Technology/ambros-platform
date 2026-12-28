@@ -137,7 +137,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("uses the first scheduled promotion on the empty rung and keeps the scheduled notice", async () => {
+  it("uses the first scheduled promotion on the empty rung without promising a merch drop", async () => {
     const soon = { ...livePromo(), startsAt: new Date(Date.now() + DAY).toISOString() };
     const later = {
       ...soon,
@@ -152,7 +152,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
     const next = await screen.findByTestId("next-drop");
     expect(next.textContent).toContain(soon.title);
     expect(next.querySelector("time")?.dateTime).toBe(soon.startsAt);
-    expect(screen.getByText("The next drop is on its way.")).toBeTruthy();
+    expect(screen.queryByText(/on its way/)).toBeNull();
   });
 
   it("keeps points and the scratch instructions when no pack rate is published", async () => {
@@ -287,7 +287,7 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       const hero = await screen.findByTestId("drop-hero");
       expect(hero.classList.contains(layout)).toBe(true);
       expect(within(hero).getByTestId("drop-over").textContent).toBe(
-        "The next drop is on its way.",
+        "Check here for the next drop.",
       );
       expect(hero.querySelector("img") !== null).toBe(Boolean(promotions[0]?.photo));
       const title = promotions[0]!.title;

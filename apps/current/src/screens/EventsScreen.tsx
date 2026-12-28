@@ -50,7 +50,7 @@ function lineFor(filter: EventFilter, events: CurrentEvent[], now: number): stri
 /** Calm empty copy, with the next filter worth trying (UX-02). */
 const EMPTY_COPY: Record<EventFilter, { text: string; next: EventFilter | null }> = {
   all: {
-    text: "Nothing listed yet. New picks land every week, so check back Thursday.",
+    text: "Nothing listed yet.",
     next: null,
   },
   tonight: { text: "Quiet night. Try this weekend.", next: "weekend" },
@@ -120,7 +120,7 @@ export function EventsScreen() {
             Events
           </h1>
         </header>
-        <ChipRow label="Filter events" className="chips" activeKey={filter} testId="events-chips">
+        <ChipRow label="Filter events" className="chips" testId="events-chips">
           {filters.map((o) => (
             <button
               key={o.id}

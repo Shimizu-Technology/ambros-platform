@@ -1540,6 +1540,22 @@ button.merch-feature {
   margin-bottom: 18px;
 }
 
+/* A retained result can move up several rows when filtered. Keep the browser
+   from anchoring the viewport to that item instead of the filter. */
+.shop .grid,
+.evp-main {
+  overflow-anchor: none;
+}
+
+/* Keep enough page below the filters for a short result to preserve scrollY.
+   The footer and bottom tabs already occupy the last 200px. */
+@media (width < 1024px) {
+  .shop-cols,
+  .evp-main {
+    min-height: calc(100dvh - 200px);
+  }
+}
+
 /* Keep the full touch target while the category changes under a finger. */
 .shop-cats .chip:active {
   transform: none;

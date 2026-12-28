@@ -224,7 +224,11 @@ export function ScrollManager() {
     if (location.hash) return scrollToHash(location.hash);
     // Same page, new query string (filters, search): stay put, and record where this entry
     // sits so Back from a later page returns here even if the visitor never scrolls again.
-    if (prev.pathname === location.pathname) {
+    // Shop stores its filter in the path instead of a query parameter.
+    if (
+      prev.pathname === location.pathname ||
+      (prev.pathname.startsWith("/rewards/shop/") && location.pathname.startsWith("/rewards/shop/"))
+    ) {
       savePosition(location.key, Math.round(window.scrollY));
       return;
     }

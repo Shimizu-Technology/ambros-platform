@@ -185,31 +185,61 @@ test("the last line of item details can clear the sticky actions", async ({ page
   expect(last.y + last.height).toBeLessThanOrEqual(footer.y);
 });
 
-test.describe("shop taps", () => {
+test.describe("phone taps", () => {
   test.use({ hasTouch: true });
 
-  test("repeat taps keep every category in place", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/rewards/shop");
-    const row = page.getByTestId("shop-chips");
-    await expect(row).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const top = (await row.boundingBox())!.y;
-    for (const chip of await row.getByRole("link").all()) {
-      await chip.evaluate((el) =>
-        el.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" }),
-      );
-      await expect(chip).toBeInViewport({ ratio: 1 });
-      const box = (await chip.boundingBox())!;
-      for (let tap = 0; tap < 2; tap++) {
-        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 6);
-        await expect(chip).toHaveAttribute("aria-current", "page");
-        expect((await row.boundingBox())!.y).toBe(top);
-        expect((await chip.boundingBox())!.height).toBe(box.height);
-        await expect(page.getByRole("dialog")).toHaveCount(0);
-      }
+  for (const area of ["shop", "events"]) {
+    for (const scroll of [0, area === "shop" ? 220 : 214]) {
+      test(`${area} repeat taps stay on every filter at scroll ${scroll}`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const feed = relativeFeed();
+        feed[0]!.giveaway = true;
+        await stubEventsFeed(page, feed);
+        const shop = area === "shop";
+        const path = shop ? "/rewards/shop" : "/events";
+        const row = page.getByTestId(`${area}-chips`);
+        const chips = row.getByRole(shop ? "link" : "button");
+        await page.goto(path);
+        await expect(chips.last()).toBeVisible();
+        const count = await chips.count();
+        expect(count).toBeGreaterThan(4);
+        for (let index = 0; index < count; index++) {
+          if (index) await page.goto(path);
+          const chip = chips.nth(index);
+          await expect(chip).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          // Leave even partially visible chips where they are. Swipe only to reach hidden ones.
+          await chip.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            if (box.left > innerWidth - 50)
+              el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+          });
+          await page.evaluate((y) => window.scrollTo(0, y), scroll);
+          const box = (await chip.boundingBox())!;
+          const x = Math.min(box.x + box.width / 2, 350);
+          const y = box.y + box.height / 2;
+          const name = await chip.textContent();
+          const destination = shop ? await chip.getAttribute("href") : path;
+          expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+          for (let tap = 0; tap < 2; tap++) {
+            await page.touchscreen.tap(x, y);
+            await page.waitForTimeout(500);
+            await expect(page.getByRole("dialog"), name!).toHaveCount(0);
+            expect(new URL(page.url()).pathname).toBe(destination);
+            await expect(chip).toHaveAttribute(
+              shop ? "aria-current" : "aria-pressed",
+              shop ? "page" : "true",
+            );
+            const after = (await chip.boundingBox())!;
+            expect(Math.abs(after.x - box.x), name!).toBeLessThanOrEqual(3);
+            expect(Math.abs(after.y - box.y), name!).toBeLessThanOrEqual(3);
+            expect(after.height).toBe(box.height);
+            expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+          }
+        }
+      });
     }
-  });
+  }
 
   for (const [width, height] of [
     [390, 844],

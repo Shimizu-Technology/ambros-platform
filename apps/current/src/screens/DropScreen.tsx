@@ -158,7 +158,8 @@ export function DropScreen() {
 
   const showMerch =
     hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
-  const dropLine = nextDrop ? "The next drop is on its way." : "Check here for the next drop.";
+  const dropLine =
+    nextDrop?.kind === "drop" ? "The next drop is on its way." : "Check here for the next drop.";
   const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
   const { pointsPerPack } = data.catalog;
   // Prefer an in-stock outdoor photo that is not already on the ladder.
@@ -331,9 +332,7 @@ export function DropScreen() {
             {hero.endedDrop ? `Drop ${hero.endedDrop.number} is gone` : "Next drop"}
           </p>
           <p className="cd-over" data-testid="drop-over">
-            {hero.endedDrop
-              ? "That one’s gone. The next drop is on its way."
-              : "The next drop is on its way."}
+            {dropLine}
           </p>
           <div className="cd-btn">
             {mode === "off" ? null : mode === "external" ? (

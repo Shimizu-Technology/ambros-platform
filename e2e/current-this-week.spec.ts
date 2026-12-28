@@ -234,6 +234,11 @@ test.describe("event sheet and partner links", () => {
 });
 
 test.describe("calm empty and degraded states", () => {
+  test("an empty feed makes no schedule promise", async ({ page }) => {
+    await open(page, "/events", []);
+    await expect(page.getByTestId("events-empty")).toHaveText("Nothing listed yet.");
+  });
+
   test("an empty filter says so and offers the next one", async ({ page }) => {
     await open(page, "/events?filter=tonight", []);
     const empty = page.getByTestId("events-empty");

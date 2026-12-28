@@ -552,7 +552,7 @@ test.describe("drop states and the scan moment", () => {
     const seg = page.getByTestId("demo-drop-state");
     await seg.getByRole("button", { name: "Over" }).click();
     await expect(page.getByTestId("drop-hero")).toHaveAttribute("data-phase", "over");
-    await expect(page.getByTestId("drop-over")).toBeVisible();
+    await expect(page.getByTestId("drop-over")).toHaveText("Check here for the next drop.");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Synthetic Watch Party Flyaway",
     );
