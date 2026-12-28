@@ -716,6 +716,7 @@ main {
   align-items: center;
   min-width: 44px;
   min-height: 44px;
+  margin-block: 8px;
   vertical-align: middle;
 }
 /* Terms and Privacy under a consent box: a row of their own. */
@@ -730,6 +731,7 @@ main {
 }
 .check + .legal-row {
   margin-top: -6px;
+  margin-bottom: 8px;
   padding-left: 36px;
   font-size: 14.5px;
   color: var(--ink-2);
@@ -1409,6 +1411,8 @@ button.merch-feature {
 .rew-hd .line .price-points {
   display: block;
   min-block-size: 1lh;
+  /* Clear of the Scan link's 44px target on the line above. */
+  margin-top: 8px;
 }
 .lad-a {
   list-style: none;

@@ -1,5 +1,6 @@
 import { Link, type LinkProps } from "react-router-dom";
 import { consentBody, type ConsentWording } from "../lib/consentWording";
+import { holdTaps } from "./tapShield";
 
 /**
  * A consent wording exactly as the server records it: the bold lead, the body, then "See Terms and
@@ -56,7 +57,7 @@ export function ConsentLinks({
   testId?: string;
 }) {
   return (
-    <p className="legal-row" data-testid={testId}>
+    <p className="legal-row" data-testid={testId} ref={holdTaps}>
       <TailLinks wording={wording} legalLinkProps={legalLinkProps} />
     </p>
   );

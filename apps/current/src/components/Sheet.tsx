@@ -352,9 +352,19 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       frame = requestAnimationFrame(() => showFocusedField(bodyRef.current));
     };
     panel.addEventListener("focusin", onFocusIn);
+    // Focus moving into a third-party frame (the human check) only shows up here as the page
+    // losing focus. Then the frame is the active element.
+    const onBlur = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) showFocusedField(bodyRef.current);
+      });
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
       cancelAnimationFrame(frame);
       panel.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("blur", onBlur);
     };
   }, [isOpen]);
 

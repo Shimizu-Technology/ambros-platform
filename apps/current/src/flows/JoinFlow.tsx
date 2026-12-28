@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
 import { ConsentLinks, ConsentText } from "../components/ConsentText";
+import { holdTaps } from "../components/tapShield";
 import { IconCheck } from "../components/Icons";
 import { DobInput, type DobPartId } from "../components/DobInput";
 import { revealInSheet, useStepStartsAtTop, withItsError } from "../components/sheetScroll";
@@ -1032,7 +1033,7 @@ export function JoinFlow({
         </button>
       </div>
       {/* legal-compliance §6.4, the join agreement line. */}
-      <p className="pagree" data-testid="join-agreement">
+      <p className="pagree" data-testid="join-agreement" ref={holdTaps}>
         By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
         <Link className="linkbtn" to="/terms" {...legalLinkProps}>
           Terms
