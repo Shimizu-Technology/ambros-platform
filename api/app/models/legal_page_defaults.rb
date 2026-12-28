@@ -142,7 +142,13 @@ module LegalPageDefaults
   def self.support_paragraph(contact)
     email = contact.fetch(:email)
     tel = MemberSupportContact.tel_href(contact[:phone])
-    "Questions about your account, points or a pickup? Email Current Guam at [#{email}](mailto:#{email})" \
+    question = "Questions about your account, points or a pickup?"
+    unless email
+      office = contact[:phone] == MemberSupportContact::DEFAULT[:phone] ? " Ambros HQ" : ""
+      return "#{question} Call#{office} at [#{contact[:phone]}](#{tel})."
+    end
+
+    "#{question} Email Current Guam at [#{email}](mailto:#{email})" \
       "#{tel ? " or call [#{contact[:phone]}](#{tel})" : ''}."
   end
 
@@ -154,6 +160,6 @@ module LegalPageDefaults
     format(CURRENT_OFFICIAL_RULES_TEMPLATE, mailing_address: mailing_address)
   end
 
-  CURRENT_TERMS = current_terms({ email: MemberSupportContact::DEFAULT_EMAIL }).freeze
+  CURRENT_TERMS = current_terms(MemberSupportContact::DEFAULT).freeze
   CURRENT_OFFICIAL_RULES = current_official_rules(HeadquartersMailingAddress::FALLBACK).freeze
 end

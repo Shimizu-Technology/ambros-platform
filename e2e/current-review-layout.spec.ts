@@ -34,7 +34,12 @@ for (const width of [320, 390, 768, 1280, 1536]) {
         }),
       )
       .toBe(true);
-    for (const id of ["footer-support-email", "footer-shimizu-credit"]) {
+    await expect(page.getByTestId("footer-support-email")).toHaveCount(0);
+    await expect(page.getByTestId("footer-support-phone")).toHaveAttribute(
+      "href",
+      "tel:+16714771826",
+    );
+    for (const id of ["footer-support-phone", "footer-shimizu-credit"]) {
       expect((await page.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     const tile = page.getByTestId("tile-fokai-towel");

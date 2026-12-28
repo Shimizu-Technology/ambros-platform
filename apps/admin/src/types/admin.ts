@@ -398,7 +398,7 @@ export interface AdminLegalSettings {
   current_support_email?: string | null;
   current_support_phone?: string | null;
   current_support_label?: string | null;
-  /** What members see: the saved contact, or the island's public inbox while the email is empty. */
+  /** What members see: the saved contact, or the main line if both fields are empty. */
   member_support?: AdminMemberSupport;
   updated_by_staff_user_id: number | null;
   created_at: string;
@@ -423,7 +423,7 @@ export interface AdminLegalSettingsUpdateInput {
 
 /** Current Guam's member support contact, as members see it. */
 export interface AdminMemberSupport {
-  email: string;
+  email: string | null;
   phone: string | null;
   label: string | null;
 }

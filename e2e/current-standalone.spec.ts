@@ -136,7 +136,7 @@ for (const mode of ["off", "external"]) {
           await expect(page.getByText(/join|scan|rewards|sign in|member|points/i)).toHaveCount(0);
           // The support contact stays, worded without loyalty terms.
           await expect(page.getByTestId("footer-member-support")).toHaveText(
-            "Contact Current Guam: info@ambrosguam.com",
+            "Contact Current Guam: +1 (671) 477-1826",
           );
         } else {
           const strip = page.locator(".b-low .pr").filter({ hasText: "Join Rewards" });

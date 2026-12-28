@@ -1,11 +1,9 @@
-# How a Current Guam member reaches a person: the support contact staff set on the Legal pages
-# screen (site_settings.current_support_email, _phone and _label). With no email saved it's the
-# island's public inbox. Every "Contact Current Guam" message, the footer and the public payloads
-# (`member_support`) read it from here.
-#
+# Use the published Ambros main line until staff set a contact on Legal pages.
 # The email and phone go into Markdown links and mailto:/tel: hrefs, so both are allowlisted:
 # no `?`, `&`, brackets, parentheses, angle brackets, quotes or control characters can get in.
 module MemberSupportContact
+  DEFAULT = { email: nil, phone: "+1 (671) 477-1826", label: "Ambros HQ" }.freeze
+  # Kept only to match historical Terms in the review tasks.
   DEFAULT_EMAIL = "info@ambrosguam.com".freeze
   COLUMNS = %i[current_support_email current_support_phone current_support_label].freeze
   EMAIL_FORMAT = /\A[a-z0-9._%+\-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\z/i
@@ -15,19 +13,22 @@ module MemberSupportContact
 
   module_function
 
-  # { email:, phone:, label: }: email always present; phone and label nil when not set. A saved
-  # value that fails the allowlist (an older row) is treated as not set.
   def current(setting = nil)
-    email, phone, label = setting ? COLUMNS.map { |column| setting.public_send(column) } : saved_values
+    values = setting ? COLUMNS.map { |column| setting.public_send(column) } : saved_values
+    from_values(*values)
+  rescue ActiveRecord::ActiveRecordError
+    DEFAULT
+  end
+
+  def from_values(email = nil, phone = nil, label = nil)
     # Plain spaces only: String#strip would also drop NUL and newlines the allowlist must see.
     email, phone, label = [ email, phone, label ].map { |value| value.to_s.gsub(/\A +| +\z/, "") }
-    {
-      email: email.match?(EMAIL_FORMAT) ? email : DEFAULT_EMAIL,
-      phone: phone.match?(PHONE_FORMAT) ? phone : nil,
-      label: label.empty? || label.match?(CONTROL_CHARACTERS) ? nil : label
-    }
-  rescue ActiveRecord::ActiveRecordError
-    { email: DEFAULT_EMAIL, phone: nil, label: nil }
+    email = nil unless email.match?(EMAIL_FORMAT)
+    phone = nil unless phone.match?(PHONE_FORMAT)
+    label = nil if label.empty? || label.match?(CONTROL_CHARACTERS)
+    return DEFAULT.merge(label: label || DEFAULT[:label]) unless email || phone
+
+    { email: email, phone: phone, label: label }
   end
 
   # "info@example.com", or "info@example.com or <phone>" when a phone is set.
