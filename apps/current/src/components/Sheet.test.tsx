@@ -235,7 +235,7 @@ it("deduplicates the held-scan prompt when Sign in switches to Join before Terms
   fireEvent.change(screen.getByLabelText("Year, 4 digits"), { target: { value: "1990" } });
   setPendingScanCode("legacy:SYN-aBc123456789");
   fireEvent.click(
-    within(screen.getByTestId("join-sms-wording")).getByRole("link", { name: "Terms" }),
+    within(screen.getByTestId("join-sms-links")).getByRole("link", { name: "Terms" }),
   );
   await screen.findByText("/terms");
   await go(-1);

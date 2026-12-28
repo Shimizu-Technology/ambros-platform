@@ -139,9 +139,10 @@ describe.each([
     expect(screen.queryByTestId("event-row-golf")).toBeNull();
   });
 
-  it("describes member giveaways and clears the filter with All", async () => {
+  it("counts giveaways without promising what they hand out, and clears the filter with All", async () => {
     renderAt("/events?filter=giveaways", live());
-    expect(await screen.findByText(/Free merch while it lasts. Members only./)).toBeTruthy();
+    expect(await screen.findByText(/^(One|Two|Three|Four|Five|\d+) picks?\.$/)).toBeTruthy();
+    expect(screen.queryByText(/Free merch|Members only/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByTestId("location").textContent).toBe("/events");
     expect(screen.getByTestId("event-row-golf")).toBeTruthy();

@@ -696,18 +696,35 @@ main {
 .foot p + p {
   margin-top: 6px;
 }
+/*
+ * A link inside running text is a full 44px target that grows its own line instead of reaching
+ * over the lines above and below, so a tap on nearby words never opens it.
+ */
 .pagree .linkbtn,
-.check .linkbtn,
 .rew-hd .line .linkbtn,
 .facts .linkbtn,
 .legal-x a {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   min-width: 44px;
   min-height: 44px;
-  line-height: inherit;
-  padding-block: max(0px, (44px - 1lh) / 2);
-  margin-block: min(0px, (1lh - 44px) / 2);
-  vertical-align: baseline;
+  vertical-align: middle;
+}
+/* Terms and Privacy under a consent box: a row of their own. */
+.legal-row {
+  display: block;
+  margin: 0;
+}
+.legal-row .linkbtn {
+  min-width: 44px;
+  min-height: 44px;
+  vertical-align: middle;
+}
+.check + .legal-row {
+  margin-top: -6px;
+  padding-left: 36px;
+  font-size: 14.5px;
+  color: var(--ink-2);
 }
 .foot .linkbtn {
   font-weight: 600;

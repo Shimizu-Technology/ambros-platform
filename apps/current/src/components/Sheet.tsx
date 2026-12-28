@@ -62,6 +62,13 @@ function showFocusedField(body: HTMLElement | null) {
   if (!body || !(field instanceof HTMLElement) || !body.contains(field)) return;
   const dockPart = field.closest(".pfoot, .pagree, .pmsg");
   if (dockPart && getComputedStyle(dockPart).position === "sticky") return;
+  // The human check is a third-party frame: focus moving between its own controls never reaches
+  // this page, so keep the whole check above the pinned button as soon as focus enters it.
+  const check = field.closest<HTMLElement>(".ts");
+  if (check) {
+    revealInSheet(body, [check]);
+    return;
+  }
   const typed =
     (field instanceof HTMLInputElement && !NOT_TYPED.has(field.type)) ||
     field instanceof HTMLTextAreaElement ||

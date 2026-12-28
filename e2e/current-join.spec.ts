@@ -1423,3 +1423,107 @@ test("a Terms detour keeps Join in memory and the birth date out of storage", as
   expect(persisted.entry).toEqual({ sheet: expect.any(String) });
   expect(persisted.storage.replace(/\b\d{13}\b/g, "")).not.toContain(ADULT[2]);
 });
+
+/**
+ * Every word on the Join form, hit-tested at its centre: the control that takes the tap must be
+ * the one the word belongs to (its link, button or box label), or none for plain text. A link's
+ * enlarged target reaching over a neighbouring word fails this.
+ */
+async function tapOwnersMismatch(page: Page) {
+  return page.getByTestId("sheet").evaluate((sheet) => {
+    const owner = (el: Element | null) =>
+      el?.closest("a, button, label, input, [role='button']") ?? null;
+    const misses: string[] = [];
+    const walker = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("[hidden], .vh, [aria-hidden='true']")) continue;
+      const text = node.textContent ?? "";
+      for (const word of text.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index!);
+        range.setEnd(node, word.index! + word[0].length);
+        for (const rect of range.getClientRects()) {
+          const x = rect.left + rect.width / 2;
+          const y = rect.top + rect.height / 2;
+          if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) continue;
+          const hit = document.elementFromPoint(x, y);
+          // Words scrolled under the sheet's handle or past its bottom edge can't be tapped.
+          if (!hit || !hit.closest(".pbody")) continue;
+          // The pinned dock covers the form beneath it; those words aren't tappable there anyway.
+          if (hit.closest(".pdock") && !parent.closest(".pdock")) continue;
+          // A button waiting on the form (aria-disabled) lets taps fall through to its own bar.
+          if (owner(parent)?.matches("[aria-disabled='true'], :disabled")) continue;
+          if (owner(hit) !== owner(parent))
+            misses.push(
+              `${word[0]} (${parent.tagName}.${parent.className} y${Math.round(y)}) → ${hit.tagName}.${hit.className} ${hit.textContent?.trim().slice(0, 30)}`,
+            );
+        }
+      }
+    }
+    return misses;
+  });
+}
+
+test.describe("only the links, boxes and buttons on Join take taps", () => {
+  for (const width of [320, 390]) {
+    for (const method of ["phone", "email"] as const) {
+      test(`${method} at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await stubJoinApi(page);
+        await openJoin(page, method);
+        await page.evaluate(() => document.fonts.ready);
+        const body = page.locator('[data-testid="sheet"] .pbody');
+        const height = await body.evaluate((el) => el.scrollHeight);
+        for (let top = 0; top < height; top += 300) {
+          await body.evaluate((el, y) => (el.scrollTop = y), top);
+          expect(await tapOwnersMismatch(page), `scrolled ${top}`).toEqual([]);
+        }
+        // Terms and Privacy under each consent box: own row, full 44px, clear of the text.
+        const rows = page.locator(".check + .legal-row");
+        await expect(rows).toHaveCount(method === "phone" ? 2 : 1);
+        for (const link of await rows.getByRole("link").all()) {
+          await link.scrollIntoViewIfNeeded();
+          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      });
+    }
+  }
+});
+
+test("Tab inside the pending human check keeps it above the pinned button", async ({ page }) => {
+  await page.addInitScript(() => {
+    // A pending check with three controls of its own, like the real widget.
+    (window as unknown as { turnstile: unknown }).turnstile = {
+      render(el: HTMLElement) {
+        for (const name of ["Verify", "Privacy", "Help"]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = name;
+          button.style.cssText = "display:block;height:22px";
+          el.append(button);
+        }
+        return "w1";
+      },
+      reset() {},
+      remove() {},
+    };
+  });
+  await stubJoinApi(page);
+  await openJoin(page);
+  const check = page.locator(".ts");
+  for (const name of ["Verify", "Privacy", "Help"]) {
+    await page.locator('[data-testid="sheet"] .pbody').evaluate((el) => (el.scrollTop = 0));
+    await check.getByRole("button", { name }).focus();
+    await expect
+      .poll(
+        async () => {
+          const box = (await check.getByRole("button", { name }).boundingBox())!;
+          const dock = (await page.locator(".pdock").boundingBox())!;
+          return box.y + box.height <= dock.y;
+        },
+        { message: name },
+      )
+      .toBe(true);
+  }
+});
