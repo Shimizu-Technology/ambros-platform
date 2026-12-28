@@ -950,11 +950,13 @@ select:not([multiple], .appearance-none) {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 62% 100%;
+  object-position: 62% 56%;
 }
+/* The greeting sits at the very bottom of the HQ photo. The mosaic reads
+   this same position when it calculates the final positions of the tiles. */
 @media (max-width: 899px) {
   .hero-photo {
-    object-position: 77% 100%;
+    object-position: 82% 100%;
   }
 }
 .hero-strip {

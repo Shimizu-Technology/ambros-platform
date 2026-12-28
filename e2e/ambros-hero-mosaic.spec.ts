@@ -244,16 +244,28 @@ test.describe("Mosaic hero (p1.13)", () => {
         await expect(hero.locator(".t-mem img").first()).toHaveCSS("object-fit", "contain");
       }
       const photo = hero.locator(".hero-photo");
-      await expect(photo).toHaveCSS("object-position", width < 900 ? "77% 100%" : "62% 100%");
-      // The sign is at the lower edge. The last row of slices must land on that
-      // same edge before the full photo fades in, even when cover crops the sky.
-      const bottomError = await hero.evaluate((root) => {
+      await expect(photo).toHaveCSS("object-position", width < 900 ? "82% 100%" : "62% 56%");
+      // Compare the final tile's background origin with the settled photo crop.
+      const cropError = await hero.evaluate((root) => {
         const tile = root.querySelector<HTMLElement>(".tile:last-child")!;
         const slice = tile.querySelector<HTMLElement>(".t-slice")!;
-        const height = parseFloat(slice.style.backgroundSize.split(" ")[1]!);
-        return Math.abs(parseFloat(slice.style.backgroundPositionY) + height - tile.offsetHeight);
+        const photo = root.querySelector<HTMLElement>(".hero-photo")!;
+        const [x, y] = getComputedStyle(photo).objectPosition.split(" ").map(parseFloat);
+        const [w, h] = slice.style.backgroundSize.split(" ").map(parseFloat);
+        return Math.max(
+          Math.abs(
+            tile.offsetLeft +
+              parseFloat(slice.style.backgroundPositionX) -
+              ((photo.clientWidth - w!) * x!) / 100,
+          ),
+          Math.abs(
+            tile.offsetTop +
+              parseFloat(slice.style.backgroundPositionY) -
+              ((photo.clientHeight - h!) * y!) / 100,
+          ),
+        );
       });
-      expect(bottomError).toBeLessThan(1);
+      expect(cropError).toBeLessThan(1);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
       ).toBe(false);
@@ -278,7 +290,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     for (const link of await hero.getByRole("link").all())
       await expect(link).toBeInViewport({ ratio: 1 });
     await expect(hero.locator(".hero-photo")).toBeInViewport({ ratio: 1 });
-    await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "77% 100%");
+    await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "82% 100%");
     // Exercise wider system font metrics even on machines with narrow defaults.
     await page.addStyleTag({
       content: ".hero-side { letter-spacing: 1px } .hero-side .btn { letter-spacing: 2px }",
