@@ -902,13 +902,18 @@ body:has(.merch-home) .top.over {
   font-size: 14px;
 }
 .merch-feature {
-  --photo-height: min(74vw, 420px);
+  --photo-size: 420px;
+  --photo-height: min(74vw, var(--photo-size));
   justify-self: center;
-  width: min(100%, 74vw, 420px);
+  width: min(100%, 74vw, var(--photo-size));
   background: var(--sand);
   min-width: 0;
   border-radius: var(--r-tile);
   overflow: hidden;
+}
+/* The catalog umbrella is a 400px square. Match its native width on wide screens. */
+.merch-feature:has(img[src$="/merch/fokai-umbrella.jpg"]) {
+  --photo-size: 400px;
 }
 /* Reserve the row before the file arrives. Small images stay centered at
    their own size without moving the caption or the sections below it. */
@@ -948,7 +953,7 @@ button.merch-feature {
 }
 @media (max-width: 899px) {
   .merch-feature {
-    --photo-height: min(74vw, 30svh, 420px);
+    --photo-height: min(74vw, 30svh, var(--photo-size));
   }
 }
 /* On short phones keep the price beside the photo, above the fixed tabs. */
@@ -1493,6 +1498,11 @@ button.merch-feature {
 .shop-cats {
   margin-top: 18px;
   margin-bottom: 18px;
+}
+
+/* Keep the full touch target while the category changes under a finger. */
+.shop-cats .chip:active {
+  transform: none;
 }
 
 /* Scan: full-screen camera prompt */

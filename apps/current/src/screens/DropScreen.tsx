@@ -159,12 +159,12 @@ export function DropScreen() {
     hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
   const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
   const { pointsPerPack } = data.catalog;
-  // Prefer an in-stock lifestyle photo that is not already on the ladder.
+  // Prefer an in-stock outdoor photo that is not already on the ladder.
   const feature = showMerch
     ? shopItems(data.catalog, data.promotions.pastDrops).find(
         (item) =>
           !item.soldOut &&
-          !isRaffle(item) &&
+          item.category === "outdoor" &&
           item.image.framed &&
           !data.catalog.ladderIds.includes(item.id) &&
           (item.image.path || item.image.url),

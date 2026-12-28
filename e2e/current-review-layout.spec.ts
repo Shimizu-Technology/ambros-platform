@@ -194,6 +194,7 @@ test.describe("shop taps", () => {
         await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 6);
         await expect(chip).toHaveAttribute("aria-current", "page");
         expect((await row.boundingBox())!.y).toBe(top);
+        expect((await chip.boundingBox())!.height).toBe(box.height);
         await expect(page.getByRole("dialog")).toHaveCount(0);
       }
     }
