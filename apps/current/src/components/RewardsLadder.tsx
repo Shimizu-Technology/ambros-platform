@@ -99,7 +99,7 @@ export function RewardsLadder({
       })}
       {rungs.length ? (
         <li className="lad-next" style={stepStyle(top)} data-testid="next-drop">
-          <strong>Next drop</strong>
+          <strong>{release && release.kind !== "drop" ? "Next promotion" : "Next drop"}</strong>
           {release ? (
             <>
               <span>{release.kind === "drop" ? release.name : release.title}</span>

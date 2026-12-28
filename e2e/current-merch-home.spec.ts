@@ -444,3 +444,36 @@ test("the framed feature fits beside or above the name at every height", async (
     }
   }
 });
+
+test("12-pack never breaks after the hyphen on Home and Rewards at 390px", async ({ page }) => {
+  await stubCatalog(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?drop=over");
+  for (const home of [true, false]) {
+    if (!home) {
+      await page.getByRole("link", { name: "Browse Rewards" }).click();
+      await expect(page).toHaveURL(/\/rewards/);
+    }
+    const path = home ? "/" : "/rewards";
+    await expect(page.getByTestId("ladder")).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+    const split = await page.evaluate(() => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(
+        document.querySelector("main")!,
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (const match of text.matchAll(/12-packs?/g)) {
+          const range = document.createRange();
+          range.setStart(node, match.index!);
+          range.setEnd(node, match.index! + match[0].length);
+          if (range.getClientRects().length > 1) broken.push(text);
+        }
+      }
+      return broken;
+    });
+    expect(split, path).toEqual([]);
+  }
+});

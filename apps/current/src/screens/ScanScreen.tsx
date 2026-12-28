@@ -13,6 +13,7 @@ import type { ClaimFailure, RewardItem } from "../data/types";
 import { mediaUrl } from "../lib/config";
 import { prefersReducedMotion, tapHaptic } from "../lib/motion";
 import { pickupWhereLine } from "../lib/pickup";
+import { Packs } from "../components/Packs";
 import {
   acceptScannedValue,
   startQrCamera,
@@ -583,7 +584,10 @@ export function ScanScreen() {
             Stack it.
           </h1>
           <p className="line">
-            {CURRENT_PACKS}. <strong>Scratch the card in each 12-pack to earn points.</strong>
+            <Packs>{`${CURRENT_PACKS}. `}</Packs>
+            <strong>
+              <Packs>Scratch the card in each 12-pack to earn points.</Packs>
+            </strong>
             {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>
         </div>

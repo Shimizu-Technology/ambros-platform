@@ -270,7 +270,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       venue: "Beans & Barrels",
       priceLabel: "$65",
       adultOnly: true,
-      body: "Bourbon pairings with Guam BBQ. Seats are limited, so tickets are sold through HåfaPass, with an ID check at the door.",
+      body: "Bourbon pairings with Guam BBQ. Seats are limited, so tickets are sold through HåfaPass. Bring a valid photo ID.",
       source: "hafapass",
       link: { type: "hafapass", label: "Get tickets on HåfaPass", url: HAFAPASS_DEMO_URL },
     },

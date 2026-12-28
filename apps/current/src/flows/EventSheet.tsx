@@ -116,12 +116,7 @@ export function EventSheet({ event }: { event: CurrentEvent }) {
         {event.adultOnly ? (
           <p className="note21">
             <span className="mk">21+</span>
-            <span>
-              21+ event. Bring a valid photo ID.
-              {event.link.type === "hafapass"
-                ? " HåfaPass checks age at checkout and at the door."
-                : ""}
-            </span>
+            <span>21+ event. Bring a valid photo ID.</span>
           </p>
         ) : event.isDrop ? (
           <p className="note21">
