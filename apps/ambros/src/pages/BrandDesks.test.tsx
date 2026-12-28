@@ -405,11 +405,14 @@ describe("buyer routing", () => {
       const territory = screen.getByRole("button", { name: "American Samoa" });
       const chip = await screen.findByRole("button", { name });
       fireEvent.click(territory);
-      expect(screen.getByRole("button", { name: /Wine/ }).textContent).toBe("Wine0");
+      expect(screen.getByRole("button", { name: /Wine/ }).textContent).toBe("Wine");
       fireEvent.click(chip);
       expect(territory.getAttribute("aria-pressed")).toBe("false");
       expect(chip.getAttribute("aria-pressed")).toBe("true");
-      expect(screen.getByRole("button", { name: /Wine/ }).textContent).toBe("Wine0");
+      expect(screen.getByRole("button", { name: /Wine/ }).textContent).toBe("Wine");
+      expect(screen.getByRole("link", { name: "Ask what we carry for your island" }).getAttribute("href")).toBe(
+        `/contact?door=general&market=${name}&branch=guam-hq#inquiry-form`,
+      );
       const card = screen.getByTestId("brand-card-synthetic-tea");
       expect(card.textContent?.match(/Synthetic Tea/g)).toHaveLength(1);
       const href = card.querySelector("a")!.getAttribute("href")!;

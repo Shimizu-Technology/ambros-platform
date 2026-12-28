@@ -657,7 +657,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await expect(status).toContainText("Did you mean Synthetic Island Lager?");
       await page.getByRole("button", { name: "Did you mean Synthetic Island Lager?" }).click();
       await expect(search).toBeFocused();
-      await expect(status).toContainText("1 brand for");
+      await expect(status).toContainText("Results updated for");
       await page.getByRole("button", { name: "Clear search" }).click();
       await expect(search).toBeFocused();
       await search.fill("beer");
@@ -689,7 +689,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
           (el) =>
             el.getBoundingClientRect().top -
             document
-              .querySelector(innerWidth < 768 ? ".b-search-bar" : ".b-tools")!
+              .querySelector(".b-search-bar")!
               .getBoundingClientRect().bottom,
         ),
       ).toBeGreaterThanOrEqual(0);
@@ -803,6 +803,77 @@ test.describe("Ambros mobile navigation and link targets", () => {
       await saveScreenshot(page, "careers-1280");
     }
   });
+});
+
+test.describe("Directory layout", () => {
+  test.skip(IS_LIVE_ENV, "Uses synthetic desks and island listings.");
+  test.use({ hasTouch: true, reducedMotion: "reduce" });
+
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`division counts and result contacts fit at ${width}px`, async ({ page, browserName }) => {
+      await page.setViewportSize({ width, height: width < 640 ? 844 : 800 });
+      await installRoutes(page);
+      const territory = "american-samoa-sopac";
+      const market = { id: 11, name: "Chuuk", slug: "chuuk", region_group: "fsm", sort_order: 1 };
+      await page.route("**/public/branches", (route) =>
+        route.fulfill({ json: { branches: [
+          { ...BRANCH, service_markets: [market] },
+          { ...BRANCH, id: 2, slug: territory, name: "American Samoa", phone: "(684) 000-0103" },
+        ] } }),
+      );
+      await page.route("**/public/contact_desks", (route) =>
+        route.fulfill({ json: { contact_desks: [{
+          name: "Household and industrial supplies", branch: { slug: "guam-hq" },
+          brand_category_slugs: ["sweets-snacks"], phone: "(671) 000-0102",
+        }] } }),
+      );
+      await page.route("**/public/brand_categories", (route) =>
+        route.fulfill({ json: { brand_categories: [
+          category(1, "beer", "Beer & Seltzers", 27, true),
+          category(2, "wine", "Wine", 19, true),
+          ...CATEGORIES.slice(2),
+        ] } }),
+      );
+      const brands = [
+        ...[1, 2].map((id) => ({
+          ...TEA, id, slug: `sample-${id}`, name: `Sample diapers ${id}`,
+          category_slug: "sweets-snacks", category_name: "Household & Family",
+          territory_slugs: [territory], service_market_ids: [market.id],
+        })),
+        ...Array.from({ length: 27 }, (_, i) => ({ ...LAGER, id: 100 + i, slug: `lager-${i}` })),
+      ];
+      await page.route(/\/public\/brands(\?.*)?$/, (route) => route.fulfill({ json: { brands } }));
+      await page.goto("/brands");
+      await waitForApp(page);
+      const beer = page.getByRole("button", { name: /Beer & Seltzers/ });
+      await expect(beer.locator(".n")).toHaveText("27");
+      await page.evaluate(() => document.fonts.ready);
+      const lines = await beer.evaluate((chip) => {
+        const range = document.createRange();
+        return Array.from(chip.children, (span) => {
+          range.selectNodeContents(span);
+          return range.getClientRects().length;
+        });
+      });
+      expect.soft(lines).toEqual([1, 1]);
+      for (const state of ["diap", "American Samoa", "Chuuk"]) {
+        if (state === "diap") await page.getByRole("searchbox").fill(state);
+        else {
+          await page.getByRole("searchbox").fill("");
+          await page.getByRole("button", { name: state, exact: true }).tap();
+        }
+        const contacts = page.locator('.logos a[href^="tel:"]');
+        await expect(contacts).toHaveCount(2);
+        await expect(contacts.first()).toContainText(state === "American Samoa" ? "Main line" : "Household");
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect.soft(overflow, state).toBe(0);
+        expect.soft(await contacts.evaluateAll((links) =>
+          links.every((link) => link.scrollWidth <= link.clientWidth && link.clientWidth <= link.parentElement!.clientWidth)
+        ), state).toBe(true);
+        if (state === "American Samoa") await saveScreenshot(page, `directory-${browserName}-${width}`);
+      }
+    });
+  }
 });
 
 test.describe("Export inquiries", () => {

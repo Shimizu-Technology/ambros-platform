@@ -286,7 +286,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expectNoGate(appRoot);
   });
 
-  it("hides brand totals after an island choice and keeps the availability reminder", () => {
+  it("replaces island counts with an inquiry that follows the current search", () => {
     render(
       <MemoryRouter initialEntries={["/brands"]}>
         <AmbrosAppRoutes
@@ -301,10 +301,42 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
     expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
     expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
-    expect(directory.textContent).toContain("Ask if it’s available on your island.");
-    expect(screen.getByRole("button", { name: /Beer & Malt Beverages/ }).textContent).toMatch(/1$/);
+    const filters = screen.getByTestId("brands-division-filters");
+    expect(filters.textContent).not.toMatch(/\d/);
+    const ask = () => screen.getByRole("link", { name: "Ask what we carry for your island" });
+    expect(ask().getAttribute("href")).toBe("/contact?door=general&branch=saipan-marpac#inquiry-form");
+    fireEvent.click(screen.getByRole("button", { name: "Beer & Malt Beverages" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "lager" } });
+    expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
+    expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
+    expect(ask().getAttribute("href")).toBe("/contact?door=general&q=lager&branch=saipan-marpac#inquiry-form");
     fireEvent.click(screen.getByRole("button", { name: "All islands" }));
     expect(directory.textContent).toContain("4 brands in six divisions");
+    expect(filters.textContent).toMatch(/Beer & Malt Beverages1/);
+    expect(directory.textContent).not.toContain("Ask what we carry");
+  });
+
+  it.each([
+    "rose", "rosé", "cabernet", "cabernet sauvignon", "merlot", "chardonnay", "pinot",
+    "pinot noir", "pinot grigio", "sauvignon", "sauvignon blanc", "red wine", "white wine",
+    "sparkling wine", "sweet wine", "riesling", "prosecco", "champagne", "moscato", "malbec",
+  ])("offers the wine division for %s without attributing a style to a brand", (term) => {
+    render(
+      <MemoryRouter initialEntries={["/brands?territory=saipan-marpac&q=" + encodeURIComponent(term)]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBrandCategories={SAMPLE_CATEGORIES} initialBrands={SAMPLE_BRANDS} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Browse all wine brands" }).getAttribute("href")).toBe("/brands/wine?territory=saipan-marpac");
+  });
+
+  it.each(["craft beer", "ipa", "IPA beer"])("offers the beer division for %s", (term) => {
+    render(
+      <MemoryRouter initialEntries={["/brands?q=" + encodeURIComponent(term)]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBrandCategories={SAMPLE_CATEGORIES} initialBrands={SAMPLE_BRANDS} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Browse all beer brands" }).getAttribute("href")).toBe("/brands/beer");
+    expect(screen.queryByTestId("brand-card-synthetic-beer-01")).toBeNull();
   });
 
   it("opens the /brands/beer division directly with logos", () => {

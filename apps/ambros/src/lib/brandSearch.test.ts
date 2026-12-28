@@ -457,6 +457,7 @@ describe("buyer searches", () => {
     ["drain cleaner", ["drano"]],
     ["air freshener", ["glade"]],
     ["adult diapers", ["depend"]],
+    ["beef jerky", ["werner-gourmet"]],
     ["pads", ["u-by-kotex"]],
     ["garbage bags", ["heritage-bag"]],
     ["laundry", ["shout"]],
