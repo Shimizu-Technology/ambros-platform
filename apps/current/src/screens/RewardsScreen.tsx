@@ -1,9 +1,12 @@
+import { fullPacks } from "../../../../api/config/current_packs.json";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { categorySize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { IconChevron, IconScan } from "../components/Icons";
 import { ItemPhoto } from "../components/Media";
+import { RewardsLadder } from "../components/RewardsLadder";
 import { ScreenState } from "../components/ScreenState";
 import { Footer, useOpenJoin, useOpenSignIn } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
@@ -13,12 +16,14 @@ import type { RewardItem } from "../data/types";
 import { ItemFlow } from "../flows/ItemFlow";
 import { PrizeFlow } from "../flows/PrizeFlow";
 import { RescheduleFlow } from "../flows/RescheduleFlow";
-import { isRaffle, progressTo } from "../lib/ladder";
+import { drawingStatus, progressTo } from "../lib/ladder";
 import { itemsInCategory, shopItems, shownCategories } from "../lib/shop";
 import { guamDay, monthDay, monthShort, weekdayMonthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
 import { RewardsHistory } from "./RewardsHistory";
+import { Packs } from "../components/Packs";
+import { holdTaps } from "../components/tapShield";
 
 function PointsHeader() {
   const app = useAppState();
@@ -69,7 +74,7 @@ function PointsHeader() {
       // instead of moving its children (a layout shift under a slow phone).
       <div className="slim" key="pitch" data-testid="rewards-pitch">
         <p className="slim-t">
-          <b>Join to start earning.</b> 1 twelve-pack = 10 pts.
+          <b>Join to start earning.</b>
         </p>
         <div className="slim-acts">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => openJoin()}>
@@ -119,7 +124,7 @@ function PointsHeader() {
           ) : null}
           {app.points === 0 ? (
             <p className="zero-note" data-testid="rewards-zero">
-              No points yet. Open Scan and tap “Scan with camera” to get your first 10.
+              No points yet. Open Scan and tap “Scan with camera” to earn points.
             </p>
           ) : null}
           {memberCode ? (
@@ -334,49 +339,6 @@ function WinsSection() {
   );
 }
 
-function Rung({ item, dropBadge }: { item: RewardItem; dropBadge: string | null }) {
-  const app = useAppState();
-  const { goal } = useDrop();
-  const sheet = useSheet();
-  const raffle = isRaffle(item);
-  const soldOut = item.soldOut === true;
-  const canGet = app.isMember && !raffle && !soldOut && app.points >= item.points;
-  let marker: string | null = null;
-  if (dropBadge) marker = dropBadge;
-  else if (soldOut) marker = "Out of stock";
-  else if (canGet) marker = "You can get it";
-  else if (app.isMember && goal.goal?.id === item.id)
-    marker = `${formatPoints(goal.remaining)} to go`;
-  return (
-    <li>
-      <button
-        type="button"
-        className={`rc${canGet ? " ok" : ""}${soldOut ? " out" : ""}`}
-        onClick={() => sheet.open(<ItemFlow itemId={item.id} />, item.name)}
-        data-testid={`rung-${item.id}`}
-        data-can-get={canGet ? "true" : "false"}
-        data-sold-out={soldOut ? "true" : undefined}
-      >
-        <ItemPhoto item={item} className="rc-ph">
-          {marker ? (
-            <span
-              className={`mk${dropBadge ? " mk-drop" : soldOut ? " mk-out" : canGet ? " mk-ok" : ""}`}
-            >
-              {marker}
-            </span>
-          ) : null}
-        </ItemPhoto>
-        <span className="rc-tx">
-          <span className="rc-n">
-            <b className="num">{formatPoints(item.points)}</b> pts
-          </span>
-          <span className="rc-name">{raffle ? "One drawing entry" : item.name}</span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
 /**
  * The heading, Join and the points row don't need the catalog, so they show while it loads, and
  * stay the same elements when it arrives or fails: an early tap or an open Join keeps its place
@@ -390,7 +352,28 @@ export function RewardsScreen() {
         <h1 className="dh" id="h-ladder" tabIndex={-1}>
           The ladder
         </h1>
-        <p className="line">Every rung is real merch. Climb at your own pace.</p>
+        <div className="line" data-testid="points-guide" ref={holdTaps}>
+          <ol>
+            <li>
+              <Packs>{`Look for ${fullPacks}.`}</Packs>
+            </li>
+            <li>
+              Scratch the card and{" "}
+              <Link className="linkbtn" to="/scan">
+                scan the code
+              </Link>
+              .
+              {data.status === "loading" || data.catalog.pointsPerPack ? (
+                <span className="price-points">
+                  {data.catalog.pointsPerPack ? (
+                    <Packs>{`1 × 12-pack = ${data.catalog.pointsPerPack} pts.`}</Packs>
+                  ) : null}
+                </span>
+              ) : null}
+            </li>
+            <li>Choose your gear and a pickup time.</li>
+          </ol>
+        </div>
         <PointsHeader />
       </header>
       {data.status === "loading" ? (
@@ -413,7 +396,7 @@ function RewardsLists() {
     app.session.status === "member" && app.session.kind === "live"
       ? app.session.account.public_reference
       : null;
-  const { rungs, hero, goal } = useDrop();
+  const { rungs, hero, goal, now, release } = useDrop();
   const sheet = useSheet();
 
   const drop = hero.kind === "drop" ? hero : null;
@@ -425,25 +408,12 @@ function RewardsLists() {
   raffles.sort((a, b) => Date.parse(a.drawAt ?? "") - Date.parse(b.drawAt ?? ""));
   const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
   const cats = shownCategories(app.data.catalog, all);
+  const usedPhotos = new Set<string>();
 
   return (
     <>
       <section className="rs rs-first" aria-label="Rewards ladder">
-        <ol className={`lad-a${rungs.length % 2 ? " odd" : ""}`} data-testid="ladder">
-          {rungs.map((item) => {
-            const isDropRung = drop && drop.drop.leadItemId === item.id;
-            const toGo =
-              app.isMember && goal.goal?.id === item.id
-                ? ` · ${formatPoints(goal.remaining)} to go`
-                : "";
-            const badge = isDropRung
-              ? drop.phase === "live"
-                ? `Drop · ${drop.drop.stockLeft} left`
-                : `Drop${toGo}`
-              : null;
-            return <Rung key={item.id} item={item} dropBadge={badge} />;
-          })}
-        </ol>
+        <RewardsLadder rungs={rungs} hero={hero} goal={goal} release={release} />
         {drop ? (
           <p className="fine lad-note">
             The {app.itemById(drop.drop.leadItemId)?.shortName ?? "drop item"} is Drop{" "}
@@ -495,7 +465,7 @@ function RewardsLists() {
                 );
               })}
             </ul>
-            {__DEMO_CONTENT__ && raffles.some((r) => r.raffleNotice !== null) ? (
+            {__DEMO_CONTENT__ && raffles.some((r) => drawingStatus(r, now) === "demo") ? (
               <p className="demo-note" data-testid="raffle-rules-note">
                 {DEMO_RULES_LABEL}. Draw dates are demo dates.
               </p>
@@ -534,29 +504,42 @@ function RewardsLists() {
           ) : null}
           {/* Keyed by member: a shared phone never shows one member's history to the next. */}
           <RewardsHistory key={memberRef ?? "none"} />
-          {cats.length ? (
-            <section className="rs" aria-labelledby="h-sa">
-              <div className="sh-row">
-                <h2 className="sh" id="h-sa">
-                  Shop all
-                </h2>
-                <span className="k">{all.length} items</span>
-              </div>
-              <ul className="cat-rows" data-testid="shop-categories">
-                {cats.map((c) => (
-                  <li key={c.id}>
-                    <Link className="cat" to={`/rewards/shop/${c.id}`}>
-                      <b>{c.label}</b>
-                      <span className="c num">{itemsInCategory(all, c.id).length}</span>
-                      <IconChevron />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
         </div>
       </div>
+
+      {cats.length ? (
+        <section className="rs" aria-labelledby="h-sa">
+          <div className="sh-row">
+            <h2 className="sh" id="h-sa">
+              Shop all
+            </h2>
+            <span className="k">{all.length} items</span>
+          </div>
+          <ul className="cat-rows" data-testid="shop-categories">
+            {cats.map((c) => {
+              const items = itemsInCategory(all, c.id);
+              const pictured = items.filter((item) => item.image.url || item.image.path);
+              const first =
+                pictured.find((item) => !usedPhotos.has(item.image.url || item.image.path)) ??
+                pictured[0] ??
+                items[0];
+              if (first) usedPhotos.add(first.image.url || first.image.path);
+              return (
+                <li key={c.id}>
+                  <Link className="cat" to={`/rewards/shop/${c.id}`}>
+                    {first ? (
+                      <ItemPhoto item={first} className="cat-photo" drawn={categorySize} />
+                    ) : null}
+                    <b>{c.label}</b>
+                    <span className="c num">{items.length}</span>
+                    <IconChevron />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       <Footer />
     </>
   );

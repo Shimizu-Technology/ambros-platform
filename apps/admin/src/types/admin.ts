@@ -398,7 +398,7 @@ export interface AdminLegalSettings {
   current_support_email?: string | null;
   current_support_phone?: string | null;
   current_support_label?: string | null;
-  /** What members see: the saved contact, or the island's public inbox while the email is empty. */
+  /** What members see: the saved contact, or the main line if both fields are empty. */
   member_support?: AdminMemberSupport;
   updated_by_staff_user_id: number | null;
   created_at: string;
@@ -423,7 +423,7 @@ export interface AdminLegalSettingsUpdateInput {
 
 /** Current Guam's member support contact, as members see it. */
 export interface AdminMemberSupport {
-  email: string;
+  email: string | null;
   phone: string | null;
   label: string | null;
 }
@@ -1142,6 +1142,7 @@ export interface AdminCuratedEvent {
   partner_link_url: string | null;
   source_kind: EventSourceKind;
   age_gate_21: boolean;
+  no_alcohol_served?: boolean | null;
   branch_id: number | null;
   branch_name?: string | null;
   media_id: number | null;
@@ -1167,6 +1168,7 @@ export interface AdminCuratedEventInput {
   partner_link_url?: string | null;
   source_kind?: EventSourceKind;
   age_gate_21?: boolean;
+  no_alcohol_served?: boolean | null;
   branch_id?: number | null;
   media_id?: number | null;
   is_sample?: boolean;
@@ -2056,6 +2058,7 @@ export interface AdminRewardItemsResponse {
   /** The restock form's "Why?" choices, in order. */
   restock_reasons?: { id: string; label: string }[];
   raffle_notice: string;
+  points_per_pack?: number | null;
   /** The Overview's "running low" number: items at or under it are highlighted. */
   low_stock_at?: number;
   /** The description's limit (one or two sentences). */

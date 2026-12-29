@@ -224,6 +224,9 @@ describe("Scan with camera", () => {
     expect((await screen.findByTestId("scan-cam-failed")).textContent).toContain(
       "Camera access is off",
     );
+    expect(screen.getByTestId("scan-cam-failed").textContent).toMatch(
+      /Safari.*Website Settings.*Android Chrome.*Permissions.*Camera/,
+    );
     expect(screen.getByTestId("scan-how").textContent).toContain("Type the code instead");
     expect(screen.getByRole("button", { name: "Type the code instead" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try the camera again" })).toBeTruthy();

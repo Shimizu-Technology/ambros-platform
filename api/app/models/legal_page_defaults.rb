@@ -45,7 +45,7 @@ module LegalPageDefaults
                   "passwords. If you need an accommodation to apply or interview because of a disability, pregnancy or " \
                   "religious practice, contact us.".freeze
 
-  # Points carry no expiry promise: nothing expires them (decision 1, until year 2).
+  CURRENT_PACKS = JSON.parse(Rails.root.join("config/current_packs.json").read).fetch("packs").freeze
   CURRENT_TERMS_TEMPLATE = <<~MARKDOWN.strip.freeze
     # Who can join
 
@@ -53,7 +53,9 @@ module LegalPageDefaults
 
     # Points
 
-    Each code from a participating 12-pack adds points to your account once. Points can’t be sold or transferred, and have no cash value.
+    Scan the card inside #{CURRENT_PACKS} to earn points. Each code adds points to your account once. Points can’t be sold or transferred, and have no cash value.
+
+    If points ever expire, the rule will be posted here before it applies.
 
     # Rewards and pickup
 
@@ -65,7 +67,7 @@ module LegalPageDefaults
 
     # Responsible marketing
 
-    Current Guam follows the responsible marketing principles of the International Alliance for Responsible Drinking (IARD). Please enjoy responsibly, and never drink and drive.
+    Ambros Inc. is committed to complying with all applicable regulations, laws and rules, including those issued by the Beer Institute. Please enjoy responsibly, and never drink and drive.
 
     # Contact us
 
@@ -83,7 +85,9 @@ module LegalPageDefaults
 
     # Browsing
 
-    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, we set one cookie that keeps you signed in on this device, so you don’t need a new code every visit. It holds a random sign-in key, not your details, can’t be read by the page, and isn’t used for tracking or ads. It ends when you sign out, close your account, or don’t visit for 30 days. The app also remembers on this device that you’re signed in, so it knows to check.
+    Browsing events, drops and the shop needs no account and asks for nothing. We don’t set an age cookie. When you sign in, we set one cookie that keeps you signed in on this device, so you don’t need a new code every visit. It holds a random sign-in key, not your details, can’t be read by the page, and isn’t used for tracking or ads. It ends when you sign out, close your account, or don’t visit for 30 days. Even if you visit every day, you’ll need to sign in again after 90 days. The app also remembers on this device that you’re signed in, so it knows to check.
+
+    Join and Sign in load Cloudflare Turnstile to check that you’re human and stop bots. Cloudflare receives your IP address, information about your browser and its connection, and the site you’re visiting.
 
     # Sign-in codes, texts and emails
 
@@ -117,7 +121,7 @@ module LegalPageDefaults
 
     # How to enter
 
-    Spend points on an entry in the Rewards shop, or enter free by mail.
+    When a drawing is open, you can enter with points in the Rewards shop or for free by mail.
 
     # Free entry by mail
 
@@ -137,7 +141,13 @@ module LegalPageDefaults
   def self.support_paragraph(contact)
     email = contact.fetch(:email)
     tel = MemberSupportContact.tel_href(contact[:phone])
-    "Questions about your account, points or a pickup? Email Current Guam at [#{email}](mailto:#{email})" \
+    question = "Questions about your account, points or a pickup?"
+    unless email
+      office = contact[:phone] == MemberSupportContact::DEFAULT[:phone] ? " Ambros HQ" : ""
+      return "#{question} Call#{office} at [#{contact[:phone]}](#{tel})."
+    end
+
+    "#{question} Email Current Guam at [#{email}](mailto:#{email})" \
       "#{tel ? " or call [#{contact[:phone]}](#{tel})" : ''}."
   end
 
@@ -149,6 +159,6 @@ module LegalPageDefaults
     format(CURRENT_OFFICIAL_RULES_TEMPLATE, mailing_address: mailing_address)
   end
 
-  CURRENT_TERMS = current_terms({ email: MemberSupportContact::DEFAULT_EMAIL }).freeze
+  CURRENT_TERMS = current_terms(MemberSupportContact::DEFAULT).freeze
   CURRENT_OFFICIAL_RULES = current_official_rules(HeadquartersMailingAddress::FALLBACK).freeze
 end

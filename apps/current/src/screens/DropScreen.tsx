@@ -1,10 +1,16 @@
+import { fullPacks as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
+import { itemPhotoClass, RewardPrice } from "@ambros/current-cards";
+import { shopItems } from "../lib/shop";
+import { isRaffle } from "../lib/ladder";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { RewardsLadder } from "../components/RewardsLadder";
 import { EventRow } from "../components/EventRow";
+import { featuredSize } from "../lib/photo";
 import { formatPoints } from "../lib/points";
 import { Burst } from "../components/Burst";
 import { IconBell, IconCheck, IconChevron, IconScan } from "../components/Icons";
-import { Photo } from "../components/Media";
+import { ItemPhoto, Photo } from "../components/Media";
 import { Footer, useOpenJoin } from "../components/Shell";
 import { useSheet } from "../components/Sheet";
 import { ScreenState } from "../components/ScreenState";
@@ -16,12 +22,14 @@ import type { Promotion } from "../data/types";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { mediaUrl } from "../lib/config";
 import { countdownTo, promoRows, type DropPhase } from "../lib/dropState";
-import { filterEvents } from "../lib/events";
+import { comingUp, filterEvents } from "../lib/events";
 import { useReducedMotion } from "../lib/motion";
 import { dropWhenLong, dropWhenShort, monthDay } from "../lib/time";
 import { useAppState } from "../state/AppState";
 import { useDrop } from "../state/useDrop";
+import { Packs } from "../components/Packs";
 
+const STACKED_INTRO = "(max-width: 767px)";
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -116,12 +124,20 @@ function DemoPhaseSwitch({ phase }: { phase: DropPhase }) {
 
 export function DropScreen() {
   const app = useAppState();
-  const { hero, now, dropGoal } = useDrop();
+  const { hero, now, dropGoal, rungs, goal, release: nextDrop } = useDrop();
   const sheet = useSheet();
   const openJoin = useOpenJoin();
   const mode = rewardsMode();
   const { data } = app;
   const reduceMotion = useReducedMotion();
+  const [stacked, setStacked] = useState(() => window.matchMedia?.(STACKED_INTRO).matches);
+  useEffect(() => {
+    const layout = window.matchMedia?.(STACKED_INTRO);
+    if (!layout) return;
+    const update = () => setStacked(layout.matches);
+    layout.addEventListener?.("change", update);
+    return () => layout.removeEventListener?.("change", update);
+  }, []);
   const reveals = useGoLive(
     hero.kind === "drop" ? hero.drop.id : null,
     hero.kind === "drop" ? hero.phase : null,
@@ -131,6 +147,7 @@ export function DropScreen() {
   if (data.status !== "ready") return <ScreenState status={data.status} onRetry={app.reload} />;
 
   const weekend = filterEvents(data.events, "weekend", now).slice(0, 5);
+  const upcoming = data.eventsStatus === "ready" ? comingUp(data.events, now, weekend.length) : [];
   const promos = promoRows(
     data.promotions.promotions,
     now,
@@ -140,6 +157,24 @@ export function DropScreen() {
     .sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt))
     .slice(0, 3);
 
+  const showMerch =
+    hero.kind === "none" && mode === "native" && data.promotionsStatus !== "loading";
+  const dropLine =
+    nextDrop?.kind === "drop" ? "The next drop is on its way." : "Check here for the next drop.";
+  const merch = showMerch ? rungs.filter((item) => !isRaffle(item)) : [];
+  const { pointsPerPack } = data.catalog;
+  // Prefer an in-stock outdoor photo that is not already on the ladder.
+  const feature = showMerch
+    ? shopItems(data.catalog, data.promotions.pastDrops).find(
+        (item) =>
+          !item.soldOut &&
+          item.category === "outdoor" &&
+          item.image.framed &&
+          !data.catalog.ladderIds.includes(item.id) &&
+          (item.image.path || item.image.url),
+      )
+    : undefined;
+  const first = feature ?? merch.find((item) => !item.soldOut) ?? merch[0];
   let top;
   if (hero.kind === "drop") {
     const { drop, phase } = hero;
@@ -252,9 +287,13 @@ export function DropScreen() {
             )}
           </div>
           <p className="cd-fine">
-            {lead
-              ? `${lead.shortName.replace(/^./, (c) => c.toUpperCase())} ${formatPoints(lead.points)} pts · `
-              : ""}
+            {lead ? (
+              <>
+                {lead.shortName.replace(/^./, (c) => c.toUpperCase())}{" "}
+                <RewardPrice pointsPerPack={pointsPerPack} points={formatPoints(lead.points)} />{" "}
+                ·{" "}
+              </>
+            ) : null}
             {drop.perMemberLimit} per member · {drop.stockTotal} on island.
             {/* A draw item missing from the catalog says nothing rather than "The draw item…". */}
             {drawItem ? ` The ${drawItem.shortName} is a draw.` : ""}
@@ -294,9 +333,7 @@ export function DropScreen() {
             {hero.endedDrop ? `Drop ${hero.endedDrop.number} is gone` : "Next drop"}
           </p>
           <p className="cd-over" data-testid="drop-over">
-            {hero.endedDrop
-              ? "That one’s gone. The next drop is on its way."
-              : "The next drop is on its way."}
+            {dropLine}
           </p>
           <div className="cd-btn">
             {mode === "off" ? null : mode === "external" ? (
@@ -340,6 +377,92 @@ export function DropScreen() {
         </div>
       </div>
     );
+  } else if (showMerch) {
+    const canJoin = !app.isMember && !app.restoringMember;
+    top = (
+      <div className="merch-home" data-testid="drop-hero" data-phase="over">
+        <section className="merch-intro" aria-labelledby="h-drop">
+          <div>
+            <p className="k">Guam residents · 21+</p>
+            <h1 className="dh" id="h-drop">
+              Scan your 12-pack. <span>Get the gear.</span>
+            </h1>
+            <p
+              className="line"
+              data-testid={!app.isMember && !app.restoringMember ? "points-strip" : undefined}
+            >
+              <Packs>{`${CURRENT_PACKS}. Scratch the card in each 12-pack to earn points.`}</Packs>
+              {pointsPerPack ? (
+                <>
+                  {" "}
+                  <b className="price-points">{pointsPerPack} pts</b> per pack.
+                </>
+              ) : null}
+            </p>
+            <div className="merch-actions">
+              <Link className="btn btn-primary" to="/rewards">
+                Browse Rewards <IconChevron />
+              </Link>
+              {canJoin ? (
+                <button
+                  type="button"
+                  className="linkbtn"
+                  onClick={() => openJoin()}
+                  aria-describedby="join-needs"
+                >
+                  Free to join
+                </button>
+              ) : null}
+            </div>
+            {canJoin ? (
+              <p id="join-needs">Use your birth date and a mobile number or email.</p>
+            ) : null}
+            {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
+          </div>
+          {first ? (
+            <button
+              type="button"
+              className="merch-feature"
+              aria-haspopup="dialog"
+              onClick={() => sheet.open(<ItemFlow itemId={first.id} />, first.name)}
+            >
+              <span className={first.image.framed ? "merch-photo fr" : "merch-photo"}>
+                {first.image.url || first.image.path ? (
+                  <Photo
+                    className={itemPhotoClass(first)}
+                    media={first.image}
+                    priority
+                    drawn={featuredSize}
+                  />
+                ) : (
+                  <ItemPhoto item={first} className="merch-placeholder" />
+                )}
+              </span>
+              <span className="merch-caption">
+                <strong>{first.name}</strong>
+                <span>
+                  <RewardPrice pointsPerPack={pointsPerPack} points={formatPoints(first.points)} />
+                </span>
+                {first.soldOut ? <b>Out of stock</b> : null}
+                <IconChevron />
+              </span>
+            </button>
+          ) : __DEMO_CONTENT__ ? (
+            <div className="merch-feature merch-photo">
+              <Photo
+                media={{
+                  path: "photos/fokai-umbrella-wide.jpg",
+                  alt: "Fōkai umbrella on the beach",
+                  width: 800,
+                  height: 533,
+                }}
+                priority
+              />
+            </div>
+          ) : null}
+        </section>
+      </div>
+    );
   } else {
     top = (
       <div className="b-text" data-testid="drop-hero" data-phase="over">
@@ -347,13 +470,8 @@ export function DropScreen() {
           <div className="hero-tx">
             <p className="k hero-k">Current Guam</p>
             <h1 className="dh hero-h" id="h-drop">
-              The next drop <span>is on its way.</span>
+              {dropLine}
             </h1>
-            {mode === "native" ? (
-              <p className="line hero-l">
-                Scan your 12-packs now and you’ll be ready when it lands.
-              </p>
-            ) : null}
             {__DEMO_CONTENT__ ? <DemoPhaseSwitch phase="over" /> : null}
           </div>
         </section>
@@ -361,12 +479,44 @@ export function DropScreen() {
     );
   }
 
+  // Put events first only when the intro stacks. Side-by-side layouts lead with the ladder.
+  const eventsFirst = stacked && showMerch;
+  const ladder = (
+    <>
+      {showMerch && rungs.length ? (
+        <section className="rs" aria-labelledby="home-ladder">
+          <div className="sh-row">
+            <h2 className="sh" id="home-ladder">
+              The ladder
+            </h2>
+            <Link className="more" to="/rewards/shop">
+              Shop all <IconChevron />
+            </Link>
+          </div>
+          <RewardsLadder
+            rungs={rungs}
+            hero={hero}
+            goal={goal}
+            release={nextDrop}
+            featured={first}
+          />
+        </section>
+      ) : null}
+      {showMerch ? (
+        <p className="merch-notice">
+          <b>{dropLine}</b> A drop is limited merch, released at a set time.
+        </p>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="screen-drop">
       {top}
       {/* Keep points and events reachable on a stalled feed. The placeholder's rows
           start below the fold, so mount the settled layout at its own height. */}
       <div className="wrap b-low" key={data.promotionsStatus === "loading" ? "loading" : "ready"}>
+        {!eventsFirst ? ladder : null}
         {app.restoringMember ? (
           // A returning member: the member's row, held hidden (same parts, same height) until
           // the session is back, so neither a Join button nor a layout shift shows.
@@ -395,7 +545,7 @@ export function DropScreen() {
               </a>
             </div>
           ) : null
-        ) : (
+        ) : showMerch && !app.isMember ? null : (
           <section className="pr" aria-label="Your points" data-testid="points-strip">
             {app.isMember ? (
               <>
@@ -413,9 +563,18 @@ export function DropScreen() {
             ) : (
               <>
                 <p className="pr-p">
-                  <b>1 twelve-pack = 10 pts.</b> Points get you into drops.
+                  <b>
+                    <Packs>Scratch the card in each 12-pack to earn points.</Packs>
+                  </b>
+                  {pointsPerPack ? (
+                    <>
+                      {" "}
+                      <span className="nowrap">1 × 12-pack</span> ={" "}
+                      <span className="price-points">{pointsPerPack} pts.</span>
+                    </>
+                  ) : null}
                 </p>
-                {hero.kind !== "promotion" ? (
+                {hero.kind === "drop" ? (
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -467,7 +626,7 @@ export function DropScreen() {
             <h2 className="sh" id="h-wk">
               This weekend
             </h2>
-            <Link className="more" to="/events?filter=weekend">
+            <Link className="more" to="/events">
               All events <IconChevron />
             </Link>
           </div>
@@ -482,10 +641,25 @@ export function DropScreen() {
               ))}
             </ul>
           ) : (
-            <p className="empty">Nothing on the list yet. Check back Thursday.</p>
+            <p className="empty">Nothing on the list yet.</p>
           )}
         </section>
 
+        {eventsFirst && weekend.length ? ladder : null}
+        {upcoming.length ? (
+          <section className="wk" aria-labelledby="h-upcoming">
+            <h2 className="sh" id="h-upcoming">
+              Coming up
+            </h2>
+            <ul className="evs">
+              {upcoming.map((event) => (
+                <EventRow key={event.id} event={event} now={now} />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {eventsFirst && !weekend.length ? ladder : null}
         {gone.length ? (
           <section className="rs gone-sec" aria-labelledby="h-gone">
             <div className="sh-row">
@@ -548,16 +722,21 @@ export function PromoLanding() {
   useEffect(() => {
     // When the feed is asked again, the lookup goes ahead with what the page has (nothing yet).
     const waiting = promotionsStatus === "loading" && !promotionsAskingAgain;
+    if (sheet.hasLayer) {
+      opened.current = null;
+      return;
+    }
     if (waiting || !slug || opened.current === slug) return;
     opened.current = slug;
     const show = (found: PromotionLookup) => {
       if (opened.current !== slug) return;
       if (found.status === "running")
-        sheet.open(<PromoSheet promo={found.promotion} />, "Promotion");
+        sheet.open(<PromoSheet promo={found.promotion} />, "Promotion", { parent: "/" });
       else if (found.status === "ended")
         sheet.open(
           <PromoNotRunningSheet title={found.title} state="ended" at={found.endsAt} />,
           "Promotion",
+          { parent: "/" },
         );
       else if (found.status === "scheduled")
         sheet.open(
@@ -568,6 +747,7 @@ export function PromoLanding() {
             promoId={found.id}
           />,
           "Promotion",
+          { parent: "/" },
         );
       else navigate("/", { replace: true });
     };

@@ -131,9 +131,15 @@ for (const width of [390, 1280, 1440]) {
     await expect(page.locator(".p-in .p-title")).toHaveText(title);
     await expect(page.locator(".p-pts b")).toHaveText("1,200");
     await checkWidth(page, ".p-in");
+  });
+
+  // Start with an empty catalog so WebKit can't reuse the previous page's preloaded feed.
+  test(`an empty ladder and a large member balance fit at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await stubCatalog(page, () => catalogBody([]));
     await page.goto("/rewards");
     await expect(page.getByTestId("rewards-to-next")).toHaveText("Rewards coming soon");
+    await expect(page.locator(".slim-n")).toHaveText("1,234,567,890");
     await checkWidth(page, ".slim");
   });
 }

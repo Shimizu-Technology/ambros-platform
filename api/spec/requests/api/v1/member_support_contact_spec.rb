@@ -20,14 +20,13 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
     SiteSetting.ensure_defaults!
   end
 
-  it "uses the headquarters line on Ambros without publishing an unconfirmed inbox" do
-    allow(SiteSetting).to receive(:public_headquarters).and_return({ phone: "+1 (671) 000-0100" })
+  it "defaults to the main line on both public payloads" do
     get "/api/v1/public/site_settings"
     expect(response.parsed_body.dig("site_settings", "member_support"))
-      .to eq("email" => nil, "phone" => "+1 (671) 000-0100", "label" => nil)
+      .to eq("email" => nil, "phone" => "+1 (671) 477-1826", "label" => "Ambros HQ")
 
     get "/api/v1/public/current_legal_pages"
-    expect(response.parsed_body["member_support"]).to eq("email" => "info@ambrosguam.com", "phone" => nil, "label" => nil)
+    expect(response.parsed_body["member_support"]).to eq("email" => nil, "phone" => "+1 (671) 477-1826", "label" => "Ambros HQ")
   end
 
   it "saves the contact on the Legal pages screen and uses it in member messages" do
@@ -47,6 +46,18 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
     expect(ConsumerAuthError.new(:account_suspended).message)
       .to eq("This account is paused. Contact Current Guam at help@example.test or +1 (671) 000-0100.")
     expect(ConsumerAuthError.new(:email_is_sign_in).message).to include("Contact Current Guam at help@example.test")
+  end
+
+  it "follows phone-only and email-only settings in unedited Terms and keeps staff edits" do
+    setting = SiteSetting.current
+    setting.update!(current_support_phone: "671-000-0100")
+    expect(setting.member_support).to eq(email: nil, phone: "671-000-0100", label: nil)
+    expect(setting.current_terms_markdown).to include("(tel:6710000100)")
+    setting.update!(current_support_email: "support@example.test", current_support_phone: nil)
+    expect(setting.current_terms_markdown).to include("(mailto:support@example.test)")
+    setting.update!(current_terms_markdown: "# Staff terms")
+    setting.update!(current_support_email: nil)
+    expect(setting.reload.current_terms_markdown).to eq("# Staff terms")
   end
 
   it "refuses a malformed support email or phone" do
@@ -75,7 +86,7 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
         setting.current_support_email = email
         expect(setting).not_to be_valid
         expect(setting.errors[:current_support_email]).to be_present
-        expect(MemberSupportContact.current(setting)[:email]).to eq(MemberSupportContact::DEFAULT_EMAIL)
+        expect(MemberSupportContact.current(setting)).to eq(MemberSupportContact::DEFAULT)
       end
     end
 
@@ -88,7 +99,7 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
       it "refuses the phone #{phone.inspect}" do
         setting.current_support_phone = phone
         expect(setting).not_to be_valid
-        expect(MemberSupportContact.current(setting.tap { |s| s.current_support_email = nil })[:phone]).to be_nil
+        expect(MemberSupportContact.current(setting)).to eq(MemberSupportContact::DEFAULT)
       end
     end
 
@@ -123,7 +134,7 @@ RSpec.describe "Current Guam member support contact and legal facts", type: :req
       expect(setting.current_official_rules_markdown)
         .to include("Mail it in a sealed envelope to Ambros Inc., 1 Synthetic Way, Tamuning, GU 96913, postmarked")
       expect(setting.current_terms_markdown)
-        .to include("# Contact us", "[info@ambrosguam.com](mailto:info@ambrosguam.com)")
+        .to include("# Contact us", "[+1 (671) 477-1826](tel:+16714771826)")
       [ setting.current_official_rules_markdown, setting.current_terms_markdown, setting.current_privacy_markdown,
         setting.privacy_markdown ].each do |text|
         expect(text).not_to include("[Mailing address", "cg_age", "ambros_age")

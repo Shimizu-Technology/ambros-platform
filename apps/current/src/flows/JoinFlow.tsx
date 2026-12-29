@@ -1,7 +1,9 @@
+import { packs as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
-import { ConsentText } from "../components/ConsentText";
+import { ConsentLinks, ConsentText } from "../components/ConsentText";
+import { holdTaps } from "../components/tapShield";
 import { IconCheck } from "../components/Icons";
 import { DobInput, type DobPartId } from "../components/DobInput";
 import { revealInSheet, useStepStartsAtTop, withItsError } from "../components/sheetScroll";
@@ -25,12 +27,12 @@ import {
 } from "../lib/turnstile";
 import { peekPendingScanCode, setPendingScanCode } from "../lib/scanCode";
 import { useAppState } from "../state/AppState";
-import { ItemFlow } from "./ItemFlow";
+import { guamTime } from "../lib/time";
 
 export type JoinPending =
   /** `sessionEnded`: the member's session ended mid-claim, so start on Sign in. */
   | { type: "scan"; sessionEnded?: boolean }
-  | { type: "item"; itemId: string }
+  | { type: "item" }
   /** Notify me (slice N3): `key` as AppState.requestNotify takes it; the words before and after. */
   | { type: "notify"; key: string; lead: string; done: string }
   | null;
@@ -239,7 +241,10 @@ export function JoinFlow({
   const { rewardsApi, setLiveMember, requestNotify, claimHeldCode } = useAppState();
   const sheet = useSheet();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, key, state } = useLocation();
+  const [joinEntry] = useState(key);
+  // Even if Join opened over this very legal page, Back must reach the form.
+  const legalLinkProps = { replace: false, state: { fromJoin: joinEntry } };
   const sessionEnded = pending?.type === "scan" && pending.sessionEnded === true;
   const firstStep = sessionEnded ? "signin" : startAt;
   const [step, setStep] = useState<Step>(firstStep);
@@ -336,16 +341,38 @@ export function JoinFlow({
     </p>
   ) : null;
   const messageFor = (id: FieldId) => (isAbout(id) ? message : null);
-  /** An error about nothing on the form: pinned between the agreement and the button. */
+  /** An error about nothing on the form: pinned above the button. */
   const pinnedMessage = error && about.length === 0 ? <div className="pmsg">{message}</div> : null;
   const lead =
     pending?.type === "scan"
-      ? "Join or sign in to keep the points from that scan. Joining takes about a minute."
+      ? "Join or sign in to keep the points from that scan."
       : pending?.type === "item"
-        ? "Join to redeem. Your item will be waiting when you’re done."
+        ? "After joining, you’ll return to this item."
         : pending?.type === "notify"
           ? pending.lead
-          : "On the Scan tab, tap “Scan with camera” to earn points from your 12-packs.";
+          : "Free for Guam residents 21 and older. Join with a mobile number or an email.";
+
+  // Match the server's Guam birthday boundary, including March 1 for leap-day birthdays.
+  // This is an early hint only. Signup still gets the server's verdict.
+  const now = Date.now();
+  const underAge =
+    step === "form" &&
+    parseDob(...dob, now).ok &&
+    now < guamTime(Number(dob[2]) + 21, Number(dob[0]), Number(dob[1]));
+  useLayoutEffect(() => {
+    if (!underAge) return;
+    const year = document.getElementById("dobY");
+    const body = year?.closest<HTMLElement>(".pbody");
+    if (year && body) revealInSheet(body, withItsError(year));
+  }, [underAge]);
+
+  // Only a link inside this form can suspend it. Closing onto a legal page
+  // underneath the sheet is still a dismissal.
+  useEffect(() => {
+    if (!sheet.isOpen && state?.fromJoin !== joinEntry) {
+      setDob(["", "", ""]);
+    }
+  }, [sheet.isOpen, state, joinEntry]);
 
   const byEmail = method === "email";
   const contactReady = byEmail ? looksLikeEmail(email) : phoneComplete(phone);
@@ -363,7 +390,8 @@ export function JoinFlow({
         (!emailOptIn || email.trim() !== "")));
 
   // The human check runs by itself and can take a few seconds. Once it's the only thing left, the
-  // button says so; if it fails, the button is how to try it again, whatever else is missing.
+  // button says so. Retry is independent of the fields and never submits the form.
+  const sendRef = useRef<HTMLButtonElement>(null);
   const unchecked = turnstile.required && !turnstile.token;
   const checkFailed = unchecked && turnstile.phase === "failed";
   const checkHolds = unchecked && !checkFailed && fieldsReady && !busy;
@@ -378,7 +406,7 @@ export function JoinFlow({
   const holdLabel =
     turnstile.phase === "interactive" ? "Verify you’re human first" : "Checking you’re human…";
   const checkStatus = checkFailed
-    ? "We couldn’t check that you’re human. Check your connection or turn off any ad blocker, then try again."
+    ? "We couldn’t check that you’re human. Check your connection or ad blocker, then try again."
     : checkHolds
       ? holdLabel
       : waited && doneIsNews
@@ -390,15 +418,25 @@ export function JoinFlow({
       {turnstile.required ? (
         <div className="ts" id={CHECK_ID} data-failed={checkFailed || undefined}>
           <div ref={turnstile.ref} />
-          {/* Never empty: filling an empty element counts as new content, and the sheet would then
-              pull focus back to the first field from someone who has tapped away from it. */}
-          <p
-            role="status"
-            className={checkFailed ? "ts-failed" : "vh"}
-            data-testid="join-check-status"
-          >
-            {checkStatus || " "}
-          </p>
+          <div className={checkFailed ? undefined : "vh"}>
+            <p role="status" className="ts-failed" data-testid="join-check-status">
+              {checkStatus || " "}
+            </p>
+            {/* Keep this mounted so a failed check doesn't move focus back to the first field. */}
+            <div hidden={!checkFailed}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  sendRef.current?.focus({ preventScroll: true });
+                  if (about === "check") setError(null);
+                  turnstile.retry();
+                }}
+              >
+                Try the check again
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </>
@@ -406,20 +444,15 @@ export function JoinFlow({
   const canSend = fieldsReady && !unchecked;
   const sendButton = (
     <button
+      ref={sendRef}
       type="submit"
       className="btn btn-primary btn-block"
       disabled={busy}
       // Not `disabled`: the check can turn this off while it has focus, which would drop focus out
       // of the sheet. The submit handlers do nothing until `canSend`.
-      aria-disabled={!canSend && !checkFailed ? true : undefined}
+      aria-disabled={!canSend || undefined}
     >
-      {busy
-        ? "Sending…"
-        : checkFailed
-          ? "Check didn’t work. Try again"
-          : checkHolds
-            ? holdLabel
-            : sendLabel}
+      {busy ? "Sending…" : checkHolds ? holdLabel : sendLabel}
     </button>
   );
 
@@ -444,19 +477,18 @@ export function JoinFlow({
   }
 
   /**
-   * True when a code can be asked for. Otherwise tries a failed check again, or (Enter on a form
+   * True when a code can be asked for. Otherwise (Enter on a form
    * that isn't filled in) points to what's left, or does nothing while the check runs.
    */
   function readyToSend() {
     if (busy) return false;
-    if (!canSend && !checkFailed) {
+    if (!canSend) {
       const missing = fieldsReady ? null : firstMissing();
       if (missing) report(missing.text, missing.about);
       return false;
     }
     setError(null);
-    if (checkFailed) turnstile.retry();
-    return canSend;
+    return true;
   }
 
   async function submitSignup(e: FormEvent) {
@@ -576,8 +608,8 @@ export function JoinFlow({
       setLiveMember(account);
       // The tab owns the pending code. Never resurrect an expired or cancelled scan.
       if ((pending?.type === "scan" || pending === null) && peekPendingScanCode()) {
-        sheet.close();
-        navigate("/scan", { replace: pathname === "/scan" });
+        if (pathname === "/scan") sheet.close();
+        else navigate("/scan", { replace: true });
         return;
       }
       // Joined from an item or Notify me with a scanned code still held: claim it now, in the
@@ -600,14 +632,6 @@ export function JoinFlow({
       (err: unknown) =>
         setNotifySave(err instanceof RewardsApiError && err.status === 401 ? "ended" : "failed"),
     );
-  }
-
-  function continueAfterJoin() {
-    if (pending?.type === "item") {
-      sheet.replace(<ItemFlow itemId={pending.itemId} />, "Reward");
-      return;
-    }
-    sheet.close();
   }
 
   if (step === "under") {
@@ -659,7 +683,7 @@ export function JoinFlow({
   if (step === "done") {
     const msg =
       pending?.type !== "notify"
-        ? "Open Scan and tap “Scan with camera” to read the card in your Bud Family or Michelob Ultra 12-pack."
+        ? `Open Scan and tap “Scan with camera” to read the card inside ${CURRENT_PACKS}.`
         : notifySave === "saved"
           ? pending.done
           : notifySave === "failed"
@@ -690,7 +714,7 @@ export function JoinFlow({
           <button
             type="button"
             className="btn btn-primary btn-block"
-            onClick={continueAfterJoin}
+            onClick={sheet.close}
             data-autofocus
           >
             {pending?.type === "item" ? "Back to the item" : "Done"}
@@ -844,7 +868,7 @@ export function JoinFlow({
         />
       </div>
       {messageFor("suPhone")}
-      <p className="hint">A Guam mobile number. We’ll text you a 6-digit code.</p>
+      <p className="hint">We’ll text a 6-digit code to your +1 mobile number.</p>
     </div>
   );
 
@@ -900,12 +924,18 @@ export function JoinFlow({
               edited(...DOB_PARTS);
               setDob(next);
             }}
-            invalid={DOB_PARTS.filter(isAbout)}
-            describedBy={ERROR_ID}
+            invalid={underAge ? [...DOB_PARTS] : DOB_PARTS.filter(isAbout)}
+            describedBy={underAge ? "join-age" : ERROR_ID}
           />
           {DOB_PARTS.some(isAbout) ? message : null}
+          {underAge ? (
+            <p id="join-age" className="msg" role="alert">
+              Rewards are for adults 21 and older.
+            </p>
+          ) : null}
           <p className="hint">
-            Rewards are for adults 21+. We check once and don’t keep your birth date.
+            {underAge ? null : "Rewards are for adults 21+. "}We check once and don’t keep your
+            birth date.
           </p>
         </fieldset>
         <label className="check">
@@ -936,9 +966,14 @@ export function JoinFlow({
                 data-testid="join-sms-opt-in"
               />
               <span data-testid="join-sms-wording">
-                <ConsentText wording={SMS_SIGNUP_WORDING} onLeave={sheet.close} />
+                <b>Optional.</b> <ConsentText wording={SMS_SIGNUP_WORDING} linksBelow />
               </span>
             </label>
+            <ConsentLinks
+              wording={SMS_SIGNUP_WORDING}
+              legalLinkProps={legalLinkProps}
+              testId="join-sms-links"
+            />
             <div className="field">
               <label htmlFor="suEmail">Email (optional)</label>
               <input
@@ -971,9 +1006,14 @@ export function JoinFlow({
             data-testid="join-email-opt-in"
           />
           <span>
-            <ConsentText wording={EMAIL_WORDING} onLeave={sheet.close} />
+            <b>Optional.</b> <ConsentText wording={EMAIL_WORDING} linksBelow />
           </span>
         </label>
+        <ConsentLinks
+          wording={EMAIL_WORDING}
+          legalLinkProps={legalLinkProps}
+          testId="join-email-links"
+        />
         {emailOptIn && email.trim() === "" ? (
           <p className="hint" data-testid="join-email-needed">
             Add your email above to get Current Guam emails.
@@ -992,21 +1032,21 @@ export function JoinFlow({
           Already a member? Sign in
         </button>
       </div>
+      {/* legal-compliance §6.4, the join agreement line. */}
+      <p className="pagree" data-testid="join-agreement" ref={holdTaps}>
+        By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
+        <Link className="linkbtn" to="/terms" {...legalLinkProps}>
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link className="linkbtn" to="/privacy" {...legalLinkProps}>
+          Privacy Policy
+        </Link>
+        {byEmail
+          ? ", and ask us to email a one-time sign-in code to this address."
+          : ", and ask us to text a one-time sign-in code to this number."}
+      </p>
       <div className="pdock">
-        {/* legal-compliance §6.4, the join agreement line. */}
-        <p className="pagree" data-testid="join-agreement">
-          By tapping “{sendLabel},” you confirm you’re 21 or older and live in Guam, agree to the{" "}
-          <Link className="linkbtn" to="/terms" onClick={sheet.close}>
-            Terms
-          </Link>{" "}
-          and{" "}
-          <Link className="linkbtn" to="/privacy" onClick={sheet.close}>
-            Privacy Policy
-          </Link>
-          {byEmail
-            ? ", and ask us to email a one-time sign-in code to this address."
-            : ", and ask us to text a one-time sign-in code to this number."}
-        </p>
         {pinnedMessage}
         <div className="pfoot">{sendButton}</div>
       </div>

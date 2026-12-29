@@ -1,5 +1,22 @@
 // Words shared by Current Guam's item sheet and the admin preview (@ambros/current-cards).
 
+/** The catalog's optional display estimate. Actual awards come from the claim response. */
+export function packsTo(points: number, rate: number | null | undefined): number | null {
+  if (!rate || !Number.isSafeInteger(rate) || rate < 0) return null;
+  return Math.max(0, Math.ceil(points / rate));
+}
+
+/** Count whole packs from zero, independent of the member’s current balance. */
+export function packBalanceText(points: number, rate: number | null | undefined): string | null {
+  const packs = packsTo(points, rate);
+  if (packs === null || !rate) return null;
+  const earned = packs * rate;
+  const left = earned - points;
+  if (!left)
+    return `${packs.toLocaleString("en-US")} ${packs === 1 ? "pack" : "packs"} if you're starting from zero.`;
+  return `From zero, ${packs} ${packs === 1 ? "pack earns" : "packs earn"} ${earned.toLocaleString("en-US")} pts. You’ll have ${left} ${left === 1 ? "pt" : "pts"} left.`;
+}
+
 /** Spec §3: a pickup is held 7 days past its window; expiry or cancel refunds the points. */
 export const PICKUP_HOLD =
   "We hold it for 7 days after your pickup window. If it expires or you cancel, your points come back.";
@@ -40,7 +57,13 @@ export function shopItemKicker({
   isNew?: boolean;
 }): string {
   if (drawing) return drawWhen ? `Prize drawing · drawn ${drawWhen}` : "Prize drawing";
-  return isNew ? "New this week" : "Rewards";
+  return isNew ? "Featured" : "Rewards";
+}
+
+export function memberLimitText(limit?: number | null): string {
+  return typeof limit === "number" && Number.isInteger(limit) && limit > 0
+    ? `Limit ${limit} per member`
+    : "";
 }
 
 /**
@@ -76,7 +99,8 @@ export function shopItemText({
         : "";
     return `${lead}One entry in a prize drawing. You’re not buying the item.${limit}${when} Winners are told here in Rewards (and by email if they gave one) and pick up at a store with ID.`;
   }
-  return `${lead}${
+  const limit = memberLimitText(perMemberLimit);
+  return `${limit ? `${limit}. ` : ""}${lead}${
     storeCount === 0
       ? "Pickup isn’t available right now."
       : `Pick it up at ${storeCount === null ? "a store" : `one of ${storeCount} stores`}. Bring a valid 21+ photo ID and your pickup code. ${pickupHoldText(holdMissed)}`

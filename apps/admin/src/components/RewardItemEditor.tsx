@@ -584,6 +584,7 @@ export function RewardItemEditor({
           <RewardItemPreview
             values={{
               name: form.title,
+              pointsPerPack: data?.points_per_pack,
               points: form.points.trim() === "" ? null : Number(form.points),
               description: form.description,
               drawing,
@@ -599,6 +600,7 @@ export function RewardItemEditor({
                     : currentMediaUrl(form.imagePath, data?.platform_mode),
                 alt: form.imageAlt || previewPhoto.alt,
                 framed: form.framed,
+                category: categories.find((c) => String(c.id) === form.category)?.slug,
               },
               demoNotice: drawingDemoNotice({
                 drawing,

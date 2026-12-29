@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentEvent } from "../data/types";
-import { eventDayLabel, filterEvents, filterWindow, parseFilter, type EventFilter } from "./events";
+import {
+  eventWhere,
+  eventDayLabel,
+  filterEvents,
+  filterWindow,
+  parseFilter,
+  type EventFilter,
+} from "./events";
 import { guamTime } from "./time";
 
 // Tonight and This Weekend are Guam calendar days (Pacific/Guam, UTC+10, no daylight saving).
@@ -28,6 +35,13 @@ function ev(id: string, startsAt: number, extra: Partial<CurrentEvent> = {}): Cu
   };
 }
 
+it("offers course selection only for HafaGolf events without a more specific place", () => {
+  const golf = ev("round", 0, { source: "hafagolf", venue: "Guam" });
+  expect(eventWhere(golf)).toBe("Choose your course on HafaGolf");
+  expect(eventWhere({ ...golf, source: "curated" })).toBe("Guam");
+  expect(eventWhere({ ...golf, venue: "First tee", area: "Yona" })).toBe("First tee, Yona");
+});
+
 const ids = (events: CurrentEvent[]) => events.map((e) => e.id);
 
 // Thu Dec 10, 2026 … Mon Dec 14, 2026 in Guam.
@@ -46,12 +60,42 @@ const EVENTS = [
 ];
 
 describe("Tonight in Pacific/Guam", () => {
-  it("is the Guam calendar day, up to (not including) Guam midnight", () => {
+  it("runs from 5 PM up to (not including) Guam midnight", () => {
     expect(ids(filterEvents(EVENTS, "tonight", THU(18)))).toEqual(["thu-late"]);
     // One minute before Guam midnight: still Thursday.
     expect(ids(filterEvents(EVENTS, "tonight", THU(23, 59)))).toEqual(["thu-late"]);
     // At Guam midnight Friday begins, even though it is still Thursday morning in UTC.
-    expect(ids(filterEvents(EVENTS, "tonight", FRI(0, 0)))).toEqual(["fri-midnight", "fri-night"]);
+    expect(ids(filterEvents(EVENTS, "tonight", FRI(0, 0)))).toEqual(["fri-night"]);
+  });
+
+  it.each([
+    [0, 30],
+    [6, 0],
+    [16, 59],
+    [17, 0],
+    [23, 30],
+  ] as const)(
+    "keeps only evening starts when end times are unknown at %i:%i Guam time",
+    (hour, minute) => {
+      const rows = [
+        ev("morning", THU(7, 30)),
+        ev("afternoon", THU(16, 59)),
+        ev("evening", THU(17)),
+        ev("late", THU(23, 59)),
+        ev("tomorrow", FRI(0)),
+      ];
+      expect(ids(filterEvents(rows, "tonight", THU(hour, minute)))).toEqual(["evening", "late"]);
+    },
+  );
+
+  it("includes earlier starts that run past 5 PM until they finish", () => {
+    const rows = [
+      ev("day", THU(12), { endsAt: new Date(THU(17)).toISOString() }),
+      ev("evening", THU(16), { endsAt: new Date(THU(22)).toISOString() }),
+    ];
+    expect(ids(filterEvents(rows, "tonight", THU(16)))).toEqual(["evening"]);
+    expect(ids(filterEvents(rows, "tonight", THU(18)))).toEqual(["evening"]);
+    expect(filterEvents(rows, "tonight", THU(22))).toEqual([]);
   });
 
   it("uses Guam's day even when the instant is a different date in UTC and on the device", () => {
@@ -59,7 +103,7 @@ describe("Tonight in Pacific/Guam", () => {
     const now = FRI(8, 30);
     expect(new Date(now).getUTCDate()).toBe(10);
     expect(new Date(now).getDate()).toBe(10);
-    expect(filterWindow("tonight", now)).toEqual([FRI(0), guamTime(2026, 12, 12, 0)]);
+    expect(filterWindow("tonight", now)).toEqual([FRI(17), guamTime(2026, 12, 12, 0)]);
   });
 });
 
@@ -167,6 +211,7 @@ describe("Row day labels and finished events (B-02)", () => {
     const list = [golf, party, open];
     expect(ids(filterEvents(list, "all", SUN(8)))).toEqual(["golf", "open", "party"]);
     expect(ids(filterEvents(list, "all", SUN(13)))).toEqual(["open", "party"]);
-    expect(ids(filterEvents(list, "tonight", SUN(23)))).toEqual(["open"]);
+    const late = ev("late", SUN(16), { endsAt: new Date(MON(1)).toISOString() });
+    expect(ids(filterEvents([...list, late], "tonight", SUN(23)))).toEqual(["late"]);
   });
 });

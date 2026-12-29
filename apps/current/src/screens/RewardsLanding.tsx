@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useSheet } from "../components/Sheet";
-import { Footer, useOpenJoin } from "../components/Shell";
+import { Footer } from "../components/Shell";
+import { JoinFlow } from "../flows/JoinFlow";
 import { ItemFlow } from "../flows/ItemFlow";
 import { redirectToRewards, rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { peekPendingScanCode, scanCodeFromUrl, takePendingScanCode } from "../lib/scanCode";
@@ -12,15 +13,14 @@ import { RewardsScreen } from "./RewardsScreen";
 export function RewardsLanding() {
   const { id } = useParams();
   const { data, restoring, isMember } = useAppState();
-  const join = useOpenJoin();
-  const { open } = useSheet();
+  const { open, hasLayer } = useSheet();
   const opened = useRef<string | undefined | null>(null);
   useEffect(() => {
-    if (opened.current === id || restoring || (id && data.status !== "ready")) return;
+    if (hasLayer || opened.current === id || restoring || (id && data.status !== "ready")) return;
     opened.current = id;
-    if (id) open(<ItemFlow key={id} itemId={id} />, "Reward");
-    else if (!isMember) join();
-  }, [id, data.status, restoring, isMember, join, open]);
+    if (id) open(<ItemFlow key={id} itemId={id} />, "Reward", { parent: "/rewards" });
+    else if (!isMember) open(<JoinFlow pending={null} />, "Join Rewards", { parent: "/rewards" });
+  }, [id, data.status, restoring, isMember, hasLayer, open]);
   return <RewardsScreen />;
 }
 

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAppState } from "../state/AppState";
 import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
 import { Footer } from "../components/Shell";
+import { holdTaps } from "../components/tapShield";
+import { useLiveDrawing } from "../state/useLiveDrawing";
 import { loadLegalPages, type LegalPageKey, type LegalPageText } from "../data/legal";
 
 /**
@@ -45,18 +48,36 @@ function useLegalPage(key: LegalPageKey) {
   return { state, retry };
 }
 
+function DrawingStatus({ live }: { live: boolean }) {
+  const { data } = useAppState();
+  return (
+    <p className="line">
+      {data.status === "ready" && !live ? "No prize drawings are running now. " : null}
+      <Link className="linkbtn" to="/rewards">
+        How points work
+      </Link>
+    </p>
+  );
+}
+
 function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
   const { title } = PAGES[pageKey];
   const { state, retry } = useLegalPage(pageKey);
-  const others = (Object.keys(PAGES) as LegalPageKey[]).filter((key) => key !== pageKey);
+  const live = useLiveDrawing();
+  const others = (Object.keys(PAGES) as LegalPageKey[]).filter(
+    (key) => key !== pageKey && (key !== "official_rules" || live),
+  );
   return (
     <div className="wrap legal">
       <Link className="back" to="/">
         <IconBack />
-        Drop
+        Go home
       </Link>
       <p className="k">Current Guam{rewardsMode() === "off" ? "" : " · Rewards"}</p>
       <h1 className="dh">{title}</h1>
+      {pageKey === "official_rules" && rewardsMode() === "native" ? (
+        <DrawingStatus live={live} />
+      ) : null}
       {state.status === "loading" ? (
         <p className="line" aria-busy="true" data-testid="legal-loading">
           Loading…
@@ -75,30 +96,58 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
               Last updated {GUAM_DATE.format(new Date(state.page.updatedAt))}.
             </p>
           ) : null}
-          <RichText
-            markdown={state.page.markdown}
-            preset="full"
-            className="legal-body"
-            data-testid="legal-body"
-          />
+          {/* Words next to a link keep their own taps in Safari (see tapShield). */}
+          <div ref={markLinks}>
+            <RichText
+              markdown={state.page.markdown}
+              preset="full"
+              className="legal-body"
+              data-testid="legal-body"
+            />
+          </div>
         </>
       )}
-      <p className="legal-x">
-        {rewardsMode() === "off"
-          ? null
-          : "Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official Rules for prize drawings. "}
-        See also{" "}
-        {others.map((key, index) => (
-          <span key={key}>
-            {index > 0 ? " and " : ""}
-            <Link to={PAGES[key].path}>{PAGES[key].title}</Link>
-          </span>
-        ))}
-        .
-      </p>
+      <div className="legal-x" ref={holdTaps}>
+        {live ? (
+          <p>
+            Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official
+            Rules for prize drawings.
+          </p>
+        ) : null}
+        <p>
+          See also{" "}
+          {others.map((key, index) => (
+            <span key={key}>
+              {index > 0 ? " and " : ""}
+              <Link to={PAGES[key].path}>{PAGES[key].title}</Link>
+            </span>
+          ))}
+          .
+        </p>
+      </div>
       <Footer />
     </div>
   );
+}
+
+/**
+ * Holds taps on the page's words and drops the room after a link that punctuation follows. The
+ * text renderer loads lazily, so the links are marked again whenever the text changes.
+ */
+function markLinks(el: HTMLElement | null) {
+  if (!el) return;
+  holdTaps(el);
+  const mark = () =>
+    el.querySelectorAll("a").forEach((link) => {
+      const next = link.nextSibling;
+      const punct =
+        next?.nodeType === Node.TEXT_NODE && /^[.,;:!?)\u2019\u201d]/.test(next.textContent ?? "");
+      if (link.classList.contains("pre-punct") !== punct) link.classList.toggle("pre-punct", punct);
+    });
+  mark();
+  const observer = new MutationObserver(mark);
+  observer.observe(el, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
 }
 
 export function TermsPage() {
@@ -118,15 +167,10 @@ export function NotFoundPage() {
     <div className="wrap legal">
       <p className="k">Current Guam</p>
       <h1 className="dh">Not here</h1>
-      <p className="line">
-        That page doesn’t exist.{" "}
-        {rewardsMode() === "native"
-          ? "The drop, events and your points are a tap away."
-          : "Check the latest drop or browse events."}
-      </p>
+      <p className="line">That page doesn’t exist. Check the address or start again from home.</p>
       <p>
         <Link className="btn btn-primary" to="/">
-          Go to the drop
+          Go home
         </Link>
       </p>
       <Footer />

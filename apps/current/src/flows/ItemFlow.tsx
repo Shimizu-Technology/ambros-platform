@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LowStockLine, pickupHoldText, shopItemKicker, shopItemText } from "@ambros/current-cards";
+import {
+  LowStockLine,
+  memberLimitText,
+  packBalanceText,
+  pickupHoldText,
+  shopItemKicker,
+  shopItemText,
+} from "@ambros/current-cards";
 import { Link } from "react-router-dom";
 import { ItemSheetTop } from "../components/RewardCards";
 import { ChipRow } from "../components/ChipRow";
@@ -11,8 +18,9 @@ import { useStepStartsAtTop } from "../components/sheetScroll";
 import { DEMO_RULES_LABEL } from "../data/fixtures";
 import { randomCode, replayedBookingMessage } from "../data/rewards";
 import type { PickupStore, RewardItem } from "../data/types";
-import { isRaffle } from "../lib/ladder";
+import { drawingStatus } from "../lib/ladder";
 import { ERROR_COPY, errorCopy, RewardsApiError } from "../lib/rewardsApi";
+import { guamMap } from "../lib/guamMap";
 import { pickupWhereLine, storeDaysLabel } from "../lib/pickup";
 import { pickedDay, useVisitDays, visitDayLabels, windowStillOpen } from "../lib/visitDays";
 import { VisitDayOptions, VisitWindowOptions } from "../components/VisitPicker";
@@ -81,7 +89,7 @@ function Mini({ item, size }: { item: RewardItem; size: string | null }) {
 /** Item detail and the redeem flows: pickup (store → day → time → review → code) or a raffle entry. */
 export function ItemFlow({ itemId }: { itemId: string }) {
   const app = useAppState();
-  const { hero } = useDrop();
+  const { hero, now } = useDrop();
   const sheet = useSheet();
   const item = app.itemById(itemId);
   const [step, setStep] = useState<Step>("detail");
@@ -162,10 +170,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     );
   }
 
-  const raffle = isRaffle(item);
-  // Demo copy only for a demo raffle, and only in demo-content builds (dev, e2e): the preview and
-  // production show no "demo" wording, whatever the API flags.
-  const demoRaffle = __DEMO_CONTENT__ && raffle && item.raffleNotice !== null;
+  const drawing = drawingStatus(item, now);
+  const raffle = drawing !== null;
+  const demoRaffle = __DEMO_CONTENT__ && drawing === "demo";
   const demoDate = demoRaffle ? " (demo date)" : "";
   const drop = hero.kind === "drop" ? hero.drop : null;
   const isLead = Boolean(drop && drop.leadItemId === item.id);
@@ -241,8 +248,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     }
     return UNSURE;
   }
-  const openJoin = () =>
-    sheet.replace(<JoinFlow pending={{ type: "item", itemId: item.id }} />, "Join Rewards");
+  const openJoin = () => sheet.open(<JoinFlow pending={{ type: "item" }} />, "Join Rewards");
 
   async function redeem() {
     if (!app.isMember) return openJoin();
@@ -375,7 +381,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
     // A returning member's session is still coming back (the buttons are disabled meanwhile).
     if (!words.key || app.restoringMember) return;
     if (!app.isMember) {
-      sheet.replace(<JoinFlow pending={{ type: "notify", ...words }} />, "Join Rewards");
+      sheet.open(<JoinFlow pending={{ type: "notify", ...words }} />, "Join Rewards");
       return;
     }
     setError("");
@@ -416,7 +422,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           You’ve got yours · 1 per member
         </button>
       );
-    } else if (raffle && item.entriesClosedReason === "called_off") {
+    } else if (drawing === "called_off") {
       footer = (
         <>
           <button
@@ -430,7 +436,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">This drawing was called off. Everyone’s points went back.</p>
         </>
       );
-    } else if (raffle && item.entriesClosedReason === "draw_passed") {
+    } else if (drawing === "draw_passed") {
       footer = (
         <>
           <button
@@ -444,7 +450,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">This draw has closed. If you won, you’ll see it here in Rewards.</p>
         </>
       );
-    } else if (raffle && item.entriesOpen === false) {
+    } else if (drawing === "rules_required") {
       footer = (
         <>
           <button
@@ -581,7 +587,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           <p className="hint">
             {app.points === 0 ? "You have 0 points so far. " : ""}You need {formatPoints(shortBy)}{" "}
             more points.{" "}
-            <Link className="linkbtn" to="/scan" onClick={sheet.close}>
+            <Link className="linkbtn" to="/scan">
               Scan a code
             </Link>
           </p>
@@ -607,6 +613,7 @@ export function ItemFlow({ itemId }: { itemId: string }) {
         </button>
       );
     }
+    const limitText = !raffle || isDraw ? memberLimitText(limit) : "";
     const drawWhen = item.drawAt ? weekdayMonthDay(Date.parse(item.drawAt)) : "";
     // Drops keep their own lines; shop items and prize drawings share theirs with the admin
     // preview (@ambros/current-cards).
@@ -625,12 +632,21 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             description: item.description,
             drawWhen,
             demo: demoRaffle,
-            storeCount: app.data.stores.length,
-            perMemberLimit: item.perMemberLimit,
+            storeCount: app.data.stores.length === 1 ? null : app.data.stores.length,
+            // Merch limits sit directly below the price, ahead of any size choices.
+            perMemberLimit: raffle ? limit : undefined,
             holdMissed: app.data.catalog.holdMissed,
           });
+    const { pointsPerPack } = app.data.catalog;
+    const packNote =
+      raffle || (!app.isMember && pointsPerPack && item.points % pointsPerPack === 0)
+        ? null
+        : packBalanceText(item.points, pointsPerPack);
+    const stores = app.data.stores;
+    const pickupLine = pickupWhereLine(stores.length);
+    const pickupAt = !raffle && stores.length ? text.lastIndexOf(pickupLine) : -1;
     return (
-      <div key="detail" data-testid="item-detail">
+      <div key="detail" data-testid="item-detail" className="item-detail">
         <ItemSheetTop
           photo={itemCardPhoto(item)}
           soldOut={soldOut}
@@ -638,7 +654,9 @@ export function ItemFlow({ itemId }: { itemId: string }) {
           name={item.name}
           points={formatPoints(item.points)}
           drawing={raffle}
+          pointsPerPack={pointsPerPack}
         >
+          {packNote ? <p className="fine">{packNote}</p> : null}
           {isLead && drop ? (
             <p className="p-limit">
               <span>{drop.perMemberLimit} per member</span>
@@ -646,6 +664,10 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               <span>
                 {live ? `${drop.stockLeft} left` : dropWhenShort(Date.parse(drop.startsAt))}
               </span>
+            </p>
+          ) : limitText ? (
+            <p className="p-limit">
+              <span>{limitText}</span>
             </p>
           ) : null}
           {!raffle && !soldOut ? <LowStockLine left={item.stockLeft} /> : null}
@@ -666,9 +688,8 @@ export function ItemFlow({ itemId }: { itemId: string }) {
               ) : null}
             </div>
           ) : null}
-          <p className="p-text">{text}</p>
         </ItemSheetTop>
-        {item.hasSizes ? (
+        {item.hasSizes && !soldOut ? (
           <>
             <p className="lbl">Size</p>
             <ChipRow label="Size" className="sizes" activeKey={size}>
@@ -686,6 +707,60 @@ export function ItemFlow({ itemId }: { itemId: string }) {
             </ChipRow>
           </>
         ) : null}
+        <div className="p-in item-copy">
+          {pickupAt < 0 ? (
+            <p className="p-text">{text}</p>
+          ) : (
+            <>
+              {pickupAt > 0 ? <p className="p-text">{text.slice(0, pickupAt)}</p> : null}
+              <details
+                className="pickup-locations"
+                onToggle={({ currentTarget }) => {
+                  if (!currentTarget.open) return;
+                  const body = currentTarget.closest<HTMLElement>(".pbody");
+                  if (body) {
+                    body.scrollTop +=
+                      currentTarget.getBoundingClientRect().top - body.getBoundingClientRect().top;
+                  }
+                }}
+              >
+                <summary>
+                  {stores.length === 1
+                    ? "See the pickup store and hours"
+                    : `See the ${stores.length} pickup stores and hours`}
+                </summary>
+                <dl>
+                  {stores.map((s) => (
+                    <div key={s.id}>
+                      <dt>
+                        <a
+                          className="linkbtn"
+                          href={guamMap(s.name, s.area)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {s.name}
+                          {s.area ? ` · ${s.area}` : ""}
+                        </a>
+                      </dt>
+                      <dd>
+                        {hasTimes(s) ? (
+                          <>
+                            {storeDaysLabel(s)},{" "}
+                            {(s.windows ?? pickup.windows()).map((w) => w.label).join(", ")}
+                          </>
+                        ) : (
+                          "No times available"
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+              <p className="p-text">{text.slice(pickupAt + pickupLine.length)}</p>
+            </>
+          )}
+        </div>
         {raffle && app.isMember ? (
           <>
             <p className="lbl">Entries</p>

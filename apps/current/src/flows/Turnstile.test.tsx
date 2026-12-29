@@ -265,11 +265,11 @@ describe("while the human check runs", () => {
     expect(document.activeElement).toBe(document.body);
     expect(status().textContent).toContain("We couldn’t check that you’re human.");
     const button = footButton(signin);
-    expect(button.textContent).toBe("Check didn’t work. Try again");
-    expect(isOff(button)).toBe(false);
-
-    button.focus();
-    fireEvent.click(button);
+    expect(button.textContent).toBe("Text me a code");
+    expect(isOff(button)).toBe(true);
+    const retry = within(signin).getByRole("button", { name: "Try the check again" });
+    retry.focus();
+    fireEvent.click(retry);
     await waitFor(() => expect(widgets).toHaveLength(3));
     // The retried check is still Sign in's.
     expect(last()!.opts.action).toBe("signin");
@@ -296,7 +296,7 @@ describe("while the human check runs", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(15_000);
       });
-      expect(footButton(signin).textContent).toBe("Check didn’t work. Try again");
+      expect(within(signin).getByRole("button", { name: "Try the check again" })).toBeTruthy();
       await solve(last(), "tok-late");
       expect(footButton(signin).textContent).toBe("Text me a code");
       expect(isOff(footButton(signin))).toBe(false);
@@ -333,13 +333,12 @@ describe("while the human check runs", () => {
     fillSignin(signin);
     act(() => last()!.opts["before-interactive-callback"]!());
     act(() => last()!.opts["timeout-callback"]!());
-    expect(footButton(signin).textContent).toBe("Check didn’t work. Try again");
+    expect(within(signin).getByRole("button", { name: "Try the check again" })).toBeTruthy();
     act(() => last()!.opts["after-interactive-callback"]!());
-    expect(footButton(signin).textContent).toBe("Check didn’t work. Try again");
-    expect(isOff(footButton(signin))).toBe(false);
+    expect(within(signin).getByRole("button", { name: "Try the check again" })).toBeTruthy();
+    expect(isOff(footButton(signin))).toBe(true);
 
-    // While it's waiting for the person, it's news: the check carries on.
-    fireEvent.click(footButton(signin));
+    fireEvent.click(within(signin).getByRole("button", { name: "Try the check again" }));
     await waitFor(() => expect(widgets).toHaveLength(3));
     act(() => last()!.opts["before-interactive-callback"]!());
     expect(footButton(signin).textContent).toBe("Verify you’re human first");
@@ -360,8 +359,8 @@ describe("while the human check runs", () => {
     act(() => last()!.opts["expired-callback"]!());
     fireEvent.submit(signin); // ran out
     act(() => last()!.opts["error-callback"]!());
-    fireEvent.submit(signin); // failed: tries again instead
-    await waitFor(() => expect(widgets).toHaveLength(3));
+    fireEvent.submit(signin); // Only the separate retry may restart the check.
+    expect(widgets).toHaveLength(2);
     expect(api.requestCode).not.toHaveBeenCalled();
   });
 
@@ -389,7 +388,7 @@ describe("while the human check runs", () => {
     await waitFor(() => expect(widgets).toHaveLength(2));
     act(() => last()!.opts["before-interactive-callback"]!());
     act(() => last()!.opts["timeout-callback"]!());
-    expect(footButton(signin).textContent).toBe("Check didn’t work. Try again");
+    expect(within(signin).getByRole("button", { name: "Try the check again" })).toBeTruthy();
     // It doesn't start over by itself and take that button away.
     expect(last()!.opts["refresh-timeout"]).toBe("never");
   });
@@ -434,7 +433,7 @@ describe("while the human check runs", () => {
         const form = await openJoin(fakeApi());
         const first = scripts()[0]!;
         await hang();
-        fireEvent.click(footButton(form));
+        fireEvent.click(within(form).getByRole("button", { name: "Try the check again" }));
         await act(async () => {});
         const second = scripts()[0]!;
         expect(second.src).not.toBe(first.src);

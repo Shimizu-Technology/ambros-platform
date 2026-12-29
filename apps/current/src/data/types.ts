@@ -52,6 +52,7 @@ export interface CurrentEvent {
   priceLabel?: string;
   /** Alcohol is served or promoted: shows the "21+" marker and the "21+ event" note. */
   adultOnly: boolean;
+  noAlcoholServed?: boolean | null;
   /** A drop pop-up: shows the "Drop" marker. */
   isDrop?: boolean;
   isFree?: boolean;
@@ -188,6 +189,7 @@ export interface CatalogCategory {
 }
 
 export interface Catalog {
+  pointsPerPack?: number;
   items: RewardItem[];
   /** The always-available rungs, in point order. The live drop's lead item joins them. */
   ladderIds: string[];

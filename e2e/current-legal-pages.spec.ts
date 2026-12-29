@@ -1,3 +1,4 @@
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { expect, test, type Page } from "@playwright/test";
 
 // Slice L1: Current Guam's Terms, Privacy and Official Rules come from the admin (site_settings)
@@ -8,7 +9,7 @@ const LEGAL = {
   legal_pages: {
     terms: {
       markdown:
-        "# Points\n\nEach code from a participating 12-pack adds points to your account once. Points can’t be sold or transferred, and have no cash value.\n\n# Drops and prize drawings\n\nPrize drawings run under their own [Official Rules](/rules).",
+        "# Points\n\nCodes from Bud Family and Michelob Ultra 12-packs add points to your account once per code. Points can’t be sold or transferred, and have no cash value.\n\n# Drops and prize drawings\n\nPrize drawings run under their own [Official Rules](/rules).",
       // 20:00 UTC on Dec 10 is already Dec 11 in Guam.
       updated_at: "2026-12-10T20:00:00Z",
     },
@@ -30,7 +31,7 @@ async function stub(page: Page, status = 200) {
   );
 }
 
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280, 1536]) {
   test.describe(`Current Guam legal pages at ${width}px`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -49,21 +50,71 @@ for (const width of [390, 1280]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     });
 
-    test("the Official Rules open from the Terms and from the footer", async ({ page }) => {
+    test("staff links still open Rules without a drawing in site navigation", async ({ page }) => {
+      await stubCatalog(page, () =>
+        catalogBody(catalogItems().filter((item) => item.kind === "merch")),
+      );
       await page.goto("/terms");
       await page.getByTestId("legal-body").getByRole("link", { name: "Official Rules" }).click();
       await expect(page).toHaveURL(/\/rules$/);
       await expect(page.getByRole("heading", { level: 1, name: "Official Rules" })).toBeVisible();
       const body = page.getByTestId("legal-body");
+      await expect(page.getByText(/No prize drawings are running now/)).toBeVisible();
+      await expect(page.getByRole("link", { name: "How points work" })).toHaveAttribute(
+        "href",
+        "/rewards",
+      );
       await expect(body.locator("strong")).toHaveText("NO PURCHASE NECESSARY TO ENTER OR WIN.");
       await expect(body.locator("li")).toHaveCount(2);
       await expect(
         page.getByTestId("site-footer").getByRole("link", { name: "Official Rules" }),
-      ).toHaveAttribute("href", "/rules");
+      ).toHaveCount(0);
+      await expect(page.locator(".legal-x")).not.toContainText("prize drawings");
+      await expect(page.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
       // Links between the pages are at least 44px tall.
       for (const link of await page.locator(".legal-x a").all()) {
         expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
+    });
+
+    test("the points guide leads to Scan, and a wrong address leads home", async ({ page }) => {
+      await stubCatalog(page);
+      await page.goto("/rules");
+      await page.getByRole("link", { name: "How points work" }).click();
+      const guide = page.getByTestId("points-guide");
+      await expect(guide).toContainText("Budweiser, Bud Light and Michelob Ultra 12-packs");
+      await expect(guide.getByRole("listitem")).toHaveCount(3);
+      const scan = guide.getByRole("link");
+      const list = guide.getByRole("list");
+      await expect(list).toHaveCSS("margin-top", "8px");
+      await expect(list).toHaveCSS("margin-bottom", "0px");
+      await expect(guide).toContainText("pts.");
+      // The words of the three steps and the rate line sit the same distance apart: step 1 to
+      // step 2, the Scan link to the rate line, and the rate line to step 3.
+      const gaps = await guide.evaluate((el) => {
+        const textBox = (node: Element, which: "first" | "last") => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+          return which === "first" ? rects[0] : rects[rects.length - 1];
+        };
+        const steps = el.querySelectorAll("li");
+        const link = el.querySelector("li a")!;
+        const rate = el.querySelector("li .price-points")!;
+        return [
+          textBox(steps[1], "first").top - textBox(steps[0], "last").bottom,
+          textBox(rate, "first").top - textBox(link, "last").bottom,
+          textBox(steps[2], "first").top - textBox(rate, "last").bottom,
+        ];
+      });
+      expect(Math.min(...gaps)).toBeGreaterThan(12);
+      expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(5);
+      expect((await scan.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await scan.click();
+      await expect(page).toHaveURL(/\/scan$/);
+      await page.goto("/unknown-page");
+      await page.getByRole("link", { name: "Go home" }).click();
+      await expect(page).toHaveURL("/");
     });
 
     test("Privacy has no date line when none is known", async ({ page }) => {
@@ -73,6 +124,51 @@ for (const width of [390, 1280]) {
     });
   });
 }
+
+test("Official Rules agrees with Rewards when an open drawing carries a demo notice", async ({
+  page,
+}) => {
+  await stub(page);
+  await stubCatalog(page, () =>
+    catalogBody(catalogItems().map((item) => ({ ...item, entries_open: true }))),
+  );
+  await page.goto("/rewards");
+  await expect(page.getByTestId("rung-raffle-canopy")).toBeVisible();
+  const demo = await page.getByTestId("raffle-rules-note").isVisible();
+  const rules = page.getByTestId("site-footer").getByRole("link", { name: "Official Rules" });
+  await expect(rules).toHaveCount(demo ? 0 : 1);
+  if (demo) await page.goto("/rules");
+  else await rules.click();
+  await expect(page.getByTestId("legal-body")).toBeVisible();
+  await expect(page.getByText(/No prize drawings are running now/)).toHaveCount(demo ? 1 : 0);
+});
+
+test("phone-only support links to the same number in Terms and the footer", async ({ page }) => {
+  await stub(page);
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    route.fulfill({
+      json: {
+        legal_pages: {
+          ...LEGAL.legal_pages,
+          terms: {
+            markdown: "# Contact us\n\nCall [+1 (671) 000-0100](tel:+16710000100).",
+            updated_at: null,
+          },
+        },
+        member_support: { email: null, phone: "+1 (671) 000-0100", label: "Main line" },
+      },
+    }),
+  );
+  await page.goto("/terms");
+  await expect(
+    page.getByTestId("legal-body").getByRole("link", { name: "+1 (671) 000-0100" }),
+  ).toHaveAttribute("href", "tel:+16710000100");
+  await expect(page.getByTestId("footer-support-phone")).toHaveAttribute(
+    "href",
+    "tel:+16710000100",
+  );
+  await expect(page.getByTestId("footer-support-email")).toHaveCount(0);
+});
 
 test("the footer names the member support contact the legal pages send", async ({ page }) => {
   await stub(page);

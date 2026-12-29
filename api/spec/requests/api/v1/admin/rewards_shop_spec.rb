@@ -73,6 +73,21 @@ RSpec.describe "Admin Rewards shop", type: :request do
       expect(AuditLog.where(action: %w[reward_item.created reward_item.updated reward_item.deleted]).count).to eq(3)
     end
 
+    it "uses the default pack rate before setup and preserves an explicitly cleared rate" do
+      SiteSetting.delete_all
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body.fetch("points_per_pack")).to eq(10)
+      expect(SiteSetting.exists?).to be(false)
+
+      setting = SiteSetting.ensure_defaults!
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body.fetch("points_per_pack")).to eq(10)
+
+      setting.update!(rewards_points_per_pack: nil)
+      get "/api/v1/admin/reward_items", headers: h(marketer)
+      expect(response.parsed_body.fetch("points_per_pack")).to be_nil
+    end
+
     it "counts the stores members can book for the editor's preview, and says the mode" do
       shop_store!(slug: "spec-admin-sample-store").update!(is_sample: true)
       shop_store!(slug: "spec-admin-hidden-store", active: false)
@@ -270,6 +285,24 @@ RSpec.describe "Admin Rewards shop", type: :request do
     before do
       item.update!(media: photo, image_path: "merch/spec-hat.webp")
       allow(PlatformMode).to receive(:current).and_return("production")
+    end
+
+    it "publishes stored photo sizes only while the item photo is cleared" do
+      stub_env("MEDIA_CDN_BASE_URL" => "https://media.shimizu-technology.com")
+      photo.update!(width: 2400, height: 1600,
+                    variants: %w[thumb medium large].index_with { |name| "media/2026/spec-#{name}.webp" })
+      get "/api/v1/public/rewards_catalog"
+      row = response.parsed_body["items"].find { |i| i["id"] == item.slug }
+      expect(row.dig("image", "sizes")).to eq([
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-thumb.webp", "width" => 480, "height" => 320 },
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-medium.webp", "width" => 1200, "height" => 800 },
+        { "url" => "https://media.shimizu-technology.com/media/2026/spec-large.webp", "width" => 2400, "height" => 1600 }
+      ])
+
+      photo.update_columns(license_status: "needs_rights")
+      get "/api/v1/public/rewards_catalog"
+      row = response.parsed_body["items"].find { |i| i["id"] == item.slug }
+      expect(row.dig("image", "sizes")).to be_nil
     end
 
     it "stops publishing a photo (URL and path) once it is no longer cleared for production" do

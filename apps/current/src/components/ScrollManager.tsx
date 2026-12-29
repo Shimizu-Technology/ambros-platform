@@ -151,7 +151,7 @@ function restorePosition(y: number): () => void {
 export function ScrollManager() {
   const location = useLocation();
   const navigationType = useNavigationType();
-  const previous = useRef<{ pathname: string; key: string } | null>(null);
+  const previous = useRef<{ pathname: string; search: string; key: string } | null>(null);
 
   // The browser's own restoration fights client routing, so the app owns it.
   useEffect(() => {
@@ -193,14 +193,24 @@ export function ScrollManager() {
 
   useLayoutEffect(() => {
     const prev = previous.current;
-    previous.current = { pathname: location.pathname, key: location.key };
+    previous.current = location;
     if (!prev) {
       // First render: honour a #hash; otherwise leave the browser's initial position alone.
       return location.hash ? scrollToHash(location.hash) : undefined;
     }
     if (prev.key === location.key) return;
 
+    // The event list stays mounted under the sheet, including on Back and Forward.
+    if (
+      prev.search === location.search &&
+      ((prev.pathname === "/events" && location.pathname.startsWith("/events/")) ||
+        (prev.pathname.startsWith("/events/") && location.pathname === "/events"))
+    )
+      return;
+
     if (navigationType === "POP") {
+      // A sheet changes history without moving the underlying page.
+      if (prev.pathname === location.pathname && prev.search === location.search) return;
       const y = readPositions()[location.key];
       // Nothing saved, or the visitor was at the top: go there now, with nothing to wait for.
       if (typeof y !== "number" || !Number.isFinite(y) || y <= 0) {
@@ -214,17 +224,16 @@ export function ScrollManager() {
     if (location.hash) return scrollToHash(location.hash);
     // Same page, new query string (filters, search): stay put, and record where this entry
     // sits so Back from a later page returns here even if the visitor never scrolls again.
-    // Opening an event sheet replaces its deep link with the same list underneath.
-    const openedEvent =
-      navigationType === "REPLACE" &&
-      prev.pathname.startsWith("/events/") &&
-      location.pathname === "/events";
-    if (prev.pathname === location.pathname || openedEvent) {
+    // Shop stores its filter in the path instead of a query parameter.
+    if (
+      prev.pathname === location.pathname ||
+      (prev.pathname.startsWith("/rewards/shop/") && location.pathname.startsWith("/rewards/shop/"))
+    ) {
       savePosition(location.key, Math.round(window.scrollY));
       return;
     }
     scrollToY(0);
-  }, [location.key, location.pathname, location.hash, navigationType]);
+  }, [location, navigationType]);
 
   return null;
 }

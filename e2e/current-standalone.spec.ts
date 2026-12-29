@@ -20,6 +20,11 @@ test("unknown documents return 404 with working SPA navigation", async ({ page }
   await expect(page.getByTestId("events-chips")).toBeVisible();
   expect((await page.goto("/events/synthetic-201"))?.status()).toBe(200);
   await expect(page.getByTestId("event-sheet")).toContainText("Synthetic Friday night out");
+  await expect(page).toHaveURL(/\/events\/synthetic-201$/);
+  await page.reload();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/\/events\/synthetic-201$/);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page).toHaveURL(/\/events$/);
   await expect(page.getByTestId("screen")).not.toHaveClass(/screen-in/);
 });
@@ -131,7 +136,7 @@ for (const mode of ["off", "external"]) {
           await expect(page.getByText(/join|scan|rewards|sign in|member|points/i)).toHaveCount(0);
           // The support contact stays, worded without loyalty terms.
           await expect(page.getByTestId("footer-member-support")).toHaveText(
-            "Contact Current Guam: info@ambrosguam.com",
+            "Contact Current Guam: +1 (671) 477-1826",
           );
         } else {
           const strip = page.locator(".b-low .pr").filter({ hasText: "Join Rewards" });

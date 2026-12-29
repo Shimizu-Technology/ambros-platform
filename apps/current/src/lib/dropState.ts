@@ -75,6 +75,17 @@ export function resolveHero(
   return { kind: "none", endedDrop };
 }
 
+/** A featured countdown takes priority. An ended demo drop must stay out even before its real date. */
+export function nextRelease(payload: PromotionsPayload, hero: Hero, now: number) {
+  if (hero.kind === "drop" && hero.phase === "before") return hero.drop;
+  const current = hero.kind === "drop" ? hero.drop : hero.endedDrop;
+  return (
+    [...payload.drops, ...payload.promotions]
+      .filter((p) => p !== current && ms(p.startsAt) > now && ms(p.endsAt) > ms(p.startsAt))
+      .sort((a, b) => ms(a.startsAt) - ms(b.startsAt))[0] ?? null
+  );
+}
+
 /** The most recently started promotion that is still running. */
 export function latestPromotion(promotions: Promotion[], now: number): Promotion | null {
   return (

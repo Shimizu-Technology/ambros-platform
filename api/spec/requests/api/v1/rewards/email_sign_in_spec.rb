@@ -543,6 +543,7 @@ RSpec.describe "Rewards email sign-in", type: :request do
       notice = notices.sole
       expect(notice[:to]).to eq([ address ])
       expect(notice[:text]).to include("on more than one Rewards account", "Sign in with your mobile number instead")
+      expect(notice[:text]).to include("call Ambros HQ at +1 (671) 477-1826")
       expect(notice[:text]).not_to match(/\b\d{6}\b/)
 
       verify_email("123456")
