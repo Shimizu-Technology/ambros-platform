@@ -34,6 +34,19 @@ afterEach(() => {
 });
 
 describe("Not Found page", () => {
+  it("keeps the address intact with break opportunities after punctuation", () => {
+    const path = "/unknown/does-not-exist.html";
+    renderAtRoute(path);
+    const code = screen.getByTestId("not-found-page").querySelector("code")!;
+    expect(code.textContent).toBe(path);
+    expect([...code.querySelectorAll("wbr")].map((br) => br.previousSibling?.textContent)).toEqual([
+      "/",
+      "-",
+      "-",
+      ".",
+    ]);
+  });
+
   it("renders a real Not Found page for unknown URLs instead of the homepage", () => {
     renderAtRoute("/this-page-does-not-exist");
     expect(screen.getByTestId("not-found-page")).toBeTruthy();
@@ -84,7 +97,7 @@ describe("Plain-language labels", () => {
   it("names island time zones the way people say them", () => {
     expect(friendlyTimeZoneName("Pacific/Guam").short).toBe("ChST");
     expect(friendlyTimeZoneName("Pacific/Saipan").long).toBe("Chamorro Standard Time");
-    expect(friendlyTimeZoneName("Pacific/Palau").short).toBe("Palau Time");
+    expect(friendlyTimeZoneName("Pacific/Palau").short).toBe("PWT");
     expect(friendlyTimeZoneName("Pacific/Pago_Pago").short).toBe("SST");
 
     const clock = formatBranchLocalClock("Pacific/Saipan", now);
@@ -111,10 +124,10 @@ describe("Plain-language labels", () => {
     expect(main.textContent).not.toMatch(/5-door|routed inquiry desk|Oceania/i);
   });
 
-  it("keeps the brand line word for word on the About hero and the footer", () => {
+  it("gives About its own heading and keeps the brand line in the footer", () => {
     renderAtRoute("/about");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Generations serving Micronesia.",
+      "From a tin shack in 1949 to four island companies.",
     );
     expect(document.querySelector(".foot-base")?.textContent).toContain(
       "Generations serving Micronesia.",

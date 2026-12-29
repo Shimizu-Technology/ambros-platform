@@ -18,7 +18,7 @@ const DESKS = [
     phone: "+1 671 000 0101",
     whatsapp_e164: "+16710000101",
     email: null,
-    main_line_phone: null,
+    main_line_phone: "+1 (671) 000-1949",
     display_contact_name: null,
     is_demo_placeholder: true,
     position: 10,
@@ -161,7 +161,12 @@ const VIEWPORTS = [
 test.describe("Who to contact for what (p1.14)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic desk checks run against the local build only.");
 
-  for (const viewport of VIEWPORTS) {
+  for (const viewport of [
+    ...VIEWPORTS,
+    { width: 320, height: 680 },
+    { width: 1280, height: 820 },
+    { width: 1536, height: 900 },
+  ]) {
     test(`renders only set channels as working links, labels demo numbers, no gate, no horizontal scroll at ${viewport.width}px`, async ({
       browser,
       baseURL,
@@ -171,6 +176,9 @@ test.describe("Who to contact for what (p1.14)", () => {
       await installRoutes(page);
       await page.goto(`${baseURL}/contact`, { waitUntil: "load" });
 
+      await expect(page.getByTestId("contact-path-desks")).toHaveAccessibleName(
+        "Find the right desk",
+      );
       const directory = page.getByTestId("contact-desk-directory");
       await expect(directory).toBeVisible();
       const beer = page.getByTestId("desk-synthetic-beer-wine");
@@ -184,7 +192,12 @@ test.describe("Who to contact for what (p1.14)", () => {
 
       const accounts = page.getByTestId("desk-synthetic-new-accounts");
       await expect(accounts.locator('a[href="mailto:accounts@example.test"]')).toBeVisible();
-      await expect(accounts.locator('a[href="tel:+16710001949"]')).toBeVisible();
+      const mainLine = directory.locator('a[href="tel:+16710001949"]');
+      await expect(mainLine).toHaveCount(1);
+      await expect(mainLine).toBeVisible();
+      await expect(accounts).toContainText("Ask for the New Accounts desk");
+      await expect(beer).toContainText("Ask for the Beer & Wine desk");
+      await expect(directory).toContainText("infant formula, jerky or tobacco");
       await expect(accounts.locator('a[href^="https://wa.me"]')).toHaveCount(0);
       await expect(page.getByTestId("desk-demo-synthetic-new-accounts")).toHaveCount(0);
 
@@ -216,6 +229,11 @@ async function expectLanded(page: Page, index: number) {
   const map = page.getByTestId("heritage-journey-map");
   await expect(map).toHaveAttribute("data-journey-kind", KINDS[index]!);
   await expect(map).toHaveAttribute("data-journey-settled", "true", { timeout: 6000 });
+  if (KINDS[index] === "export") {
+    await expect(page.getByRole("tab", { selected: true })).toContainText("Guam & Micronesia");
+    await expect(page.getByTestId("heritage-active-card")).toContainText("Guam & Micronesia");
+    await expect(map).toContainText("Guam & Micronesia");
+  }
   const state = await mapState(page);
   expect(state.layer).toBe(KINDS[index] === "guam" ? "guam" : "oceania");
   if (state.layer === "oceania") {
@@ -313,6 +331,8 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
   const SWEEP: [string, number][] = [
     ["/", 390],
     ["/", 320],
+    ["/about", 390],
+    ["/about", 320],
     ["/contact", 390],
     ["/brands", 390],
     ["/brands/synthetic-juice", 390],
@@ -328,7 +348,11 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
       await installRoutes(page);
       await page.goto(`${baseURL}${route}`, { waitUntil: "load" });
       await page.waitForTimeout(600);
-      if (route === "/") {
+      if (route === "/brands/synthetic-juice") {
+        await expect(page.getByTestId("brand-detail-content")).toBeVisible();
+        await expect(page.getByText("New arrival", { exact: true })).toBeVisible();
+      }
+      if (route === "/about") {
         // The 2014 stop has the most map UI: the Samoa view, the Harmon/Samoa view toggle
         // and the island quick-jumps.
         await page.locator("#road").scrollIntoViewIfNeeded();
@@ -341,9 +365,9 @@ test.describe("No clipped content at narrow widths (p1.14 ChipRow sweep)", () =>
         await expect(page.getByTestId("journey-view-toggle")).toBeVisible();
         const toggle = await page.getByTestId("journey-view-toggle").evaluate((el) => ({
           chipRow: el.getAttribute("data-chip-row"),
-          overflowX: getComputedStyle(el).overflowX,
+          overflow: el.scrollWidth - el.clientWidth,
         }));
-        expect(toggle).toEqual({ chipRow: "true", overflowX: "auto" });
+        expect(toggle).toEqual({ chipRow: "true", overflow: 0 });
       }
       await expectNothingClipped(page, `${route} at ${width}px`);
       await context.close();
@@ -363,7 +387,7 @@ test.describe("Heritage road Oceania journey (p1.14)", () => {
       const context = await browser.newContext({ viewport });
       const page = await context.newPage();
       await installRoutes(page);
-      await page.goto(`${baseURL}/`, { waitUntil: "load" });
+      await page.goto(`${baseURL}/about`, { waitUntil: "load" });
       await page.locator("#road").scrollIntoViewIfNeeded();
       await expect(page.getByTestId("heritage-journey-map")).toBeVisible();
 
@@ -425,7 +449,7 @@ test.describe("Heritage road Oceania journey (p1.14)", () => {
     });
     const page = await context.newPage();
     await installRoutes(page);
-    await page.goto(`${baseURL}/`, { waitUntil: "load" });
+    await page.goto(`${baseURL}/about`, { waitUntil: "load" });
     await page.locator("#road").scrollIntoViewIfNeeded();
     for (let i = 1; i < ROAD.length; i += 1) {
       await page.getByRole("button", { name: "Next milestone" }).click();

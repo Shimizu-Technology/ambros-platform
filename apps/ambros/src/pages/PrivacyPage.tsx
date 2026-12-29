@@ -73,25 +73,24 @@ export function PrivacyPage({
                   <span>Encryption &amp; limited access</span>
                 </p>
                 <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  Contact details and application answers are encrypted at rest. Only staff whose
-                  role allows it can see applications. Online applications never ask for Social
-                  Security numbers, dates of birth, or government ID numbers.
+                  We encrypt your name, email, phone number, address and application answers in our
+                  database. Only staff whose role allows it can see applications.
                 </p>
               </div>
 
               <div className="rounded-[10px] border border-line bg-mat p-4 space-y-1.5">
                 <p className="ambros-display m-0 inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-[0.12em] text-ink">
                   <Clock className="h-4 w-4 text-red-ink" aria-hidden="true" />
-                  <span>12 months after the decision, then deleted</span>
+                  <span>12 months after the latest applicable date</span>
                 </p>
                 <p
                   className="m-0 text-[14px] leading-[1.55] text-ink-2"
                   data-testid="privacy-applicant-retention"
                 >
-                  We keep each application for 12 months after the date you applied, our hiring
-                  decision or the job posting closing, whichever is latest (29 CFR 1602.14). A
-                  decision on any applicant for the same job counts too. Then it's deleted
-                  automatically. We keep it longer only while a legal hold requires it.
+                  For hiring records, we count 12 months after the date you applied, our hiring
+                  decision or the job posting closing, whichever is latest (29 CFR 1602.14). Hiring
+                  someone else for the same job also extends that period. A daily cleanup removes
+                  expired applications unless a legal hold applies.
                 </p>
               </div>
             </div>
@@ -105,8 +104,8 @@ export function PrivacyPage({
                   This is a preview site
                 </h3>
                 <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  Test submissions here are kept apart from real hiring records, send no applicant
-                  personal details by email, and are deleted automatically.
+                  If you’re reviewing this site, stop before submitting a form. Don’t enter personal
+                  information or upload documents.
                 </p>
               </div>
             ) : null}
@@ -115,7 +114,7 @@ export function PrivacyPage({
               For questions or data requests, contact our team through the{" "}
               <Link
                 to="/contact?door=general#inquiry-form"
-                className="font-semibold text-ink underline"
+                className="inline-flex min-h-11 items-center font-semibold text-ink underline"
               >
                 General inquiry desk
               </Link>

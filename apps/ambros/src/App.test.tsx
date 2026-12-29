@@ -239,7 +239,7 @@ function renderAtRoute(
 }
 
 describe("apps/ambros flagship shell & routes", () => {
-  it("renders the v4 mosaic hero, founder story, 3 doors in careers and contact, near-black Håfa adai footer, and settles the hero when the API fails", async () => {
+  it("renders the v4 mosaic hero, founder story, careers and contact, near-black Håfa adai footer, and settles the hero when the API fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network down")));
 
     render(
@@ -251,16 +251,14 @@ describe("apps/ambros flagship shell & routes", () => {
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("Generations serving Micronesia.");
 
-    // Founder Story section leads directly beneath the hero
+    // The founder portrait stays on Home.
     expect(screen.getByRole("heading", { name: /It started with Ambrosio\./i })).toBeTruthy();
 
-    // 3 Work With Ambros Doors (placed after family heritage & portfolio)
-    const doorsNav = screen.getByRole("navigation", { name: "Start here" });
-    const doorLinks = within(doorsNav).getAllByRole("link");
-    expect(doorLinks).toHaveLength(3);
-    expect(doorLinks[0]?.getAttribute("href")).toBe("/contact?door=new_account#inquiry-form");
-    expect(doorLinks[1]?.getAttribute("href")).toBe("/careers");
-    expect(doorLinks[2]?.getAttribute("href")).toBe("/contact?door=brand_partner#inquiry-form");
+    expect(screen.queryByRole("navigation", { name: "Start here" })).toBeNull();
+    expect(document.querySelectorAll('main a[href="/careers"]')).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Send a message" }).getAttribute("href")).toBe(
+      "/contact",
+    );
 
     // Near-black footer greeting
     expect(screen.getByText(/Håfa adai\./i, { selector: "p" })).toBeTruthy();
@@ -515,7 +513,7 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // Verify route stubs resolve cleanly
     for (const [path, heading] of [
-      ["/about", /^Generations serving Micronesia\.$/],
+      ["/about", /^From a tin shack in 1949 to four island companies\.$/],
       ["/brands", /Brand Portfolio/i],
       ["/oceania", /Four island companies/i],
       ["/careers", /Join the Ambros Family/i],
@@ -667,6 +665,66 @@ describe("apps/ambros flagship shell & routes", () => {
     ]);
   });
 
+  it("routes shipping questions from both island views to Guam with the destination", () => {
+    for (const path of ["/oceania", "/oceania/guam-hq"]) {
+      const { unmount } = renderAtRoute(path, {
+        initialBranches: FIXTURE_BRANCHES,
+        initialBranch: FIXTURE_BRANCHES[0],
+      });
+      const link = screen.getByRole("link", { name: "Ask about shipping to Yap" });
+      expect(link.getAttribute("href")).toBe(
+        "/contact?door=general&branch=guam-hq&market=Yap#inquiry-form",
+      );
+      unmount();
+    }
+  });
+
+  it("asks visitors to call when directory and branch schedules are empty", () => {
+    const branch = { ...FIXTURE_BRANCHES[0]!, hours_json: {} };
+    const { unmount } = renderAtRoute("/oceania", { initialBranches: [branch] });
+    expect(screen.getByText("Call for hours")).toBeTruthy();
+    unmount();
+    renderAtRoute("/oceania/guam-hq", { initialBranch: branch });
+    expect(screen.getAllByText("Call for hours")).toHaveLength(2);
+  });
+
+  it("shows a short selection and a directory link without claiming deliveries are on time", () => {
+    const initialBrands = Array.from({ length: 12 }, (_, id) => ({
+      id,
+      slug: "sample-" + id,
+      name: "Sample " + id,
+      logo_media: id < 2 ? FIXTURE_BRANCHES[0]!.crest_media : null,
+      category_slug: id === 1 ? ("beer" as const) : ("sweets-snacks" as const),
+      category_name: "Snacks",
+      is_tobacco_corporate_only: false,
+      is_new_arrival: false,
+      territory_slugs: ["guam-hq"],
+      service_market_ids: [],
+      featured: false,
+      sort_order: id,
+    }));
+    renderAtRoute("/oceania/guam-hq", { initialBranch: FIXTURE_BRANCHES[0], initialBrands });
+    expect(screen.getByTestId("branch-announcements-section").textContent).toMatch(
+      /No special alerts posted/,
+    );
+    const selection = screen.getAllByTestId(/^branch-brand-open-/);
+    expect(selection).toHaveLength(8);
+    expect(selection[0]!.querySelector("img")).toBeTruthy();
+    expect(selection[1]!.querySelector("img")).toBeNull();
+    expect(selection[2]!.querySelector(".logo-wordmark")?.textContent).toBe("Sample 2");
+    fireEvent.error(selection[0]!.querySelector("img")!);
+    expect(selection[0]!.querySelector(".logo-wordmark")?.textContent).toBe("Sample 0");
+    expect(screen.getByRole("heading", { name: "Selected brands" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Ask what we carry for your island" }).getAttribute("href"),
+    ).toBe("/contact?door=general&branch=guam-hq#inquiry-form");
+    expect(screen.queryByText(/of 12 brands/)).toBeNull();
+    expect(screen.getByRole("link", { name: "See all brands" }).getAttribute("href")).toBe(
+      "/brands?territory=guam-hq",
+    );
+    expect(screen.getByText(/delivery cutoffs/)).toBeTruthy();
+  });
+
   it("shows plain-English error state with Retry (never fake placeholder hours) when Oceania API fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("API unavailable")));
 
@@ -744,23 +802,35 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
       /Serving our islands beyond delivery/i,
     );
+    expect(
+      screen.getByRole("region", { name: /Serving our islands beyond delivery/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "We live here too." })).toBeNull();
+    expect(screen.getByRole("heading", { name: /i\*recycle/i, level: 2 })).toBeTruthy();
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(document.getElementById("age-gate")).toBeNull();
     unmount();
 
     renderAtRoute("/", { initialEvents: FIXTURE_EVENTS });
+    expect(screen.getByRole("heading", { name: "We live here too.", level: 2 })).toBeTruthy();
     expect(screen.getByTestId("community-card-irecycle-guam")).toBeTruthy();
     expect(screen.getByTestId("home-event-card-synthetic-open-derby")).toBeTruthy();
 
-    // Primary header nav: Our story · Brands · Careers · Contact, then the Current Guam link
     const primaryNav = screen.getByRole("navigation", { name: "Primary" });
     const navLinkLabels = within(primaryNav)
       .getAllByRole("link")
       .map((el) => el.textContent?.replace(/\s+/g, " ").trim() ?? "");
-    expect(navLinkLabels.slice(0, 4)).toEqual(["Our story", "Brands", "Careers", "Contact"]);
-    expect(navLinkLabels[4]).toMatch(/^Current Guam ↗$/);
+    expect(navLinkLabels.slice(0, 6)).toEqual([
+      "Our story",
+      "Brands",
+      "Island companies",
+      "Community",
+      "Careers",
+      "Contact",
+    ]);
+    expect(navLinkLabels[6]).toMatch(/^Current Guam ↗$/);
     expect(navLinkLabels).not.toContain("Events");
-    // Oceania hubs are reached from the companies row and the footer
+    // Individual island pages remain in the companies row and footer.
     expect(
       screen.getByTestId("company-saipan-marpac").querySelector('a[href="/oceania/saipan-marpac"]'),
     ).toBeTruthy();
@@ -775,13 +845,31 @@ describe("apps/ambros flagship shell & routes", () => {
   ])("hides both signature controls for an $feed feed", ({ events }) => {
     const { unmount } = renderAtRoute("/community", { initialEvents: events });
     expect(screen.queryByRole("link", { name: "Explore signature events" })).toBeNull();
+    expect(screen.getByTestId("community-ctas").children).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Request sponsorship info" })).toBeTruthy();
     unmount();
 
     renderAtRoute("/events?filter=signature", { initialEvents: events });
     expect(screen.queryByRole("button", { name: "Signature events" })).toBeNull();
-    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
+    if (!events.length) {
+      expect(screen.queryByRole("group", { name: "Filter community and events" })).toBeNull();
+      expect(screen.getByText("No upcoming events")).toBeTruthy();
+      expect(screen.getByText(/Each listing shows whether the event is for all ages/)).toBeTruthy();
+      expect(screen.queryByTestId("events-community-card-irecycle-guam")).toBeNull();
+    } else {
+      expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByTestId("events-community-card-irecycle-guam")).toBeTruthy();
+    }
+  });
+
+  it.each(["community", "21-plus"])("clears stale %s filters on an empty calendar", (filter) => {
+    renderAtRoute("/events?filter=" + filter, { initialEvents: [] });
+    expect(screen.getByText("No upcoming events")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Filter community and events" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "see our community projects" }).getAttribute("href"),
+    ).toBe("/community");
   });
 
   it("links Community to the signature filter when an all-ages event is published", async () => {
@@ -795,7 +883,7 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(screen.queryByTestId("event-card-synthetic-gated-tasting")).toBeNull();
   });
 
-  it("keeps the Community buttons where they are while the events load, with or without a signature link", async () => {
+  it("adds the signature link after sponsorship only when events arrive", async () => {
     let answer: (events: unknown[]) => void = () => {};
     vi.stubGlobal(
       "fetch",
@@ -813,20 +901,13 @@ describe("apps/ambros flagship shell & routes", () => {
       </MemoryRouter>,
     );
     const row = await screen.findByTestId("community-ctas");
-    // Loading: the sponsorship link first, then a hidden slot the size of the signature link.
-    expect(row.children).toHaveLength(2);
+    expect(row.children).toHaveLength(1);
     expect(row.children[0]!.textContent).toBe("Request sponsorship info");
-    const slot = screen.getByTestId("signature-cta-slot");
-    expect(slot.getAttribute("aria-hidden")).toBe("true");
-    expect(slot.className).toContain("invisible");
-    expect(slot.textContent).toBe("Explore signature events");
 
     await act(async () => answer(FIXTURE_EVENTS));
     const link = screen.getByRole("link", { name: "Explore signature events" });
     expect(row.children[1]).toBe(link);
     expect(row.children[0]!.textContent).toBe("Request sponsorship info");
-    // Same box: only the visibility and the tag change.
-    expect(link.className).toBe(slot.className.replace(" invisible", ""));
     cleanup();
     vi.unstubAllGlobals();
   });
@@ -869,7 +950,7 @@ describe("apps/ambros flagship shell & routes", () => {
     const { unmount } = renderAtRoute("/events", { initialEvents: FIXTURE_EVENTS });
 
     const filterGroup = screen.getByRole("group", { name: "Filter community and events" });
-    expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(filterGroup.classList.contains("chip-row--wrap")).toBe(true);
 
     // Spec v8 §4.0: a 21+ event card lists like any other (venue, summary, plain eligibility
     // text), with no badge and no "verify" step.
@@ -1521,7 +1602,7 @@ describe("apps/ambros flagship shell & routes", () => {
     });
 
     const filterGroup = screen.getByRole("group", { name: "Filter open positions by island" });
-    expect(filterGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(filterGroup.classList.contains("chip-row--wrap")).toBe(true);
     expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
     expect(screen.getByTestId("job-card-synthetic-delivery-helper-saipan")).toBeTruthy();
 
@@ -1530,9 +1611,9 @@ describe("apps/ambros flagship shell & routes", () => {
       "https://api.example.test/api/v1/public/jobs/synthetic-warehouse-associate-guam/application.pdf",
     );
 
-    // Filter by division/department horizontal chip row (UI-01, UX-05)
+    // Filter by division/department (UI-01, UX-05)
     const divisionGroup = screen.getByRole("group", { name: "Filter open positions by division" });
-    expect(divisionGroup.hasAttribute("data-scroll-row")).toBe(true);
+    expect(divisionGroup.classList.contains("chip-row--wrap")).toBe(true);
     fireEvent.click(within(divisionGroup).getByRole("button", { name: "Warehouse & Logistics" }));
     expect(screen.getByTestId("job-card-synthetic-warehouse-associate-guam")).toBeTruthy();
     expect(screen.queryByTestId("job-card-synthetic-delivery-helper-saipan")).toBeNull();
@@ -1607,7 +1688,7 @@ describe("apps/ambros flagship shell & routes", () => {
     };
 
     const lockedPreviewNotice =
-      "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales.";
+      "This test site saved your application. Only a Shimizu Technology test inbox gets an email alert.";
 
     const fetchMock = vi.fn().mockResolvedValue({
       status: 201,
@@ -1633,7 +1714,7 @@ describe("apps/ambros flagship shell & routes", () => {
     });
 
     expect(screen.getByTestId("careers-preview-notice").textContent).toBe(
-      "Preview applications go to a sandbox inbox. Ambros HR won’t receive them.",
+      "This is a test copy of the site. It saves your application here. Only a Shimizu Technology test inbox gets an email alert.",
     );
     expect(screen.queryByText(lockedPreviewNotice)).toBeNull();
     expect(screen.getByTestId("turnstile-container")).toBeTruthy();
@@ -1688,14 +1769,14 @@ describe("apps/ambros flagship shell & routes", () => {
       lockedPreviewNotice,
     );
     expect(screen.queryByTestId("careers-preview-notice")).toBeNull();
-    expect(screen.getAllByText(/sandbox inbox/i)).toHaveLength(1);
+    expect(screen.getAllByText(/test inbox/i)).toHaveLength(1);
     // Draft is cleared on successful 201 submission
     expect(window.sessionStorage.getItem(`ambros_job_apply_draft_${sampleJob.slug}`)).toBeNull();
     remounted.unmount();
 
     // Verify /privacy explains the 12-month minimum retention and automatic deletion
     renderAtRoute("/privacy");
-    expect(screen.getByText(/12 months after the decision, then deleted/i)).toBeTruthy();
+    expect(screen.getByText(/12 months after the latest applicable date/i)).toBeTruthy();
     expect(screen.getByText(/29 CFR 1602\.14/i)).toBeTruthy();
   });
 
@@ -1879,7 +1960,8 @@ describe("apps/ambros flagship shell & routes", () => {
           branch_name: "Guam Headquarters",
           is_individual_team_request: false,
           preview_mode: true,
-          confirmation_message: "Preview mode — NOT sent to Ambros HR/Sales.",
+          confirmation_message:
+            "This test site saved your message. Only a Shimizu Technology test inbox gets an email alert.",
         }),
       });
     vi.stubGlobal("fetch", fetchMock);
@@ -2106,6 +2188,85 @@ describe("apps/ambros flagship shell & routes", () => {
     expect(sliderKnob.getAttribute("aria-valuenow")).toBe("75");
   });
 
+  it("does not use the founding year as a fallback community metric", () => {
+    render(
+      <MemoryRouter>
+        <CommunityImpactSection
+          skipRemoteFetch
+          initialInitiatives={[
+            {
+              id: 1,
+              slug: "school-project",
+              title: "School project",
+              metric_highlight: null,
+              body: "School supplies.",
+              sort_order: 1,
+              media: null,
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    const plate = screen.getByTestId("impact-plate");
+    expect(plate.textContent).toContain("School project");
+    expect(plate.textContent).not.toContain("1949");
+  });
+
+  it("dates the partnership total, omits the giving duration and captions the actual photo", () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <CommunityImpactSection skipRemoteFetch />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("community-card-typhoon-emergency-relief").textContent).toContain(
+      "In 2023",
+    );
+    expect(screen.getByTestId("community-card-irecycle-guam").textContent).toContain(
+      "across the partnership by 2016",
+    );
+    expect(
+      screen.getByTestId("community-card-veteran-community-support").textContent,
+    ).not.toContain("75+");
+    expect(screen.getByTestId("community-card-veteran-community-support").textContent).toContain(
+      "veterans a discount on boat entry",
+    );
+    expect(screen.getByTestId("community-card-veteran-community-support").textContent).toContain(
+      "In 2025",
+    );
+    rerender(
+      <MemoryRouter>
+        <CommunityImpactSection
+          key="photo"
+          skipRemoteFetch
+          initialInitiatives={[
+            {
+              id: 1,
+              slug: "water",
+              title: "Water relief",
+              metric_highlight: null,
+              body: "Water delivery.",
+              sort_order: 1,
+              media: {
+                id: 1,
+                object_key: "synthetic.jpg",
+                url: "https://example.test/synthetic.jpg",
+                alt_text: "A meal delivery.",
+                license_status: "licensed",
+                usage_scope: "open_corporate",
+              },
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByTestId("community-card-water").querySelector("figcaption")?.textContent,
+    ).toBe("A meal delivery.");
+    expect(
+      screen.getByTestId("community-card-water").querySelector("img")?.getAttribute("alt"),
+    ).toBe("");
+  });
+
   it("CommunityImpactSection derives fallback ImpactPlate metric and label from edited CMS metric_highlight", () => {
     render(
       <MemoryRouter>
@@ -2285,9 +2446,16 @@ describe("apps/ambros flagship shell & routes", () => {
 
     // One request to /history_milestones (the road); the portrait comes from the site settings.
     expect(milestoneFetchCount).toBe(1);
-    const founderImg = screen.getByAltText(
-      "Ambrosio Torres Shimizu (1909–1988), co-founder of Ambros Inc.",
-    ) as HTMLImageElement;
+    const founderImg = screen.getByAltText("Synthetic founder portrait");
+    expect(document.getElementById("founder-story-heading")).toBeTruthy();
+    expect(screen.getByText(/first 500 cases/)).toBeTruthy();
+    expect(
+      screen.getAllByTestId("award-plaque").some((node) => node.textContent?.includes("2008")),
+    ).toBe(false);
+    expect(screen.getAllByTestId("award-plaque").map((el) => el.textContent)).toEqual([
+      expect.stringContaining("1984"),
+      expect.stringContaining("1998"),
+    ]);
     expect(founderImg.getAttribute("src")).toBe("https://media.example.test/ambrosio.jpg");
 
     // Selecting stop 2 stays on stop 2 without any secondary parent fetch resetting activeIndex

@@ -17,11 +17,14 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
     age_gate_copy_version: 1,
     hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
     hero_headline: "Generations serving Micronesia.",
-    hero_subheadline: "Synthetic support line for the mosaic hero E2E check.",
+    hero_subheadline:
+      "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",
+    home_brand_names: ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"],
     hero_then_label: "Ypao Road · 1960s",
     hero_now_label: "Harmon · Today",
     hero_then_media: null,
     hero_now_media: null,
+    hero_mosaic_caption: "Synthetic headquarters",
     hero_mosaic: {
       target:
         target === "none"
@@ -38,7 +41,12 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
         id: 100 + i,
         object_key: `poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
         url: `${MEDIA}/poc-v1/ambros-mosaic/synthetic-${i}.jpg`,
-        alt_text: `Synthetic mosaic photo ${i}`,
+        alt_text:
+          i === 2
+            ? "Synthetic founder portrait"
+            : i === 23
+              ? "Synthetic portrait"
+              : `Synthetic mosaic photo ${i}`,
         focal_point: "50% 40%",
       })),
     },
@@ -51,7 +59,7 @@ function siteSettings(tiles: number, target: "safe" | "none" = "safe") {
   };
 }
 
-async function installRoutes(page: Page, tiles = 6, target: "safe" | "none" = "safe") {
+async function installRoutes(page: Page, tiles = 30, target: "safe" | "none" = "safe") {
   await page.route("**/api/v1/public/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = path.endsWith("/site_settings")
@@ -80,6 +88,26 @@ async function installRoutes(page: Page, tiles = 6, target: "safe" | "none" = "s
 
 test.describe("Mosaic hero (p1.13)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic mosaic checks run against the local build only.");
+
+  for (const width of [320, 390, 768]) {
+    test(`mobile menu covers the running mosaic and opens Community at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      await page.goto("/");
+      await expect(page.getByTestId("mosaic-hero")).toHaveAttribute("data-hero-state", "running");
+      await page.getByRole("button", { name: "Open navigation menu" }).click();
+      const menu = page.getByTestId("mobile-menu");
+      await expect(menu).toHaveCSS("background-color", "rgb(244, 239, 230)");
+      const box = (await menu.boundingBox())!;
+      expect(box.y + box.height).toBe(844);
+      expect(box.width).toBe(width);
+      await menu.getByRole("link", { name: "Community" }).click();
+      await expect(page).toHaveURL(/\/community$/);
+      await expect(menu).toBeHidden();
+    });
+  }
 
   test("prerendered HTML and the no-JS page show the settled hero photo and headline", async ({
     browser,
@@ -122,7 +150,21 @@ test.describe("Mosaic hero (p1.13)", () => {
       await page.getByTestId("mosaic-hero-photo").evaluate((el) => getComputedStyle(el).opacity),
     ).toBe("1");
     await expect(hero.locator(".tile")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Play the mosaic/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Play mosaic/ })).toHaveCount(0);
+    for (const width of [390, 700, 768, 900, 1024, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 844 });
+      const frame = page.getByTestId("mosaic-hero-frame");
+      await expect(frame).toHaveCSS("overflow", "hidden");
+      await expect(frame.locator("img")).toHaveCSS("transition-property", "none");
+      await expect(hero).toHaveAttribute("data-hero-state", "settled");
+      await expect(hero.locator(".tile")).toHaveCount(0);
+      await expect(hero.locator(".play")).toBeHidden();
+      if (width < 900) {
+        expect(
+          await frame.evaluate((el) => el.clientHeight / el.querySelector("img")!.clientHeight),
+        ).toBeLessThan(0.93);
+      }
+    }
     await context.close();
   });
 
@@ -136,7 +178,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
     const hero = page.getByTestId("mosaic-hero");
     await expect(hero).toHaveAttribute("data-hero-state", "running");
-    await expect(hero.locator(".tile")).toHaveCount(60);
+    await expect(hero.locator(".tile")).toHaveCount(24);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
     ).toBe(false);
@@ -153,24 +195,186 @@ test.describe("Mosaic hero (p1.13)", () => {
     await context.close();
   });
 
-  test("phone 390: Play runs the mosaic with fewer tiles and settles on the photo", async ({
-    browser,
-    baseURL,
-  }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    const page = await context.newPage();
+  test("a fast phone scroll hides Play on the first frame past the pin", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await installRoutes(page);
-    await page.goto(`${baseURL}/`, { waitUntil: "networkidle" });
+    await page.goto("/");
     const hero = page.getByTestId("mosaic-hero");
-    await expect(hero).toHaveAttribute("data-hero-state", "running");
-    await expect(hero.locator(".tile")).toHaveCount(48);
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
-    ).toBe(false);
+    await expect(hero.locator(".play")).toBeVisible();
+    const frame = await hero.evaluate(
+      (root) =>
+        new Promise((resolve) => {
+          window.addEventListener(
+            "scroll",
+            () =>
+              requestAnimationFrame(() => {
+                const play = root.querySelector(".play")!;
+                resolve({
+                  formed: root.classList.contains("is-formed"),
+                  visibility: getComputedStyle(play).visibility,
+                });
+              }),
+            { once: true },
+          );
+          window.scrollTo({
+            top: root.getBoundingClientRect().bottom + scrollY,
+            behavior: "instant",
+          });
+        }),
+    );
+    expect(frame).toEqual({ formed: true, visibility: "hidden" });
+  });
 
-    await page.getByRole("button", { name: /Play the mosaic/ }).click();
+  test("the caption replaces Play and the scroll hint as soon as the photo is opaque", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero.locator(".hero-strip .play")).toBeVisible();
+    await hero.evaluate((root) => {
+      const header = document.querySelector<HTMLElement>("[data-header]")!;
+      const stage = root.querySelector<HTMLElement>(".hero-stage")!;
+      const start = root.getBoundingClientRect().top + scrollY - header.offsetHeight;
+      const span = root.offsetHeight - stage.offsetHeight;
+      window.scrollTo({ top: start + span * 0.982, behavior: "instant" });
+    });
+    await expect(page.getByTestId("mosaic-hero-photo")).toHaveCSS("opacity", "1");
+    await expect(hero.locator(".play")).toBeHidden();
+    await expect(hero.locator(".hero-cap")).toHaveText("Synthetic headquarters");
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect(hero.locator(".play")).toBeVisible();
+    await expect(hero.locator(".hero-cap")).toContainText("Scroll");
+  });
+
+  for (const width of [320, 390, 700, 768, 900, 999, 1024, 1280, 1536]) {
+    test(`Play keeps portraits clear and focuses the named photo at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 768 ? 1024 : 844 });
+      await installRoutes(page);
+      await page.goto("/", { waitUntil: "networkidle" });
+      const hero = page.getByTestId("mosaic-hero");
+      await expect(hero).toHaveAttribute("data-hero-state", "running");
+      await expect(hero.locator(".tile")).toHaveCount(width < 700 ? 12 : width < 1000 ? 16 : 24);
+      await page.evaluate(() => document.fonts.ready);
+      const frame = (await hero.locator(".hero-frame").boundingBox())!;
+      const play = (await hero.locator(".play").boundingBox())!;
+      expect(play.y).toBeGreaterThanOrEqual(frame.y + frame.height);
+      expect(play.y + play.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+      if (width >= 1280) {
+        const clear = await hero.locator('.t-mem img[src$="synthetic-2.jpg"]').evaluate((img) => {
+          const founder = img.closest<HTMLElement>(".tile")!;
+          const later = document
+            .querySelector('.t-mem img[src$="synthetic-23.jpg"]')!
+            .closest<HTMLElement>(".tile")!;
+          // Force a crossing so this checks stacking even when the scattered cells are far apart.
+          const original = later.style.cssText;
+          later.style.cssText = founder.style.cssText;
+          const r = img.getBoundingClientRect();
+          const visible = [0.3, 0.5, 0.7].every(
+            // The transparent HQ image sits above the tile layer until the reveal.
+            (y) =>
+              document
+                .elementsFromPoint(r.x + r.width / 2, r.y + y * r.height)
+                .find((el) => el.closest(".tile")) === img,
+          );
+          later.style.cssText = original;
+          return visible;
+        });
+        expect(clear).toBe(true);
+      }
+      await expect(hero.locator(".tile--portrait img").first()).toHaveCSS("object-fit", "contain");
+      const photos = hero.locator(".tile:not(.tile--portrait) .t-mem img");
+      const fills = await photos.evaluateAll((images: HTMLImageElement[]) =>
+        images.map((img) => {
+          const { objectFit, objectPosition } = getComputedStyle(img);
+          const { clientWidth: w, clientHeight: h, naturalWidth, naturalHeight } = img;
+          const scale = (objectFit === "cover" ? Math.max : Math.min)(
+            w / naturalWidth,
+            h / naturalHeight,
+          );
+          return (
+            w > 0 &&
+            h > 0 &&
+            naturalWidth * scale >= w - 0.5 &&
+            naturalHeight * scale >= h - 0.5 &&
+            objectPosition === "50% 40%"
+          );
+        }),
+      );
+      expect(fills.length).toBeGreaterThan(0);
+      expect(fills.every(Boolean)).toBe(true);
+      const photo = hero.locator(".hero-photo");
+      await expect(photo).toHaveCSS("object-position", width < 900 ? "82% 56%" : "62% 56%");
+      if (width < 900) {
+        const visible = await photo.evaluate(
+          (img) => img.parentElement!.clientHeight / img.clientHeight,
+        );
+        expect(visible).toBeLessThan(0.93);
+      }
+      // Compare the final tile's background origin with the settled photo crop.
+      const cropError = await hero.evaluate((root) => {
+        const tile = root.querySelector<HTMLElement>(".tile:last-child")!;
+        const slice = tile.querySelector<HTMLElement>(".t-slice")!;
+        const photo = root.querySelector<HTMLElement>(".hero-photo")!;
+        const [x, y] = getComputedStyle(photo).objectPosition.split(" ").map(parseFloat);
+        const [w, h] = slice.style.backgroundSize.split(" ").map(parseFloat);
+        return Math.max(
+          Math.abs(
+            tile.offsetLeft +
+              parseFloat(slice.style.backgroundPositionX) -
+              ((photo.clientWidth - w!) * x!) / 100,
+          ),
+          Math.abs(
+            tile.offsetTop +
+              parseFloat(slice.style.backgroundPositionY) -
+              ((photo.clientHeight - h!) * y!) / 100,
+          ),
+        );
+      });
+      expect(cropError).toBeLessThan(1);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+      ).toBe(false);
+
+      await expect(hero.locator(".hero-cap")).toContainText("Scroll");
+      await page.getByRole("button", { name: "Play mosaic" }).press("Enter");
+      await expect(hero).toHaveClass(/is-formed/, { timeout: 6000 });
+      await expect(page.getByRole("figure", { name: "Synthetic headquarters" })).toBeFocused();
+      await expect(hero.locator(".hero-cap")).toHaveText("Synthetic headquarters");
+    });
+  }
+
+  test("short phones keep both actions and the headquarters crest", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero).toHaveAttribute("data-hero-state", "settled");
+    await expect(page.getByTestId("brands-door").getByText(/Fiji Water/)).toBeVisible();
+    for (const link of await hero.getByRole("link").all())
+      await expect(link).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-frame")).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-photo")).toHaveCSS("object-position", "82% 56%");
+    // Exercise wider system font metrics even on machines with narrow defaults.
+    await page.addStyleTag({
+      content: ".hero-side { letter-spacing: 1px } .hero-side .btn { letter-spacing: 2px }",
+    });
+    await expect(hero.locator(".hero-lede")).toBeInViewport({ ratio: 1 });
+    for (const link of await hero.getByRole("link").all())
+      await expect(link).toBeInViewport({ ratio: 1 });
+    await expect(hero.locator(".hero-frame")).toBeInViewport({ ratio: 1 });
+  });
+
+  test("a tap on the photos starts the same reveal", async ({ page }) => {
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero.locator(".play")).toBeVisible();
+    await hero.locator(".hero-frame").click();
     await expect(hero).toHaveClass(/is-formed/, { timeout: 6000 });
-    await context.close();
   });
 
   test("an API with no open-safe tiles settles straight on the photo", async ({ page }) => {

@@ -53,7 +53,7 @@ const OG_CARD = page(
   `<div style="display:flex;align-items:center;gap:64px;">
     ${crest(true, 340)}
     <div style="display:flex;flex-direction:column;gap:18px;color:${INK};">
-      <div style="font-family:Oswald;font-weight:600;font-size:26px;letter-spacing:5px;color:#B71D20;">FAMILY-OWNED SINCE 1949</div>
+      <div style="font-family:Oswald;font-weight:600;font-size:26px;letter-spacing:5px;color:#B71D20;">A GUAM FAMILY BUSINESS · FOUNDED 1949</div>
       <div style="font-family:Fraunces;font-weight:600;font-size:96px;line-height:1;">Ambros Inc.</div>
       <div style="height:3px;width:120px;background:#A9875A;"></div>
       <div style="font-family:Oswald;font-weight:600;font-size:28px;letter-spacing:2px;color:#4A433C;">GUAM · SAIPAN · PALAU · AMERICAN SAMOA</div>

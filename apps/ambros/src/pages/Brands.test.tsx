@@ -224,6 +224,9 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       { container: appRoot },
     );
 
+    // Category totals stay independent of the search and exclude the corporate listings.
+    expect(screen.getByText("Our brands · 4 total")).toBeTruthy();
+    expect(screen.getByText(/^Brands in six divisions, plus tobacco/)).toBeTruthy();
     // Single-row horizontal scroll filter bars (UI-01)
     const scrollRows = document.querySelectorAll("[data-scroll-row]");
     expect(scrollRows.length).toBeGreaterThanOrEqual(2);
@@ -284,6 +287,93 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expectNoGate(appRoot);
   });
 
+  it("replaces island counts with an inquiry that follows the current search", () => {
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={SAMPLE_BRANDS}
+        />
+      </MemoryRouter>,
+    );
+    const directory = screen.getByTestId("brands-directory-page");
+    expect(screen.getByText("Our brands · 4 total")).toBeTruthy();
+    const intro = screen.getByText(/^Brands in six divisions, plus tobacco/).textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Saipan" }));
+    expect(screen.getByText("Our brands")).toBeTruthy();
+    expect(screen.getByText(/^Brands in six divisions, plus tobacco/).textContent).toBe(intro);
+    expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
+    expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
+    const filters = screen.getByTestId("brands-division-filters");
+    expect(filters.textContent).not.toMatch(/\d/);
+    const ask = () => screen.getByRole("link", { name: "Ask what we carry for your island" });
+    expect(ask().getAttribute("href")).toBe(
+      "/contact?door=general&branch=saipan-marpac#inquiry-form",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Beer & Malt Beverages" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "lager" } });
+    expect(screen.getByTestId("brand-card-synthetic-beer-01")).toBeTruthy();
+    expect(directory.textContent).not.toMatch(/\d+ brands?\b/i);
+    expect(ask().getAttribute("href")).toBe(
+      "/contact?door=general&q=lager&branch=saipan-marpac#inquiry-form",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "All islands" }));
+    expect(screen.getByText("Our brands · 4 total")).toBeTruthy();
+    expect(filters.textContent).toMatch(/Beer & Malt Beverages1/);
+    expect(directory.textContent).not.toContain("Ask what we carry");
+  });
+
+  it.each(["rosé", "cabernet", "pinot noir", "red wine", "white wine"])(
+    "offers the wine division for %s without attributing a style to a brand",
+    (term) => {
+      const wine: PublicBrandItem = {
+        ...SAMPLE_BRANDS[0]!,
+        id: 105,
+        slug: "synthetic-wine",
+        name: "Synthetic Vineyard",
+        category_slug: "wine",
+        category_name: "Wine",
+        territory_slugs: ["saipan-marpac"],
+        logo_media: null,
+        summary: null,
+      };
+      render(
+        <MemoryRouter
+          initialEntries={["/brands?territory=saipan-marpac&q=" + encodeURIComponent(term)]}
+        >
+          <AmbrosAppRoutes
+            skipRemoteFetch
+            initialBrandCategories={SAMPLE_CATEGORIES}
+            initialBrands={[...SAMPLE_BRANDS, wine]}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.queryAllByTestId(/^brand-card-/)).toHaveLength(0);
+      expect(
+        screen.getByRole("link", { name: "Browse all wine brands" }).getAttribute("href"),
+      ).toBe("/brands/wine?territory=saipan-marpac");
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "wine" } });
+      expect(screen.getByTestId("brand-card-synthetic-wine")).toBeTruthy();
+    },
+  );
+
+  it.each(["craft beer", "ipa", "IPA beer"])("offers the beer division for %s", (term) => {
+    render(
+      <MemoryRouter initialEntries={["/brands?q=" + encodeURIComponent(term)]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={SAMPLE_BRANDS}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Browse all beer brands" }).getAttribute("href")).toBe(
+      "/brands/beer",
+    );
+    expect(screen.queryByTestId("brand-card-synthetic-beer-01")).toBeNull();
+  });
+
   it("opens the /brands/beer division directly with logos", () => {
     const appRoot = document.getElementById("app") as HTMLDivElement;
     render(
@@ -302,6 +392,29 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       1,
     );
     expectNoGate(appRoot);
+  });
+
+  it("replaces a failed directory logo with the name and product type", () => {
+    const brand = {
+      ...SAMPLE_BRANDS[0]!,
+      slug: "budweiser",
+      summary: null,
+      is_new_arrival: false,
+    };
+    render(
+      <MemoryRouter initialEntries={["/brands"]}>
+        <AmbrosAppRoutes
+          skipRemoteFetch
+          initialBrandCategories={SAMPLE_CATEGORIES}
+          initialBrands={[brand]}
+        />
+      </MemoryRouter>,
+    );
+    const card = screen.getByTestId(`brand-card-${brand.slug}`);
+    expect(card.querySelector(".logo-name")?.textContent).toBe(brand.name);
+    fireEvent.error(card.querySelector("img")!);
+    expect(card.querySelector(".logo-wordmark")?.textContent).toBe(brand.name);
+    expect(card.querySelector(".logo-name")?.textContent).toBe("Lager beer");
   });
 
   it("ignores accents and punctuation in search, and offers Contact when nothing matches", () => {
@@ -344,10 +457,34 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       expect(screen.getAllByTestId(/^brand-card-synthetic-/)).toHaveLength(1);
     }
 
+    const status = document.querySelector(
+      '[role="status"][aria-live="polite"][aria-atomic="true"]',
+    )!;
+    expect(status.textContent).toContain("1 brand for");
     fireEvent.change(searchInput, { target: { value: "zzz unknown" } });
+    expect(status.textContent).toContain("No brands match");
     const empty = screen.getByTestId("brands-empty-state");
     expect(empty.textContent).toContain("No brands match \u201czzz unknown\u201d");
-    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe("/contact");
+    expect(screen.getByTestId("brands-empty-contact").getAttribute("href")).toBe(
+      "/contact?door=general&q=zzz+unknown#inquiry-form",
+    );
+    fireEvent.change(searchInput, { target: { value: "Patronn" } });
+    expect(status.textContent).not.toContain("Did you mean");
+    fireEvent.change(searchInput, { target: { value: "Angels Envyy" } });
+    expect(status.textContent).toContain("Did you mean Angel’s Envy?");
+    fireEvent.click(screen.getByRole("button", { name: "Did you mean Angel’s Envy?" }));
+    expect(document.activeElement).toBe(searchInput);
+    expect((searchInput as HTMLInputElement).value).toBe("Angel’s Envy");
+    expect(screen.getByTestId("brand-card-synthetic-angels-envy")).toBeTruthy();
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(document.activeElement).toBe(searchInput);
+    expect(status.textContent).toBe("4 brands.");
+    fireEvent.change(searchInput, { target: { value: "chardonnay" } });
+    expect(screen.getByRole("link", { name: "Browse all wine brands" }).getAttribute("href")).toBe(
+      "/brands/wine",
+    );
   });
 
   it("shows the empty state when unfiltered browsing has no divisions or brands", () => {
@@ -391,6 +528,13 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
 
     const tobaccoPage = screen.getByTestId("tobacco-corporate-page");
     expect(tobaccoPage.querySelectorAll("img").length).toBe(0);
+    expect(tobaccoPage.querySelector('a[href="tel:+16714771826"]')?.textContent).toBe(
+      "(671) 477-1826",
+    );
+    expect(tobaccoPage.querySelector('a[href="/contact#who-to-contact"]')?.textContent).toBe(
+      "ask the operator for tobacco trade inquiries",
+    );
+    expect(tobaccoPage.textContent).toContain("Licensed accounts can call");
     expect(screen.getByTestId("tobacco-statutory-notice").textContent).toContain("11 GCA Ch. 6");
     expect(screen.getByTestId("tobacco-manufacturers-list").textContent).toContain(
       "Synthetic Tobacco Manufacturer Group",
@@ -400,6 +544,18 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
       document.head.querySelector('meta[property="og:description"]')?.getAttribute("content"),
     ).toMatch(/21\+ only\.$/);
     expectNoGate(appRoot);
+  });
+
+  it("keeps the tobacco trade contact when no manufacturers are published", () => {
+    render(
+      <MemoryRouter initialEntries={["/brands/tobacco"]}>
+        <AmbrosAppRoutes skipRemoteFetch initialBrands={[]} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("tobacco-empty")).toBeTruthy();
+    const contact = screen.getByTestId("tobacco-trade-contact");
+    expect(contact.querySelector('a[href="tel:+16714771826"]')).toBeTruthy();
+    expect(contact.querySelector('a[href="/contact#who-to-contact"]')).toBeTruthy();
   });
 
   it("opens an un-prerendered beer brand detail page directly with its logo and hero, and restores document metadata on unmount", async () => {
@@ -515,7 +671,7 @@ describe("Ambros Brand Portfolio (open, no age gate), Tobacco Compliance & Terri
     expect(section).toBeTruthy();
 
     const beerCard = screen.getByTestId("branch-brand-open-synthetic-beer-01");
-    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01");
+    expect(beerCard.getAttribute("href")).toBe("/brands/synthetic-beer-01?territory=guam-hq");
     expect(screen.queryByTestId("branch-brand-gated-synthetic-beer-01")).toBeNull();
     expect(section.textContent).not.toMatch(/Verify age|21\+/);
 

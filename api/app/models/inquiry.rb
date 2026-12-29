@@ -19,12 +19,17 @@ class Inquiry < ApplicationRecord
     "general" => "General Island Inquiry"
   }.freeze
   TEAM_LABELS = {
-    "sales_accounts" => "Sales & New Accounts",
-    "events_orders" => "Events & Bulk Orders",
-    "marketing_community" => "Marketing & Community",
+    "sales_accounts" => "New Accounts",
+    "events_orders" => "Events & Sponsorships",
+    "marketing_community" => "Events & Sponsorships",
     "brand_partnerships" => "Brand Partnerships",
     "island_desk" => "Island Desk"
   }.freeze
+  # Alert recipients can subscribe to either queue at the shared desk.
+  ROUTING_LABELS = TEAM_LABELS.merge(
+    "events_orders" => "#{TEAM_LABELS.fetch('events_orders')} (bulk orders)",
+    "marketing_community" => "#{TEAM_LABELS.fetch('marketing_community')} (sponsorship requests)"
+  ).freeze
   # spam: "not a real inquiry". It leaves the New count and the open lists.
   STATUSES = %w[new assigned closed spam].freeze
   OPEN_STATUSES = %w[new assigned].freeze

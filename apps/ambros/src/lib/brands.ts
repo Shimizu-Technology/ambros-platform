@@ -14,21 +14,25 @@ export const BRAND_DIVISION_SLUGS = [
 
 export type BrandDivisionSlug = (typeof BRAND_DIVISION_SLUGS)[number];
 
-/**
- * The brands door heading. The brand count is live (the brands the directory lists right now);
- * the seven divisions are fixed, so their number stays in the words. Unknown count: no number.
- */
+/** The API counts searchable brands. Tobacco manufacturers have a separate plain-text list. */
 export function brandsDoorHeading(brandCount: number | null | undefined): string {
-  return brandCount && brandCount > 0
-    ? `${brandCount} ${brandCount === 1 ? "brand" : "brands"}. Seven divisions.`
-    : "Seven divisions.";
+  const count =
+    brandCount && brandCount > 0
+      ? `${brandCount} ${brandCount === 1 ? "brand" : "brands"}`
+      : "Brands";
+  return `${count} in six divisions, plus tobacco.`;
 }
 
-/** The brand directory's intro line, with the live count when it's known. */
 export function brandsDirectoryLede(brandCount: number | null | undefined): string {
-  return brandCount && brandCount > 0
-    ? `${brandCount} ${brandCount === 1 ? "brand" : "brands"} across seven divisions: the household names Ambros carries for Guam and the islands.`
-    : "Brands across seven divisions: the household names Ambros carries for Guam and the islands.";
+  return `${brandsDoorHeading(brandCount)} Ask if it’s available on your island.`;
+}
+
+/** Export markets use Guam's office, even on old links with both filters. */
+export function brandDestination(params: URLSearchParams) {
+  const raw = params.get("market")?.trim() ?? "";
+  const marketId = /^\d+$/.test(raw) && Number(raw) > 0 ? Number(raw) : null;
+  const territory = marketId ? "" : (params.get("territory")?.trim().toLowerCase() ?? "");
+  return { marketId, territory };
 }
 
 export function isBrandDivisionSlug(value: string): value is BrandDivisionSlug {
@@ -141,27 +145,6 @@ export type FetchBrandDetailResult =
   | { status: "ok"; data: PublicBrandDetailResponse }
   | { status: "not_found" }
   | { status: "error"; message: string };
-
-/**
- * Folds text for brand search: accents and punctuation drop out and spaces close up, so
- * "patron" finds Patrón, "nutrl" finds NÜTRL and "jp chenet" finds JP. Chenet.
- */
-export function foldSearchText(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "");
-}
-
-/** True when the brand's name, supplier, family or summary contains the folded query. */
-export function brandMatchesQuery(brand: PublicBrandItem, query: string): boolean {
-  const needle = foldSearchText(query);
-  if (!needle) return true;
-  return [brand.name, brand.supplier_name, brand.brand_family_id, brand.summary].some((field) =>
-    foldSearchText(field ?? "").includes(needle),
-  );
-}
 
 export interface FetchBrandsFilters {
   category?: string | null;

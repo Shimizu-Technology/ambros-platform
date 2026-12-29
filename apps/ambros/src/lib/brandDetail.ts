@@ -1,8 +1,4 @@
-import type {
-  PublicBrandDetailResponse,
-  PublicBrandServiceMarketRef,
-  PublicBrandTerritoryRef,
-} from "./brands";
+import type { PublicBrandServiceMarketRef, PublicBrandTerritoryRef } from "./brands";
 import { OCEANIA_HUB_LINKS } from "./oceania";
 
 /**
@@ -109,31 +105,4 @@ function companyName(branchName: string): string {
 /** Market names without the region tag the chips used to carry: "Chuuk (FSM)" → "Chuuk". */
 export function marketNames(markets: readonly PublicBrandServiceMarketRef[]): string[] {
   return markets.map((m) => m.name.replace(/\s*\((?:FSM|Marshall Islands)\)\s*$/i, "").trim());
-}
-
-/**
- * Plain facts for a brand with no description of its own: who supplies it, which division it
- * sits in, and where Ambros sells it. Only data the API sends; never invented copy.
- */
-export function brandFactLede(detail: PublicBrandDetailResponse): string {
-  const { brand, territories, service_markets: markets } = detail;
-  const division = detail.division?.name ?? brand.category_name;
-  const supplier = (brand.supplier_name ?? "").trim();
-  const fromSupplier =
-    supplier && supplier.toLowerCase() !== brand.name.trim().toLowerCase()
-      ? `, from ${supplier},`
-      : "";
-  const sentences = [
-    `Ambros Inc. distributes ${brand.name}${fromSupplier} in its ${division} division.`,
-  ];
-
-  const islands = islandCoverage(territories)
-    .filter((row) => row.carried)
-    .map((row) => row.island);
-  if (islands.length > 0) {
-    sentences.push(`Wholesale accounts can order it on ${joinList(islands)}.`);
-  }
-  const exports = marketNames(markets);
-  if (exports.length > 0) sentences.push(`Ambros also exports it to ${joinList(exports)}.`);
-  return sentences.join(" ");
 }

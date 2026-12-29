@@ -152,6 +152,8 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
     it "lists only open job postings and filters by branch slug and department" do
       get "/api/v1/public/jobs"
       expect(response).to have_http_status(:ok)
+      summary = response.parsed_body.fetch("jobs").find { |job| job["slug"] == guam_open_job.slug }
+      expect(summary.fetch("qualifications")).to eq(guam_open_job.qualifications)
       slugs = response.parsed_body.fetch("jobs").map { |j| j["slug"] }
       expect(slugs).to include("guam-warehouse-spec", "saipan-driver-spec")
       expect(slugs).not_to include("guam-draft-spec", "guam-closed-spec")
@@ -267,7 +269,7 @@ RSpec.describe "Hybrid Careers & HR Inbox API", type: :request do
       expect(body["public_reference"]).to match(/\AAPP-\d{8}-[A-Z0-9]{6}\z/)
       expect(body["preview_mode"]).to be(true)
       expect(body["confirmation_notice"]).to eq(
-        "Preview Mode — this test submission was routed to a sandbox inbox and was NOT sent to Ambros HR/Sales."
+        "This test site saved your application. Only a Shimizu Technology test inbox gets an email alert."
       )
 
       app = JobApplication.find_by!(public_reference: body["public_reference"])

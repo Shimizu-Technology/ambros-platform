@@ -118,11 +118,11 @@ class StaffAlertEmail
       failure("email_not_set_up", detail: e.message, sandboxed: true)
     end
 
-    # "a customer sends a website inquiry for Sales & New Accounts on Guam"
+    # "a customer sends a website inquiry for New Accounts on Guam"
     def describe(recipient)
       island = recipient.branch ? "on #{recipient.branch.name}" : "on any island"
       if recipient.alert_kind == "new_inquiry"
-        team = recipient.team ? "for #{Inquiry::TEAM_LABELS.fetch(recipient.team)}" : "for any team"
+        team = recipient.team ? "for #{Inquiry::ROUTING_LABELS.fetch(recipient.team)}" : "for any team"
         "a customer sends a website inquiry #{team} #{island}"
       else
         "someone applies for a job #{island}"

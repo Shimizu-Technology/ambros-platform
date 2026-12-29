@@ -26,6 +26,27 @@ type JobsLoadState =
   | { status: "ready"; jobs: PublicJobSummary[]; departments: string[] }
   | { status: "error"; message: string };
 
+// Keep qualifications in the posting's own words, including any limits or exceptions.
+function QualificationList({ text }: { text?: string | null }) {
+  const items = text
+    // A period after an initial or title is part of the qualification (e.g. U.S. Citizen).
+    ?.split(/[\n;]+|(?<=\.)(?<!\b(?:[A-Za-z]|Mr|Mrs|Ms|Dr|No|St|Inc|Ltd)\.)\s+(?=[A-Z])/)
+    .map((item) => item.trim().replace(/^[-•*]\s+/, ""))
+    .filter(Boolean)
+    .slice(0, 3);
+  if (!items?.length) return null;
+  return (
+    <ul
+      aria-label="Qualifications"
+      className="list-disc pl-5 text-[15px] leading-relaxed text-ink-2 [overflow-wrap:anywhere]"
+    >
+      {items.map((item, index) => (
+        <li key={index}>{item}</li>
+      ))}
+    </ul>
+  );
+}
+
 function deriveDepartments(jobs: PublicJobSummary[], activeBranch: string): string[] {
   const scoped = activeBranch ? jobs.filter((job) => job.branch.slug === activeBranch) : jobs;
   return Array.from(
@@ -161,7 +182,7 @@ export function CareersPage({
     <div>
       {/* High-Contrast Header Band */}
       <section aria-labelledby="careers-page-heading" className="page-band text-ink">
-        <div className="ambros-wrap space-y-4">
+        <div className="ambros-wrap grid gap-4">
           <p
             className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
             style={{ color: "var(--red-ink)" }}
@@ -181,10 +202,10 @@ export function CareersPage({
         </div>
       </section>
 
-      {/* Island & Division Filter Bars — Single Horizontal Scroll Rows (UI-01, UX-05) */}
+      {/* Island and division filters */}
       <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
         <div className="ambros-wrap py-4 space-y-2.5">
-          <ChipRow label="Filter open positions by island" activeKey={activeBranch}>
+          <ChipRow wrap label="Filter open positions by island">
             {BRANCH_FILTER_CHIPS.map((chip) => {
               const selected = activeBranch === chip.slug;
               return (
@@ -206,7 +227,11 @@ export function CareersPage({
           </ChipRow>
 
           {availableDepartments.length > 0 && (
-            <ChipRow label="Filter open positions by division" activeKey={activeDepartment}>
+            <ChipRow
+              wrap={availableDepartments.length <= 4}
+              label="Filter open positions by division"
+              activeKey={activeDepartment}
+            >
               <button
                 type="button"
                 aria-pressed={activeDepartment === ""}
@@ -346,7 +371,7 @@ export function CareersPage({
                     data-testid={`job-card-${job.slug}`}
                     className="flex min-w-0 flex-col justify-between rounded-[10px] border border-ink/15 bg-mat p-6 space-y-5"
                   >
-                    <div className="space-y-3">
+                    <div className="grid min-w-0 gap-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
                           className="ambros-display rounded-full px-2.5 py-1 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-white"
@@ -378,6 +403,8 @@ export function CareersPage({
 
                       <p className="m-0 text-[15px] leading-[1.6] text-ink">{job.summary}</p>
 
+                      <QualificationList text={job.qualifications} />
+
                       {job.compensation_note && (
                         <p className="m-0 text-[13.5px] font-semibold text-ink-2">
                           {job.compensation_note}
@@ -397,7 +424,7 @@ export function CareersPage({
                         href={pdfHref}
                         download={`ambros-application-${job.slug}.pdf`}
                         data-testid={`job-pdf-link-${job.slug}`}
-                        className="ambros-btn ambros-btn--line h-[44px] flex-1 min-w-[180px] px-4 text-[13.5px]"
+                        className="ambros-btn ambros-btn--line min-h-[44px] flex-1 min-w-[180px] whitespace-normal px-4 py-2 text-[13.5px] leading-snug"
                       >
                         <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <span>Download PDF Application</span>

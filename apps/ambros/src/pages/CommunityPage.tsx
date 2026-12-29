@@ -23,7 +23,7 @@ export function CommunityPage({
   const hasSignatureEvents = events.some(isSignatureEvent);
   return (
     <div>
-      <section aria-labelledby="community-page-heading" className="page-band text-ink">
+      <header className="page-band text-ink">
         <div className="ambros-wrap">
           <p
             className="ambros-display m-0 mb-3 inline-flex items-center gap-2 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
@@ -39,11 +39,9 @@ export function CommunityPage({
             Serving our islands beyond delivery.
           </h1>
           <p className="mt-5 max-w-[58ch] text-[17px] leading-[1.55] text-ink-2">
-            From i*recycle Guam&rsquo;s school recycling network to rapid typhoon water relief and
-            veteran community partnerships, Ambros Inc. invests in the islands we call home.
+            In 2007, Ambros helped start i*recycle to raise money for Guam schools. In 2023, we
+            helped distribute canned drinking water on Guam after Typhoon Mawar.
           </p>
-          {/* The signature link loads after first paint, so it goes last, into a slot that holds its
-              place until then (and stays empty without one): nothing before it moves. */}
           <div className="mt-7 flex flex-wrap gap-3" data-testid="community-ctas">
             <Link
               to="/contact?door=sponsorship#inquiry-form"
@@ -58,25 +56,16 @@ export function CommunityPage({
                 <span>Explore signature events</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-            ) : (
-              <span
-                className="ambros-btn ambros-btn--red invisible"
-                aria-hidden="true"
-                data-testid="signature-cta-slot"
-              >
-                <span>Explore signature events</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </span>
-            )}
+            ) : null}
           </div>
         </div>
-      </section>
+      </header>
 
       <CommunityImpactSection
         apiBaseUrl={apiBaseUrl}
         skipRemoteFetch={skipRemoteFetch}
         initialInitiatives={initialInitiatives}
-        compact={false}
+        labelledBy="community-page-heading"
         showEventsPreview={false}
       />
     </div>

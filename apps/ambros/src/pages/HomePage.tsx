@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { telHref } from "@ambros/contact-links";
-import { comparisonPhoto, type PublicSiteSettings } from "../lib/siteSettings";
+import {
+  comparisonPhoto,
+  DEFAULT_SITE_SETTINGS,
+  type PublicSiteSettings,
+} from "../lib/siteSettings";
 import type { PublicEventItem } from "../lib/communityEvents";
 import type { PublicHistoryMilestone } from "../lib/historyMilestones";
 import { fetchPublicBranches, type PublicBranch } from "../lib/oceania";
 import { fetchPublicJobs, type PublicJobSummary } from "../lib/careers";
 import { COMPANY_BRANCH_SLUGS, COMPANY_KEYS, crestMapFromBranches } from "../lib/companies";
-import { brandsDoorHeading } from "../lib/brands";
+import { brandsDoorHeading, type BrandDivisionSlug } from "../lib/brands";
 import type { PrerenderHeroPhoto } from "../lib/heroPrerender";
 import { AmbrosCrestMark } from "../components/BrandMarks";
 import { CommunityImpactSection } from "../components/CommunityImpactSection";
@@ -35,26 +39,14 @@ interface HomePageProps {
   initialHeroPhoto?: PrerenderHeroPhoto | null;
 }
 
-const START_HERE_DOORS = [
-  {
-    number: "01",
-    title: "Become a customer",
-    description: "Open a wholesale account for your store, bar, hotel or restaurant.",
-    to: "/contact?door=new_account#inquiry-form",
-  },
-  {
-    number: "02",
-    title: "Explore careers",
-    description: "Warehouse, delivery, merchandising and office roles. Apply online or by PDF.",
-    to: "/careers",
-  },
-  {
-    number: "03",
-    title: "Brand partners",
-    description: "Distribution, compliance and events across four island markets.",
-    to: "/contact?door=brand_partner#inquiry-form",
-  },
-] as const;
+const DIVISIONS = [
+  ["beer", "Beer & Seltzers"],
+  ["wine", "Wine"],
+  ["liquor", "Spirits & Liquor"],
+  ["non-alcoholic", "Non-Alcoholic Beverages"],
+  ["sweets-snacks", "Household & Family"],
+  ["specialty-other", "Industrial Solutions"],
+] as const satisfies ReadonlyArray<readonly [BrandDivisionSlug, string]>;
 
 /** The company (for its crest) whose island page a card links to. */
 function companyKeyForSlug(slug: string) {
@@ -77,12 +69,12 @@ export function HomePage({
   const [jobs, setJobs] = useState<PublicJobSummary[]>(initialJobs ?? []);
   usePageTitle(undefined);
   // The comparison and its drag instructions need both photos.
+  const [failedComparison, setFailedComparison] = useState<string | null>(null);
   const thenPhoto = comparisonPhoto(siteSettings.hero_then_media);
   const nowPhoto = comparisonPhoto(siteSettings.hero_now_media);
 
-  // The founder portrait and the family photo are picked by staff on the Homepage screen.
+  // Staff choose the portrait on the Homepage screen.
   const founderMedia = siteSettings.founder_media ?? null;
-  const familyMedia = siteSettings.founder_family_media ?? null;
   const headquarters = siteSettings.headquarters ?? null;
   const hqTel = telHref(headquarters?.phone);
 
@@ -126,18 +118,55 @@ export function HomePage({
     <div>
       {/* 1. Mosaic hero */}
       <MosaicHero
-        eyebrow={siteSettings.hero_eyebrow}
+        eyebrow={
+          [
+            "Ambros Inc. · Family-owned since 1949",
+            "A Guam family business, founded 1949",
+          ].includes(siteSettings.hero_eyebrow)
+            ? DEFAULT_SITE_SETTINGS.hero_eyebrow
+            : siteSettings.hero_eyebrow
+        }
         headline={siteSettings.hero_headline}
-        lede={siteSettings.hero_subheadline}
+        lede={
+          siteSettings.hero_subheadline ===
+          "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949."
+            ? DEFAULT_SITE_SETTINGS.hero_subheadline
+            : siteSettings.hero_subheadline
+        }
         photo={heroPhoto}
         mosaic={mosaic}
         reducedMotionOverride={reducedMotionOverride}
         caption={siteSettings.hero_mosaic_caption ?? null}
       />
 
-      {/* 2. Founder story */}
-      <FounderStorySection founderMedia={founderMedia} familyMedia={familyMedia} headingLevel="h2">
-        {/* 2a. Leadership today (names and photos only from the API / private seed) */}
+      {/* 2. Brands */}
+      <section
+        className={`door${doorPhoto?.url ? "" : " door--plain"}`}
+        aria-labelledby="door-title"
+        data-testid="brands-door"
+      >
+        {doorPhoto?.url ? <img src={doorPhoto.url} alt="" loading="lazy" decoding="async" /> : null}
+        <Reveal className="wrap door-in">
+          <p className="kicker">Our brands</p>
+          <h2 className="h2" id="door-title">
+            {brandsDoorHeading(siteSettings.brand_count)}
+          </h2>
+          {siteSettings.home_brand_names?.length ? (
+            <p>{siteSettings.home_brand_names.join(", ")}</p>
+          ) : null}
+          <nav className="door-divisions" aria-label="Browse brands by division">
+            {DIVISIONS.map(([slug, name]) => (
+              <Link key={slug} to={`/brands?category=${slug}`}>
+                {name} <span aria-hidden="true">→</span>
+              </Link>
+            ))}
+          </nav>
+        </Reveal>
+      </section>
+
+      {/* 3. Founder story */}
+      <FounderStorySection founderMedia={founderMedia} preview>
+        {/* Leadership today */}
         <LeadershipRow
           apiBaseUrl={apiBaseUrl}
           skipRemoteFetch={skipRemoteFetch}
@@ -145,38 +174,43 @@ export function HomePage({
         />
       </FounderStorySection>
 
-      {thenPhoto && nowPhoto && (
-        <section className="section band" id="then-now" aria-labelledby="tn-title">
-          <div className="wrap">
-            <Reveal className="sec-head">
-              <p className="kicker">Then and now</p>
-              <h2 className="h2" id="tn-title" data-testid="then-now-heading">
-                {siteSettings.then_now_heading}
-              </h2>
-              <p className="lede">{siteSettings.then_now_lede}</p>
-            </Reveal>
-          </div>
-          <div className="tn-wrap">
-            <ThenNowSplit
-              thenLabel={siteSettings.hero_then_label}
-              nowLabel={siteSettings.hero_now_label}
-              thenMedia={thenPhoto}
-              nowMedia={nowPhoto}
-              reducedMotionOverride={reducedMotionOverride}
-            />
-            <div className="wrap tn-caps" data-testid="then-now-captions">
-              <p>
-                <b>{siteSettings.then_caption_title}</b>
-                {siteSettings.then_caption_text}
-              </p>
-              <p>
-                <b>{siteSettings.now_caption_title}</b>
-                {siteSettings.now_caption_text}
-              </p>
+      {thenPhoto &&
+        nowPhoto &&
+        thenPhoto.url !== nowPhoto.url &&
+        failedComparison !== thenPhoto.url &&
+        failedComparison !== nowPhoto.url && (
+          <section className="section band" id="then-now" aria-labelledby="tn-title">
+            <div className="wrap">
+              <Reveal className="sec-head">
+                <p className="kicker">Then and now</p>
+                <h2 className="h2" id="tn-title" data-testid="then-now-heading">
+                  {siteSettings.then_now_heading}
+                </h2>
+                <p className="lede">{siteSettings.then_now_lede}</p>
+              </Reveal>
             </div>
-          </div>
-        </section>
-      )}
+            <div className="tn-wrap">
+              <ThenNowSplit
+                thenLabel={siteSettings.hero_then_label}
+                nowLabel={siteSettings.hero_now_label}
+                onPhotoError={setFailedComparison}
+                thenMedia={thenPhoto}
+                nowMedia={nowPhoto}
+                reducedMotionOverride={reducedMotionOverride}
+              />
+              <div className="wrap tn-caps" data-testid="then-now-captions">
+                <p>
+                  <b>{siteSettings.then_caption_title}</b>
+                  {siteSettings.then_caption_text}
+                </p>
+                <p>
+                  <b>{siteSettings.now_caption_title}</b>
+                  {siteSettings.now_caption_text}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
 
       {/* 4. Heritage road */}
       <section className="section" id="road" aria-labelledby="heritage-road-heading">
@@ -186,8 +220,16 @@ export function HomePage({
           initialMilestones={initialMilestones}
           reducedMotionOverride={reducedMotionOverride}
           headingLevel="h2"
+          compact
+          eyebrow="The road"
+          heading="Across the Pacific."
           crestMedia={crests}
         />
+        <div className="wrap mt-4">
+          <Link className="text-link text-link--cta" to="/about#road">
+            Explore the full timeline <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </section>
 
       {/* 5. Four companies, one family (crests are the only marks on the homepage) */}
@@ -245,33 +287,6 @@ export function HomePage({
         showEventsPreview
       />
 
-      {/* 7. One brands door (no logos) */}
-      <section
-        className={`door${doorPhoto?.url ? "" : " door--plain"}`}
-        aria-labelledby="door-title"
-        data-testid="brands-door"
-      >
-        {doorPhoto?.url ? <img src={doorPhoto.url} alt="" loading="lazy" decoding="async" /> : null}
-        <Reveal className="wrap door-in">
-          <p className="kicker">Our brands</p>
-          <h2 className="h2" id="door-title">
-            {brandsDoorHeading(siteSettings.brand_count)}
-          </h2>
-          <p>
-            Beverages, household goods and industrial supplies, for stores, restaurants and
-            businesses across the islands.
-          </p>
-          <div className="actions">
-            <Link className="btn btn-primary" to="/brands">
-              See our brands{" "}
-              <span className="arr" aria-hidden="true">
-                →
-              </span>
-            </Link>
-          </div>
-        </Reveal>
-      </section>
-
       {teamPhoto?.url ? (
         <Reveal as="figure" className="team">
           <img src={teamPhoto.url} alt={teamPhoto.alt_text} loading="lazy" decoding="async" />
@@ -283,7 +298,7 @@ export function HomePage({
         </Reveal>
       ) : null}
 
-      {/* 8. Careers and contact, with the three doors */}
+      {/* 7. Careers and contact */}
       <section className="section" aria-label="Careers and contact">
         <div className="wrap">
           <div className="cc">
@@ -363,19 +378,6 @@ export function HomePage({
               </div>
             </Reveal>
           </div>
-
-          <nav aria-label="Start here" className="doors3">
-            {START_HERE_DOORS.map((door) => (
-              <Link key={door.number} to={door.to} className="door3">
-                <span className="num">{door.number}</span>
-                <h3 className="h3">{door.title}</h3>
-                <p>{door.description}</p>
-                <span className="arr" aria-hidden="true">
-                  →
-                </span>
-              </Link>
-            ))}
-          </nav>
         </div>
       </section>
     </div>

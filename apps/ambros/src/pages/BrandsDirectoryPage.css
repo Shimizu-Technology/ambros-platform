@@ -1,0 +1,71 @@
+@media (min-width: 1024px) {
+  .b-tools .tabs-chips {
+    flex-wrap: wrap;
+    margin-inline: 0;
+    padding-inline: 0;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+}
+@media (max-width: 640px) {
+  .b-tools .tab {
+    font-size: 13px;
+    line-height: 1.15;
+    gap: 4px;
+    padding: 4px 8px;
+    white-space: nowrap;
+  }
+  .b-tools .tab .n {
+    font-size: 13px;
+  }
+  .b-tools .tab-sep {
+    display: none;
+  }
+}
+/* Narrow windows with a mouse also need room for the scroll buttons. */
+@media (max-width: 420px) and (hover: hover) and (pointer: fine) {
+  .b-tools .tabs-chips {
+    gap: 4px;
+  }
+  .b-tools .tab {
+    font-family: var(--label);
+    font-weight: 500;
+    min-width: 44px;
+    justify-content: center;
+    padding-inline: 4px;
+  }
+}
+.b-tools .skip:not(:focus) {
+  clip-path: inset(50%);
+}
+/* The loading status fits in the results' top padding. Removing it must
+   not collapse a grid row and its gap. Retry alerts stay in normal flow. */
+.brand-results > .desk-notice[role="status"] {
+  position: absolute;
+  top: 0;
+  inset-inline: var(--gutter);
+  min-height: 2.5rem;
+  padding-block: 0;
+  border: 0;
+}
+/* The phone link includes a desk and an island as well as the number. */
+.brand-results .logos a[href^="tel:"] {
+  white-space: normal;
+}
+
+/* The document reserves the header. Only search stays above the results. */
+.b-tools {
+  display: contents;
+}
+.b-search-bar {
+  position: sticky;
+  top: var(--hdr);
+  z-index: 20;
+  background: var(--grain), var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding-block: 8px;
+}
+.brand-results:focus,
+.brand-results .logo:focus {
+  scroll-margin-top: 65px;
+}

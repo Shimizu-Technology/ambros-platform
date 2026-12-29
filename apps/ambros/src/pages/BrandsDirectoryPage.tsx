@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useNavigationType } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Search, Sparkles, X } from "lucide-react";
 import {
-  brandMatchesQuery,
+  brandDestination,
   brandsDirectoryLede,
   fetchPublicBrandCategories,
   fetchPublicBrands,
@@ -12,9 +12,19 @@ import {
   type PublicBrandCategory,
   type PublicBrandItem,
 } from "../lib/brands";
-import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicServiceMarket } from "../lib/oceania";
-import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { OCEANIA_HUB_LINKS } from "../lib/oceania";
+import { brandProduct } from "../lib/brandProducts";
+import { searchBrands } from "../lib/brandSearch";
+import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
+import { brandContacts, needsOperator } from "../lib/brandDesks";
+import {
+  desksForCategory,
+  telHref,
+  useContactDesks,
+  type PublicContactDesk,
+} from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
+import { BrandPlate } from "../components/BrandPlate";
 import { ChipRow } from "../components/ChipRow";
 import { usePageSearchParams } from "../lib/pageSearchParams";
 import { usePageTitle } from "../lib/pageTitle";
@@ -31,6 +41,10 @@ function CardBadges({ isNew }: { isNew: boolean }) {
     </span>
   );
 }
+
+// The scroll manager restores the page position separately. Associate focus with the
+// history entry so a fresh visit to the same URL doesn't take focus away from search.
+const returnCards = new Map<string, number>();
 
 const wantsNew = (params: URLSearchParams) => ["1", "true"].includes(params.get("new") ?? "");
 
@@ -57,6 +71,8 @@ export function BrandsDirectoryPage({
   initialContactDesks,
 }: BrandsDirectoryPageProps) {
   const navigate = useNavigate();
+  const { key: locationKey } = useLocation();
+  const results = useRef<HTMLDivElement>(null);
   // Text-only desks per division (spec §2 item 11a); never gated, never imagery.
   // The island-row control the visitor just used, so its ChipRow scrolls to that control
   // (several toggles in the row can be pressed at once).
@@ -72,28 +88,27 @@ export function BrandsDirectoryPage({
   const urlCategoryRaw = (searchParams.get("category") ?? "").trim().toLowerCase();
   const activeCategory: BrandDivisionSlug | "" =
     fixedCategory ?? (isBrandDivisionSlug(urlCategoryRaw) ? urlCategoryRaw : "");
-  const activeTerritory = (searchParams.get("territory") ?? "").trim().toLowerCase();
+  const { territory: activeTerritory, marketId: activeMarketId } = brandDestination(searchParams);
   const onlyNewArrivals = wantsNew(searchParams);
-  const rawMarket = (searchParams.get("market") ?? "").trim();
-  const activeMarketId = /^\d+$/.test(rawMarket) ? Number(rawMarket) : null;
-
   // FSM and Marshall Islands export markets (served from Guam) come from the branches API.
-  const [serviceMarkets, setServiceMarkets] = useState<PublicServiceMarket[]>([]);
-  useEffect(() => {
-    if (skipRemoteFetch) return;
-    const controller = new AbortController();
-    void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
-      if (result.status !== "ok") return;
-      const markets = result.branches.flatMap((branch) => branch.service_markets ?? []);
-      setServiceMarkets(markets.sort((x, y) => x.sort_order - y.sort_order));
-    });
-    return () => controller.abort();
-  }, [apiBaseUrl, skipRemoteFetch]);
+  const branches = useBrandBranches(apiBaseUrl, skipRemoteFetch);
+  const serviceMarkets = branches
+    .flatMap((branch) => branch.service_markets ?? [])
+    .sort((x, y) => x.sort_order - y.sort_order);
+  const market = serviceMarkets.find((m) => m.id === activeMarketId);
+  const island = OCEANIA_HUB_LINKS.find((hub) => hub.slug === activeTerritory);
+  const {
+    phone,
+    href: phoneLink,
+    desks,
+  } = brandContacts(branches, deskState.desks, island?.slug ?? "guam-hq");
 
+  const searchInput = useRef<HTMLInputElement>(null);
   const [searchDraft, setSearchDraft] = useState(urlQuery);
   // A link or Back changes the box. The visitor's own typing (a REPLACE) must not come back from
   // the URL, which is trimmed and a step behind: it would undo a space or the newest letters.
-  const typed = useNavigationType() === "REPLACE";
+  const navigationType = useNavigationType();
+  const typed = navigationType === "REPLACE";
   useEffect(() => {
     if (!typed) setSearchDraft(urlQuery);
   }, [urlQuery, typed]);
@@ -144,8 +159,7 @@ export function BrandsDirectoryPage({
     };
   }, [apiBaseUrl, skipRemoteFetch, initialCategories, categoriesAttempt]);
 
-  // Load brands matching the active URL filters (zero hardcoded fallback arrays). The search
-  // text stays on this side: the list is filtered below so accents and punctuation don't matter.
+  // Division selection and ranked text search happen locally.
   useEffect(() => {
     if (initialBrands) {
       setBrands(initialBrands);
@@ -166,9 +180,8 @@ export function BrandsDirectoryPage({
 
     void fetchPublicBrands(
       {
-        category: activeCategory || undefined,
-        territory: activeTerritory || undefined,
-        serviceMarketId: activeMarketId ?? undefined,
+        territory: activeTerritory,
+        serviceMarketId: activeMarketId,
         newArrivals: onlyNewArrivals,
       },
       apiBaseUrl,
@@ -188,11 +201,10 @@ export function BrandsDirectoryPage({
       controller.abort();
     };
   }, [
-    activeCategory,
+    ready,
     activeTerritory,
     activeMarketId,
     onlyNewArrivals,
-    ready,
     apiBaseUrl,
     skipRemoteFetch,
     initialBrands,
@@ -232,11 +244,13 @@ export function BrandsDirectoryPage({
     }
 
     if (patch.territory !== undefined) {
+      next.delete("market");
       if (patch.territory) next.set("territory", patch.territory);
       else next.delete("territory");
     }
 
     if (patch.market !== undefined) {
+      next.delete("territory");
       if (patch.market) next.set("market", patch.market);
       else next.delete("market");
     }
@@ -258,28 +272,46 @@ export function BrandsDirectoryPage({
     }
   }
 
-  // Defense-in-depth client filter (also handles initialBrands in unit tests cleanly):
-  // NEVER show tobacco in open search/directory; apply local filtering when initialBrands provided.
-  const displayedBrands = useMemo(() => {
-    return brands.filter((brand) => {
-      if (brand.is_tobacco_corporate_only || brand.category_slug === "tobacco") {
-        return false;
-      }
-      if (activeCategory && brand.category_slug !== activeCategory) {
-        return false;
-      }
-      if (activeTerritory && !brand.territory_slugs.includes(activeTerritory)) {
-        return false;
-      }
-      if (activeMarketId !== null && !brand.service_market_ids.includes(activeMarketId)) {
-        return false;
-      }
-      if (onlyNewArrivals && !brand.is_new_arrival) {
-        return false;
-      }
-      return brandMatchesQuery(brand, urlQuery);
-    });
-  }, [brands, urlQuery, activeCategory, activeTerritory, activeMarketId, onlyNewArrivals]);
+  const portfolio = useMemo(
+    () =>
+      brands.filter(
+        (brand) =>
+          !brand.is_tobacco_corporate_only &&
+          brand.category_slug !== "tobacco" &&
+          (!activeTerritory || brand.territory_slugs.includes(activeTerritory)) &&
+          (activeMarketId === null || brand.service_market_ids.includes(activeMarketId)) &&
+          (!onlyNewArrivals || brand.is_new_arrival),
+      ),
+    [brands, activeTerritory, activeMarketId, onlyNewArrivals],
+  );
+
+  const {
+    matches: displayedBrands,
+    suggestion,
+    beerFormat,
+    browse,
+  } = useMemo(
+    () =>
+      searchBrands(
+        activeCategory
+          ? portfolio.filter((brand) => brand.category_slug === activeCategory)
+          : portfolio,
+        urlQuery,
+      ),
+    [portfolio, activeCategory, urlQuery],
+  );
+
+  useEffect(() => {
+    if (!ready || navigationType !== "POP" || brandsLoading || categoriesLoading) return;
+    const id = returnCards.get(locationKey);
+    if (id === undefined) return;
+    returnCards.delete(locationKey);
+    if (document.activeElement === document.body) {
+      results.current
+        ?.querySelector<HTMLElement>(`[data-brand-id="${id}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  }, [locationKey, navigationType, ready, brandsLoading, categoriesLoading]);
 
   const activeCategoryMeta = categories.find((cat) => cat.slug === activeCategory) ?? null;
   const fixedCategoryMeta = fixedCategory
@@ -301,114 +333,206 @@ export function BrandsDirectoryPage({
     categories.find((cat) => cat.slug === "tobacco" && cat.brand_count > 0) ?? null;
   const browseCategories = categories.filter((cat) => cat.slug !== "tobacco");
   // Unfiltered browsing with nothing to show falls through to the empty state below.
-  const hasBrowseContent =
-    tobaccoCategory !== null ||
-    browseCategories.some((cat) => displayedBrands.some((b) => b.category_slug === cat.slug));
+  const visibleDivisions = browseCategories.filter((cat) =>
+    displayedBrands.some((brand) => brand.category_slug === cat.slug),
+  );
+  const hasBrowseContent = tobaccoCategory !== null || visibleDivisions.length > 0;
 
+  const destination = activeMarketId
+    ? `?market=${activeMarketId}`
+    : island
+      ? `?territory=${island.slug}`
+      : "";
+  const office = island?.label ?? "Guam";
+  const deskCategory = activeCategory || (beerFormat ? "beer" : "");
   const renderBrandCard = (brand: PublicBrandItem) => {
-    const logoUrl = brand.logo_media?.url ?? null;
+    const summary =
+      brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name)
+        ? brand.summary
+        : null;
+    const desk = needsOperator(brand) ? undefined : desksForCategory(desks, brand.category_slug)[0];
+    const contactNumber = [desk?.phone, desk?.main_line_phone, phone].find((number) =>
+      telHref(number),
+    );
+    const contactHref = telHref(contactNumber);
     const body = (
-      <>
-        <span className="logo-img">
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt={brand.logo_media?.alt_text ?? `${brand.name} logo`}
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <span className="logo-wordmark">{brand.name}</span>
-          )}
-        </span>
-        <span className="logo-name">
-          <span>{brand.name}</span>
-          {brand.summary && !isPlaceholderBrandSummary(brand.summary, brand.supplier_name) ? (
-            <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">
-              {brand.summary}
-            </span>
-          ) : null}
-          <CardBadges isNew={brand.is_new_arrival} />
-        </span>
-      </>
+      <BrandPlate
+        name={brand.name}
+        logo={brand.logo_media}
+        size="card"
+        fallbackCaption={summary ? undefined : brandProduct(brand)?.type}
+      >
+        {summary || brand.is_new_arrival ? (
+          <>
+            {summary ? (
+              <span className="line-clamp-2 text-[13.5px] font-normal text-ink-2">{summary}</span>
+            ) : null}
+            <CardBadges isNew={brand.is_new_arrival} />
+          </>
+        ) : null}
+      </BrandPlate>
     );
 
     return (
       <li key={brand.slug ?? brand.id}>
-        <article data-testid={`brand-card-${brand.slug ?? brand.id}`} className="h-full">
+        <article
+          data-testid={`brand-card-${brand.slug ?? brand.id}`}
+          className="flex h-full min-w-0 flex-col"
+        >
           {brand.slug ? (
-            <Link to={`/brands/${brand.slug}`} className="card logo h-full">
+            <Link
+              to={`/brands/${brand.slug}${destination}`}
+              data-brand-id={brand.id}
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                if (returnCards.size >= 50) returnCards.delete(returnCards.keys().next().value!);
+                returnCards.set(locationKey, brand.id);
+              }}
+              className="card logo grow"
+            >
               {body}
             </Link>
           ) : (
-            <div className="card logo h-full">{body}</div>
+            <div className="card logo grow">{body}</div>
+          )}
+          {!isBrowseAll && !deskCategory && contactHref && (
+            <a
+              className="text-link mt-2 grid min-h-11 content-center text-[14px] [overflow-wrap:anywhere]"
+              href={contactHref}
+            >
+              <span>
+                {desk ? desk.name : "Main line"} · {office}
+              </span>
+              <span>{contactNumber}</span>
+            </a>
           )}
         </article>
       </li>
     );
   };
 
+  const hasUnassigned = displayedBrands.some(needsOperator);
+  const operatorOnly = hasUnassigned && displayedBrands.every(needsOperator);
+  const visibleDeskCategory =
+    displayedBrands.length && !operatorOnly && deskCategory !== "tobacco" ? deskCategory : "";
+  const showOperatorNote = deskCategory ? hasUnassigned : Boolean(urlQuery.trim()) && operatorOnly;
+
+  function operatorNote(visibleCategory: string) {
+    const explained = desksForCategory(desks, visibleCategory).some((desk) =>
+      /infant formula or jerky[^.]*\boperator\b/i.test(desk.description ?? ""),
+    );
+    if (explained) return null;
+    const query = urlQuery.trim();
+    const product = /milk|formula/i.test(query)
+      ? "infant formula"
+      : /jerky/i.test(query)
+        ? "jerky"
+        : "infant formula or jerky";
+    return <p className="b-note mt-3">For {product}, ask the operator to connect you.</p>;
+  }
+
+  const mainLine = phoneLink && (
+    <a
+      href={phoneLink}
+      className="text-link inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-1"
+    >
+      <span>Call the {island?.label ?? "Guam"} main line</span>
+      <span>{phone}</span>
+    </a>
+  );
+  const countLabel = `${displayedBrands.length} ${displayedBrands.length === 1 ? "brand" : "brands"}`;
+  const emptyLabel = urlQuery.trim()
+    ? `No brands match “${urlQuery.trim()}”`
+    : onlyNewArrivals
+      ? "No new arrivals right now"
+      : "No brands listed for this filter";
+  const showCount = !activeTerritory && activeMarketId === null;
+  const catalogueTotal = browseCategories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0);
+  const inquiryUrl = brandInquiryUrl({ q: urlQuery }, activeTerritory, "general", market?.name);
+  const announcement = displayedBrands.length
+    ? `${showCount ? countLabel : "Results updated"}${urlQuery.trim() ? ` for “${urlQuery.trim()}”` : ""}.`
+    : `${emptyLabel}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`;
   const resultsHeading = urlQuery.trim()
     ? `Results for “${urlQuery.trim()}”`
     : onlyNewArrivals
       ? "New arrivals"
       : activeCategoryMeta
         ? activeCategoryMeta.name
-        : "All brands";
+        : destination
+          ? "Brand results"
+          : "All brands";
 
   return (
     <div data-testid="brands-directory-page">
-      {/* The intro only changes with the page itself (/brands/<division>), never with a chip
-          tap, so the chip row below never moves when a visitor picks a division (UI-07). The
-          picked division's name and note show under the chips instead. */}
+      {/* Keep the all-islands count on the short line so toggling an island
+          never reflows the paragraph above the filters. */}
       <div className="wrap page-intro">
         <p className="kicker">
-          {fixedCategoryMeta ? `Our brands · ${fixedCategoryMeta.name}` : "Our brands"}
+          Our brands
+          {fixedCategoryMeta && ` · ${fixedCategoryMeta.name}`}
+          {!fixedCategory && showCount && catalogueTotal > 0 && ` · ${catalogueTotal} total`}
         </p>
         <h1 id="brands-page-heading" className="h1 h1--page">
           {fixedCategoryMeta ? fixedCategoryMeta.name : "Brand portfolio"}
         </h1>
-        <p className="lede">
-          {fixedCategoryMeta?.description ||
-            brandsDirectoryLede(categories.reduce((sum, cat) => sum + (cat.brand_count ?? 0), 0))}
-        </p>
+        <p className="lede">{fixedCategoryMeta?.description || brandsDirectoryLede(null)}</p>
       </div>
 
       <div className="b-tools">
-        <div className="wrap">
-          <div className="b-search" role="search">
-            <Search aria-hidden="true" />
-            <label htmlFor="brands-search-input" className="sr-only">
-              Search brands by name or supplier
-            </label>
-            <input
-              id="brands-search-input"
-              type="search"
-              value={searchDraft}
-              autoComplete="off"
-              enterKeyHint="search"
-              onChange={(event) => {
-                const nextValue = event.target.value;
-                setSearchDraft(nextValue);
-                updateFilters({ q: nextValue });
-              }}
-              placeholder="Search brands, like Huggies or Fiji"
-            />
-            {searchDraft.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchDraft("");
-                  updateFilters({ q: "" });
+        <div className="b-search-bar">
+          <div className="wrap">
+            <div className="b-search" role="search">
+              <Search aria-hidden="true" />
+              <label htmlFor="brands-search-input" className="sr-only">
+                Search brands by name, product, division or supplier
+              </label>
+              <input
+                ref={searchInput}
+                id="brands-search-input"
+                type="search"
+                value={searchDraft}
+                autoComplete="off"
+                enterKeyHint="search"
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setSearchDraft(nextValue);
+                  updateFilters({ q: nextValue });
                 }}
-                aria-label="Clear search"
-                className="absolute top-1/2 right-0.5 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2"
+                placeholder="Search brands or products"
+              />
+              <a
+                href="#brand-results"
+                className="skip"
+                onClick={(event) => {
+                  event.preventDefault();
+                  const target =
+                    results.current?.querySelector<HTMLElement>("a[data-brand-id]") ??
+                    results.current;
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: "start" });
+                }}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
+                Skip to results
+              </a>
+              {searchDraft.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchDraft("");
+                    updateFilters({ q: "" });
+                    searchInput.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-0.5 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
+        </div>
 
+        <div className="wrap">
           <ChipRow
             label="Filter by division"
             className="tabs-chips"
@@ -432,13 +556,21 @@ export function BrandsDirectoryPage({
                 onClick={() => updateFilters({ category: cat.slug })}
               >
                 <span>{cat.name}</span>
-                <span className="n">{cat.brand_count}</span>
+                {showCount && (
+                  <span className="n">
+                    {cat.slug === "tobacco"
+                      ? cat.brand_count
+                      : brandsLoading || brandsError
+                        ? "…"
+                        : portfolio.filter((brand) => brand.category_slug === cat.slug).length}
+                  </span>
+                )}
               </button>
             ))}
           </ChipRow>
 
           <ChipRow
-            label="Filter by island territory and new arrivals"
+            label="Filter by island and new arrivals"
             className="tabs-chips"
             activeKey={`${activeTerritory}|${activeMarketId ?? ""}|${onlyNewArrivals}|${changedChip ?? ""}`}
             testId="brands-island-filters"
@@ -506,7 +638,15 @@ export function BrandsDirectoryPage({
         </div>
       </div>
 
-      <div className="wrap grid gap-16 pt-10 pb-[var(--space)]">
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {brandsLoading || categoriesLoading || brandsError || categoriesError ? "" : announcement}
+      </p>
+      <div
+        id="brand-results"
+        ref={results}
+        tabIndex={-1}
+        className="brand-results wrap relative grid gap-16 pt-10 pb-[var(--space)]"
+      >
         <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
         {brandsLoading || categoriesLoading ? (
           <div
@@ -547,9 +687,16 @@ export function BrandsDirectoryPage({
           </div>
         ) : isBrowseAll && hasBrowseContent ? (
           <>
-            {browseCategories.map((cat) => {
+            {mainLine && <p className="m-0 text-ink-2">{mainLine}</p>}
+            {visibleDivisions.map((cat) => {
               const inDivision = displayedBrands.filter((b) => b.category_slug === cat.slug);
-              if (inDivision.length === 0) return null;
+              // A desk shared across divisions appears with the first one on this page.
+              const divisionDesks = desks.filter(
+                (desk) =>
+                  visibleDivisions.find((division) =>
+                    desk.brand_category_slugs.includes(division.slug),
+                  ) === cat,
+              );
               return (
                 <section key={cat.slug} aria-labelledby={`division-${cat.slug}`}>
                   <div className="b-div-head">
@@ -563,8 +710,9 @@ export function BrandsDirectoryPage({
                     </span>
                   </div>
                   {cat.description ? <p className="b-note mt-3">{cat.description}</p> : null}
+                  {inDivision.some(needsOperator) && operatorNote(cat.slug)}
                   <DivisionDesks
-                    desks={deskState.desks}
+                    desks={divisionDesks}
                     categorySlugs={[cat.slug]}
                     testId={`division-desk-${cat.slug}`}
                   />
@@ -603,63 +751,88 @@ export function BrandsDirectoryPage({
             ) : null}
           </>
         ) : (
-          <section aria-labelledby="brands-results-heading">
+          <section aria-labelledby="brands-results-heading" className="min-w-0">
             <div className="b-div-head">
-              <h2 id="brands-results-heading" className="h3">
+              <h2 id="brands-results-heading" className="h3 min-w-0 [overflow-wrap:anywhere]">
                 {resultsHeading}
               </h2>
-              <span className="num">
-                {displayedBrands.length} {displayedBrands.length === 1 ? "brand" : "brands"}
-              </span>
+              {showCount && <span className="num">{countLabel}</span>}
             </div>
+            {(island || market) && (
+              <div className="mt-3">
+                <Link to={inquiryUrl} className="text-link inline-flex min-h-11 items-center">
+                  Ask what we carry for your island
+                </Link>
+              </div>
+            )}
+            {market && <p className="b-note mt-3">For {market.name}, contact our Guam office.</p>}
+            {browse && (
+              <Link
+                to={`/brands/${browse}${destination}`}
+                className="text-link inline-flex min-h-11 items-center"
+              >
+                Browse all {browse} brands
+              </Link>
+            )}
+            {beerFormat && displayedBrands.length > 0 && (
+              <p className="b-note mt-3">
+                Showing beer brands. Call to check which are available on draft or in kegs.
+              </p>
+            )}
             {!fixedCategory && activeCategoryMeta?.description && !urlQuery.trim() ? (
               <p className="b-note mt-3" data-testid="brands-division-note">
                 {activeCategoryMeta.description}
               </p>
             ) : null}
-            {activeCategory && activeCategory !== "tobacco" ? (
+            {displayedBrands.length > 0 && deskCategory && <div className="mt-3">{mainLine}</div>}
+            {showOperatorNote && operatorNote(visibleDeskCategory)}
+            {visibleDeskCategory ? (
               <DivisionDesks
-                desks={deskState.desks}
-                categorySlugs={[activeCategory]}
-                testId={`division-desk-${activeCategory}`}
+                desks={desks}
+                categorySlugs={[visibleDeskCategory]}
+                testId={`division-desk-${visibleDeskCategory}`}
               />
             ) : null}
 
             {displayedBrands.length === 0 ? (
               <div
                 data-testid="brands-empty-state"
-                className="grid gap-3 border-b border-line py-8"
+                className="grid grid-cols-1 gap-3 border-b border-line py-8"
               >
-                <p className="h3 m-0">
-                  {onlyNewArrivals
-                    ? "No new arrivals right now"
-                    : urlQuery.trim()
-                      ? `No brands match “${urlQuery.trim()}”`
-                      : "No brands listed for this filter"}
-                </p>
+                <p className="h3 m-0 [overflow-wrap:anywhere]">{emptyLabel}</p>
+                {suggestion && (
+                  <button
+                    type="button"
+                    className="text-link min-h-11 justify-self-start"
+                    onClick={() => {
+                      setSearchDraft(suggestion);
+                      updateFilters({ q: suggestion });
+                      searchInput.current?.focus();
+                    }}
+                  >
+                    Did you mean {suggestion}?
+                  </button>
+                )}
                 <p className="m-0 max-w-[60ch] text-ink-2">
-                  {onlyNewArrivals
+                  {onlyNewArrivals && !urlQuery.trim()
                     ? "Check back soon for new launches, or browse the full portfolio."
-                    : "Try a different name, or clear the division and island filters. Looking for a brand we don’t list? Ask us, or call (671) 477-1826."}
+                    : "Try another search or ask us about availability."}
                 </p>
-                {hasAnyFilter || !onlyNewArrivals ? (
-                  <div className="flex flex-wrap gap-3 pt-2">
-                    {hasAnyFilter ? (
-                      <button type="button" onClick={clearAllFilters} className="btn btn-primary">
-                        {onlyNewArrivals ? "Show all brands" : "Clear filters"}
-                      </button>
-                    ) : null}
-                    {onlyNewArrivals ? null : (
-                      <Link
-                        to="/contact"
-                        className="btn btn-secondary"
-                        data-testid="brands-empty-contact"
-                      >
-                        Contact us
-                      </Link>
-                    )}
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap gap-3 pt-2">
+                  {hasAnyFilter && (
+                    <button type="button" onClick={clearAllFilters} className="btn btn-primary">
+                      {onlyNewArrivals ? "Show all brands" : "Clear filters"}
+                    </button>
+                  )}
+                  <Link
+                    to={inquiryUrl}
+                    className="btn btn-secondary"
+                    data-testid="brands-empty-contact"
+                  >
+                    Contact us
+                  </Link>
+                  {mainLine}
+                </div>
               </div>
             ) : (
               <ul className="logos" role="list">

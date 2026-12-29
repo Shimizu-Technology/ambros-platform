@@ -1,12 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getPlatformMode } from "../lib/siteSettings";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useHydrated } from "../lib/hydration";
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Globe,
   Handshake,
   Info,
@@ -21,6 +23,7 @@ import {
 import {
   INQUIRY_DOORS,
   getInquiryDoorMeta,
+  inquiryDesk,
   normalizeInquiryDoor,
   submitPublicInquiry,
   type InquiryKind,
@@ -28,7 +31,7 @@ import {
   type SubmitPublicInquiryResponse,
 } from "../lib/inquiries";
 import { OCEANIA_HUB_LINKS, fetchPublicBranches, type PublicBranch } from "../lib/oceania";
-import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
+import { telHref, useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { ContactDeskDirectory } from "../components/ContactDeskDirectory";
 import {
   forgetTurnstileScript,
@@ -37,10 +40,12 @@ import {
   resetTurnstileWidget,
 } from "../lib/turnstile";
 import { ChipRow } from "../components/ChipRow";
+import { askForDesk } from "../lib/brandDesks";
+import { cleanTopic, inquiryMessage } from "../lib/brandInquiry";
 import { usePageTitle } from "../lib/pageTitle";
 import { FormErrorSummary } from "../components/FormErrorSummary";
 
-export const CONTACT_DRAFT_STORAGE_KEY = "ambros_contact_draft_v1";
+export const CONTACT_DRAFT_PREFIX = "ambros_contact_draft_v2:";
 
 interface ContactPageProps {
   apiBaseUrl?: string;
@@ -53,6 +58,7 @@ interface BranchOption {
   slug: string;
   name: string;
   territoryCode: string;
+  phone?: string | null;
 }
 
 const FALLBACK_BRANCH_OPTIONS: BranchOption[] = [
@@ -123,10 +129,47 @@ const INITIAL_DRAFT: FormDraft = {
 
 type FieldErrors = Partial<Record<string, string>>;
 
-function readStoredDraft(): FormDraft {
+function draftKey(params: URLSearchParams, door: InquiryKind, branch: string) {
+  const context = new URLSearchParams({ door, branch });
+  for (const field of ["market", "brand", "q"]) {
+    const value = cleanTopic(params.get(field));
+    if (value) context.set(field, value);
+  }
+  return CONTACT_DRAFT_PREFIX + context.toString();
+}
+
+// Restore the original destination along with the text, never transplant a
+// message into a new form. Only drafts edited by the visitor are stored.
+function earlierDraft(current: string) {
+  try {
+    let latest = 0;
+    let earlier: URLSearchParams | undefined;
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key === current || !key.startsWith(CONTACT_DRAFT_PREFIX)) continue;
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) continue;
+      const saved = JSON.parse(raw);
+      if (typeof saved?.savedAt !== "number" || saved.savedAt <= latest) continue;
+      latest = saved.savedAt;
+      earlier = new URLSearchParams(key.slice(CONTACT_DRAFT_PREFIX.length));
+      if (typeof saved.desk === "string") earlier.set("desk", saved.desk);
+    }
+    if (!earlier) return;
+    const topic = getInquiryDoorMeta(normalizeInquiryDoor(earlier.get("door"))).shortLabel;
+    const island =
+      earlier.get("market") ||
+      OCEANIA_HUB_LINKS.find((hub) => hub.slug === earlier.get("branch"))?.label;
+    const subject = earlier.get("brand") || earlier.get("q");
+    return { params: earlier, label: [subject, island, topic].filter(Boolean).join(" · ") };
+  } catch {
+    return;
+  }
+}
+
+function readStoredDraft(key: string): FormDraft {
   if (typeof window === "undefined") return INITIAL_DRAFT;
   try {
-    const raw = window.sessionStorage.getItem(CONTACT_DRAFT_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return INITIAL_DRAFT;
     const parsed = JSON.parse(raw) as Partial<Record<keyof FormDraft, unknown>>;
     if (!parsed || typeof parsed !== "object") return INITIAL_DRAFT;
@@ -157,19 +200,19 @@ function readStoredDraft(): FormDraft {
   }
 }
 
-function writeStoredDraft(draft: FormDraft): void {
+function writeStoredDraft(key: string, draft: FormDraft, desk: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(CONTACT_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    window.sessionStorage.setItem(key, JSON.stringify({ ...draft, desk, savedAt: Date.now() }));
   } catch {
     // Ignore storage quota or private-mode errors
   }
 }
 
-function clearStoredDraft(): void {
+function clearStoredDraft(key: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.removeItem(CONTACT_DRAFT_STORAGE_KEY);
+    window.sessionStorage.removeItem(key);
   } catch {
     // Ignore storage errors
   }
@@ -189,48 +232,132 @@ function normalizeBranchSlug(raw: string | null | undefined, options: BranchOpti
   return options[0]?.slug ?? "guam-hq";
 }
 
-export function ContactPage({
+export function ContactPage(props: ContactPageProps) {
+  const ready = useHydrated();
+  const { search } = useLocation();
+  usePageTitle("Contact");
+  const contactDesks = useContactDesks({
+    apiBaseUrl: props.apiBaseUrl,
+    skipRemoteFetch: props.skipRemoteFetch,
+    initialDesks: props.initialContactDesks,
+  });
+  // The directory renders nothing once it loads empty (loading and error states still show).
+  const hasDeskDirectory = !(contactDesks.status === "ok" && contactDesks.desks.length === 0);
+
+  return (
+    <div data-testid="contact-page">
+      <section className="page-band text-ink">
+        <div className="ambros-wrap space-y-5">
+          <div className="grid max-w-3xl gap-4">
+            <p
+              className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
+              style={{ color: "var(--red-ink)" }}
+            >
+              Contact
+            </p>
+            <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
+              Contact Ambros Inc.
+            </h1>
+            <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
+              Tell us what you need and which island you&rsquo;re on, and your message goes straight
+              to the team that can help.
+            </p>
+          </div>
+
+          {/* Two clear paths right under the intro, so neither is buried below the other. A
+              pair of actions: one line where it fits, stacked full-width on phones, never
+              half-hidden off the edge of a scrolling row. */}
+          {ready ? (
+            <nav
+              aria-label="Ways to reach us"
+              className="contact-paths"
+              data-testid="contact-paths"
+            >
+              {/* No desks published: the directory renders nothing, so there is nowhere to go. */}
+              {hasDeskDirectory ? (
+                <Link to={{ search, hash: "#who-to-contact" }} data-testid="contact-path-desks">
+                  <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+                  <span>Find the right desk</span>
+                  <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+                </Link>
+              ) : null}
+              <Link to={{ search, hash: "#inquiry-form" }} data-testid="contact-path-message">
+                <Send className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
+                <span>Send us a message</span>
+                <ArrowDown className="contact-path-arrow" aria-hidden="true" />
+              </Link>
+            </nav>
+          ) : null}
+        </div>
+      </section>
+
+      {/* The draft key depends on the full URL. Mount once the browser has supplied it. */}
+      {ready ? (
+        <ContactContent {...props} contactDesks={contactDesks} />
+      ) : (
+        <div className="min-h-screen" aria-busy="true" />
+      )}
+    </div>
+  );
+}
+
+function ContactContent({
   apiBaseUrl,
   skipRemoteFetch = false,
   initialBranches,
-  initialContactDesks,
-}: ContactPageProps) {
+  contactDesks,
+}: ContactPageProps & { contactDesks: ReturnType<typeof useContactDesks> }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  usePageTitle("Contact");
-  const contactDesks = useContactDesks({
-    apiBaseUrl,
-    skipRemoteFetch,
-    initialDesks: initialContactDesks,
-  });
   const [branchOptions, setBranchOptions] = useState<BranchOption[]>(() => {
     if (initialBranches && initialBranches.length > 0) {
       return initialBranches.map((branch) => ({
         slug: branch.slug,
         name: branch.name,
         territoryCode: branch.territory_code,
+        phone: branch.phone,
       }));
     }
     return FALLBACK_BRANCH_OPTIONS;
   });
 
   const activeDoor = normalizeInquiryDoor(searchParams.get("door"));
-  // The directory renders nothing once it loads empty (loading and error states still show).
-  const hasDeskDirectory = !(contactDesks.status === "ok" && contactDesks.desks.length === 0);
-  // The path links keep the chosen door and island in the URL while jumping to a section.
-  const currentSearch = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const activeDoorMeta = getInquiryDoorMeta(activeDoor);
-  const selectedBranchSlug = useMemo(
-    () => normalizeBranchSlug(searchParams.get("branch"), branchOptions),
-    [searchParams, branchOptions],
-  );
+  const market = cleanTopic(searchParams.get("market"));
+  const selectedBranchSlug = market
+    ? "guam-hq"
+    : normalizeBranchSlug(searchParams.get("branch"), branchOptions);
   const selectedBranch =
-    branchOptions.find((branch) => branch.slug === selectedBranchSlug) ?? branchOptions[0]!;
+    branchOptions.find((branch) => branch.slug === selectedBranchSlug) ??
+    FALLBACK_BRANCH_OPTIONS[0]!;
 
-  const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft());
+  const key = draftKey(searchParams, activeDoor, selectedBranchSlug);
+  const [currentKey, setCurrentKey] = useState(key);
+  const [draft, setDraft] = useState<FormDraft>(() => readStoredDraft(key));
+  const earlier = useMemo(() => earlierDraft(key), [key]);
+  const deskSlug = searchParams.get("desk");
+  const requestedDesk = inquiryDesk(contactDesks.desks, selectedBranchSlug, activeDoor, deskSlug);
+  const destination = requestedDesk?.name ?? selectedBranch.name;
+  const officePhone = telHref(selectedBranch.phone);
+  const context = [requestedDesk?.name, market].filter(Boolean).join(" · ");
+  const messageLimit = 4000 - (context ? Array.from(context).length + 2 : 0);
+  const prefill = inquiryMessage(searchParams, selectedBranchSlug);
+  const brandQuestion = activeDoor === "general" && Boolean(prefill);
+  const [usePrefill, setUsePrefill] = useState(!draft.message);
+  const message = usePrefill ? prefill : draft.message;
+  // Adjust during render so an island/topic change cannot paint or save
+  // the previous question under the new key. Keep focus on the same control.
+  if (currentKey !== key) {
+    const next = readStoredDraft(key);
+    setCurrentKey(key);
+    setDraft(next);
+    setUsePrefill(!next.message);
+  }
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formBannerError, setFormBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmation, setConfirmation] = useState<SubmitPublicInquiryResponse | null>(null);
+  const [confirmation, setConfirmation] = useState<
+    (SubmitPublicInquiryResponse & { destination: string }) | null
+  >(null);
   const [turnstileToken, setTurnstileToken] = useState<string>("");
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -242,7 +369,7 @@ export function ContactPage({
     typeof import.meta.env.VITE_TURNSTILE_SITE_KEY === "string"
       ? import.meta.env.VITE_TURNSTILE_SITE_KEY.trim()
       : "";
-  const isPreviewBannerVisible = getPlatformMode() !== "production";
+  const preview = getPlatformMode() === "preview";
 
   useEffect(() => {
     if (skipRemoteFetch || (initialBranches && initialBranches.length > 0)) return;
@@ -256,6 +383,7 @@ export function ContactPage({
           slug: branch.slug,
           name: branch.name,
           territoryCode: branch.territory_code,
+          phone: branch.phone,
         })),
       );
     });
@@ -265,14 +393,6 @@ export function ContactPage({
       controller.abort();
     };
   }, [apiBaseUrl, skipRemoteFetch, initialBranches]);
-
-  useEffect(() => {
-    if (confirmation || isDraftPristine(draft)) {
-      clearStoredDraft();
-    } else {
-      writeStoredDraft(draft);
-    }
-  }, [draft, confirmation]);
 
   useEffect(() => {
     if (!turnstileSiteKey || !turnstileRef.current) return;
@@ -328,34 +448,31 @@ export function ContactPage({
     const next = new URLSearchParams(searchParams);
     next.set("door", nextDoor);
     next.set("branch", nextBranch);
+    if (nextBranch !== selectedBranchSlug) next.delete("market");
     setSearchParams(next, { replace: true });
   }
 
   function handleDoorSelect(door: InquiryKind) {
     setFormBannerError(null);
-    setFieldErrors((prev) => {
-      const next = { ...prev };
-      delete next.attested_21_plus;
-      delete next.sponsorship_scope;
-      delete next.eventDate;
-      delete next.estimatedHeadcount;
-      delete next.estimatedCases;
-      return next;
-    });
+    setFieldErrors({});
     updateSearchParam(door, selectedBranchSlug);
   }
 
   function handleBranchSelect(branchSlug: string) {
     setFormBannerError(null);
+    setFieldErrors({});
     updateSearchParam(activeDoor, branchSlug);
   }
 
-  function updateField<K extends keyof FormDraft>(key: K, value: FormDraft[K]) {
-    setDraft((prev) => ({ ...prev, [key]: value }));
+  function updateField<K extends keyof FormDraft>(field: K, value: FormDraft[K]) {
+    const updated = { ...draft, [field]: value };
+    setDraft(updated);
+    if (isDraftPristine(updated)) clearStoredDraft(key);
+    else writeStoredDraft(key, updated, deskSlug);
     setFieldErrors((prev) => {
-      if (!prev[key]) return prev;
+      if (!prev[field]) return prev;
       const next = { ...prev };
-      delete next[key];
+      delete next[field];
       return next;
     });
   }
@@ -374,8 +491,10 @@ export function ContactPage({
       errors.contactEmail = "Enter a valid email address (for example, name@company.com).";
     }
 
-    if (draft.message.trim().length < 3) {
+    if (message.trim().length < 3) {
       errors.message = "Add a brief message so the right island team can help you.";
+    } else if (Array.from(message.trim()).length > messageLimit) {
+      errors.message = `Please shorten your message to ${messageLimit} characters or fewer.`;
     }
 
     if (activeDoor === "bulk_event" && !draft.attested21Plus) {
@@ -482,6 +601,8 @@ export function ContactPage({
       }
     }
 
+    // Include the published destination in the staff message. Internal team
+    // routing remains determined by kind and branch.
     setSubmitting(true);
     const result = await submitPublicInquiry(
       {
@@ -491,7 +612,7 @@ export function ContactPage({
         contact_email: draft.contactEmail.trim(),
         contact_phone: draft.contactPhone.trim() || undefined,
         organization_name: draft.organizationName.trim() || undefined,
-        message: draft.message.trim(),
+        message: context ? `${context}\n\n${message.trim()}` : message.trim(),
         attested_21_plus: activeDoor === "bulk_event" ? draft.attested21Plus : false,
         sponsorship_scope: activeDoor === "sponsorship" ? draft.sponsorshipScope : undefined,
         details_json: details,
@@ -536,17 +657,18 @@ export function ContactPage({
       return;
     }
 
-    clearStoredDraft();
+    clearStoredDraft(key);
     setDraft(INITIAL_DRAFT);
     setTurnstileToken("");
     setFieldErrors({});
     setFormBannerError(null);
-    setConfirmation(result.data);
+    setConfirmation({ ...result.data, destination });
   }
 
   function handleResetForNewInquiry() {
-    clearStoredDraft();
+    clearStoredDraft(key);
     setConfirmation(null);
+    setUsePrefill(false);
     setDraft(INITIAL_DRAFT);
     setFieldErrors({});
     setFormBannerError(null);
@@ -554,52 +676,7 @@ export function ContactPage({
   }
 
   return (
-    <div data-testid="contact-page">
-      <section className="page-band text-ink">
-        <div className="ambros-wrap space-y-5">
-          <div className="max-w-3xl space-y-3">
-            <p
-              className="ambros-display m-0 text-[13.5px] font-semibold uppercase tracking-[0.18em]"
-              style={{ color: "var(--red-ink)" }}
-            >
-              Contact
-            </p>
-            <h1 className="ambros-display m-0 text-[clamp(2.25rem,5.2vw,4rem)] font-bold uppercase leading-[0.94] text-ink">
-              Contact Ambros Inc.
-            </h1>
-            <p className="m-0 max-w-[60ch] text-[16.5px] leading-[1.6] text-ink-2">
-              Tell us what you need and which island you&rsquo;re on, and your message goes straight
-              to the team that can help.
-            </p>
-          </div>
-
-          {/* Two clear paths right under the intro, so neither is buried below the other. A
-              pair of actions: one line where it fits, stacked full-width on phones, never
-              half-hidden off the edge of a scrolling row. */}
-          <nav aria-label="Ways to reach us" className="contact-paths" data-testid="contact-paths">
-            {/* No desks published: the directory renders nothing, so there is nowhere to go. */}
-            {hasDeskDirectory ? (
-              <Link
-                to={{ search: currentSearch, hash: "#who-to-contact" }}
-                data-testid="contact-path-desks"
-              >
-                <PhoneCall className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-                <span>Call or message a desk</span>
-                <ArrowDown className="contact-path-arrow" aria-hidden="true" />
-              </Link>
-            ) : null}
-            <Link
-              to={{ search: currentSearch, hash: "#inquiry-form" }}
-              data-testid="contact-path-message"
-            >
-              <Send className="h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
-              <span>Send us a message</span>
-              <ArrowDown className="contact-path-arrow" aria-hidden="true" />
-            </Link>
-          </nav>
-        </div>
-      </section>
-
+    <>
       {/* Send us a message: the door selector sits directly above the form it controls, so
           picking a door never needs a scroll to reach the first field. */}
       <section
@@ -615,18 +692,12 @@ export function ContactPage({
               {/* Once the inquiry is sent, the confirmation takes over the section (and its
                   heading id), so the door picker and its heading step aside. */}
               {!confirmation ? (
-                <div className="space-y-3 pb-5" data-testid="message-header">
+                <div className="flex flex-col gap-2 pb-5" data-testid="message-header">
                   <p className="kicker m-0">Send us a message</p>
                   <h2 className="h3 m-0" id="message-title">
                     What do you need?
                   </h2>
-                  <ChipRow
-                    label="Inquiry doors"
-                    activeKey={activeDoor}
-                    testId="door-chips"
-                    inset="var(--door-row-inset)"
-                    className="door-chips"
-                  >
+                  <ChipRow label="Inquiry doors" wrap testId="door-chips">
                     {INQUIRY_DOORS.map((door) => {
                       const Icon = DOOR_ICONS[door.kind];
                       const isSelected = door.kind === activeDoor;
@@ -634,16 +705,24 @@ export function ContactPage({
                         <button
                           key={door.kind}
                           type="button"
+                          disabled={submitting}
                           aria-pressed={isSelected}
                           data-testid={`door-chip-${door.kind}`}
-                          onClick={() => handleDoorSelect(door.kind)}
-                          className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[6px] border px-3.5 py-2 text-[14px] font-semibold transition-colors ${
+                          onClick={(event) => {
+                            // Keep a partially visible button clear of the sticky header.
+                            event.currentTarget.scrollIntoView?.({
+                              block: "nearest",
+                              inline: "nearest",
+                            });
+                            handleDoorSelect(door.kind);
+                          }}
+                          className={`ambros-press inline-flex w-[calc(50%-4px)] items-center justify-center gap-2 rounded-[6px] border px-2 py-2 text-[14px] font-semibold leading-tight transition-colors sm:w-auto sm:px-3.5 ${
                             isSelected
                               ? "border-red-ink bg-red-ink text-white"
                               : "border-line bg-mat text-ink hover:border-ink"
                           }`}
                         >
-                          <Icon className="h-4 w-4 shrink-0 lg:hidden" aria-hidden="true" />
+                          <Icon className="h-4 w-4 shrink-0 md:hidden" aria-hidden="true" />
                           <span>{door.shortLabel}</span>
                         </button>
                       );
@@ -663,7 +742,7 @@ export function ContactPage({
                     />
                     <div className="space-y-1">
                       <p className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em] text-emerald-800">
-                        Inquiry logged &amp; routed
+                        Inquiry saved
                       </p>
                       <h2
                         id="message-title"
@@ -674,18 +753,16 @@ export function ContactPage({
                     </div>
                   </div>
 
-                  {confirmation.preview_mode && (
+                  {preview && confirmation.preview_mode ? (
                     <div
                       data-testid="inquiry-preview-confirmation-notice"
                       className="border-l-4 border-red pl-4 text-[14.5px] leading-[1.55] text-ink"
                     >
                       <p className="m-0 font-semibold">{confirmation.confirmation_message}</p>
                     </div>
-                  )}
-
-                  {!confirmation.preview_mode && (
+                  ) : (
                     <p className="m-0 text-[15.5px] leading-[1.6] text-ink">
-                      {confirmation.confirmation_message}
+                      Thank you. We received your inquiry.
                     </p>
                   )}
 
@@ -700,10 +777,10 @@ export function ContactPage({
                     </div>
                     <div>
                       <dt className="ambros-display text-[11.5px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-                        Routed team
+                        Requested desk or office
                       </dt>
                       <dd className="m-0 mt-1 text-[14.5px] font-semibold text-ink">
-                        {confirmation.assigned_team_label ?? activeDoorMeta.teamLabel}
+                        {confirmation.destination}
                       </dd>
                     </div>
                     <div>
@@ -742,36 +819,50 @@ export function ContactPage({
                 className={confirmation ? "hidden" : "space-y-6"}
               >
                 {/* Active Door Summary */}
-                <div className="space-y-1.5 border-b border-line pb-5">
+                <div className="grid gap-3 border-b border-line pb-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p
                       className="ambros-display m-0 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                       style={{ color: "var(--red-ink)" }}
                     >
-                      Goes to: {activeDoorMeta.teamLabel}
+                      Requested desk or office: {destination}
                     </p>
                     <span className="text-[13px] font-semibold text-ink-2">
-                      {selectedBranch.name}
+                      {[market, requestedDesk && selectedBranch.name].filter(Boolean).join(" · ")}
                     </span>
                   </div>
                   <h3 className="ambros-display m-0 text-[clamp(1.5rem,2.6vw,1.9rem)] font-bold uppercase leading-tight text-ink">
                     {activeDoorMeta.title}
                   </h3>
                   <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
-                    {activeDoorMeta.summary}
+                    {market && officePhone && (
+                      <>
+                        <a
+                          href={officePhone}
+                          className="text-link inline-flex min-h-11 items-center"
+                        >
+                          Call Guam {selectedBranch.phone}
+                        </a>{" "}
+                      </>
+                    )}
+                    {brandQuestion
+                      ? requestedDesk
+                        ? askForDesk(requestedDesk.name)
+                        : "Call the main line and ask the operator to connect you."
+                      : activeDoorMeta.summary}
                   </p>
                 </div>
 
-                {isPreviewBannerVisible && (
+                {preview && !confirmation && (
                   <div
                     data-testid="contact-preview-banner"
                     className="flex items-start gap-2.5 border-l-2 border-red pl-3 text-[13.5px] text-ink"
                   >
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-red-ink" aria-hidden="true" />
                     <p className="m-0">
-                      <strong>Preview — Demo Mode:</strong> Test inquiries are stored encrypted and
-                      routed to our preview sandbox inbox (not sent to Ambros Inc. Sales or
-                      Operations).
+                      <strong>This is a test copy of the site. Don’t submit this form.</strong> It
+                      saves your message here. Only a Shimizu Technology test inbox gets an email
+                      alert.
                     </p>
                   </div>
                 )}
@@ -784,19 +875,26 @@ export function ContactPage({
                   >
                     Island company <span className="text-red-ink">*</span>
                   </label>
-                  <select
-                    id={`${formIdPrefix}-branch`}
-                    name="branch_slug"
-                    value={selectedBranchSlug}
-                    onChange={(e) => handleBranchSelect(e.target.value)}
-                    className="block w-full min-h-11 rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] text-ink focus:border-ink"
-                  >
-                    {branchOptions.map((branch) => (
-                      <option key={branch.slug} value={branch.slug}>
-                        {branch.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      id={`${formIdPrefix}-branch`}
+                      name="branch_slug"
+                      disabled={submitting}
+                      value={selectedBranchSlug}
+                      onChange={(e) => handleBranchSelect(e.target.value)}
+                      className="block h-12 w-full appearance-none rounded-[10px] border border-form-boundary bg-mat px-3.5 pr-10 text-[16px] text-ink focus:border-ink"
+                    >
+                      {branchOptions.map((branch) => (
+                        <option key={branch.slug} value={branch.slug}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2"
+                    />
+                  </div>
                 </div>
 
                 {/* Door-Specific Fields: Sponsorship scope */}
@@ -808,10 +906,10 @@ export function ContactPage({
                     <legend className="ambros-display px-1 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                       Sponsorship scope <span className="text-red-ink">*</span>
                     </legend>
-                    <p className="m-0 text-[13.5px] leading-[1.55] text-ink-2">
+                    <p className="mt-0 mb-2.5 text-[13.5px] leading-[1.55] text-ink-2">
                       Ambros Inc. and our supplier partners focus community sponsorships on
                       island-wide leagues and major community events. Individual team requests are
-                      still received and flagged for review by our Marketing &amp; Community desk.
+                      still received and flagged for review.
                     </p>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1090,7 +1188,7 @@ export function ContactPage({
                         htmlFor={`${formIdPrefix}-territory-interest`}
                         className="block text-[14px] font-semibold text-ink"
                       >
-                        Target territories (optional)
+                        Target islands (optional)
                       </label>
                       <input
                         id={`${formIdPrefix}-territory-interest`}
@@ -1212,8 +1310,11 @@ export function ContactPage({
                     name="message"
                     rows={5}
                     required
-                    value={draft.message}
-                    onChange={(e) => updateField("message", e.target.value)}
+                    value={message}
+                    onChange={(e) => {
+                      setUsePrefill(false);
+                      updateField("message", e.target.value);
+                    }}
                     placeholder={activeDoorMeta.messagePlaceholder}
                     aria-invalid={Boolean(fieldErrors.message)}
                     aria-describedby={
@@ -1221,6 +1322,20 @@ export function ContactPage({
                     }
                     className="form-input block w-full rounded-[10px] border border-form-boundary bg-mat px-3.5 py-2.5 text-[16px] leading-[1.55] text-ink"
                   />
+                  {earlier && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      className="text-link min-h-11 max-w-full text-left [overflow-wrap:anywhere]"
+                      onClick={() => {
+                        setFieldErrors({});
+                        setFormBannerError(null);
+                        setSearchParams(earlier.params, { replace: true });
+                      }}
+                    >
+                      Restore your earlier message about {earlier.label}?
+                    </button>
+                  )}
                   {fieldErrors.message && (
                     <p id={`${formIdPrefix}-message-error`} className="field-error">
                       {fieldErrors.message}
@@ -1275,7 +1390,7 @@ export function ContactPage({
             {/* Sidebar: island companies and careers, as hairline sections rather than boxes
                 (shape rule: a card is only for a real item). */}
             <aside className="lg:col-span-4 space-y-10">
-              <div className="hair-section space-y-4" data-testid="contact-island-companies">
+              <div className="hair-section grid gap-2.5" data-testid="contact-island-companies">
                 <p
                   className="ambros-display m-0 inline-flex items-center gap-1.5 text-[12.5px] font-semibold uppercase tracking-[0.16em]"
                   style={{ color: "var(--red-ink)" }}
@@ -1284,8 +1399,7 @@ export function ContactPage({
                   <span>Island companies</span>
                 </p>
                 <p className="m-0 text-[14.5px] leading-[1.55] text-ink-2">
-                  Need local warehouse hours, delivery cutoffs, or holiday alerts before sending a
-                  message? Visit your island company page.
+                  Call your island office for delivery times and warehouse hours.
                 </p>
                 <ul
                   className="rule-links"
@@ -1303,19 +1417,15 @@ export function ContactPage({
                 </ul>
               </div>
 
-              <div className="hair-section space-y-3">
+              <div className="hair-section grid justify-items-start gap-2.5">
                 <p className="ambros-display m-0 text-[13px] font-bold uppercase tracking-[0.14em] text-ink">
                   Looking for careers?
                 </p>
-                <p className="m-0 text-[14px] leading-[1.55] text-ink-2">
-                  Employment applications are handled separately through our private HR Careers
-                  portal so applicant details stay protected.
-                </p>
                 <Link
                   to="/careers"
-                  className="ambros-btn ambros-btn--line h-[42px] px-4 text-[13.5px]"
+                  className="ambros-btn ambros-btn--line min-h-11 px-4 text-[13.5px]"
                 >
-                  <span>Explore open roles</span>
+                  <span>Apply on the Careers page.</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>
@@ -1334,6 +1444,6 @@ export function ContactPage({
       {/* "Who to contact for what" (spec §2 item 11a): compact, Guam open and the other islands
           behind a disclosure each. It sits after the form, so loading it never moves the form. */}
       <ContactDeskDirectory state={contactDesks} onRetry={contactDesks.retry} />
-    </div>
+    </>
   );
 }

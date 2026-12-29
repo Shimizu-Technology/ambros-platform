@@ -69,7 +69,7 @@ RSpec.describe AuditLogPresenter do
       "staff_security.mfa_requirement_changed" => [ "StaffSecuritySetting", 1, { require_staff_mfa_before: false, require_staff_mfa_after: true }, :staff,
                                                     "Sam Example turned two-step sign-in on for staff" ],
       "notification_recipient.added" => [ "NotificationRecipient", 999_010, { alert_kind: "new_inquiry", team: "sales_accounts", branch_id: saipan.id }, :staff,
-                                          "Sam Example added someone to the new inquiry emails (Sales & New Accounts, Saipan Branch)" ],
+                                          "Sam Example added someone to the new inquiry emails (New Accounts, Saipan Branch)" ],
       "notification_recipient.removed" => [ "NotificationRecipient", 999_011, { alert_kind: "new_application", team: nil, branch_id: nil }, :staff,
                                             "Sam Example removed someone from the new job application emails (every island)" ],
       "notification_recipient.test_sent" => [ "NotificationRecipient", 999_012, { alert_kind: "new_application", branch_id: saipan.id, sent: false }, :staff,

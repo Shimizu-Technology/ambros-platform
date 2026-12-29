@@ -50,12 +50,13 @@ export function EventsPage({
     skipRemoteFetch,
     initialEvents,
   });
+  const noUpcoming = !eventsLoading && !eventsError && events.length === 0;
   const hasSignatureEvents = events.some(isSignatureEvent);
   // Old bookmarks should still show the other listings if the last signature event ended, and a
   // failed load hides the Signature chip, so All is the one shown pressed then. The address keeps
   // the filter, so a Retry that finds signature events goes back to it.
   const activeFilter =
-    requestedFilter === "signature" && !eventsLoading && !hasSignatureEvents
+    noUpcoming || (requestedFilter === "signature" && !eventsLoading && !hasSignatureEvents)
       ? "all"
       : requestedFilter;
 
@@ -104,7 +105,8 @@ export function EventsPage({
   };
 
   const showEventsSection = activeFilter !== "community";
-  const showInitiativesSection = activeFilter === "all" || activeFilter === "community";
+  const showInitiativesSection =
+    (activeFilter === "all" && !noUpcoming) || activeFilter === "community";
 
   const visibleInitiatives = useMemo(() => {
     if (showInitiativesSection) {
@@ -144,42 +146,44 @@ export function EventsPage({
           </p>
           <h1
             id="events-page-heading"
-            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.8rem)] font-bold uppercase leading-[0.9] text-ink"
+            className="ambros-display m-0 text-[clamp(2.4rem,6vw,4.8rem)] font-bold uppercase leading-[1.06] text-ink"
           >
             Events across our islands.
           </h1>
           <p className="mt-4 max-w-[58ch] text-[16.5px] leading-[1.55] text-ink-2">
-            Community impact programs, island tournaments, and signature gatherings.
+            Each listing shows whether the event is for all ages or adults 21 and over.
           </p>
         </div>
       </section>
 
-      {/* Filter Bar — Single Horizontal Scroll Row (UI-01) */}
-      <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
-        <div className="ambros-wrap py-4">
-          <ChipRow label="Filter community and events" activeKey={activeFilter}>
-            {FILTER_CHIPS.map((chip) => {
-              if (chip.id === "signature" && !hasSignatureEvents) return null;
-              const selected = activeFilter === chip.id;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => handleSelectFilter(chip.id)}
-                  className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
-                    selected
-                      ? "border-ink bg-ink text-white"
-                      : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              );
-            })}
-          </ChipRow>
+      {/* Event filters */}
+      {!eventsLoading && !noUpcoming && (
+        <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
+          <div className="ambros-wrap py-4">
+            <ChipRow wrap label="Filter community and events">
+              {FILTER_CHIPS.map((chip) => {
+                if (chip.id === "signature" && !hasSignatureEvents) return null;
+                const selected = activeFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleSelectFilter(chip.id)}
+                    className={`ambros-display ambros-press inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[10px] border px-4 py-2 text-[14px] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                      selected
+                        ? "border-ink bg-ink text-white"
+                        : "border-ink/20 bg-paper-2 text-ink hover:border-ink"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </ChipRow>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Listing Content (UI-08 consistent spacing, UX-02 independent error handling) */}
       <div className="ambros-wrap py-10 sm:py-14 space-y-12">
@@ -189,10 +193,22 @@ export function EventsPage({
             className="rounded-[10px] border border-line bg-paper-2 p-10 text-center"
           >
             <p className="ambros-display m-0 text-[22px] font-bold uppercase text-ink">
-              No items in this category yet
+              {noUpcoming && showEventsSection
+                ? "No upcoming events"
+                : "No items in this category yet"}
             </p>
             <p className="mt-2 mb-0 text-[15.5px] text-ink-2">
-              Try selecting another filter or check back soon for upcoming island events.
+              {noUpcoming && showEventsSection ? (
+                <>
+                  Check back for new dates or{" "}
+                  <Link className="text-link" to="/community">
+                    see our community projects
+                  </Link>
+                  .
+                </>
+              ) : (
+                "Try another filter or check back soon."
+              )}
             </p>
             {activeFilter !== "all" ? (
               <button

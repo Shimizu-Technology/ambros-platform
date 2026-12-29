@@ -113,16 +113,28 @@ RSpec.describe "Homepage and History from data (W2/W3)", type: :request do
   end
 
   describe "GET /api/v1/public/site_settings" do
+    it "names only listed non-tobacco brands, in homepage order" do
+      reward_brand(slug: "ziploc", name: "Ziploc")
+      reward_brand(slug: "budweiser", name: "Budweiser")
+      reward_brand(slug: "bacardi").update!(active: false)
+      reward_brand(slug: "huggies", category_slug: "tobacco")
+      reward_brand(slug: "other")
+
+      get "/api/v1/public/site_settings"
+      expect(response.parsed_body.dig("site_settings", "home_brand_names")).to eq(%w[Budweiser Ziploc])
+    end
+
     it "serves the homepage words, the cards, the HQ contact from the Guam island and the live brand count" do
       SiteSetting.current.update!(then_caption_title: "Then · Synthetic Road")
       lager = reward_brand(slug: "spec-w2-lager")
+      reward_brand(slug: "spec-corporate", category_slug: "tobacco")
       reward_brand(slug: "spec-w2-hidden").update!(active: false)
 
       get "/api/v1/public/site_settings"
 
       settings = response.parsed_body["site_settings"]
       expect(settings).to include("then_now_heading" => "Same family. New address.", "then_caption_title" => "Then · Synthetic Road",
-                                  "brand_count" => Brand.publicly_visible.count)
+                                  "brand_count" => Brand.publicly_visible.non_tobacco.count)
       expect(Brand.publicly_visible).to include(lager)
       expect(settings["company_cards"].map { |c| c["name"] }).to eq([ "Ambros Inc.", "MarPac", "Shimbros", "SoPac" ])
       expect(settings["headquarters"]).to include("address" => "Sample address, Harmon\nTamuning, Guam", "phone" => "(671) 000-0100")

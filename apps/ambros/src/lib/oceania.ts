@@ -135,13 +135,13 @@ export function isAnnouncementCurrentlyLive(
 }
 
 /**
- * Plain-language names for the island time zones, so visitors read "ChST" or "Palau Time"
+ * Plain-language names for the island time zones, so visitors read "ChST" or "PWT"
  * instead of an IANA ID such as "Pacific/Saipan" or a bare "GMT+10".
  */
 const FRIENDLY_TIME_ZONES: Record<string, { short: string; long: string }> = {
   "pacific/guam": { short: "ChST", long: "Chamorro Standard Time" },
   "pacific/saipan": { short: "ChST", long: "Chamorro Standard Time" },
-  "pacific/palau": { short: "Palau Time", long: "Palau Time" },
+  "pacific/palau": { short: "PWT", long: "Palau Time" },
   "pacific/pago_pago": { short: "SST", long: "Samoa Standard Time" },
   "pacific/samoa": { short: "SST", long: "Samoa Standard Time" },
   "pacific/chuuk": { short: "Chuuk Time", long: "Chuuk Time" },

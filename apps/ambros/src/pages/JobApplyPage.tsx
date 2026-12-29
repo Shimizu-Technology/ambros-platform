@@ -29,7 +29,7 @@ import {
   type SubmittedJobApplicationReceipt,
 } from "../lib/careers";
 import { EqualOpportunityNotice } from "../components/EqualOpportunityNotice";
-import type { PublicSiteSettings } from "../lib/siteSettings";
+import { getPlatformMode, type PublicSiteSettings } from "../lib/siteSettings";
 import {
   forgetTurnstileScript,
   loadTurnstileScript,
@@ -653,7 +653,7 @@ export function JobApplyPage({
           </label>
         ) : null}
 
-        {field.help_text && <p className="m-0 text-[13px] text-ink-2">{field.help_text}</p>}
+        {field.help_text && <p className="mt-0 mb-2.5 text-[13px] text-ink-2">{field.help_text}</p>}
 
         {field.field_type === "yes_no" && (
           <div
@@ -811,7 +811,7 @@ export function JobApplyPage({
     return (
       <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-not-found">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="space-y-4">
+          <div className="grid gap-4">
             <h1 className="ambros-display m-0 text-[clamp(1.9rem,4vw,2.8rem)] font-bold uppercase leading-[0.98] text-ink">
               Position closed or not found.
             </h1>
@@ -833,7 +833,7 @@ export function JobApplyPage({
     return (
       <div className="page-top pb-12 sm:pb-16" data-testid="job-apply-error-state">
         <div className="ambros-wrap max-w-2xl space-y-5">
-          <div className="space-y-4">
+          <div className="grid gap-4">
             <h1 className="ambros-display m-0 text-[clamp(1.8rem,4vw,2.6rem)] font-bold uppercase leading-[0.98] text-ink">
               {state.message}
             </h1>
@@ -857,6 +857,7 @@ export function JobApplyPage({
   }
 
   const { job, applicantPrivacyNotice, platformMode } = state;
+  const preview = getPlatformMode() === "preview" && platformMode === "preview";
   const invalidFields = errorFieldOrder(job.effective_fields).filter(
     (field) => (fieldErrors[field.key] ?? []).length > 0,
   );
@@ -868,7 +869,7 @@ export function JobApplyPage({
     <div>
       {/* Job Header Band */}
       <section className="page-band text-ink">
-        <div className="ambros-wrap min-w-0 max-w-4xl space-y-5">
+        <div className="ambros-wrap job-intro flex min-w-0 max-w-4xl flex-col items-start gap-4">
           <Link to="/careers" className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All open positions</span>
@@ -916,12 +917,13 @@ export function JobApplyPage({
       </section>
 
       <div className="ambros-wrap max-w-4xl py-10 sm:py-12 space-y-8">
-        {platformMode === "preview" && !receipt && (
+        {preview && !receipt && (
           <div
             data-testid="careers-preview-notice"
             className="border-l-4 border-red pl-4 text-[14.5px] text-ink"
           >
-            Preview applications go to a sandbox inbox. Ambros HR won’t receive them.
+            This is a test copy of the site. It saves your application here. Only a Shimizu
+            Technology test inbox gets an email alert.
           </div>
         )}
 
@@ -969,7 +971,9 @@ export function JobApplyPage({
                   data-testid="application-confirmation-notice"
                   className="m-0 rounded-[10px] border border-emerald-200 bg-mat px-4 py-3 text-[14.5px] text-ink"
                 >
-                  {receipt.confirmation_notice}
+                  {receipt.preview_mode && !preview
+                    ? "Your application was saved."
+                    : receipt.confirmation_notice}
                 </p>
               </div>
             </div>
@@ -985,13 +989,13 @@ export function JobApplyPage({
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             {/* Role Details Sidebar */}
             <aside className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
-              <div className="hair-section space-y-4">
+              <div className="hair-section grid gap-3">
                 <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
                   About this role
                 </h2>
                 <p className="m-0 text-[14.5px] leading-[1.6] text-ink">{job.summary}</p>
                 {job.responsibilities && (
-                  <div className="space-y-1">
+                  <div className="grid gap-2.5">
                     <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                       Responsibilities
                     </h3>
@@ -1001,7 +1005,7 @@ export function JobApplyPage({
                   </div>
                 )}
                 {job.qualifications && (
-                  <div className="space-y-1">
+                  <div className="grid gap-2.5">
                     <h3 className="ambros-display m-0 text-[13px] font-semibold uppercase tracking-[0.12em] text-ink-2">
                       Qualifications
                     </h3>
@@ -1029,10 +1033,24 @@ export function JobApplyPage({
 
             {/* Online Application Form */}
             <form onSubmit={(e) => void handleSubmit(e)} noValidate className="min-w-0 space-y-6">
-              <div className="hair-section space-y-5">
+              <div className="hair-section grid gap-3">
                 <h2 className="ambros-display m-0 text-[20px] font-bold uppercase text-ink">
                   Online employment application
                 </h2>
+                {preview && (
+                  <p className="m-0 border-l-4 border-red pl-3 text-[14px] font-semibold text-ink">
+                    This is a test copy. Don’t submit this form or upload documents.
+                  </p>
+                )}
+                <div className="grid gap-2 text-[15px]">
+                  <h3 className="m-0 font-semibold">Have these ready</h3>
+                  <ul className="m-0 list-disc pl-5">
+                    <li>Your contact details</li>
+                    <li>The shift you can work</li>
+                    <li>Your work experience</li>
+                    <li>Your résumé (optional)</li>
+                  </ul>
+                </div>
                 <p className="m-0 text-[14px] text-ink-2">
                   Fields marked <span className="text-red-ink">*</span> are required.
                 </p>
@@ -1151,7 +1169,7 @@ export function JobApplyPage({
 
                 {/* Dynamic Configured Screening Questions (grouped visually by section when configured) */}
                 {job.effective_fields.length > 0 && (
-                  <div className="space-y-4 border-t border-line pt-5">
+                  <div className="grid gap-3 border-t border-line pt-5">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Position questions
                     </h3>
@@ -1181,7 +1199,7 @@ export function JobApplyPage({
                   data-testid="applicant-document-upload-section"
                   className="space-y-3 border-t border-line pt-5"
                 >
-                  <div className="space-y-1">
+                  <div className="grid gap-2.5">
                     <h3 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.1em] text-ink">
                       Résumé or supporting document{" "}
                       <span className="font-sans text-[13px] font-normal normal-case tracking-normal text-ink-2">

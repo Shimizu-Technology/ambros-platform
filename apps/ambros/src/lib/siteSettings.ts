@@ -72,6 +72,7 @@ export interface PublicSiteSettings {
   headquarters?: PublicHeadquarters | null;
   /** How many brands the directory lists right now; null while unknown. */
   brand_count?: number | null;
+  home_brand_names?: string[];
   responsible_drinking_notice: string;
   terms_markdown: string;
   privacy_markdown: string;
@@ -87,12 +88,19 @@ export interface PublicSiteSettings {
   updated_at?: string;
 }
 
+export function normalizeHomeBrandNames(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((name) => typeof name === "string" && name.trim()).slice(0, 5)
+    : [];
+}
+
 export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   age_gate_copy_version: 1,
-  hero_eyebrow: "Ambros Inc. · Family-owned since 1949",
+  home_brand_names: ["Budweiser", "Bacardi", "Fiji Water", "Huggies", "Ziploc"],
+  hero_eyebrow: "A Guam family business",
   hero_headline: "Generations serving Micronesia.",
   hero_subheadline:
-    "Beverages, household goods and industrial supplies for Guam and the islands, from one family since 1949.",
+    "Beverages, household goods and industrial supplies for Guam, Saipan, Palau and American Samoa.",
   hero_then_label: "Tamuning · 1960s",
   hero_now_label: "Harmon · Today",
   hero_then_media: null,
@@ -140,7 +148,7 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
     "",
     "## Responsible Beverage Marketing (21+)",
     "",
-    "Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa. Ambros Inc. follows the DISCUS Digital Code, the Beer Institute Advertising & Marketing Code, and International Alliance for Responsible Drinking (IARD) digital guiding principles.",
+    "Beverage alcohol content is intended strictly for adults aged 21 and older in Guam, Saipan, Palau and American Samoa.",
     "",
     "## Tobacco Corporate Information",
     "",
@@ -149,14 +157,14 @@ export const DEFAULT_SITE_SETTINGS: PublicSiteSettings = {
   privacy_markdown: [
     "# Privacy Policy",
     "",
-    "Ambros Inc. collects only the information needed to respond to wholesale inquiries, review job applications, and operate authorized 21+ consumer programs.",
+    "Ambros Inc. uses information you provide to answer inquiries, review job applications and run Current Guam Rewards.",
     "",
     "## Age checks",
     "",
     "The Ambros Inc. site has no age check and sets no age cookie. Current Guam checks age once, when a member joins Rewards, and never keeps the date of birth.",
   ].join("\n"),
   applicant_privacy_notice:
-    "Information submitted through Ambros Inc. employment applications is encrypted at rest, accessible only to authorized Human Resources staff, and retained in accordance with applicable employment recordkeeping requirements.",
+    "Ambros Inc. uses the information in your application to review your qualifications and contact you about the job. Staff need permission to view applications.",
   eeo_statement:
     "Ambros Inc. is an equal opportunity employer. We hire and promote based on qualifications and merit, without regard to race, color, religion, sex (including pregnancy, gender identity or expression), sexual orientation, national origin, ancestry, age, disability, genetic information, or honorably discharged veteran or military status, or any other status protected by federal or Guam law. We don't ask about criminal history on our application; any criminal-history check happens only after a conditional job offer, as Guam law requires. We never ask for your social media or personal email passwords. If you need an accommodation to apply or interview because of a disability, pregnancy or religious practice, contact us.",
   accommodation_contact: "Ask for Human Resources at Ambros Inc. headquarters.",
@@ -310,6 +318,7 @@ export async function fetchPublicSiteSettings(
       company_cards: normalizeCompanyCards(payload.site_settings.company_cards),
       headquarters: normalizeHeadquarters(payload.site_settings.headquarters),
       brand_count: normalizeBrandCount(payload.site_settings.brand_count),
+      home_brand_names: normalizeHomeBrandNames(payload.site_settings.home_brand_names),
     };
   } catch {
     return null;

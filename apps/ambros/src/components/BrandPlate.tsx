@@ -1,72 +1,72 @@
-import { useState, type CSSProperties } from "react";
+import "./BrandPlate.css";
+import { useState, type ReactNode } from "react";
 import type { PublicMediaAsset } from "../lib/siteSettings";
-import { brandInitials, divisionTone } from "../lib/brandDetail";
+
+// These square files have a wide mark in the middle and blank space above and below.
+// Only let those margins extend beyond the mat. A replacement logo gets the normal fit.
+const paddedMarks = new Set([
+  "poc-v1/ambros-brands/bombay-sapphire.png",
+  "poc-v1/ambros-brands/bread-and-butter.jpg",
+  "poc-v1/ambros-brands/budweiser-zero.png",
+  "poc-v1/ambros-brands/cottonelle.png",
+  "poc-v1/ambros-brands/heritage-bag.png",
+  "poc-v1/ambros-brands/kimberly-clark-pro.png",
+  "poc-v1/ambros-brands/kleenex.png",
+  "poc-v1/ambros-brands/stella-artois.jpg",
+]);
 
 export interface BrandPlateProps {
   name: string;
-  categorySlug: string;
-  categoryName: string;
   logo?: PublicMediaAsset | null;
-  /** "hero" on the brand's own page, "card" in the related-brands row. */
   size?: "hero" | "card";
-  /** The hero logo is the page's largest image, so the browser fetches it first. */
-  priority?: boolean;
+  /** Replaces the caption name when the name moves onto the paper tile. */
+  fallbackCaption?: string;
+  children?: ReactNode;
   testId?: string;
 }
 
-/**
- * One frame for every brand: its logo on a white mat (logos are drawn for light grounds), or,
- * when there is no logo or it fails to load, a typographic mark in the division's tone. Never a
- * broken image or an empty grey box.
- */
+/** Cards name the brand once, either on paper or below its logo. The hero already has an h1. */
 export function BrandPlate({
   name,
-  categorySlug,
-  categoryName,
   logo,
   size = "hero",
-  priority = false,
+  fallbackCaption,
+  children,
   testId,
 }: BrandPlateProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const url = logo?.url && logo.url !== failedUrl ? logo.url : null;
+  const hero = size === "hero";
+  if (!url && hero) return null;
+  const caption = url ? name : fallbackCaption;
 
-  if (url) {
-    return (
-      <div className={`bp bp--${size} bp--logo`} data-testid={testId} data-plate="logo">
-        <img
-          src={url}
-          // In a related-brand card the link text already names the brand, so the logo is decorative.
-          alt={size === "card" ? "" : logo?.alt_text?.trim() || `${name} logo`}
-          decoding="async"
-          loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : "auto"}
-          onError={() => setFailedUrl(url)}
-        />
-      </div>
-    );
-  }
-
-  const style = { "--bp-tone": divisionTone(categorySlug) } as CSSProperties;
   return (
-    // The brand's name is in the heading or card text beside the mark, so the mark is decorative.
-    <div
-      className={`bp bp--${size} bp--mark`}
-      style={style}
-      aria-hidden="true"
-      data-testid={testId}
-      data-plate="mark"
-    >
-      <span className="bp-frame">
-        {size === "hero" ? <span className="bp-division">{categoryName}</span> : null}
-        <span className="bp-initials">{brandInitials(name)}</span>
-        {size === "hero" ? (
-          <>
-            <span className="bp-rule" />
-            <span className="bp-name">{name}</span>
-          </>
-        ) : null}
+    <>
+      <span
+        className={`bp bp--${size} ${url ? "bp--logo" : "bp--type"}`}
+        data-testid={testId}
+        data-plate={url ? "logo" : "name"}
+      >
+        {url ? (
+          <img
+            className={logo && paddedMarks.has(logo.object_key) ? "bp-wide" : undefined}
+            src={url}
+            alt={hero ? logo?.alt_text?.trim() || `${name} logo` : ""}
+            decoding="async"
+            loading={hero ? "eager" : "lazy"}
+            fetchPriority={hero ? "high" : "auto"}
+            onError={() => setFailedUrl(url)}
+          />
+        ) : (
+          <span className="logo-wordmark">{name}</span>
+        )}
       </span>
-    </div>
+      {!hero && (caption || children) && (
+        <span className="logo-name">
+          {caption && <span>{caption}</span>}
+          {children}
+        </span>
+      )}
+    </>
   );
 }

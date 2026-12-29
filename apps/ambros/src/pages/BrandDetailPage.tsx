@@ -1,18 +1,18 @@
 import "./BrandDetailPage.css";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  Check,
-  Globe,
+  Phone,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
 import {
   TOBACCO_STATUTORY_NOTICE,
+  brandDestination,
   fetchPublicBrandDetail,
   isPlaceholderBrandSummary,
   isSafeExternalHttpsUrl,
@@ -25,7 +25,10 @@ import { useContactDesks, type PublicContactDesk } from "../lib/contactDesks";
 import { DeskDirectoryNotice, DivisionDesks } from "../components/ContactDeskDirectory";
 import { ChipRow } from "../components/ChipRow";
 import { BrandPlate } from "../components/BrandPlate";
-import { brandFactLede, islandCoverage, joinList, marketNames } from "../lib/brandDetail";
+import { brandProduct } from "../lib/brandProducts";
+import { islandCoverage } from "../lib/brandDetail";
+import { brandInquiryUrl, useBrandBranches } from "../lib/brandInquiry";
+import { brandContacts, deskLabel, needsOperator } from "../lib/brandDesks";
 
 export interface BrandDetailPageProps {
   slugOverride?: string;
@@ -53,6 +56,8 @@ export function BrandDetailPage({
     skipRemoteFetch,
     initialDesks: initialContactDesks,
   });
+  const branches = useBrandBranches(apiBaseUrl, skipRemoteFetch);
+  const [searchParams] = useSearchParams();
   const params = useParams<{ slug?: string; slugOrCategory?: string }>();
   const slug = (slugOverride ?? params.slug ?? params.slugOrCategory ?? "").trim().toLowerCase();
 
@@ -156,8 +161,8 @@ export function BrandDetailPage({
             Brand not found.
           </h1>
           <p className="m-0 text-[15.5px] text-ink-2">
-            We could not find that brand in the Ambros Inc. portfolio. Browse all seven divisions
-            below.
+            We could not find that brand in the Ambros Inc. portfolio. Browse the six brand
+            divisions and the separate tobacco list.
           </p>
           <Link to="/brands" className="ambros-btn ambros-btn--red">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -199,7 +204,7 @@ export function BrandDetailPage({
     );
   }
 
-  const { brand, territories, service_markets: serviceMarkets } = detail;
+  const { brand, territories } = detail;
 
   // Tobacco corporate-only detail: strictly plain text + Guam 11 GCA Ch. 6 notice, ZERO imagery
   if (brand.is_tobacco_corporate_only) {
@@ -232,9 +237,9 @@ export function BrandDetailPage({
           {territories.length > 0 && (
             <div className="space-y-2">
               <h2 className="ambros-display m-0 text-[16px] font-bold uppercase tracking-[0.12em] text-ink">
-                Distribution territories
+                Islands served
               </h2>
-              <ChipRow label="Distribution territories" testId="tobacco-territories">
+              <ChipRow label="Islands served" testId="tobacco-territories">
                 {territories.map((t) => (
                   <Link
                     key={t.slug}
@@ -259,10 +264,46 @@ export function BrandDetailPage({
       : null;
   const division = detail.division ?? null;
   const divisionName = division?.name ?? brand.category_name;
-  const divisionHref = `/brands/${brand.category_slug}`;
-  const islands = islandCoverage(territories);
-  const carriedCount = islands.filter((row) => row.carried).length;
-  const exportMarkets = marketNames(serviceMarkets);
+  const { territory, marketId } = brandDestination(searchParams);
+  const market = marketId
+    ? (detail.service_markets.find((item) => item.id === marketId) ??
+      branches
+        .flatMap((office) => office.service_markets ?? [])
+        .find((item) => item.id === marketId))
+    : undefined;
+  // Export destinations have one handling office. Elsewhere offer all island desks.
+  const islands = islandCoverage([])
+    .filter((row) => !marketId || row.slug === "guam-hq")
+    .map((row) => {
+      const { phone, href, desks } = brandContacts(branches, deskState.desks, row.slug);
+      const assigned = needsOperator(brand)
+        ? []
+        : desks.filter((desk) => desk.brand_category_slugs.includes(brand.category_slug));
+      return {
+        ...row,
+        phone,
+        href,
+        desks: assigned,
+        inquiry: brandInquiryUrl(
+          { brand: brand.name, desk: assigned[0]?.slug },
+          row.slug,
+          "general",
+          market?.name,
+        ),
+      };
+    });
+  const selectedIsland = islands.find((row) => row.slug === territory);
+  const branch = selectedIsland ?? islands[0]!;
+  const orderContact = branch.desks[0]?.name
+    ? `the ${deskLabel(branch.desks[0].name)} in ${branch.island}`
+    : `the ${branch.island} office`;
+  const islandSearch = marketId
+    ? `?market=${marketId}`
+    : selectedIsland
+      ? `?territory=${selectedIsland.slug}`
+      : "";
+  const brandPath = (slug: string) => `/brands/${slug}${islandSearch}`;
+  const divisionHref = brandPath(brand.category_slug);
   const supplier = (brand.supplier_name ?? "").trim();
   const related = (detail.related_brands ?? []).filter(
     (item) => item.slug && item.category_slug !== "tobacco",
@@ -273,13 +314,13 @@ export function BrandDetailPage({
     <article data-testid="brand-detail-content">
       <section className="page-band text-ink">
         <div className="ambros-wrap space-y-5">
-          <Link to="/brands" className="back-link">
+          <Link to={`/brands${islandSearch}`} className="back-link">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>All brands</span>
           </Link>
 
           <div className="bd-head">
-            <div className="grid gap-5">
+            <div className="grid min-w-0 grid-cols-1 gap-5">
               <ChipRow label="About this brand" inset="var(--gutter)" className="chip-row--tags">
                 <Link
                   to={divisionHref}
@@ -299,12 +340,19 @@ export function BrandDetailPage({
                 {brand.name}.
               </h1>
 
+              <p className="m-0 text-lg font-semibold text-ink" data-testid="brand-product">
+                {brandProduct(brand)?.type ?? divisionName}
+              </p>
               <p className="lede [overflow-wrap:anywhere]" data-testid="brand-detail-lede">
-                {realSummary ?? brandFactLede(detail)}
+                {realSummary ??
+                  `Ask ${orderContact} about case sizes and pricing. Include the quantity you need.`}
               </p>
 
               <div className="bd-actions">
-                <Link to="#how-to-order" className="ambros-btn ambros-btn--red">
+                <Link
+                  to={{ search: islandSearch, hash: "#how-to-order" }}
+                  className="ambros-btn ambros-btn--red"
+                >
                   <span>How to order</span>
                   <ArrowDown className="h-4 w-4" aria-hidden="true" />
                 </Link>
@@ -324,14 +372,7 @@ export function BrandDetailPage({
             </div>
 
             <div className="bd-head-plate">
-              <BrandPlate
-                name={brand.name}
-                categorySlug={brand.category_slug}
-                categoryName={brand.category_name}
-                logo={brand.logo_media}
-                priority
-                testId="brand-detail-plate"
-              />
+              <BrandPlate name={brand.name} logo={brand.logo_media} testId="brand-detail-plate" />
             </div>
           </div>
         </div>
@@ -358,26 +399,6 @@ export function BrandDetailPage({
               <dd>{supplier}</dd>
             </div>
           ) : null}
-          <div className="bd-fact">
-            <dt>Island companies</dt>
-            <dd>
-              {carriedCount > 0 ? `${carriedCount} of ${islands.length}` : "Ask the desk"}
-              {carriedCount > 0 ? (
-                <span className="bd-fact-sub">
-                  {joinList(islands.filter((row) => row.carried).map((row) => row.island))}
-                </span>
-              ) : null}
-            </dd>
-          </div>
-          {exportMarkets.length > 0 ? (
-            <div className="bd-fact">
-              <dt>Exported to</dt>
-              <dd>
-                {exportMarkets.length} {exportMarkets.length === 1 ? "market" : "markets"}
-                <span className="bd-fact-sub">{joinList(exportMarkets)}</span>
-              </dd>
-            </div>
-          ) : null}
         </dl>
       </div>
 
@@ -398,7 +419,7 @@ export function BrandDetailPage({
             {/* The brand's own summary is the lede above; tasting notes, when staff wrote them,
                 sit here, then what the division carries (from the division's own record). */}
             {brand.tasting_notes ? (
-              <section className="space-y-3" aria-labelledby="brand-notes-title">
+              <section className="grid gap-3" aria-labelledby="brand-notes-title">
                 <h2 id="brand-notes-title" className="h3 m-0">
                   Profile &amp; notes
                 </h2>
@@ -409,7 +430,10 @@ export function BrandDetailPage({
             ) : null}
 
             {division?.description ? (
-              <section className="space-y-3" aria-labelledby="brand-division-title">
+              <section
+                className="grid justify-items-start gap-3"
+                aria-labelledby="brand-division-title"
+              >
                 <h2 id="brand-division-title" className="h3 m-0">
                   The {divisionName} division
                 </h2>
@@ -427,64 +451,44 @@ export function BrandDetailPage({
               </section>
             ) : null}
 
-            <section className="space-y-4" aria-labelledby="brand-islands-title">
-              <div className="space-y-1">
-                <h2 id="brand-islands-title" className="h3 m-0">
-                  Where Ambros carries it
-                </h2>
-                <p className="m-0 text-[15px] text-ink-2">
-                  {carriedCount > 0
-                    ? "Each island company runs its own warehouse and sales desk."
-                    : "Call the Guam headquarters wholesale desk to ask which islands carry this brand."}
-                </p>
-              </div>
+            <section className="grid gap-4" aria-labelledby="brand-islands-title">
+              <h2 id="brand-islands-title" className="h3 m-0 scroll-mt-24">
+                {market
+                  ? `Ask about availability on ${market.name}`
+                  : "Ask about availability on your island"}
+              </h2>
               <ul className="bd-islands" data-testid="brand-availability-hubs">
                 {islands.map((row) => {
-                  const body = (
-                    <>
-                      <span className="bd-island-code" aria-hidden="true">
-                        {row.code}
-                      </span>
-                      <span className="bd-island-name">
-                        <span>{row.island}</span>
-                        {row.company ? <small>{row.company}</small> : null}
-                      </span>
-                      <span className="bd-island-state">
-                        {row.carried ? (
-                          <>
-                            <Check className="h-4 w-4 text-red-ink" aria-hidden="true" />
-                            <span>Carried</span>
-                          </>
-                        ) : (
-                          <span>Not listed</span>
-                        )}
-                      </span>
-                    </>
-                  );
+                  const { phone, href } = row;
                   return (
-                    <li
-                      key={row.slug}
-                      className={`bd-island${row.carried ? "" : " bd-island--off"}`}
-                      data-carried={row.carried ? "true" : "false"}
-                    >
-                      {row.carried ? (
-                        <Link to={`/oceania/${row.slug}`}>{body}</Link>
-                      ) : (
-                        <div>{body}</div>
+                    <li key={row.slug} className="bd-island">
+                      <Link to={`/oceania/${row.slug}`} className="bd-island-name">
+                        <span className="bd-island-code" aria-hidden="true">
+                          {row.code}
+                        </span>
+                        {row.island}
+                      </Link>
+                      {href && (
+                        <a
+                          href={href}
+                          className="text-link"
+                          aria-label={`Call ${row.island}, ${phone}`}
+                        >
+                          <Phone className="h-4 w-4" aria-hidden="true" />
+                          {phone}
+                        </a>
                       )}
+                      <Link
+                        to={row.inquiry}
+                        className="text-link"
+                        aria-label={`Ask about this brand on ${market?.name ?? row.island}`}
+                      >
+                        Ask about this brand
+                      </Link>
                     </li>
                   );
                 })}
               </ul>
-              {exportMarkets.length > 0 ? (
-                <p
-                  className="m-0 inline-flex items-start gap-2 text-[15px] text-ink-2"
-                  data-testid="brand-availability-markets"
-                >
-                  <Globe className="mt-[3px] h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Also exported to {joinList(exportMarkets)}.</span>
-                </p>
-              ) : null}
             </section>
           </div>
 
@@ -493,21 +497,59 @@ export function BrandDetailPage({
             className="hair-section space-y-5 lg:border-t-[1.5px] lg:border-ink"
             aria-labelledby="brand-order-title"
           >
-            <div className="space-y-2">
+            <div className="grid gap-3">
               <p className="kicker">For retailers &amp; restaurants</p>
               <h2 id="brand-order-title" className="h3 m-0 [overflow-wrap:anywhere]">
                 How to order {brand.name}
               </h2>
               <p className="m-0 text-[15px] leading-[1.55] text-ink-2">
-                Ambros sells wholesale to stores, restaurants, hotels and bars. The {divisionName}{" "}
-                desk handles orders, pricing and case packs.
+                {market ? (
+                  <>
+                    For {market.name}, contact our Guam office
+                    {branch.href ? (
+                      <>
+                        {" "}
+                        at{" "}
+                        <a
+                          className="text-link inline-flex min-h-11 items-center"
+                          href={branch.href}
+                        >
+                          {branch.phone}
+                        </a>
+                      </>
+                    ) : null}{" "}
+                    for wholesale pricing, case packs and orders.
+                  </>
+                ) : deskState.status === "ok" && !branch.desks.length ? (
+                  <>
+                    Call your{" "}
+                    <Link
+                      className="text-link"
+                      to={{ search: islandSearch, hash: "#brand-islands-title" }}
+                    >
+                      island’s main line
+                    </Link>{" "}
+                    and ask the operator to connect you.
+                  </>
+                ) : (
+                  <>
+                    Contact your{" "}
+                    <Link
+                      className="text-link"
+                      to={{ search: islandSearch, hash: "#brand-islands-title" }}
+                    >
+                      island office
+                    </Link>{" "}
+                    for wholesale pricing, case packs and orders.
+                  </>
+                )}
               </p>
             </div>
             {brand.category_slug !== "tobacco" ? (
               <>
                 <DeskDirectoryNotice state={deskState} onRetry={deskState.retry} />
                 <DivisionDesks
-                  desks={deskState.desks}
+                  desks={branch.desks}
                   categorySlugs={[brand.category_slug]}
                   testId="brand-detail-desk"
                   headingLevel="h3"
@@ -515,9 +557,17 @@ export function BrandDetailPage({
               </>
             ) : null}
             <div className="flex flex-col gap-3 pt-1">
+              <Link to={branch.inquiry} className="ambros-btn ambros-btn--red w-full">
+                <span>Ask about this brand</span>
+              </Link>
               <Link
-                to="/contact?door=new_account#inquiry-form"
-                className="ambros-btn ambros-btn--red w-full"
+                to={brandInquiryUrl(
+                  { brand: brand.name },
+                  branch.slug,
+                  "new_account",
+                  market?.name,
+                )}
+                className="ambros-btn ambros-btn--line w-full"
               >
                 <span>Open a wholesale account</span>
               </Link>
@@ -548,27 +598,22 @@ export function BrandDetailPage({
               ) : null}
             </div>
             <ul className="bd-related">
-              {related.map((item) => (
-                <li key={item.slug}>
-                  <Link
-                    to={`/brands/${item.slug}`}
-                    className="bd-related-card"
-                    data-testid={`brand-related-${item.slug}`}
-                  >
-                    <BrandPlate
-                      name={item.name}
-                      categorySlug={item.category_slug}
-                      categoryName={item.category_name}
-                      logo={item.logo_media}
-                      size="card"
-                    />
-                    <span className="bd-related-text">
-                      <span>{item.name}</span>
-                      {item.supplier_name ? <small>{item.supplier_name}</small> : null}
-                    </span>
-                  </Link>
-                </li>
-              ))}
+              {related.map((item) => {
+                const caption = item.supplier_name?.trim() || brandProduct(item)?.type;
+                return (
+                  <li key={item.slug}>
+                    <Link
+                      to={brandPath(item.slug)}
+                      className="bd-related-card"
+                      data-testid={`brand-related-${item.slug}`}
+                    >
+                      <BrandPlate name={item.name} logo={item.logo_media} size="card">
+                        {caption ? <small>{caption}</small> : null}
+                      </BrandPlate>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </section>

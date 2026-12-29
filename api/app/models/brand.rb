@@ -136,7 +136,7 @@ class Brand < ApplicationRecord
       }
     else
       title = "#{name} · Ambros Inc."
-      description = (summary.presence || "#{name} distributed by Ambros Inc. in Guam, Saipan, Palau and American Samoa.").truncate(160)
+      description = (summary.presence || "Ask Ambros Inc. about #{name} availability on your island.").truncate(160)
       # Social unfurls travel beyond the brand pages, so the OG image keeps the stricter
       # open-corporate rule: an alcohol brand's gated_alcohol imagery never becomes og:image.
       image_url =

@@ -2,6 +2,8 @@ module Api
   module V1
     module Public
       class SiteSettingsController < ApplicationController
+        HOME_BRANDS = %w[budweiser bacardi fiji-water huggies ziploc].freeze
+
         def show
           setting = SiteSetting.current
 
@@ -11,6 +13,17 @@ module Api
         end
 
         private
+
+        def home_brand_names
+          Brand.publicly_visible.non_tobacco.in_order_of(:slug, HOME_BRANDS).pluck(:name)
+        end
+
+        def ambros_support(setting)
+          contact = setting.member_support
+          return contact unless contact[:email] == MemberSupportContact::DEFAULT_EMAIL
+
+          contact.merge(email: nil, phone: contact[:phone] || SiteSetting.public_headquarters&.dig(:phone))
+        end
 
         def serialize_public_site_settings(setting)
           {
@@ -43,6 +56,7 @@ module Api
             # many brands the directory lists.
             headquarters: SiteSetting.public_headquarters,
             brand_count: SiteSetting.public_brand_count,
+            home_brand_names: home_brand_names,
             responsible_drinking_notice: setting.responsible_drinking_notice,
             terms_markdown: setting.terms_markdown,
             privacy_markdown: setting.privacy_markdown,
@@ -56,8 +70,8 @@ module Api
             privacy_updated_at: setting.privacy_updated_at&.iso8601,
             applicant_privacy_notice_updated_at: setting.applicant_privacy_notice_updated_at&.iso8601,
             footer_greeting: setting.footer_greeting,
-            # At least one of email and phone is present. Also on /public/current_legal_pages.
-            member_support: setting.member_support,
+            # Only publish a configured address on Ambros. Current has its own legal endpoint.
+            member_support: ambros_support(setting),
             updated_at: setting.updated_at.iso8601
           }
         end

@@ -333,6 +333,8 @@ class CmsSeedBundleLoader
       record.supplier_approved_at = attrs["supplier_approved_at"] if attrs.key?("supplier_approved_at")
       record.supplier_approval_note = attrs["supplier_approval_note"] if attrs.key?("supplier_approval_note")
       record.defer_attached_slot_guard = true
+      AmbrosReviewFacts.correct(record)
+      AmbrosReviewData.correct(record)
       originals = record.persisted? ? record.changed_attributes.to_h : {}
       record.save!
       # A photo listed twice keeps its values from before the first save.
@@ -380,12 +382,20 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       branches_by_slug[record.slug] = record
       counts["branches"] += 1
     end
 
     branches_by_slug
+  end
+
+  # An old bundle can refer to a market by its previous slug, even in a brands-only import.
+  def find_service_market(slug)
+    market = ServiceMarket.find_by(slug: slug)
+    market ||= ServiceMarket.find_by(slug: AmbrosReviewFacts::MAJURO) if slug == AmbrosReviewFacts::LEGACY_MAJURO
+    market
   end
 
   def upsert_service_markets!(rows, branches_by_slug, counts)
@@ -395,7 +405,7 @@ class CmsSeedBundleLoader
     rows.each do |attrs|
       slug = attrs.fetch("slug").to_s.strip.downcase
       serving_branch = resolve_branch!(attrs["serving_branch_slug"], branches_by_slug, required: true)
-      record = ServiceMarket.find_or_initialize_by(slug: slug)
+      record = find_service_market(slug) || ServiceMarket.new(slug: slug)
       record.assign_attributes(
         name: attrs["name"],
         region_group: attrs["region_group"],
@@ -404,7 +414,9 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewFacts.correct(record)
       record.save!
+      markets_by_slug[slug] = record
       markets_by_slug[record.slug] = record
       counts["service_markets"] += 1
     end
@@ -461,6 +473,7 @@ class CmsSeedBundleLoader
 
   def upsert_brands!(rows, categories_by_slug, markets_by_slug, media_by_key, counts)
     counts["brands"] = 0
+    redirect = AmbrosReviewFacts.majuro_redirect unless rows.empty?
 
     rows.each do |attrs|
       slug = attrs.fetch("slug").to_s.strip.downcase
@@ -471,7 +484,8 @@ class CmsSeedBundleLoader
         if attrs.key?("service_market_slugs")
           Array(attrs["service_market_slugs"]).map do |market_slug|
             normalized = market_slug.to_s.strip.downcase
-            market = markets_by_slug[normalized] || ServiceMarket.find_by!(slug: normalized)
+            market = markets_by_slug[normalized] || find_service_market(normalized)
+            raise ActiveRecord::RecordNotFound, "Missing service market" unless market
             market.id
           end
         else
@@ -501,6 +515,10 @@ class CmsSeedBundleLoader
         active: boolean_attr(attrs, "active", default: true),
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
+      AmbrosReviewContent.correct(record)
+      AmbrosReviewFacts.correct(record, market_redirect: redirect)
+      AmbrosReviewData.correct(record)
+      AmbrosReviewR3Facts.correct(record)
       record.save!
       counts["brands"] += 1
     end
@@ -535,6 +553,8 @@ class CmsSeedBundleLoader
       end
       assignable["active"] = boolean_attr(attrs, "active", default: true) if full || attrs.key?("active")
       record.assign_attributes(assignable)
+      AmbrosReviewContent.correct(record)
+      AmbrosReviewR4Fixes.correct(record)
       record.save!
       counts["history_milestones"] += 1
     end
@@ -554,6 +574,7 @@ class CmsSeedBundleLoader
         position: attrs.key?("position") ? attrs["position"].to_i : (record.position || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewR3Facts.correct(record)
       record.save!
       counts["leadership_profiles"] += 1
     end
@@ -581,6 +602,7 @@ class CmsSeedBundleLoader
         active: boolean_attr(attrs, "active", default: true),
         is_demo_placeholder: boolean_attr(attrs, "is_demo_placeholder", default: false)
       )
+      AmbrosReviewContent.correct(record)
       record.save!
       counts["contact_desks"] += 1
     end
@@ -600,6 +622,10 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         active: boolean_attr(attrs, "active", default: true)
       )
+      AmbrosReviewContent.correct(record)
+      AmbrosReviewFacts.correct(record)
+      AmbrosReviewData.correct(record)
+      AmbrosReviewR3Facts.correct(record)
       record.save!
       counts["community_initiatives"] += 1
     end
@@ -649,6 +675,8 @@ class CmsSeedBundleLoader
         fields_json: attrs.key?("fields_json") ? attrs["fields_json"] : [],
         active: boolean_attr(attrs, "active", default: true)
       )
+      # Templates load exactly as the bundle has them. ambros:review_r1_content relabels the
+      # eligibility question; run it again after reloading an older bundle.
       record.save!
       templates_by_slug[record.slug] = record
       counts["application_form_templates"] += 1
@@ -717,6 +745,9 @@ class CmsSeedBundleLoader
         sort_order: attrs.key?("sort_order") ? attrs["sort_order"].to_i : (record.sort_order || 0),
         is_sample: boolean_attr(attrs, "is_sample", default: false)
       )
+      AmbrosReviewContent.correct(record)
+      AmbrosReviewFacts.correct(record)
+      AmbrosReviewR4Fixes.correct(record)
       record.save!
       counts["job_postings"] += 1
     end
@@ -798,6 +829,9 @@ class CmsSeedBundleLoader
     end
 
     record.assign_attributes(assignable)
+    AmbrosReviewContent.correct(record)
+    AmbrosReviewR3Facts.correct(record)
+    AmbrosReviewR4Fixes.correct(record)
     record.save!
     counts["site_settings"] = 1
 

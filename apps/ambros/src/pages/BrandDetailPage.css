@@ -1,103 +1,12 @@
 /* ---------- Brand detail page (/brands/:slug): logo plate, facts, islands, related ---------- */
 
-/* ---------- The plate: one frame for a logo or a typographic mark ---------- */
-.bp {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--r-card);
+.bd-head-plate:empty {
+  display: none;
 }
-.bp--hero {
-  aspect-ratio: 2 / 1;
+.bd-head:has(.bd-head-plate:empty) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 68ch;
 }
-@media (min-width: 1024px) {
-  .bp--hero {
-    aspect-ratio: 5 / 4;
-  }
-}
-.bp--card {
-  aspect-ratio: 4 / 3;
-  border-radius: var(--r-card) var(--r-card) 0 0;
-}
-/* Logos are drawn for light grounds (many square files carry their own white), so every logo
-   sits on the same white mat with a hairline, scaled to fit, never cropped. */
-.bp--logo {
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--line);
-}
-.bp--card.bp--logo {
-  box-shadow: none;
-}
-.bp--logo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  padding: 7% 14%;
-  object-fit: contain;
-}
-.bp--card.bp--logo img {
-  padding: 12% 16%;
-}
-
-/* No logo: a label in the division's tone, like a stencilled crate end. */
-.bp--mark {
-  color: var(--paper);
-  background: var(--grain-light), var(--bp-tone, var(--ink));
-  container-type: inline-size;
-}
-.bp-frame {
-  position: absolute;
-  inset: 10px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 6px;
-  padding: 12px;
-  border: 1px solid rgba(244, 239, 230, 0.34);
-  border-radius: var(--r-btn);
-  text-align: center;
-}
-.bp--card .bp-frame {
-  inset: 8px;
-}
-.bp-division,
-.bp-name {
-  max-width: 100%;
-  font-family: var(--label);
-  font-weight: 500;
-  text-transform: uppercase;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-.bp-division {
-  font-size: 11.5px;
-  letter-spacing: 0.22em;
-}
-.bp-initials {
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: clamp(3.4rem, 22cqi, 7.5rem);
-  line-height: 0.95;
-  letter-spacing: -0.02em;
-  font-variation-settings: "opsz" 144;
-}
-.bp--card .bp-initials {
-  font-size: clamp(2rem, 30cqi, 3.4rem);
-}
-.bp-rule {
-  width: 36px;
-  height: 2px;
-  background: var(--kraft);
-}
-.bp-name {
-  font-size: clamp(13px, 4.2cqi, 17px);
-  letter-spacing: 0.16em;
-}
-
 /* ---------- Header band ---------- */
 .bd-head {
   display: grid;
@@ -133,14 +42,9 @@
 /* ---------- Facts strip ---------- */
 .bd-facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   margin: 0;
   border-top: 1.5px solid var(--ink);
-}
-@media (min-width: 900px) {
-  .bd-facts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 .bd-fact {
   display: grid;
@@ -207,20 +111,38 @@
   border-top: 1px solid var(--line);
 }
 .bd-island {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
-.bd-island > a,
-.bd-island > div {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+.bd-island > a {
+  display: inline-flex;
   align-items: center;
-  gap: 4px 14px;
-  min-height: 60px;
-  padding: 8px 0;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.bd-island-name {
+  margin-right: auto;
   color: var(--ink);
-  text-decoration: none;
+  font-weight: 600;
+  text-decoration-color: var(--kraft);
+  text-underline-offset: 4px;
+}
+@media (max-width: 639px) {
+  .bd-island {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .bd-island > .text-link {
+    margin-left: 52px;
+  }
 }
 .bd-island-code {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 44px;
@@ -232,37 +154,6 @@
   letter-spacing: 0.06em;
   background: var(--ink);
   color: var(--paper);
-}
-.bd-island--off .bd-island-code {
-  background: transparent;
-  color: var(--ink-2);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-.bd-island-name {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.bd-island-name small {
-  font-size: 13.5px;
-  font-weight: 400;
-  color: var(--ink-2);
-}
-.bd-island-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--label);
-  font-weight: 500;
-  font-size: 12.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink);
-}
-.bd-island--off .bd-island-state {
-  color: var(--ink-2);
 }
 
 /* ---------- Related brands ---------- */
@@ -301,7 +192,7 @@
 .bd-related-card:active {
   transform: scale(0.99);
 }
-.bd-related-text {
+.bd-related-card .logo-name {
   display: grid;
   align-content: start;
   gap: 4px;
@@ -312,7 +203,7 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.bd-related-text small {
+.bd-related-card .logo-name small {
   font-size: 13px;
   font-weight: 400;
   color: var(--ink-2);
@@ -320,11 +211,6 @@
 @media (hover: hover) and (pointer: fine) {
   .bd-related-card:hover {
     box-shadow: 0 0 0 1.5px var(--ink);
-  }
-  .bd-island > a:hover .bd-island-name > span {
-    text-decoration: underline;
-    text-decoration-color: var(--kraft);
-    text-underline-offset: 4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

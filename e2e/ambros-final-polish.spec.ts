@@ -107,6 +107,7 @@ const NOTICE = {
 };
 
 interface RouteOptions {
+  holdFirstBrands?: Promise<void>;
   /** Holds every /brands list response after the first (the list a visitor returns to). */
   holdBrandsAfterFirst?: Promise<void>;
   announcements?: unknown[];
@@ -136,9 +137,8 @@ async function installRoutes(page: Page, options: RouteOptions = {}) {
     if (path.endsWith("/brand_categories")) return json({ brand_categories: CATEGORIES });
     if (path.endsWith("/brands")) {
       brandListCalls += 1;
-      if (brandListCalls > 1 && options.holdBrandsAfterFirst) {
-        await options.holdBrandsAfterFirst;
-      }
+      const hold = brandListCalls === 1 ? options.holdFirstBrands : options.holdBrandsAfterFirst;
+      if (hold) await hold;
       const category = url.searchParams.get("category") ?? "";
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       return json({
@@ -200,6 +200,81 @@ async function heightOf(page: Page, selector: string) {
 test.describe("p1.16 final Phase 1 polish", () => {
   test.skip(IS_LIVE_ENV, "Hermetic: needs the stubbed API and the local preview build.");
 
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`sticky search leaves room for results at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+      await installRoutes(page);
+      await page.goto("/brands");
+      await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => window.scrollTo(0, 1200));
+      const search = page.getByRole("searchbox");
+      await expect(search).toBeInViewport();
+      const header = (await page.locator("header.hdr").boundingBox())!;
+      const box = (await search.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(144);
+      const bar = (await page.locator(".b-search-bar").boundingBox())!;
+      expect(bar.x).toBe(0);
+      expect(bar.width).toBe(width);
+      expect(bar.height).toBeLessThanOrEqual(76);
+      expect(bar.y + bar.height).toBeLessThanOrEqual(156);
+      for (const row of ["brands-division-filters", "brands-island-filters"]) {
+        await expect(page.getByTestId(row)).not.toBeInViewport();
+      }
+    });
+  }
+
+  for (const width of [320, 390]) {
+    test(`the missing address flows with the sentence and wraps at separators at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await installRoutes(page);
+      const address = page.getByTestId("not-found-page").locator("code");
+      await page.goto("/does-not-exist");
+      await expect(address).toHaveText("/does-not-exist");
+      await page.evaluate(() => document.fonts.ready);
+      const lineCount = () =>
+        address.evaluate((el) =>
+          Math.ceil(
+            el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+          ),
+        );
+      expect(await lineCount()).toBe(1);
+
+      const path = "/old/catalogue/seasonal/products/islands";
+      await page.goto(path);
+      await expect(address).toHaveText(path);
+      await expect(address).toHaveCSS("display", "inline");
+      await page.evaluate(() => document.fonts.ready);
+      const layout = await address.evaluate((code) => {
+        const range = document.createRange();
+        range.selectNodeContents(code.parentElement!);
+        range.setEndBefore(code);
+        const preceding = [...range.getClientRects()].at(-1)!;
+        const first = code.getBoundingClientRect();
+        const words = [...code.childNodes].filter(
+          (node) => node.nodeType === Node.TEXT_NODE && /[a-z]/.test(node.textContent!),
+        );
+        const intact = words.every((word) => {
+          range.selectNodeContents(word);
+          return range.getClientRects().length === 1;
+        });
+        return { intact, startsInline: first.top < preceding.bottom };
+      });
+      expect(await lineCount()).toBeGreaterThan(1);
+      expect(layout.intact).toBe(true);
+      // At 320px the end of the intro has room for the first segment.
+      if (width === 320) expect(layout.startsInline).toBe(true);
+
+      const longPath = "/missing/" + "a".repeat(120);
+      await page.goto(longPath);
+      await expect(address).toHaveText(longPath);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    });
+  }
+
   test("Back restores the /brands list position even when the list loads late", async ({
     page,
   }) => {
@@ -218,11 +293,16 @@ test.describe("p1.16 final Phase 1 polish", () => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
     const href = await page.evaluate(() => {
+      // Pick a fully exposed card. Clicking through the sticky search makes
+      // Playwright scroll the page before following the link.
+      const controlsBottom = document
+        .querySelector(".b-search-bar")!
+        .getBoundingClientRect().bottom;
       const link = [
         ...document.querySelectorAll<HTMLAnchorElement>('main a[href^="/brands/synthetic-"]'),
       ].find((a) => {
         const r = a.getBoundingClientRect();
-        return r.top > 160 && r.bottom < window.innerHeight - 40;
+        return r.top > controlsBottom && r.bottom < window.innerHeight - 40;
       });
       return link?.getAttribute("href") ?? null;
     });
@@ -262,6 +342,7 @@ test.describe("p1.16 final Phase 1 polish", () => {
     // And it stays there once late layout settles.
     await page.waitForTimeout(800);
     expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1600);
+    await expect(page.locator(`main a[href="${href}"]`)).toBeFocused();
     const topAfter = await page
       .locator(`main a[href="${href}"]`)
       .evaluate((el) => Math.round(el.getBoundingClientRect().top));
@@ -421,11 +502,80 @@ test.describe("p1.16 final Phase 1 polish", () => {
 // The prerendered pages show their controls before React runs. These hold the app back, use the
 // controls, then let it start. (They live here because a new spec file would have to be named in
 // package.json, which rebuilds all three sites on Netlify.)
-// Pre-review fix: the /brands filter rows stay one scrolling row at every width (chip groups never
-// wrap). With a mouse, a 44px scroll button sits over each edge that has more to scroll; a
-// keyboard user reaches it and pages to the end; touch screens hide it and keep the swipe.
-test.describe("brands filter rows: desktop scroll buttons", () => {
+test.describe("brands filter rows: alignment and narrow-window scrolling", () => {
   test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
+
+  for (const width of [320, 390, 768, 1280, 1536]) {
+    test(`chips start flush with page text at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installRoutes(page);
+      await page.route("**/api/v1/public/events*", (route) =>
+        route.fulfill({
+          json: {
+            events: [
+              {
+                id: 1,
+                slug: "sample",
+                title: "Sample event",
+                starts_at: "2030-02-10T10:00:00Z",
+                timezone: "Pacific/Guam",
+                site_scope: "ambros",
+                age_gate_21: false,
+              },
+            ],
+          },
+        }),
+      );
+      for (const route of ["/brands", "/events"]) {
+        await page.goto(route);
+        const rows = page.locator("main [data-chip-row]");
+        await expect(rows.first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const row of await rows.all()) {
+          const inset = await row.evaluate((el) => {
+            const parent = el.closest(".wrap, .ambros-wrap")!;
+            const left =
+              parent.getBoundingClientRect().left +
+              parseFloat(getComputedStyle(parent).paddingLeft);
+            return el.firstElementChild!.getBoundingClientRect().left - left;
+          });
+          expect(Math.abs(inset)).toBeLessThanOrEqual(1);
+          if (route === "/events") {
+            expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+          }
+        }
+      }
+    });
+  }
+
+  test("the calendar waits for events before offering filters", async ({ page }) => {
+    await installRoutes(page);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/v1/public/events*", async (route) => {
+      await pending;
+      await route.fallback();
+    });
+    await page.goto("/events", { waitUntil: "domcontentloaded" });
+    try {
+      await expect(page.getByRole("region", { name: "Loading events" })).toBeVisible();
+      await expect(page.locator("main [data-chip-row]")).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByText("No upcoming events")).toBeVisible();
+  });
+
+  test("an empty calendar drops the filters and links to community projects", async ({ page }) => {
+    await installRoutes(page);
+    await page.goto("/events?filter=community");
+    await expect(page.getByText("No upcoming events")).toBeVisible();
+    await expect(page.locator("main [data-chip-row]")).toHaveCount(0);
+    await page.getByRole("link", { name: "see our community projects" }).click();
+    await expect(page).toHaveURL(/\/community$/);
+  });
 
   test("a mouse user pages the island row to its end with the keyboard", async ({ browser }) => {
     // A narrow desktop window: a mouse, no touch, and more islands than fit (synthetic data).
@@ -438,10 +588,12 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     expect(await row.evaluate((el) => getComputedStyle(el).flexWrap)).toBe("nowrap");
 
     const end = page.getByRole("button", {
-      name: "Filter by island territory and new arrivals: scroll right",
+      name: "Filter by island and new arrivals: scroll right",
     });
     await expect(end).toBeVisible();
     const box = (await end.boundingBox())!;
+    const strip = (await row.boundingBox())!;
+    expect(strip.x + strip.width).toBeLessThanOrEqual(box.x);
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
 
@@ -455,7 +607,7 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
     // Focus moved to the other button, and the last chip is whole inside the row.
     await expect(
       page.getByRole("button", {
-        name: "Filter by island territory and new arrivals: scroll left",
+        name: "Filter by island and new arrivals: scroll left",
       }),
     ).toBeFocused();
     const last = await row.evaluate((el) => {
@@ -546,7 +698,7 @@ test.describe("what a visitor does before the app is ready", () => {
   const heroPhotoWidth = (page: Page) =>
     page.getByTestId("mosaic-hero-photo").evaluate((img: HTMLImageElement) => img.naturalWidth);
 
-  for (const path of ["/", "/about", "/brands", "/careers"]) {
+  for (const path of ["/", "/about", "/brands", "/careers", "/contact"]) {
     test(`the menu opens once from impatient early taps on ${path}`, async ({ page }) => {
       const { errors, start } = await openEarly(page, path);
       const button = page.getByRole("button", { name: "Open navigation menu" });
@@ -584,6 +736,54 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page.locator(READY)).toHaveCount(1);
     await page.waitForTimeout(300);
     await expect(page.getByTestId("mobile-menu")).toHaveCount(0);
+  });
+
+  test("the phone directory paints its final controls before hydration and keeps the loading cards still", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 823 });
+    // Let the contact notice clear while the brand request is still pending.
+    let releaseBrands!: () => void;
+    const holdFirstBrands = new Promise<void>((resolve) => {
+      releaseBrands = resolve;
+    });
+    const { start } = await openEarly(page, "/brands", { holdFirstBrands });
+    const controls = () =>
+      page.evaluate(() =>
+        [
+          "#brands-search-input",
+          '[data-testid="brands-division-filters"]',
+          '[data-testid="brands-island-filters"]',
+          "#brand-results",
+        ].map((selector) =>
+          Math.round(document.querySelector(selector)!.getBoundingClientRect().top),
+        ),
+      );
+    const cards = page.getByTestId("brands-loading-skeleton");
+    const notice = page.getByTestId("desk-directory-loading");
+    // WebKit waits for the held app script before resolving document.fonts.ready.
+    // Load the two page fonts directly so we still measure before hydration.
+    await page.evaluate(async () => {
+      await Promise.all([
+        document.fonts.load("600 16px Fraunces"),
+        document.fonts.load("500 16px Oswald"),
+      ]);
+    });
+    const initial = await controls();
+    try {
+      await expect(page.locator(".b-search-bar")).toHaveCSS("position", "sticky");
+      await expect(notice).toBeVisible();
+      const top = (await cards.boundingBox())!.y;
+      await start();
+      await expect(notice).toBeHidden();
+      await expect(cards).toBeVisible();
+      expect((await cards.boundingBox())!.y).toBeCloseTo(top, 0);
+      expect(await controls()).toEqual(initial);
+    } finally {
+      releaseBrands();
+    }
+    await expect(page.getByTestId("brand-card-synthetic-sweets-snacks-217")).toBeVisible();
+    expect(await controls()).toEqual(initial);
   });
 
   for (const query of ["", "?q=snack"]) {
@@ -673,6 +873,29 @@ test.describe("what a visitor does before the app is ready", () => {
     await expect(page.getByRole("searchbox")).toHaveValue("snack");
     await expect(page.getByText("Synthetic Snack 200").first()).toBeVisible();
     await expect(page.getByText("Synthetic Tea 100")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("Contact waits for the selected topic before offering the form and desk links", async ({
+    page,
+  }) => {
+    const { start, errors } = await openEarly(page, "/contact?door=general&brand=Sample");
+    await expect(page.getByTestId("contact-paths")).toHaveCount(0);
+    await expect(page.locator("main form")).toHaveCount(0);
+    const gaps = () =>
+      page.locator(".page-band h1").evaluate((heading) => {
+        const box = heading.getBoundingClientRect();
+        return [
+          box.top - heading.previousElementSibling!.getBoundingClientRect().bottom,
+          heading.nextElementSibling!.getBoundingClientRect().top - box.bottom,
+        ];
+      });
+    expect(await gaps()).toEqual([16, 16]);
+    await start();
+    expect(await gaps()).toEqual([16, 16]);
+    await expect(page.getByTestId("door-chip-general")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("contact-path-desks").tap();
+    await expect(page).toHaveURL(/\/contact\?door=general&brand=Sample#who-to-contact$/);
     expect(errors).toEqual([]);
   });
 

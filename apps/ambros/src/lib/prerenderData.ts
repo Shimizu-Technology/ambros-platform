@@ -3,6 +3,7 @@ import { normalizePath } from "./routeMeta";
 import {
   DEFAULT_SITE_SETTINGS,
   normalizeCompanyCards,
+  normalizeHomeBrandNames,
   type PublicSiteSettings,
 } from "./siteSettings";
 
@@ -50,6 +51,9 @@ export function resolvePrerenderSettings(
   const raw = (payload as { site_settings?: Record<string, unknown> } | null)?.site_settings;
   if (!raw || typeof raw !== "object") return {};
   const settings: Partial<PublicSiteSettings> = {};
+  if (path === "/" && Array.isArray(raw.home_brand_names)) {
+    settings.home_brand_names = normalizeHomeBrandNames(raw.home_brand_names);
+  }
   // Only the homepage shows the cards.
   if (path === "/" && Array.isArray(raw.company_cards)) {
     settings.company_cards = normalizeCompanyCards(raw.company_cards);

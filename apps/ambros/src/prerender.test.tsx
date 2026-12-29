@@ -27,6 +27,7 @@ const PAYLOAD = {
     team_media: { ...PHOTO, url: `${MEDIA}/team.jpg` },
     headquarters: { name: "HQ", address: "Synthetic address", phone: "(671) 000-0100" },
     accommodation_contact: "Synthetic accommodation contact",
+    home_brand_names: ["Synthetic A", "Synthetic B"],
     brand_count: 4242,
   },
 };
@@ -128,12 +129,13 @@ async function hydrate(
 }
 
 describe("prerendered pages", () => {
-  it("covers the homepage, the story, the brands and the careers page", () => {
+  it("covers the homepage, the story, the brands, careers and contact", () => {
     expect(PRERENDERED_ROUTES.map((entry) => entry.pattern)).toEqual([
       "/",
       "/about",
       "/brands",
       "/careers",
+      "/contact",
     ]);
   });
 
@@ -163,6 +165,27 @@ describe("prerendered pages", () => {
       if (pattern === "/") expect(hero?.getAttribute("data-hero-state")).toBe("settled");
     });
   }
+
+  it("waits for the contact link before restoring its saved draft", async () => {
+    const page = await renderPage("/contact", null, OPTIONS);
+    const search = "?door=general&branch=guam-hq&brand=Sample";
+    const { container, errors, recovered } = await hydrate("/contact", page, {
+      search,
+      before(root, win) {
+        expect(root.querySelector("form, textarea, [data-testid=contact-paths]")).toBeNull();
+        win.sessionStorage.setItem(
+          "ambros_contact_draft_v2:" + search.slice(1),
+          JSON.stringify({ message: "A saved question" }),
+        );
+      },
+    });
+    expect(errors).not.toHaveBeenCalled();
+    expect(recovered).toEqual([]);
+    expect(container.querySelector("textarea")?.value).toBe("A saved question");
+    expect(container.querySelector("[data-testid=contact-path-desks]")?.getAttribute("href")).toBe(
+      "/contact" + search + "#who-to-contact",
+    );
+  });
 
   it("keeps a brand search typed before React took over, on a filtered link too", async () => {
     const page = await renderPage("/brands", null, OPTIONS);
@@ -308,7 +331,7 @@ describe("prerendered pages", () => {
     await actClick(container.querySelector<HTMLElement>("footer a[href='/privacy']")!);
     await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toMatch(/Privacy/));
     expect(container.textContent).not.toContain(baked);
-    expect(container.textContent).toContain("encrypted at rest");
+    expect(container.textContent).toContain("Staff need permission to view applications.");
   });
 
   it("waits for the live photo pair before offering the slider", async () => {
@@ -366,7 +389,8 @@ describe("prerendered pages", () => {
     expect(html).toContain(
       "Generations &lt;b&gt;$&amp; serving&lt;/b&gt; Micronesia.&lt;/script&gt;",
     );
-    expect(html).toContain("Synthetic support line from the API.");
+    expect(html).toContain('<p class="hero-lede">Synthetic support line from the API.</p>');
+    expect(html).toContain("Synthetic A, Synthetic B");
     expect(html).toContain(
       `<img class="hero-photo" src="${PHOTO.url}" alt="Harmon &quot;HQ&quot;"`,
     );
@@ -396,6 +420,7 @@ describe("prerendered pages", () => {
   it("renders the built-in wording and an empty hero frame when the API was down", async () => {
     const { html } = await renderPage("/", null, OPTIONS);
     expect(html).toContain(">Generations serving Micronesia.</h1>");
+    expect(html).toContain("Budweiser, Bacardi, Fiji Water, Huggies, Ziploc");
     expect(html).toContain("hero-frame--empty");
     expect(html).not.toContain("hero-photo");
   });

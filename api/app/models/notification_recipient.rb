@@ -8,7 +8,7 @@
 # environment-variable recipients; this table keeps it.
 class NotificationRecipient < ApplicationRecord
   ALERT_KINDS = %w[new_inquiry new_application].freeze
-  TEAMS = Inquiry::TEAM_LABELS.keys.freeze
+  TEAMS = Inquiry::ROUTING_LABELS.keys.freeze
   MAX_PER_KIND = 100
 
   encrypts :email, deterministic: true, downcase: true
@@ -38,7 +38,7 @@ class NotificationRecipient < ApplicationRecord
       id: id,
       alert_kind: alert_kind,
       team: team,
-      team_label: team && Inquiry::TEAM_LABELS[team],
+      team_label: team && Inquiry::ROUTING_LABELS[team],
       branch_id: branch_id,
       branch_name: branch&.name,
       email: email,

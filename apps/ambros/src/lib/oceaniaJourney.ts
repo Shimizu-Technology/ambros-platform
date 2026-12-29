@@ -6,7 +6,7 @@ import { resolveMilestoneMapTarget } from "../components/GuamVillageRouteMap";
  * Oceania map journey (p1.14). Guam stops stay on the Guam village map. Each new-company stop
  * (1974 Saipan / MarPac, 1990 Palau / Shimbros, 2014 American Samoa / SoPac) pulls the camera
  * back to the western Pacific, draws one arc from Guam and zooms in on that island with the
- * branch town marked. The 1977–83 export stop fans thin arcs to Yap, Chuuk, Pohnpei, Kosrae
+ * branch town marked. The 1977–83 export stop fans thin arcs to Palau, Yap, Chuuk, Pohnpei
  * and Majuro without zooming in, and "today" settles on the whole region.
  */
 export type JourneyKind = "guam" | "saipan" | "export" | "palau" | "samoa" | "today";
@@ -51,7 +51,7 @@ export const VIEW_BOUNDS: Record<JourneyView, Bounds> = {
   saipan: { lon: [145.42, 145.92], lat: [14.98, 15.34] },
   palau: { lon: [134.02, 134.76], lat: [7.12, 7.8] },
   samoa: { lon: [-170.98, -170.44], lat: [-14.5, -14.18] },
-  micronesia: { lon: [135.2, 173.6], lat: [3.2, 16.6] },
+  micronesia: { lon: [130.5, 174.5], lat: [3.2, 16.6] },
   region: { lon: [129.6, 191.6], lat: [-16.4, 17.6] },
 };
 
@@ -66,7 +66,6 @@ export type PlaceKey =
   | "yap"
   | "chuuk"
   | "pohnpei"
-  | "kosrae"
   | "majuro";
 
 export const PLACES: Record<PlaceKey, { lon: number; lat: number }> = {
@@ -80,7 +79,6 @@ export const PLACES: Record<PlaceKey, { lon: number; lat: number }> = {
   yap: { lon: 138.13, lat: 9.52 },
   chuuk: { lon: 151.85, lat: 7.45 },
   pohnpei: { lon: 158.21, lat: 6.88 },
-  kosrae: { lon: 162.98, lat: 5.33 },
   majuro: { lon: 171.25, lat: 7.09 },
 };
 
@@ -93,7 +91,6 @@ export const DOT_PLACES: PlaceKey[] = [
   "yap",
   "chuuk",
   "pohnpei",
-  "kosrae",
   "majuro",
 ];
 
@@ -147,23 +144,23 @@ export const JOURNEY: Record<JourneyKind, JourneySpec> = {
     view: "micronesia",
     viaRegion: false,
     arcs: [
+      { to: "palau", weight: "thin" },
       { to: "yap", weight: "thin" },
       { to: "chuuk", weight: "thin" },
       { to: "pohnpei", weight: "thin" },
-      { to: "kosrae", weight: "thin" },
       { to: "majuro", weight: "thin" },
     ],
     labels: [
       { place: "guam", text: "Guam", side: "above", tone: "company" },
-      { place: "yap", text: "Yap", side: "below", tone: "quiet" },
+      { place: "palau", text: "Palau", side: "below", tone: "quiet" },
+      { place: "yap", text: "Yap", side: "above", tone: "quiet" },
       { place: "chuuk", text: "Chuuk", side: "below", tone: "quiet" },
       { place: "pohnpei", text: "Pohnpei", side: "above", tone: "quiet" },
-      { place: "kosrae", text: "Kosrae", side: "below", tone: "quiet" },
       { place: "majuro", text: "Majuro", side: "above", tone: "quiet" },
     ],
-    focus: ["guam", "fsm", "rmi"],
+    focus: ["guam", "palau", "fsm", "rmi"],
     ariaLabel:
-      "Map of Micronesia: export routes from Guam to Yap, Chuuk, Pohnpei, Kosrae and Majuro in the Marshall Islands.",
+      "Map of Micronesia: export routes from Guam to Palau, Yap, Chuuk, Pohnpei and Majuro in the Marshall Islands.",
   },
   palau: {
     view: "palau",

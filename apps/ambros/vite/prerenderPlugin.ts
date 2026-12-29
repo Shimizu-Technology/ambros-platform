@@ -13,7 +13,7 @@ import {
 const APP_MARKER = "<!--AMBROS_APP-->";
 const SITE_URL_TOKEN = /%AMBROS_SITE_URL%/g;
 
-/** The page chunks each shell that isn't prerendered opens with, next to the app chunk. */
+/** Page chunks needed immediately. Contact prerenders only the intro, so preload its form too. */
 const SHELL_PAGES: Record<string, string[]> = {
   tobacco: ["TobaccoDivisionPage"],
   brand: ["BrandDetailPage", "BrandsDirectoryPage"],
@@ -133,13 +133,21 @@ export function prerenderPlugin(options: PrerenderPluginOptions): Plugin {
         // The page is already readable, so the app gives way to the fonts and the hero photo.
         const priority = page ? ' fetchpriority="low"' : "";
         // Its page chunk waits too: fetched up front, the homepage's nine files slow the photo.
-        const pageChunks = page ? [] : (SHELL_PAGES[entry.shell] ?? []);
+        const pageChunks = SHELL_PAGES[entry.shell] ?? [];
         const chunks = chunksFor(["start", ...pageChunks.map((name) => `pages/${name}`)], bundle);
         // Fetch route styles alongside their chunks on direct visits. Vite loads them on navigation.
         const styles = new Set(
           chunks.flatMap((file) => [...(bundle[file]?.viteMetadata?.importedCss ?? [])]),
         );
+        // Both brand and division pages need island contacts. Start that request with
+        // the shell so rendering the page doesn't open another API round trip.
+        const api = options.apiBaseUrl?.trim().replace(/\/+$/, "");
+        const contacts =
+          entry.shell === "brand" && api?.startsWith("https://")
+            ? `  <link rel="preload" as="fetch" crossorigin href="${new URL(`${api}/api/v1/public/branches`).href}" />\n  `
+            : "";
         const preloads =
+          contacts +
           [...styles]
             .map((file) => `  <link rel="stylesheet" crossorigin href="/${file}" />\n  `)
             .join("") +

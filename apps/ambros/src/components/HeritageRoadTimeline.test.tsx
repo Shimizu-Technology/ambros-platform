@@ -60,6 +60,35 @@ function truckCrestOpacity(company: string) {
 describe("HeritageRoadTimeline company crest", () => {
   afterEach(() => cleanup());
 
+  it("previews one later stop per company without repeating the founding or the full map", () => {
+    const later = {
+      ...STOPS[0]!,
+      year_label: "1950",
+      era_slug: "second-stop",
+      title: "Second stop",
+    };
+    const repeat = { ...later, year_label: "1960", era_slug: "third-stop" };
+    render(
+      <HeritageRoadTimeline
+        compact
+        initialMilestones={[STOPS[0]!, later, repeat, ...STOPS.slice(1)]}
+        reducedMotionOverride
+        crestMedia={{}}
+      />,
+    );
+    const road = screen.getByTestId("heritage-road-timeline");
+    expect(road.textContent).not.toContain("1960");
+    expect(screen.queryByRole("tab", { name: /1949/ })).toBeNull();
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getByRole("tabpanel").textContent).toBe("Second stop");
+    expect(screen.queryByTestId("heritage-journey-map")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("tab", { selected: true }), { key: "End" });
+    expect(screen.getByRole("tabpanel").textContent).toBe(STOPS[3]!.title);
+    expect(document.querySelector<SVGElement>('[data-truck-name="sopac"]')?.style.opacity).toBe(
+      "1",
+    );
+  });
+
   it("maps each stop to its island company", () => {
     expect(STOPS.map((stop) => companyForMilestone(stop))).toEqual([
       "ambros",
@@ -157,6 +186,43 @@ describe("HeritageRoadTimeline company crest", () => {
     const badge = screen.getByTestId("stop-company-crest");
     expect(badge.getAttribute("data-company")).toBe("marpac");
     expect(badge.querySelector("img")).toBeNull();
+  });
+
+  it("keeps driving when only the viewport height changes", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <HeritageRoadTimeline
+          initialMilestones={STOPS}
+          reducedMotionOverride={false}
+          crestMedia={{}}
+        />,
+      );
+      const road = screen.getByTestId("heritage-road-stage");
+      const truck = screen.getByTestId("heritage-truck-track");
+      const track = road.querySelector<HTMLElement>(".road-world")!;
+      const initialWidth = track.style.width;
+      Object.defineProperty(road, "clientWidth", { value: 390 });
+      fireEvent(window, new Event("resize"));
+      expect(track.style.width).not.toBe(initialWidth);
+
+      fireEvent.click(screen.getByRole("tab", { name: /1974/ }));
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      vi.stubGlobal("innerHeight", window.innerHeight + 60);
+      fireEvent(window, new Event("resize"));
+      expect(truck.classList.contains("moving")).toBe(true);
+      expect(truckCrestOpacity("ambros")).toBe("1");
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(truck.classList.contains("moving")).toBe(false);
+      expect(truckCrestOpacity("ambros")).toBe("0");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("re-selecting the destination stop keeps the first move's arrival timer", () => {

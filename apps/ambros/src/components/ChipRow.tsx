@@ -11,30 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
-/**
- * One horizontally scrolling row of chips, filters, tags or sub-navigation links (Shimizu
- * frontend-design rule: chip groups never wrap). Items are at least 44px tall, the scrollbar
- * is hidden, items snap, an edge fade shows there is more to scroll, the active item is
- * scrolled into view, and the row bleeds to the gutter so the first item lines up with the
- * page text while the last item can peek past the edge.
- *
- * With a mouse or trackpad (CSS `pointer: fine`), a small scroll button sits over each edge that
- * has more to scroll, so a desktop visitor who can't swipe still sees and reaches every item.
- * Touch screens hide them and keep the swipe and the fade.
- *
- * `inset` is the padding the row bleeds into: the page gutter by default, or a card's own
- * padding (for example "24px") when the row sits inside a card.
- */
-export function ChipRow({
-  children,
-  label,
-  role = "group",
-  inset = "var(--gutter)",
-  className = "",
-  as = "div",
-  activeKey,
-  testId,
-}: {
+interface ChipRowProps {
   children: ReactNode;
   label?: string;
   role?: AriaRole;
@@ -44,7 +21,48 @@ export function ChipRow({
   /** Changes whenever the selection changes, so the active item is scrolled into view. */
   activeKey?: string | number | null;
   testId?: string;
-}) {
+}
+
+/** Short groups wrap in place. Only long lists need scroll tracking and paging controls. */
+export function ChipRow({ wrap, ...props }: ChipRowProps & { wrap?: boolean }) {
+  if (!wrap) return <ScrollingChipRow {...props} />;
+  const { as: Tag = "div", className = "", role = "group", label, testId, children } = props;
+  return (
+    <Tag
+      className={`chip-row chip-row--wrap ${className}`.trim()}
+      role={Tag === "ul" ? undefined : role}
+      aria-label={label}
+      data-chip-row="true"
+      data-testid={testId}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+/**
+ * Long rows scroll horizontally. Items are at least 44px tall, the scrollbar
+ * is hidden, items snap, an edge fade shows there is more to scroll, the active item is
+ * scrolled into view, and the row bleeds to the gutter so the first item lines up with the
+ * page text while the last item can peek past the edge.
+ *
+ * With a mouse or trackpad (CSS `pointer: fine`), scroll buttons follow the row so visitors
+ * who can't swipe can still reach every item without obscuring the chips.
+ * Touch screens hide them and keep the swipe and the fade.
+ *
+ * `inset` is the padding the row bleeds into: the page gutter by default, or a card's own
+ * padding (for example "24px") when the row sits inside a card.
+ */
+function ScrollingChipRow({
+  children,
+  label,
+  role = "group",
+  inset = "var(--gutter)",
+  className = "",
+  as = "div",
+  activeKey,
+  testId,
+}: ChipRowProps) {
   const ref = useRef<HTMLElement | null>(null);
   const startButton = useRef<HTMLButtonElement | null>(null);
   const endButton = useRef<HTMLButtonElement | null>(null);
@@ -103,9 +121,12 @@ export function ChipRow({
     measure();
   }, [measure]);
 
+  // Reveal after the first button narrows the track. Paging to another edge
+  // must not pull the row back to the selected item.
+  const hasScrollButtons = fade.start || fade.end;
   useLayoutEffect(() => {
     revealActive();
-  }, [activeKey, revealActive]);
+  }, [activeKey, hasScrollButtons, revealActive]);
 
   // Items can arrive after mount (for example divisions loading from the API), so check again
   // whenever the row's children change.

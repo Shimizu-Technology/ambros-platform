@@ -379,7 +379,7 @@ export function HeritageJourneyMap({
         inert={layer !== "oceania"}
         data-testid="oceania-journey"
       >
-        <div className="oc-head ambros-display text-[11px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
+        <div className="oc-head ambros-display text-[12px] font-semibold uppercase tracking-[0.16em] text-kraft-ink">
           <span>Western Pacific route</span>
           <span className="text-ink tabular-nums">{headline}</span>
         </div>
@@ -468,9 +468,8 @@ export function HeritageJourneyMap({
         {mixedStop && naturalKind !== "today" ? (
           <ChipRow
             label="Map view for this stop"
-            inset="18px"
+            wrap
             className="journey-views"
-            activeKey={kind}
             testId="journey-view-toggle"
           >
             <button

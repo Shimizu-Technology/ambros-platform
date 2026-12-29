@@ -144,7 +144,7 @@ test.describe("Phase 1 live-audit blockers (p1.15)", () => {
     await first.tap();
     await expect(page).toHaveURL(/\/about$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Generations serving Micronesia.",
+      "From a tin shack in 1949 to four island companies.",
     );
     await context.close();
   });

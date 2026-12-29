@@ -112,6 +112,7 @@ test.describe("Legal pages show formatting, never markdown symbols", () => {
     ).toBeVisible();
     await expect(body).not.toContainText("#");
     await expect(body).not.toContainText("`");
+    await expect(page.getByText("12 months after the latest applicable date")).toBeVisible();
     // The newer of the privacy policy and the applicant notice.
     await expect(page.getByTestId("privacy-updated")).toHaveText("Last updated December 9, 2026.");
     await page.goto("/careers");
