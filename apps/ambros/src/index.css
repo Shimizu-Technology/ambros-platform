@@ -1805,9 +1805,6 @@ select:not([multiple], .appearance-none) {
     border-radius: var(--r-card);
     box-shadow: 0 0 0 1px var(--line);
   }
-  .co-crest svg {
-    max-width: var(--island-logo-width);
-  }
 }
 @media (min-resolution: 3dppx) {
   :root {
@@ -1838,7 +1835,7 @@ select:not([multiple], .appearance-none) {
   border-top: 1.5px solid var(--ink);
 }
 .co {
-  --tile-size: min(64px, var(--island-logo-width) + 12px);
+  --tile-size: clamp(52px, var(--island-logo-width) + 12px, 64px);
   display: grid;
   grid-template-columns: var(--tile-size) 1fr;
   gap: 6px 18px;
@@ -1880,7 +1877,7 @@ select:not([multiple], .appearance-none) {
     border-bottom: 1px solid var(--line);
   }
   .co {
-    --tile-size: min(76px, var(--island-logo-width) + 12px);
+    --tile-size: clamp(52px, var(--island-logo-width) + 12px, 76px);
     display: flex;
     flex-direction: column;
     align-items: flex-start;

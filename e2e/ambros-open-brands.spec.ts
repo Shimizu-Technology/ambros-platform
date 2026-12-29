@@ -281,10 +281,13 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
 
   for (const [width, deviceScaleFactor] of [
     [320, 2],
+    [390, 1],
+    [390, 2],
     [390, 3],
     [768, 2],
     [1280, 1],
     [1280, 2],
+    [1280, 3],
     [1536, 2],
   ] as const) {
     test.describe(`island crests at ${width}px and ${deviceScaleFactor}x`, () => {
@@ -335,21 +338,29 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
           expect(size.width).toBeLessThanOrEqual(size.naturalWidth);
           expect(size.height).toBeLessThanOrEqual(size.naturalHeight);
         }
+        expect(await page.evaluate(() => devicePixelRatio)).toBe(deviceScaleFactor);
+        const tileSize = deviceScaleFactor > 1 ? 52 : width < 900 ? 64 : 76;
         const marks = page.locator(".co-crest > :is(img, svg)");
         await expect(marks).toHaveCount(4);
         for (const mark of await marks.all()) {
-          const { offset, width, padding } = await mark.evaluate((el) => {
+          const size = await mark.evaluate((el) => {
             const mat = el.parentElement!.getBoundingClientRect();
             const logo = el.getBoundingClientRect();
             return {
               offset: logo.left + logo.width / 2 - (mat.left + mat.width / 2),
+              tile: [mat.width, mat.height],
+              vector: el instanceof SVGElement,
               width: logo.width,
-              padding: mat.width - logo.width,
+              height: logo.height,
             };
           });
-          expect(Math.abs(offset)).toBeLessThan(1);
-          expect(Math.round(padding)).toBeLessThanOrEqual(12);
-          if (deviceScaleFactor > 1) expect(width).toBeCloseTo(80 / deviceScaleFactor, 1);
+          expect(size.tile).toEqual([tileSize, tileSize]);
+          expect(Math.abs(size.offset)).toBeLessThan(1);
+          if (size.vector) {
+            expect([size.width, size.height]).toEqual(size.tile);
+          } else {
+            expect(size.width).toBeCloseTo(Math.min(tileSize, 80 / deviceScaleFactor), 1);
+          }
         }
         await page.goto("/oceania/american-samoa-sopac");
         const hub = page.getByTestId("branch-crest-media");
