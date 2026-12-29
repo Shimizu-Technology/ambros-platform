@@ -411,9 +411,8 @@ export function MosaicHero({
       const hdr = document.querySelector<HTMLElement>("[data-header]");
       const h = hdr ? hdr.offsetHeight : 0;
       top = root.getBoundingClientRect().top + window.scrollY - h;
-      // The visual can extend beyond the stable grid when browser bars hide.
-      const extra = (frame.parentElement?.clientHeight ?? frame.clientHeight) - frame.clientHeight;
-      span = Math.max(1, root.offsetHeight - stage.offsetHeight + extra);
+      // A taller sticky stage has less travel inside the same page spacer.
+      span = Math.max(1, root.offsetHeight - stage.offsetHeight);
     };
     measure();
     const fromScroll = () => clamp((window.scrollY - top) / span);
@@ -474,6 +473,7 @@ export function MosaicHero({
         lastP = -1;
       }
       target = run ? 1 : fromScroll();
+      if (!run && target === 1) current = 1;
       draw(current);
       kick();
     };
@@ -483,6 +483,7 @@ export function MosaicHero({
       target = 1;
       // Move to the end of the pinned stretch, where a scrolled run would finish. The stage is
       // pinned there, so nothing visibly jumps, and the next scroll moves the page right away.
+      measure();
       const end = Math.round(top + span);
       if (window.scrollY < end) {
         jumpedTo = end;
@@ -503,6 +504,8 @@ export function MosaicHero({
     const unsubscribe = onLayoutResize(onResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
     ro?.observe(frame);
+    // Toolbar changes resize only the sticky stage. Keep the existing tiles.
+    ro?.observe(stage);
     reduceQuery.addEventListener?.("change", onReduce);
 
     return () => {

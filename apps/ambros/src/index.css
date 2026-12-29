@@ -918,6 +918,22 @@ select:not([multiple], .appearance-none) {
     min-height: 48px;
   }
 }
+/* Match the same breakpoint before viewport installation or without JS. */
+@media (max-width: 699px) and (max-height: 720px) {
+  :where(:root:not([data-viewport-ready])) .hero-copy {
+    gap: 12px;
+    padding-block: 16px;
+  }
+  :where(:root:not([data-viewport-ready])) .hero-side {
+    gap: 12px;
+  }
+  :where(:root:not([data-viewport-ready])) .hero-intro {
+    font-size: 1rem;
+  }
+  :where(:root:not([data-viewport-ready])) .hero .hero-strip {
+    min-height: 48px;
+  }
+}
 @media (max-width: 699px) {
   :where([data-short-hero]) .hero {
     --stage-height: calc(var(--vh-stable) - var(--hdr));
@@ -931,6 +947,23 @@ select:not([multiple], .appearance-none) {
     gap: 8px;
   }
   :where([data-short-hero]) .hero-intro {
+    line-height: 1.35;
+  }
+}
+/* Match the same breakpoint before viewport installation or without JS. */
+@media (max-width: 699px) and (max-height: 599px) {
+  :where(:root:not([data-viewport-ready])) .hero {
+    --stage-height: calc(var(--vh-stable) - var(--hdr));
+  }
+  :where(:root:not([data-viewport-ready])) .hero-distribution {
+    display: none;
+  }
+  :where(:root:not([data-viewport-ready])) .hero-copy,
+  :where(:root:not([data-viewport-ready])) .hero-head,
+  :where(:root:not([data-viewport-ready])) .hero-side {
+    gap: 8px;
+  }
+  :where(:root:not([data-viewport-ready])) .hero-intro {
     line-height: 1.35;
   }
 }

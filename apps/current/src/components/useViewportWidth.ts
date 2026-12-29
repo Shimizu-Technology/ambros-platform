@@ -6,5 +6,5 @@ import { useSyncExternalStore } from "react";
  * so the selected chip comes back into view when the screen changes shape, never on a tap.
  */
 export function useViewportWidth() {
-  return useSyncExternalStore(onLayoutResize, () => window.innerWidth);
+  return useSyncExternalStore(onLayoutResize, () => document.documentElement.clientWidth);
 }

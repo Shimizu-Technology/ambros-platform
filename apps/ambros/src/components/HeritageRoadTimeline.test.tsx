@@ -220,7 +220,7 @@ describe("HeritageRoadTimeline company crest", () => {
       }
     }
 
-    it("decodes all badges before driving to the latest requested stop", async () => {
+    it("drives immediately and uses a ready destination even while other badges decode", async () => {
       const finish: (() => void)[] = [];
       const urls: string[] = [];
       vi.stubGlobal(
@@ -238,12 +238,61 @@ describe("HeritageRoadTimeline company crest", () => {
       go("1974");
       go("1990");
       const truck = screen.getByTestId("heritage-truck-track");
-      expect(truck.classList.contains("moving")).toBe(false);
-      await act(async () => {
-        finish.forEach((resolve) => resolve());
-      });
       expect(truck.classList.contains("moving")).toBe(true);
+      await act(async () => finish[1]!());
       advance(600);
+      expectCrest("shimbros");
+
+      go("1974");
+      advance(500);
+      const lettering = document.querySelector<SVGElement>('[data-truck-name="marpac"]')!;
+      expect(lettering.style.opacity).toBe("1");
+      expect(truckCrestOpacity("marpac")).toBe("0");
+      advance(3000);
+      await act(async () => finish[0]!());
+      expect(truck.classList.contains("moving")).toBe(false);
+      expect(lettering.style.opacity).toBe("1");
+      expect(truckCrestOpacity("marpac")).toBe("0");
+      go("1949");
+      advance(1000);
+      go("1974");
+      advance(500);
+      expectCrest("marpac");
+    });
+
+    it("reverses after the fade fires without restoring the first crest early", () => {
+      const go = road();
+      go("1974");
+      advance(480);
+      expectCrest("marpac");
+      go("1949");
+      advance(379);
+      expectCrest("marpac");
+      advance(1);
+      expectCrest("ambros");
+      advance(1200);
+      expectCrest("ambros");
+      expect(screen.getByTestId("heritage-truck-track").classList.contains("moving")).toBe(false);
+    });
+
+    it("retargets from the painted road coordinate while the camera pans", () => {
+      const go = road();
+      go("2014");
+      const truck = screen.getByTestId("heritage-truck-track");
+      const world = truck.closest<HTMLElement>(".road-world")!;
+      // Painted center is 122px along the road, still before the 472px target.
+      vi.spyOn(world, "getBoundingClientRect").mockReturnValue(new DOMRect(-40, 0, 744, 100));
+      vi.spyOn(truck, "getBoundingClientRect").mockReturnValue(new DOMRect(32, 0, 100, 50));
+      go("1990");
+      expect(truck.style.transition).toContain("1120ms");
+      const wheel = truck.querySelector<SVGGElement>(".ambros-truck-wheel")!;
+      expect(wheel.style.transition).toContain("1120ms");
+      expect(parseFloat(wheel.style.transform.slice(7))).toBeCloseTo(
+        (400 / ((Math.PI * 160 * 25) / 244)) * 360,
+      );
+      advance(439);
+      expectCrest("ambros");
+      advance(1);
       expectCrest("shimbros");
     });
 

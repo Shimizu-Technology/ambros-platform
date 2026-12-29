@@ -405,6 +405,21 @@ test.describe("Mosaic hero (p1.13)", () => {
   });
 });
 
+test("desktop height-only resize updates the stable height and hero", async ({ page }) => {
+  test.skip(IS_LIVE_ENV, "Requires synthetic mosaic data.");
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await installRoutes(page);
+  await page.goto("/");
+  const hero = page.locator(".hero.is-pinned");
+  await expect(hero.locator(".play")).toBeVisible();
+  expect(await page.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true);
+  const height = () => hero.evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await expect(page.locator("html")).toHaveCSS("--vh-stable", "860px");
+  await expect.poll(height).toBeGreaterThan(before + 200);
+});
+
 test.describe("phone toolbars", () => {
   test.skip(IS_LIVE_ENV, "Requires synthetic mosaic data.");
   test.use({ hasTouch: true, isMobile: true });
@@ -417,6 +432,24 @@ test.describe("phone toolbars", () => {
       await checkToolbar(page, phone);
     });
   }
+
+  test("pinch zoom cannot shorten the pin or overwrite the layout height", async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 768 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.locator(".hero.is-pinned");
+    await expect(hero.locator(".play")).toBeVisible();
+    // Simulate WebKit exposing visual dimensions, then a resize while still zoomed.
+    await page.evaluate(() => {
+      Object.defineProperties(window, { innerWidth: { value: 220 }, innerHeight: { value: 384 } });
+      window.dispatchEvent(new Event("resize"));
+      Object.defineProperty(window.visualViewport, "scale", { value: 2 });
+      Object.defineProperty(document.documentElement, "clientWidth", { value: 860 });
+      window.dispatchEvent(new Event("resize"));
+    });
+    await expect(page.locator("html")).toHaveCSS("--vh-stable", "768px");
+    await expect(hero.locator(".play")).toBeVisible();
+  });
 
   test("scroll, Play and rotation keep the pinned photo covered", async ({ page }) => {
     await page.setViewportSize({ width: 440, height: 768 });
@@ -440,9 +473,35 @@ test.describe("phone toolbars", () => {
     const frame = (await hero.locator(".hero-frame").boundingBox())!;
     const art = (await hero.locator(".mosaic").boundingBox())!;
     expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
-    await page.evaluate(() => window.scrollTo({ top: 1100, behavior: "instant" }));
-    await expect(hero).toHaveClass(/is-formed/);
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    const end = await hero.evaluate((root) => {
+      const stage = root.querySelector<HTMLElement>(".hero-stage")!;
+      return Math.round(
+        root.getBoundingClientRect().bottom + scrollY - stage.getBoundingClientRect().bottom,
+      );
+    });
+    const scroll = (top: number) =>
+      page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), top);
+    const boundary = () =>
+      hero
+        .locator(".hero-stage")
+        .evaluate((stage) =>
+          Math.round(
+            stage.getBoundingClientRect().top -
+              document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+          ),
+        );
+    await scroll(end);
+    await expect(hero).toHaveAttribute("data-progress", "1.000");
+    expect(await boundary()).toBe(0);
+    await scroll(end + 2);
+    await expect.poll(boundary).toBe(-2);
+    await scroll(200);
+    await expect(play).toBeVisible();
+    await play.click();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(end);
+    expect(await boundary()).toBe(0);
+    await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
+    await scroll(0);
     await page.setViewportSize({ width: 860, height: 440 });
     await expect(hero).toHaveAttribute("data-hero-state", "settled");
     await expect(hero.locator(".hero-frame")).toHaveJSProperty("clientWidth", 860);

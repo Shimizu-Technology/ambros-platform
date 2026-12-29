@@ -39,10 +39,17 @@ export function getMotionDuration(durationMs: number, reduced = prefersReducedMo
 /** Mobile browser chrome can change even svh. Take a new reading on rotation
  * (width change), or on any real desktop resize. Fixed UI still uses dvh. */
 export function onLayoutResize(update: () => void) {
-  let width = window.innerWidth;
+  let width = document.documentElement.clientWidth;
   const resize = () => {
-    if (width === window.innerWidth && window.matchMedia?.("(pointer: coarse)").matches) return;
-    width = window.innerWidth;
+    const nextWidth = document.documentElement.clientWidth;
+    // Pinch zoom changes visual dimensions. Height-only iPad window resizes
+    // are intentionally ignored too, since they look like toolbar movement.
+    if (
+      window.matchMedia?.("(pointer: coarse)").matches &&
+      (width === nextWidth || (window.visualViewport?.scale ?? 1) > 1)
+    )
+      return;
+    width = nextWidth;
     update();
   };
   window.addEventListener("resize", resize);
@@ -59,6 +66,7 @@ export function installViewportHeight(breakpoints: Record<string, number>) {
     }
   }
   update();
+  root.setAttribute("data-viewport-ready", "");
   return onLayoutResize(update);
 }
 

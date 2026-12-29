@@ -35,7 +35,7 @@ export async function checkToolbar(page: Page, phone: (typeof phones)[number]) {
           for (const child of el.children) if (child instanceof HTMLElement) visit(child);
         }
         visit(document.querySelector("main")!);
-        return { height: document.documentElement.scrollHeight, boxes };
+        return { height: document.documentElement.scrollHeight, scrollY: window.scrollY, boxes };
       },
       Math.min(height, other),
     );
@@ -55,6 +55,7 @@ export async function checkToolbar(page: Page, phone: (typeof phones)[number]) {
       await page.setViewportSize({ width, height: next });
       const after = await measure();
       expect(after.height, `page at ${fraction}, height ${next}`).toBe(before.height);
+      expect(after.scrollY, `scroll position at ${fraction}, height ${next}`).toBe(before.scrollY);
       expect(after.boxes).toEqual(before.boxes);
     }
   }

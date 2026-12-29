@@ -79,6 +79,7 @@ export function AmbrosDeliveryTruckSvg({
   prefersReduced = false,
   crest = "ambros",
   crestMedia = {},
+  badgeReady = true,
 }: {
   className?: string;
   wheelRotationDeg?: number;
@@ -86,13 +87,14 @@ export function AmbrosDeliveryTruckSvg({
   prefersReduced?: boolean;
   crest?: CompanyKey;
   crestMedia?: CompanyCrestMap;
+  badgeReady?: boolean;
 }) {
   // The whole livery follows the company (colours from COMPANY_LIVERY, keyed by branch slug).
   // The small crest badge shows only when that company's crest is served; otherwise the box
   // carries the lettering alone (the Ambros emblem never sits on another company's truck).
   const livery = liveryFor(crest);
   const shownCrest: CompanyKey | null =
-    crest === "ambros" ? "ambros" : crestMedia[crest]?.url ? crest : null;
+    crest === "ambros" ? "ambros" : badgeReady && crestMedia[crest]?.url ? crest : null;
   const crestTransition = prefersReduced ? "none" : `opacity ${CREST_FADE_MS}ms ease-in-out`;
   const paint = (color: string) => ({
     fill: color,
@@ -403,45 +405,29 @@ export function HeritageRoadTimeline({
     return () => controller.abort();
   }, [apiBaseUrl, crestMedia, skipRemoteFetch]);
   const crests = crestMedia === undefined ? fetchedCrests : crestMedia;
-  // Decode the entire set up front, including badges hidden at the first stop.
-  // A failed image must not block the road or leave an empty white roundel.
-  const [decoded, setDecoded] = useState<CompanyCrestMap | null>(null);
+  // Warm every badge independently. A slow image must never hold up the drive.
+  const decoded = useRef<CompanyCrestMap>({});
   useLayoutEffect(() => {
-    if (crests && (!Object.keys(crests).length || !Image.prototype.decode)) {
-      setDecoded(crests);
-      return;
-    }
-    setDecoded(null);
-    let cancelled = false;
     const ready: CompanyCrestMap = {};
-    // A stalled request falls back to lettering, just like an absent crest.
-    const finish = () => {
-      if (cancelled) return;
-      cancelled = true;
-      window.clearTimeout(timeout);
-      setDecoded({ ...ready });
-    };
-    const timeout = window.setTimeout(finish, 2500);
-    if (crests) {
-      void Promise.all(
-        COMPANY_KEYS.map(async (key) => {
-          const asset = crests[key];
-          if (!asset?.url) return;
-          const image = new Image();
-          image.src = asset.url;
-          try {
-            await image.decode();
-            ready[key] = asset;
-          } catch {
-            // Keep the company lettering alone when artwork is unavailable.
-          }
-        }),
-      ).then(finish);
+    decoded.current = ready;
+    if (!crests) return;
+    for (const key of COMPANY_KEYS) {
+      const asset = crests[key];
+      if (!asset?.url) continue;
+      const image = new Image();
+      image.src = asset.url;
+      if (!image.decode) {
+        ready[key] = asset;
+        continue;
+      }
+      // An old request can only write to its own map. Failed images use lettering.
+      void image.decode().then(
+        () => {
+          ready[key] = asset;
+        },
+        () => {},
+      );
     }
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timeout);
-    };
   }, [crests]);
 
   const [allMilestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
@@ -468,7 +454,6 @@ export function HeritageRoadTimeline({
   const geo = useRef({ xs: [] as number[], W: 0, V: 0, truckW: 0 });
   const motion = useRef({
     truckX: 0,
-    travelled: 0,
     cam: 0,
     moveTimer: 0,
     crestTimer: 0,
@@ -479,7 +464,9 @@ export function HeritageRoadTimeline({
   const [wheelDeg, setWheelDeg] = useState(0);
   const [wheelTransition, setWheelTransition] = useState("none");
   const [moving, setMoving] = useState(false);
-  const [truckCrest, setTruckCrest] = useState<CompanyKey>("ambros");
+  const [truckCrest, setTruckCrest] = useState<{ company: CompanyKey; badgeUrl?: string }>({
+    company: "ambros",
+  });
   // The map's camera move takes as long as the truck's drive, so both land together.
   const [mapMoveMs, setMapMoveMs] = useState(0);
 
@@ -611,9 +598,10 @@ export function HeritageRoadTimeline({
     motion.current.cam = camX;
   }, []);
 
-  const wheelDegFor = useCallback(() => {
+  const wheelDegFor = useCallback((x: number) => {
     const wheelPx = (25 / 244) * (geo.current.truckW || 160);
-    return (motion.current.travelled / (Math.PI * wheelPx)) * 360;
+    // Road coordinates preserve the unwrapped wheel angle even on a reversal.
+    return ((x - (geo.current.xs[0] ?? 0)) / (Math.PI * wheelPx)) * 360;
   }, []);
 
   const layout = useCallback(() => {
@@ -647,45 +635,65 @@ export function HeritageRoadTimeline({
       if (k === motion.current.dest && !opts.instant) return;
       motion.current.dest = k;
       const x = geo.current.xs[k] ?? 0;
-      const dx = x - motion.current.truckX;
-      const dist = Math.abs(dx);
-      const dur =
-        prefersReduced || opts.instant ? 0 : Math.round(clamp(700 + dist * 1.2, 1000, 2600));
-      motion.current.travelled += dx;
-      motion.current.truckX = x;
-      // A CSS reversal can otherwise shorten a return trip behind our timers.
-      // Start the new transition at the truck's current painted position.
-      if (motion.current.moveTimer && dur) {
-        for (const el of [truckRef.current, worldRef.current, trailRef.current]) {
+      const instant = prefersReduced || opts.instant;
+      let from = motion.current.truckX;
+      const truck = truckRef.current;
+      const world = worldRef.current;
+      let wheels: NodeListOf<SVGGElement> | undefined;
+      if (motion.current.moveTimer && !instant && truck && world) {
+        // Freeze the painted position before retargeting. The world is panning
+        // too, so measure the truck in road coordinates, not screen coordinates.
+        const rect = truck.getBoundingClientRect();
+        if (rect.width) from = rect.left - world.getBoundingClientRect().left + rect.width / 2;
+        for (const el of [truck, world, trailRef.current]) {
           if (!el) continue;
           el.style.transform = getComputedStyle(el).transform;
           el.style.transition = "none";
         }
-        void truckRef.current?.offsetWidth;
+        wheels = truck.querySelectorAll<SVGGElement>(".ambros-truck-wheel");
+        for (const wheel of wheels) {
+          wheel.style.transition = "none";
+          wheel.style.transform = `rotate(${wheelDegFor(from)}deg)`;
+        }
+        // Avoid CSS shortening a reversal. Restore transitions even when React
+        // will see the same duration as on the previous leg.
+        void truck.offsetWidth;
       }
+      const dist = Math.abs(x - from);
+      const dur = instant ? 0 : Math.round(clamp(700 + dist * 1.2, 1000, 2600));
+      motion.current.truckX = x;
       place(x, camFor(k), dur);
       setMapMoveMs(dur);
-      setWheelTransition(dur ? `transform ${dur}ms ${ROAD_EASE}` : "none");
-      setWheelDeg(wheelDegFor());
+      const transition = dur ? `transform ${dur}ms ${ROAD_EASE}` : "none";
+      wheels?.forEach((wheel) => {
+        wheel.style.transition = transition;
+      });
+      setWheelTransition(transition);
+      setWheelDeg(wheelDegFor(x));
       window.clearTimeout(motion.current.moveTimer);
       window.clearTimeout(motion.current.crestTimer);
       motion.current.moveTimer = 0;
       // ROAD_EASE is symmetric. Center one fade on the whole trip, in either
       // direction. Retargeting cancels a pending fade without undoing a live one.
       const arrivingCompany = companyForMilestone(milestones[k] ?? null);
+      const changeCompany = () => {
+        // Latch the artwork at fade start. A late decode is available for
+        // the next visit, but cannot pop in over the current lettering.
+        const badgeUrl = decoded.current[arrivingCompany]?.url ?? undefined;
+        setTruckCrest((previous) =>
+          previous.company === arrivingCompany ? previous : { company: arrivingCompany, badgeUrl },
+        );
+      };
       if (dur) {
         setMoving(true);
-        motion.current.crestTimer = window.setTimeout(
-          () => setTruckCrest(arrivingCompany),
-          (dur - CREST_FADE_MS) / 2,
-        );
+        motion.current.crestTimer = window.setTimeout(changeCompany, (dur - CREST_FADE_MS) / 2);
         motion.current.moveTimer = window.setTimeout(() => {
           motion.current.moveTimer = 0;
           setMoving(false);
         }, dur);
       } else {
         setMoving(false);
-        setTruckCrest(arrivingCompany);
+        changeCompany();
       }
     },
     [camFor, place, prefersReduced, wheelDegFor, milestones],
@@ -714,14 +722,11 @@ export function HeritageRoadTimeline({
     };
   }, [status, count, layout, driveTo]);
 
-  // Only the latest selection matters if a visitor taps while images decode.
-  useLayoutEffect(() => {
-    if (count && (decoded || prefersReduced)) driveTo(safeIndex);
-  }, [count, decoded, prefersReduced, safeIndex, driveTo]);
-
   const selectIndex = (next: number, options: { focusTab?: boolean } = {}) => {
     if (count === 0) return;
     const clamped = Math.max(0, Math.min(count - 1, next));
+    // Batch the map destination and this trip’s duration in the same render.
+    driveTo(clamped);
     setActiveIndex(clamped);
     if (options.focusTab) {
       tabRefs.current[clamped]?.focus({ preventScroll: true });
@@ -893,8 +898,12 @@ export function HeritageRoadTimeline({
                   wheelRotationDeg={wheelDeg}
                   wheelTransition={wheelTransition}
                   prefersReduced={prefersReduced}
-                  crest={truckCrest}
-                  crestMedia={decoded ?? {}}
+                  crest={truckCrest.company}
+                  crestMedia={crests ?? {}}
+                  badgeReady={
+                    !!truckCrest.badgeUrl &&
+                    truckCrest.badgeUrl === crests?.[truckCrest.company]?.url
+                  }
                 />
               </div>
             </div>
