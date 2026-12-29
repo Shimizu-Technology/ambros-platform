@@ -797,8 +797,9 @@ main {
   object-fit: cover;
 }
 /* The umbrella's slogan runs across the lower half of its square photo: crop below the middle so
-   a wide tile keeps the whole line. */
-.cat-photo.fr img[src$="/merch/fokai-umbrella.jpg"] {
+   a wide tile or the phone hero card keeps the whole line. */
+.cat-photo.fr img[src$="/merch/fokai-umbrella.jpg"],
+.merch-photo.fr img[src$="/merch/fokai-umbrella.jpg"] {
   object-position: 50% 80%;
 }
 .cat b {
@@ -2895,6 +2896,19 @@ input.receipt-input[aria-invalid="true"],
   margin: 0;
   color: var(--ink-2);
   font-size: 16.5px;
+}
+/* A paragraph or list item with a link sets its lines 44px apart, so the link's 44px target fills
+   its own line and reaches over no other words; list items keep a little room from their
+   neighbours for the same reason. */
+.legal-body p:has(a),
+.legal-body li:has(a) {
+  line-height: 44px;
+}
+.legal-body li:has(a) {
+  margin-block: 6px;
+}
+.legal-body a {
+  margin-inline: 4px;
 }
 /* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
    "##" as h3; paragraphs and lists get room between them. */

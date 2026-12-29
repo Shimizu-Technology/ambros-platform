@@ -5,6 +5,7 @@ import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
 import { Footer } from "../components/Shell";
+import { holdTaps } from "../components/tapShield";
 import { useLiveDrawing } from "../state/useLiveDrawing";
 import { loadLegalPages, type LegalPageKey, type LegalPageText } from "../data/legal";
 
@@ -95,12 +96,15 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
               Last updated {GUAM_DATE.format(new Date(state.page.updatedAt))}.
             </p>
           ) : null}
-          <RichText
-            markdown={state.page.markdown}
-            preset="full"
-            className="legal-body"
-            data-testid="legal-body"
-          />
+          {/* Words next to a link keep their own taps in Safari (see tapShield). */}
+          <div ref={holdTaps}>
+            <RichText
+              markdown={state.page.markdown}
+              preset="full"
+              className="legal-body"
+              data-testid="legal-body"
+            />
+          </div>
         </>
       )}
       <p className="legal-x">

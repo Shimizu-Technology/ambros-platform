@@ -1626,3 +1626,45 @@ test.describe("the Rewards points guide keeps taps on its words", () => {
     });
   }
 });
+
+test.describe("links in the legal pages take only their own taps", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    for (const path of ["/terms"]) {
+      test(`${path} at ${width}px`, async ({ page }) => {
+        test.setTimeout(120_000);
+        // A tall window keeps every paragraph on screen, so each word gets a real tap.
+        await page.setViewportSize({ width, height: 6000 });
+        await stubCatalog(page);
+        const terms =
+          "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
+          "Prize drawings run under their own [Official Rules](/rules), which say who can enter, how " +
+          "winners are picked and when prizes must be collected. Read the [Privacy Policy](/privacy) " +
+          "to see what we keep about you, and for how long, before you join.\n\n" +
+          "- Free entry by mail is explained in the [Official Rules](/rules) for each drawing\n" +
+          "- One entry per envelope, and the same chance as any other entry";
+        await page.route("**/api/v1/public/current_legal_pages", (route) =>
+          route.fulfill({
+            contentType: "application/json",
+            body: JSON.stringify({
+              legal_pages: {
+                terms: { markdown: terms, updated_at: null },
+                privacy: { markdown: "# What we collect\n\nYour mobile number.", updated_at: null },
+                official_rules: { markdown: "# Rules\n\nNo purchase necessary.", updated_at: null },
+              },
+              member_support: { email: null, phone: "(671) 000-0100", label: null },
+            }),
+          }),
+        );
+        await page.goto(path);
+        const body = page.getByTestId("legal-body");
+        await expect(body).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const link of await body.getByRole("link").all()) {
+          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        expect(await sweepTaps(page, "[data-testid='legal-body']", "")).toEqual([]);
+      });
+    }
+  }
+});

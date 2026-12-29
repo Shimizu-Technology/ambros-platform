@@ -89,28 +89,26 @@ for (const width of [320, 390, 1280, 1536]) {
       await expect(list).toHaveCSS("margin-top", "8px");
       await expect(list).toHaveCSS("margin-bottom", "0px");
       await expect(guide).toContainText("pts.");
-      // The words of the three steps and the rate line sit the same distance apart.
+      // The words of the three steps and the rate line sit the same distance apart: step 1 to
+      // step 2, the Scan link to the rate line, and the rate line to step 3.
       const gaps = await guide.evaluate((el) => {
-        const lines: { top: number; bottom: number }[] = [];
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (!node.textContent?.trim()) continue;
+        const textBox = (node: Element, which: "first" | "last") => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          for (const rect of range.getClientRects()) {
-            const last = lines.at(-1);
-            if (last && rect.top < last.bottom - 1) {
-              last.top = Math.min(last.top, rect.top);
-              last.bottom = Math.max(last.bottom, rect.bottom);
-            } else lines.push({ top: rect.top, bottom: rect.bottom });
-          }
-        }
-        return lines.slice(1).map((line, i) => line.top - lines[i].bottom);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+          return which === "first" ? rects[0] : rects[rects.length - 1];
+        };
+        const steps = el.querySelectorAll("li");
+        const link = el.querySelector("li a")!;
+        const rate = el.querySelector("li .price-points")!;
+        return [
+          textBox(steps[1], "first").top - textBox(steps[0], "last").bottom,
+          textBox(rate, "first").top - textBox(link, "last").bottom,
+          textBox(steps[2], "first").top - textBox(rate, "last").bottom,
+        ];
       });
-      // Lines inside one step wrap closer together; the gaps between steps are the largest.
-
-      const between = [...gaps].sort((a, b) => b - a).slice(0, 3);
-      expect(Math.max(...between) - Math.min(...between)).toBeLessThan(5);
+      expect(Math.min(...gaps)).toBeGreaterThan(12);
+      expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(5);
       expect((await scan.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await scan.click();
       await expect(page).toHaveURL(/\/scan$/);
