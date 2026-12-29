@@ -151,14 +151,19 @@ test.describe("Mosaic hero (p1.13)", () => {
     ).toBe("1");
     await expect(hero.locator(".tile")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Play mosaic/ })).toHaveCount(0);
-    for (const width of [390, 768]) {
+    for (const width of [390, 700, 768, 900, 1024, 1280, 1536]) {
       await page.setViewportSize({ width, height: 844 });
       const frame = page.getByTestId("mosaic-hero-frame");
       await expect(frame).toHaveCSS("overflow", "hidden");
       await expect(frame.locator("img")).toHaveCSS("transition-property", "none");
-      expect(
-        await frame.evaluate((el) => el.clientHeight / el.querySelector("img")!.clientHeight),
-      ).toBeLessThan(0.93);
+      await expect(hero).toHaveAttribute("data-hero-state", "settled");
+      await expect(hero.locator(".tile")).toHaveCount(0);
+      await expect(hero.locator(".play")).toBeHidden();
+      if (width < 900) {
+        expect(
+          await frame.evaluate((el) => el.clientHeight / el.querySelector("img")!.clientHeight),
+        ).toBeLessThan(0.93);
+      }
     }
     await context.close();
   });
@@ -243,7 +248,7 @@ test.describe("Mosaic hero (p1.13)", () => {
     await expect(hero.locator(".hero-cap")).toContainText("Scroll");
   });
 
-  for (const width of [320, 390, 768, 1280, 1536]) {
+  for (const width of [320, 390, 700, 768, 900, 999, 1024, 1280, 1536]) {
     test(`Play keeps portraits clear and focuses the named photo at ${width}px`, async ({
       page,
     }) => {
@@ -252,7 +257,7 @@ test.describe("Mosaic hero (p1.13)", () => {
       await page.goto("/", { waitUntil: "networkidle" });
       const hero = page.getByTestId("mosaic-hero");
       await expect(hero).toHaveAttribute("data-hero-state", "running");
-      await expect(hero.locator(".tile")).toHaveCount(width < 700 ? 12 : width === 768 ? 16 : 24);
+      await expect(hero.locator(".tile")).toHaveCount(width < 700 ? 12 : width < 1000 ? 16 : 24);
       await page.evaluate(() => document.fonts.ready);
       const frame = (await hero.locator(".hero-frame").boundingBox())!;
       const play = (await hero.locator(".play").boundingBox())!;
@@ -279,9 +284,28 @@ test.describe("Mosaic hero (p1.13)", () => {
           return visible;
         });
         expect(clear).toBe(true);
-      } else if (width === 768) {
-        await expect(hero.locator(".t-mem img").first()).toHaveCSS("object-fit", "contain");
       }
+      await expect(hero.locator(".tile--portrait img").first()).toHaveCSS("object-fit", "contain");
+      const photos = hero.locator(".tile:not(.tile--portrait) .t-mem img");
+      const fills = await photos.evaluateAll((images: HTMLImageElement[]) =>
+        images.map((img) => {
+          const { objectFit, objectPosition } = getComputedStyle(img);
+          const { clientWidth: w, clientHeight: h, naturalWidth, naturalHeight } = img;
+          const scale = (objectFit === "cover" ? Math.max : Math.min)(
+            w / naturalWidth,
+            h / naturalHeight,
+          );
+          return (
+            w > 0 &&
+            h > 0 &&
+            naturalWidth * scale >= w - 0.5 &&
+            naturalHeight * scale >= h - 0.5 &&
+            objectPosition === "50% 40%"
+          );
+        }),
+      );
+      expect(fills.length).toBeGreaterThan(0);
+      expect(fills.every(Boolean)).toBe(true);
       const photo = hero.locator(".hero-photo");
       await expect(photo).toHaveCSS("object-position", width < 900 ? "82% 56%" : "62% 56%");
       if (width < 900) {

@@ -129,6 +129,68 @@ async function expectCommunityGap(page: Page, selector: string) {
   expect(gap).toBeCloseTo(padding, 1);
 }
 
+test.describe("Home card grids", () => {
+  test.skip(IS_LIVE_ENV, "Uses synthetic companies and community projects.");
+  test.use({ reducedMotion: "reduce" });
+
+  for (const width of [390, 700, 768, 899, 900, 1024, 1280, 1536]) {
+    test(`company and community cards align at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installRoutes(page);
+      await page.route("**/api/v1/public/community_initiatives", (route) =>
+        route.fulfill({
+          json: {
+            community_initiatives: [1, 2, 3].map((id) => ({
+              id,
+              slug: `sample-${id}`,
+              title: `Sample project ${id}`,
+              body: "Synthetic example. ".repeat(id),
+            })),
+          },
+        }),
+      );
+      await page.goto("/");
+      await expect(page.locator(".give-item")).toHaveCount(3);
+      await expect(page.locator(".co-link")).toHaveCount(4);
+      await page.evaluate(() => document.fonts.ready);
+      for (const [selector, desktop] of [
+        [".co", 4],
+        [".give-item", 3],
+      ] as const) {
+        const columns = width < 700 ? 1 : width < 900 ? 2 : desktop;
+        const cards = await page.locator(selector).evaluateAll((items) =>
+          items.map((el) => {
+            const rect = el.getBoundingClientRect();
+            const link = el.querySelector("a")?.getBoundingClientRect();
+            return {
+              top: rect.top,
+              left: rect.left,
+              right: rect.right,
+              height: rect.height,
+              overflow: el.scrollWidth - el.clientWidth,
+              linkTop: link?.top,
+              target: link?.height,
+            };
+          }),
+        );
+        for (const [i, card] of cards.entries()) {
+          const first = cards[i - (i % columns)]!;
+          expect(card.top).toBeCloseTo(first.top, 0);
+          expect(card.height).toBeCloseTo(first.height, 0);
+          expect(card.overflow).toBeLessThanOrEqual(1);
+          if (i % columns) expect(card.left).toBeGreaterThanOrEqual(cards[i - 1]!.right);
+          if (i >= columns) expect(card.top).toBeGreaterThan(cards[i - columns]!.top);
+          if (selector === ".co") {
+            expect(card.target).toBeGreaterThanOrEqual(44);
+            expect(card.linkTop).toBeCloseTo(first.linkTop!, 0);
+          }
+        }
+      }
+      await noSidewaysScroll(page);
+    });
+  }
+});
+
 for (const width of [320, 390, 768, 1280, 1536]) {
   test.describe(`Homepage and History from data at ${width}px`, () => {
     test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
