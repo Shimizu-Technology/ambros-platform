@@ -1,8 +1,11 @@
+import { installViewportHeight } from "@ambros/ui-tokens";
 import "./index.css";
 import { recordEarlyInput } from "./lib/earlyInput";
 import { startEarlyRequests } from "./lib/earlyRequests";
 import { firstPaint } from "./lib/firstPaint";
 import { recoverFromFailedLoad, stylesheetFailed, watchForLeaving } from "./lib/recoverLoad";
+
+installViewportHeight({ "compact-hero": 720, "short-hero": 599 });
 
 // This file is small and keeps the same name in every build, so it runs before a prerendered
 // page shows (vite/prerenderPlugin.ts) and still loads for a page from before a deploy. The app is

@@ -225,7 +225,7 @@ export function AmbrosAppRoutes({
       <ScrollManager />
       <RouteMeta />
       {/* A page still downloading keeps the footer below the fold. */}
-      <Suspense fallback={<div className="min-h-[100svh]" aria-busy="true" />}>
+      <Suspense fallback={<div className="min-h-[var(--vh-stable)]" aria-busy="true" />}>
         <Routes>
           <Route
             path="/"

@@ -22,7 +22,7 @@ const { BrandDetailPage } = await import("./BrandDetailPage");
 const { EventDetailPage } = await import("./EventDetailPage");
 
 const pending = () => new Promise<never>(() => {});
-const SCREEN_TALL = "min-h-[100svh]";
+const SCREEN_TALL = "min-h-[var(--vh-stable)]";
 
 function renderBrand() {
   render(

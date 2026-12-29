@@ -139,7 +139,7 @@ export function BrandDetailPage({
       <section
         data-testid="brand-detail-loading"
         // A screen tall so the footer starts below the fold and doesn't jump when the page loads.
-        className="ambros-wrap page-top pb-16 space-y-4 min-h-[100svh]"
+        className="ambros-wrap page-top pb-16 space-y-4 min-h-[var(--vh-stable)]"
         role="status"
         aria-live="polite"
       >
@@ -153,7 +153,7 @@ export function BrandDetailPage({
   if (notFound) {
     return (
       <section
-        className="ambros-wrap page-top pb-16 min-h-[100svh]"
+        className="ambros-wrap page-top pb-16 min-h-[var(--vh-stable)]"
         data-testid="brand-detail-not-found"
       >
         <div className="max-w-xl space-y-4">
@@ -176,7 +176,7 @@ export function BrandDetailPage({
   if (error || !detail) {
     return (
       <section
-        className="ambros-wrap page-top pb-16 min-h-[100svh]"
+        className="ambros-wrap page-top pb-16 min-h-[var(--vh-stable)]"
         data-testid="brand-detail-error"
       >
         <div role="alert" className="max-w-xl space-y-4">

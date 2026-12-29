@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { layoutHeight, onLayoutResize } from "@ambros/ui-tokens";
 import { Link } from "react-router-dom";
 import { inferMediaFraming } from "./ArchivalMediaFrame";
 import { useHydrated } from "../lib/hydration";
@@ -97,6 +98,7 @@ export function MosaicHero({
 }: MosaicHeroProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const artRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLElement | null>(null);
   const photoRef = useRef<HTMLImageElement | null>(null);
   const layerRef = useRef<HTMLDivElement | null>(null);
@@ -157,7 +159,7 @@ export function MosaicHero({
       !photo ||
       photoFailed ||
       tiles.length === 0 ||
-      window.innerHeight < 600 ||
+      layoutHeight() < 600 ||
       typeof window.matchMedia !== "function"
     ) {
       setMode("settled");
@@ -178,13 +180,14 @@ export function MosaicHero({
 
   // Landscape phones and other short screens settle whenever the window gets that short.
   useEffect(() => {
-    if (mode === "settled" || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     const onResize = () => {
-      if (window.innerHeight < 600) setMode("settled");
+      if (layoutHeight() < 600) setMode("settled");
+      else if (mode === "settled" && !photoFailed && !reduced && photo && tiles.length)
+        setMode("running");
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [mode]);
+    return onLayoutResize(onResize);
+  }, [mode, photoFailed, reduced, photo, tiles.length]);
 
   const [photoReady, setPhotoReady] = useState(0);
   // Play shows only while something answers it.
@@ -206,11 +209,11 @@ export function MosaicHero({
 
   useEffect(() => {
     if (mode !== "running") return;
-    if (reduced || window.innerHeight < 600 || typeof window.matchMedia !== "function") return;
+    if (reduced || layoutHeight() < 600 || typeof window.matchMedia !== "function") return;
     if (tiles.length === 0 || photoFailed) return;
     const root = rootRef.current;
     const stage = stageRef.current;
-    const frame = frameRef.current;
+    const frame = artRef.current;
     const photoEl = photoRef.current;
     const layer = layerRef.current;
     if (!root || !stage || !frame || !photoEl || !layer || !photo) return;
@@ -408,6 +411,7 @@ export function MosaicHero({
       const hdr = document.querySelector<HTMLElement>("[data-header]");
       const h = hdr ? hdr.offsetHeight : 0;
       top = root.getBoundingClientRect().top + window.scrollY - h;
+      // A taller sticky stage has less travel inside the same page spacer.
       span = Math.max(1, root.offsetHeight - stage.offsetHeight);
     };
     measure();
@@ -419,6 +423,8 @@ export function MosaicHero({
     let last = 0;
     let run: { from: number; t0: number; ms: number } | null = null;
     let jumpedTo: number | null = null;
+    // Where Play parked the page, until the visitor scrolls away from it.
+    let playEnd: number | null = null;
     const play = playRef.current;
 
     const tick = (time: number) => {
@@ -445,6 +451,7 @@ export function MosaicHero({
         return;
       }
       jumpedTo = null;
+      if (playEnd !== null && Math.abs(window.scrollY - playEnd) >= 2) playEnd = null;
       target = fromScroll();
       // Scrolling back into the pinned stretch hands progress back to the scroll position.
       if (run && target < 1) run = null;
@@ -457,11 +464,21 @@ export function MosaicHero({
     };
     let size = `${frame.clientWidth}x${frame.clientHeight}`;
     const onResize = () => {
-      if (window.innerHeight < 600) {
+      if (layoutHeight() < 600) {
         setMode("settled");
         return;
       }
       measure();
+      // Toolbars moving changes the pin's length. Keep a Play-parked page on the new end so
+      // the run finishes flush and the next scroll unpins straight away.
+      if (playEnd !== null && Math.abs(window.scrollY - playEnd) < 2) {
+        const end = Math.round(top + span);
+        if (end !== playEnd) {
+          playEnd = end;
+          jumpedTo = end;
+          window.scrollTo({ top: end, behavior: "instant" as ScrollBehavior });
+        }
+      }
       const now = `${frame.clientWidth}x${frame.clientHeight}`;
       if (now !== size) {
         size = now;
@@ -469,6 +486,7 @@ export function MosaicHero({
         lastP = -1;
       }
       target = run ? 1 : fromScroll();
+      if (!run && target === 1) current = 1;
       draw(current);
       kick();
     };
@@ -478,8 +496,10 @@ export function MosaicHero({
       target = 1;
       // Move to the end of the pinned stretch, where a scrolled run would finish. The stage is
       // pinned there, so nothing visibly jumps, and the next scroll moves the page right away.
+      measure();
       const end = Math.round(top + span);
       if (window.scrollY < end) {
+        playEnd = end;
         jumpedTo = end;
         window.scrollTo({ top: end, behavior: "instant" as ScrollBehavior });
       }
@@ -495,8 +515,10 @@ export function MosaicHero({
     play?.addEventListener("click", onPlay);
     setPlayable(true);
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize);
+    const unsubscribe = onLayoutResize(onResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    ro?.observe(frame);
+    // Toolbar changes resize only the sticky stage. Keep the existing tiles.
     ro?.observe(stage);
     reduceQuery.addEventListener?.("change", onReduce);
 
@@ -506,7 +528,7 @@ export function MosaicHero({
       frame.removeEventListener("click", onPlay);
       play?.removeEventListener("click", onPlay);
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
+      unsubscribe();
       ro?.disconnect();
       reduceQuery.removeEventListener?.("change", onReduce);
       root.classList.remove("is-pinned", "is-formed");
@@ -521,14 +543,12 @@ export function MosaicHero({
 
   const settled = mode === "settled";
   const showPhoto = Boolean(photo) && !photoFailed;
-  const pinStyle = { "--pin": "130svh" } as CSSProperties;
 
   return (
     <section
       ref={rootRef}
       id="top"
       className={`hero hero--mosaic${settled ? " is-settled no-play" : ""}`}
-      style={pinStyle}
       aria-labelledby="hero-title"
       data-testid="mosaic-hero"
       data-hero-state={mode}
@@ -570,21 +590,23 @@ export function MosaicHero({
           }
           data-testid="mosaic-hero-frame"
         >
-          {showPhoto && photo ? (
-            <img
-              ref={photoRef}
-              className="hero-photo"
-              src={photo.url}
-              alt={photo.alt}
-              width={photo.width}
-              height={photo.height}
-              fetchPriority="high"
-              decoding="async"
-              onError={() => setFailedUrl(photo.url)}
-              data-testid="mosaic-hero-photo"
-            />
-          ) : null}
-          <div className="mosaic" ref={layerRef} aria-hidden="true" />
+          <div className="hero-art" ref={artRef}>
+            {showPhoto && photo ? (
+              <img
+                ref={photoRef}
+                className="hero-photo"
+                src={photo.url}
+                alt={photo.alt}
+                width={photo.width}
+                height={photo.height}
+                fetchPriority="high"
+                decoding="async"
+                onError={() => setFailedUrl(photo.url)}
+                data-testid="mosaic-hero-photo"
+              />
+            ) : null}
+            <div className="mosaic" ref={layerRef} aria-hidden="true" />
+          </div>
         </figure>
         <div className="wrap hero-strip">
           <p className="hero-cap" data-testid="mosaic-hero-caption">

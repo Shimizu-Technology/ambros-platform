@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { checkToolbar, phones } from "./fixtures/toolbar";
 
 // p1.13 mosaic hero: the settled Harmon photo is the prerendered, no-JS and reduced-motion
 // state; with motion, open-safe tiles (already filtered by the API) form the photo on scroll
@@ -401,5 +402,181 @@ test.describe("Mosaic hero (p1.13)", () => {
     expect(shell).toContain('<div id="app">');
     expect(shell).not.toContain("hero-photo");
     expect(shell).not.toContain("Generations serving Micronesia.");
+  });
+});
+
+test("desktop height-only resize updates the stable height and hero", async ({ page }) => {
+  test.skip(IS_LIVE_ENV, "Requires synthetic mosaic data.");
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await installRoutes(page);
+  await page.goto("/");
+  const hero = page.locator(".hero.is-pinned");
+  await expect(hero.locator(".play")).toBeVisible();
+  expect(await page.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true);
+  const height = () => hero.evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await expect(page.locator("html")).toHaveCSS("--vh-stable", "860px");
+  await expect.poll(height).toBeGreaterThan(before + 200);
+});
+
+test.describe("phone toolbars", () => {
+  test.skip(IS_LIVE_ENV, "Requires synthetic mosaic data.");
+  test.use({ hasTouch: true, isMobile: true });
+  for (const phone of phones) {
+    test(`toolbar resize keeps Home steady at ${phone.width}x${phone.height}`, async ({ page }) => {
+      await page.setViewportSize(phone);
+      await installRoutes(page);
+      await page.goto("/");
+      await expect(page.locator(".hero.is-pinned .play")).toBeVisible();
+      await checkToolbar(page, phone);
+    });
+  }
+
+  test("pinch zoom cannot shorten the pin or overwrite the layout height", async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 768 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.locator(".hero.is-pinned");
+    await expect(hero.locator(".play")).toBeVisible();
+    // Simulate WebKit exposing visual dimensions, then a resize while still zoomed.
+    await page.evaluate(() => {
+      Object.defineProperties(window, { innerWidth: { value: 220 }, innerHeight: { value: 384 } });
+      window.dispatchEvent(new Event("resize"));
+      Object.defineProperty(window.visualViewport, "scale", { value: 2 });
+      Object.defineProperty(document.documentElement, "clientWidth", { value: 860 });
+      window.dispatchEvent(new Event("resize"));
+    });
+    await expect(page.locator("html")).toHaveCSS("--vh-stable", "768px");
+    await expect(hero.locator(".play")).toBeVisible();
+  });
+
+  for (const [width, hidden, shown] of [
+    [440, 860, 768],
+    [390, 745, 664],
+  ] as const) {
+    test(`returning toolbars keep Play on screen after loading with them hidden at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: hidden });
+      await installRoutes(page);
+      await page.goto("/");
+      const hero = page.getByTestId("mosaic-hero");
+      const play = hero.locator(".play");
+      await expect(play).toBeVisible();
+      await expect(page.locator("html")).toHaveCSS("--vh-stable", `${hidden}px`);
+      await page.evaluate(() => window.scrollTo({ top: 120, behavior: "instant" }));
+      await expect
+        .poll(() => hero.evaluate((el) => Number(el.dataset.progress)))
+        .toBeGreaterThan(0);
+      await page.setViewportSize({ width, height: shown });
+      await expect(page.locator("html")).toHaveCSS("--vh-stable", `${hidden}px`);
+      await expect
+        .poll(() => hero.locator(".hero-stage").evaluate((el) => el.getBoundingClientRect().bottom))
+        .toBeCloseTo(shown, 0);
+      const box = (await play.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(shown);
+      const frame = (await hero.locator(".hero-frame").boundingBox())!;
+      const art = (await hero.locator(".mosaic").boundingBox())!;
+      expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
+      // Play parks the page on the pin's end: progress 1 there, and 2px more unpins it.
+      const pinEnd = () =>
+        hero.evaluate((root) => {
+          const stage = root.querySelector<HTMLElement>(".hero-stage")!;
+          return Math.round(
+            root.getBoundingClientRect().bottom + scrollY - stage.getBoundingClientRect().bottom,
+          );
+        });
+      const boundary = () =>
+        hero
+          .locator(".hero-stage")
+          .evaluate((stage) =>
+            Math.round(
+              stage.getBoundingClientRect().top -
+                document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+            ),
+          );
+      const endsFlush = async () => {
+        await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
+        const end = await pinEnd();
+        expect(await page.evaluate(() => scrollY)).toBe(end);
+        expect(Math.abs(await boundary())).toBe(0);
+        await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), end + 2);
+        await expect.poll(boundary).toBe(-2);
+        await expect(hero).toHaveAttribute("data-progress", "1.000");
+      };
+      await play.click();
+      await endsFlush();
+
+      // Toolbars returning while Play runs move the end with them.
+      await page.setViewportSize({ width, height: hidden });
+      await page.reload();
+      await expect(play).toBeVisible();
+      await play.click();
+      await page.setViewportSize({ width, height: shown });
+      await endsFlush();
+    });
+  }
+
+  test("scroll, Play and rotation keep the pinned photo covered", async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 768 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    const play = hero.locator(".play");
+    await expect(play).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const tile = hero.locator(".tile").first();
+    const size = await tile.evaluate((el) => [el.clientWidth, el.clientHeight]);
+    await page.evaluate(() => window.scrollTo({ top: 400, behavior: "instant" }));
+    await expect
+      .poll(() => hero.evaluate((el) => Number(el.dataset.progress)))
+      .toBeGreaterThan(0.3);
+    await page.setViewportSize({ width: 440, height: 860 });
+    await expect
+      .poll(() => hero.locator(".hero-stage").evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeCloseTo(860, 0);
+    expect(await tile.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(size);
+    const frame = (await hero.locator(".hero-frame").boundingBox())!;
+    const art = (await hero.locator(".mosaic").boundingBox())!;
+    expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
+    const end = await hero.evaluate((root) => {
+      const stage = root.querySelector<HTMLElement>(".hero-stage")!;
+      return Math.round(
+        root.getBoundingClientRect().bottom + scrollY - stage.getBoundingClientRect().bottom,
+      );
+    });
+    const scroll = (top: number) =>
+      page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), top);
+    const boundary = () =>
+      hero
+        .locator(".hero-stage")
+        .evaluate((stage) =>
+          Math.round(
+            stage.getBoundingClientRect().top -
+              document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+          ),
+        );
+    await scroll(end);
+    await expect(hero).toHaveAttribute("data-progress", "1.000");
+    expect(await boundary()).toBe(0);
+    await scroll(end + 2);
+    await expect.poll(boundary).toBe(-2);
+    await scroll(200);
+    await expect(play).toBeVisible();
+    await play.click();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(end);
+    expect(await boundary()).toBe(0);
+    await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
+    await scroll(0);
+    await page.setViewportSize({ width: 860, height: 440 });
+    await expect(hero).toHaveAttribute("data-hero-state", "settled");
+    await expect(hero.locator(".hero-frame")).toHaveJSProperty("clientWidth", 860);
+    await page.setViewportSize({ width: 440, height: 860 });
+    await expect(hero.locator(".tile")).toHaveCount(12);
+    await expect(hero.locator(".hero-frame")).toHaveJSProperty("clientWidth", 440);
+    expect(await tile.evaluate((el) => el.clientHeight)).toBeGreaterThan(size[1]!);
+    await play.click();
+    await expect(hero).toHaveClass(/is-formed/, { timeout: 6000 });
   });
 });

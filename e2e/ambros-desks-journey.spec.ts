@@ -439,6 +439,35 @@ test.describe("Heritage road Oceania journey (p1.14)", () => {
     });
   }
 
+  test("the map starts with the truck's current duration, including the first drive", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto("/about");
+    const truck = page.getByTestId("heritage-truck-track");
+    await expect(page.getByTestId("oceania-camera")).toBeAttached();
+    const durations = [];
+    for (const year of ["1974", "2014"]) {
+      await page.getByRole("tab", { name: new RegExp(year) }).dispatchEvent("click");
+      await expect(truck).toHaveClass(/moving/);
+      const duration = await truck.evaluate(
+        (el) => parseFloat(getComputedStyle(el).transitionDuration) * 1000,
+      );
+      durations.push(duration);
+      const camera = page.getByTestId("oceania-camera");
+      await expect
+        .poll(() =>
+          camera.evaluate((el) =>
+            el.getAnimations().map((anim) => anim.effect?.getTiming().duration),
+          ),
+        )
+        .toContain(Math.round(duration));
+      await expect(truck).not.toHaveClass(/moving/);
+    }
+    expect(durations[1]).toBeGreaterThan(durations[0]!);
+  });
+
   test("reduced motion cuts straight to each view without animating", async ({
     browser,
     baseURL,

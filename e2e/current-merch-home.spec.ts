@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { checkToolbar, phones } from "./fixtures/toolbar";
 import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { feedRow, guamTime, stubEventsFeed } from "./fixtures/current-events";
 import { dropPhoto, stubPromotionsFeed } from "./fixtures/current-promotions";
@@ -482,5 +483,19 @@ test("12-pack never breaks after the hyphen on Home and Rewards at 390px", async
     await page.evaluate(() => document.fonts.ready);
     const split = await brokenPacks(page);
     expect(split, path).toEqual([]);
+  }
+});
+
+test.describe("phone toolbars", () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const phone of phones) {
+    test(`toolbar resize keeps Home steady at ${phone.width}x${phone.height}`, async ({ page }) => {
+      await page.setViewportSize(phone);
+      await stubCatalog(page);
+      await page.goto("/?drop=over");
+      await expect(page.locator(".merch-feature")).toBeVisible();
+      await expect(page.getByTestId("ladder")).toBeVisible();
+      await checkToolbar(page, phone);
+    });
   }
 });
