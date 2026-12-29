@@ -109,7 +109,7 @@ test("display accents clear the date, and keyboard focus follows the surface", a
   await expect(page.locator(":focus-visible")).toHaveCSS("outline-color", "rgb(39, 204, 192)");
 });
 
-test("footer links wrap separately and inline legal links keep the paragraph rhythm", async ({
+test("footer links wrap separately and See also keeps its links on a row of their own", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -119,16 +119,14 @@ test("footer links wrap separately and inline legal links keep the paragraph rhy
   for (const link of await footer.getByRole("link").all()) {
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
-  const paragraph = page.locator(".legal-x");
-  const heights = await paragraph.evaluate((el) => {
-    const link = el.querySelector("a")!;
-    const style = getComputedStyle(link);
-    return [
-      link.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom),
-      parseFloat(getComputedStyle(el).lineHeight),
-    ];
-  });
-  expect(heights[0]).toBeCloseTo(heights[1]!, 1);
+  // "See also" is its own row: its 44px links reach over no other line's words.
+  const row = page.locator(".legal-x p").last();
+  await expect(row).toContainText("See also");
+  for (const link of await row.getByRole("link").all()) {
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(link).toHaveCSS("margin-top", "0px");
+    await expect(link).toHaveCSS("margin-bottom", "0px");
+  }
 });
 
 test("manual entry clears the tabs without scrolling on a short phone", async ({ page }) => {

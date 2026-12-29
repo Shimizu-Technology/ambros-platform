@@ -1630,12 +1630,19 @@ test.describe("the Rewards points guide keeps taps on its words", () => {
 test.describe("links in the legal pages take only their own taps", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 390]) {
-    for (const path of ["/terms"]) {
-      test(`${path} at ${width}px`, async ({ page }) => {
+    for (const [path, live] of [
+      ["/terms", false],
+      ["/terms", true],
+      ["/privacy", true],
+      ["/rules", true],
+    ] as const) {
+      test(`${path}${live ? " during a drawing" : ""} at ${width}px`, async ({ page }) => {
         test.setTimeout(120_000);
         // A tall window keeps every paragraph on screen, so each word gets a real tap.
         await page.setViewportSize({ width, height: 6000 });
-        await stubCatalog(page);
+        await stubCatalog(page, () =>
+          catalogBody(catalogItems().map((item) => ({ ...item, entries_open: live }))),
+        );
         const terms =
           "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
           "Prize drawings run under their own [Official Rules](/rules), which say who can enter, how " +
@@ -1663,7 +1670,9 @@ test.describe("links in the legal pages take only their own taps", () => {
         for (const link of await body.getByRole("link").all()) {
           expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         }
-        expect(await sweepTaps(page, "[data-testid='legal-body']", "")).toEqual([]);
+        // The whole page above the footer: Go home, the label, the text and "See also".
+        await page.evaluate(() => document.querySelector("footer")?.remove());
+        expect(await sweepTaps(page, ".legal", "")).toEqual([]);
       });
     }
   }

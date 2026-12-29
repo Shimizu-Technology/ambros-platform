@@ -2897,18 +2897,14 @@ input.receipt-input[aria-invalid="true"],
   color: var(--ink-2);
   font-size: 16.5px;
 }
-/* A paragraph or list item with a link sets its lines 44px apart, so the link's 44px target fills
-   its own line and reaches over no other words; list items keep a little room from their
-   neighbours for the same reason. */
-.legal-body p:has(a),
-.legal-body li:has(a) {
-  line-height: 44px;
-}
-.legal-body li:has(a) {
-  margin-block: 6px;
-}
+/* Legal links: a 44px target with room around it, so Safari never moves a tap on a nearby word
+   (even a one-letter one) onto the link. No room after it when punctuation follows. */
 .legal-body a {
-  margin-inline: 4px;
+  margin-block: 5px;
+  margin-inline: 4px 8px;
+}
+.legal-body a.pre-punct {
+  margin-inline-end: 0;
 }
 /* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
    "##" as h3; paragraphs and lists get room between them. */
@@ -2949,6 +2945,20 @@ input.receipt-input[aria-invalid="true"],
 .legal-x {
   margin-top: 28px;
   color: var(--muted);
+}
+.legal-x p {
+  margin: 0;
+}
+/* "See also" sits on its own row, clear of the summary above it. */
+.legal-x p + p {
+  margin-top: 12px;
+}
+.legal-x a {
+  margin-block: 0;
+}
+/* Room between Go home and the page label, so a tap on the label stays off the link. */
+.legal > .back + .k {
+  margin-top: 12px;
 }
 
 @media (hover: hover) and (pointer: fine) {

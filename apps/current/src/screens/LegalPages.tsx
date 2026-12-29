@@ -97,7 +97,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
             </p>
           ) : null}
           {/* Words next to a link keep their own taps in Safari (see tapShield). */}
-          <div ref={holdTaps}>
+          <div ref={markLinks} key={state.page.markdown}>
             <RichText
               markdown={state.page.markdown}
               preset="full"
@@ -107,22 +107,39 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
           </div>
         </>
       )}
-      <p className="legal-x">
-        {!live
-          ? null
-          : "Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official Rules for prize drawings. "}
-        See also{" "}
-        {others.map((key, index) => (
-          <span key={key}>
-            {index > 0 ? " and " : ""}
-            <Link to={PAGES[key].path}>{PAGES[key].title}</Link>
-          </span>
-        ))}
-        .
-      </p>
+      <div className="legal-x" ref={holdTaps}>
+        {live ? (
+          <p>
+            Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official
+            Rules for prize drawings.
+          </p>
+        ) : null}
+        <p>
+          See also{" "}
+          {others.map((key, index) => (
+            <span key={key}>
+              {index > 0 ? " and " : ""}
+              <Link to={PAGES[key].path}>{PAGES[key].title}</Link>
+            </span>
+          ))}
+          .
+        </p>
+      </div>
       <Footer />
     </div>
   );
+}
+
+/** Holds taps on the page's words and drops the room after a link that punctuation follows. */
+function markLinks(el: HTMLElement | null) {
+  holdTaps(el);
+  el?.querySelectorAll("a").forEach((link) => {
+    const next = link.nextSibling;
+    link.classList.toggle(
+      "pre-punct",
+      next?.nodeType === Node.TEXT_NODE && /^[.,;:!?)\u2019\u201d]/.test(next.textContent ?? ""),
+    );
+  });
 }
 
 export function TermsPage() {
