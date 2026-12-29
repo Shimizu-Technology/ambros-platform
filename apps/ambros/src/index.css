@@ -1851,8 +1851,8 @@ select:not([multiple], .appearance-none) {
   place-items: center;
 }
 .co-crest svg {
-  width: 100%;
-  height: 100%;
+  width: min(100%, var(--island-logo-width));
+  height: min(100%, var(--island-logo-width));
   object-fit: contain;
 }
 .co .h3 {
