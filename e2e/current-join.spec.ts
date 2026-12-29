@@ -1722,8 +1722,11 @@ test("a link before punctuation keeps no gap after moving between legal pages", 
   await page.goto("/terms");
   const body = page.getByTestId("legal-body");
   await expect(body.getByRole("link", { name: "Privacy Policy" })).toHaveCSS("margin-right", "0px");
-  await body.getByRole("link", { name: "Privacy Policy" }).click();
+  // "See also" moves inside the app; a mark on the window proves the page didn't reload.
+  await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+  await page.locator(".legal-x").getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page).toHaveURL(/\/privacy$/);
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
   await expect(body.getByRole("link", { name: "Terms" }).first()).toHaveCSS("margin-right", "0px");
   await expect(body.getByRole("link", { name: "Terms" }).last()).toHaveCSS("margin-right", "8px");
 });
