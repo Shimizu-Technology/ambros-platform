@@ -790,7 +790,7 @@ select:not([multiple], .appearance-none) {
 .menu-btn[aria-expanded="true"] .bars::after {
   transform: translateY(-3.5px) rotate(-45deg);
 }
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .nav {
     display: flex;
     align-items: center;
@@ -799,7 +799,14 @@ select:not([multiple], .appearance-none) {
   .hdr .c21 {
     display: inline-flex;
   }
+  .menu,
   .menu-btn {
+    display: none;
+  }
+}
+/* Wider system fonts need extra space for the sixth link. The drawer keeps it at all sizes. */
+@media (width < 1180px) {
+  .nav a[href="/community"] {
     display: none;
   }
 }
@@ -831,11 +838,6 @@ select:not([multiple], .appearance-none) {
   border-bottom: 0;
   font-size: 14px;
   margin-top: 8px;
-}
-@media (min-width: 900px) {
-  .menu {
-    display: none;
-  }
 }
 
 /* ---------- Hero (shared settled state) ---------- */
@@ -1031,6 +1033,8 @@ select:not([multiple], .appearance-none) {
   white-space: normal;
   line-height: 1.2;
 }
+/* Keep focus on Play until the named photo takes it in the layout effect. */
+.hero.is-formed .play:not(:focus),
 .play[data-done="true"] {
   /* Free the caption's full width without flashing Play over the new text. */
   position: absolute;
@@ -1801,9 +1805,6 @@ select:not([multiple], .appearance-none) {
     border-radius: var(--r-card);
     box-shadow: 0 0 0 1px var(--line);
   }
-  .co-crest svg {
-    max-width: var(--island-logo-width);
-  }
 }
 @media (min-resolution: 3dppx) {
   :root {
@@ -1834,8 +1835,9 @@ select:not([multiple], .appearance-none) {
   border-top: 1.5px solid var(--ink);
 }
 .co {
+  --tile-size: clamp(52px, var(--island-logo-width) + 12px, 64px);
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: var(--tile-size) 1fr;
   gap: 6px 18px;
   align-items: center;
   padding: 22px 0;
@@ -1843,14 +1845,14 @@ select:not([multiple], .appearance-none) {
 }
 .co-crest {
   grid-row: span 4;
-  width: 64px;
-  height: 64px;
+  width: var(--tile-size);
+  height: var(--tile-size);
   display: grid;
   place-items: center;
 }
 .co-crest svg {
-  width: 100%;
-  height: 100%;
+  width: min(100%, var(--island-logo-width));
+  height: min(100%, var(--island-logo-width));
   object-fit: contain;
 }
 .co .h3 {
@@ -1875,8 +1877,10 @@ select:not([multiple], .appearance-none) {
     border-bottom: 1px solid var(--line);
   }
   .co {
-    grid-template-columns: 1fr;
-    align-content: start;
+    --tile-size: clamp(52px, var(--island-logo-width) + 12px, 76px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 8px;
     padding: 32px 28px 34px;
     border-bottom: 0;
@@ -1887,10 +1891,13 @@ select:not([multiple], .appearance-none) {
   .co + .co {
     border-left: 1px solid var(--line);
   }
+  .co .h3 {
+    align-self: auto;
+  }
+  .co a.co-link {
+    margin-top: auto;
+  }
   .co-crest {
-    grid-row: auto;
-    width: 76px;
-    height: 76px;
     margin-bottom: 14px;
   }
 }
@@ -2162,69 +2169,6 @@ select:not([multiple], .appearance-none) {
 .contact-list dt + dd .tap-row {
   margin-top: 4px;
 }
-.start-links {
-  display: grid;
-  margin-top: clamp(56px, 6vw, 88px);
-  border-top: 1.5px solid var(--ink);
-}
-@media (min-width: 900px) {
-  .start-links {
-    grid-template-columns: repeat(2, 1fr);
-    border-bottom: 1px solid var(--line);
-  }
-}
-.start-link {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  padding: 22px 40px 24px 0;
-  border-bottom: 1px solid var(--line);
-  text-decoration: none;
-  color: var(--ink);
-  transition: transform 140ms var(--ease-out);
-}
-.start-link:active {
-  transform: scale(0.99);
-}
-@media (min-width: 900px) {
-  .start-link {
-    padding: 28px 48px 30px 28px;
-    border-bottom: 0;
-  }
-  .start-link:first-child {
-    padding-left: 0;
-  }
-  .start-link + .start-link {
-    border-left: 1px solid var(--line);
-  }
-}
-.start-link .num {
-  font-size: 14px;
-  color: var(--red-ink);
-  letter-spacing: 0.08em;
-}
-.start-link p {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: 16px;
-  max-width: 32ch;
-}
-.start-link .arr {
-  position: absolute;
-  right: 4px;
-  top: 26px;
-  color: var(--red-ink);
-  font-size: 20px;
-  transition: transform 160ms var(--ease-out);
-}
-@media (min-width: 900px) {
-  .start-link .arr {
-    right: 20px;
-    top: 30px;
-  }
-}
-
 /* ---------- Footer (near-black, the one dark surface) ---------- */
 .foot {
   background: var(--grain-light), var(--foot);
@@ -2724,9 +2668,6 @@ select:not([multiple], .appearance-none) {
   }
   .tab:not([aria-pressed="true"]):hover {
     box-shadow: inset 0 0 0 1.5px var(--ink);
-  }
-  .start-link:hover .arr {
-    transform: translate(3px, -3px);
   }
   .foot a:hover {
     text-decoration: underline;
@@ -3318,7 +3259,7 @@ select:not([multiple], .appearance-none) {
   }
 }
 
-/* ---------- ChipRow: one horizontally scrolling row (chips, filters, tags, sub-nav) ---------- */
+/* ---------- ChipRow ---------- */
 .chip-row {
   position: relative;
   display: flex;
@@ -3337,6 +3278,14 @@ select:not([multiple], .appearance-none) {
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
+.chip-row--wrap {
+  flex-wrap: wrap;
+  align-items: stretch;
+  margin-inline: 0;
+  padding-inline: 0;
+  overflow: visible;
+  scroll-snap-type: none;
+}
 .chip-row::-webkit-scrollbar {
   display: none;
 }
@@ -3348,6 +3297,11 @@ select:not([multiple], .appearance-none) {
 }
 .chip-row > * {
   scroll-snap-align: start;
+}
+.chip-row--wrap > * {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .chip-row > :is(a, button, span),
 .chip-row > li > :is(a, button, span) {
@@ -3682,16 +3636,6 @@ a[href^="tel:"] {
     box-shadow: inset 0 0 0 1.5px var(--ink);
   }
 }
-/* The door row bleeds to the screen edge on phones; beside the sidebar it stays in its column. */
-.door-chips {
-  --door-row-inset: var(--gutter);
-}
-@media (min-width: 1024px) {
-  .door-chips {
-    --door-row-inset: 0px;
-  }
-}
-
 /* A short list of plain links separated by hairlines: each row is a 44px target. */
 .rule-links {
   display: grid;

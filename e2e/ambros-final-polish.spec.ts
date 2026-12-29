@@ -507,7 +507,7 @@ test.describe("p1.16 final Phase 1 polish", () => {
 test.describe("brands filter rows: desktop scroll buttons", () => {
   test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
 
-  for (const width of [320, 390, 1280, 1536]) {
+  for (const width of [320, 390, 768, 1280, 1536]) {
     test(`chips start flush with page text at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await installRoutes(page);
@@ -535,13 +535,16 @@ test.describe("brands filter rows: desktop scroll buttons", () => {
         await page.evaluate(() => document.fonts.ready);
         for (const row of await rows.all()) {
           const inset = await row.evaluate((el) => {
-            const parent = el.parentElement!.parentElement!;
+            const parent = el.closest(".wrap, .ambros-wrap")!;
             const left =
               parent.getBoundingClientRect().left +
               parseFloat(getComputedStyle(parent).paddingLeft);
             return el.firstElementChild!.getBoundingClientRect().left - left;
           });
           expect(Math.abs(inset)).toBeLessThanOrEqual(1);
+          if (route === "/events") {
+            expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+          }
         }
       }
     });
@@ -760,7 +763,14 @@ test.describe("what a visitor does before the app is ready", () => {
       );
     const cards = page.getByTestId("brands-loading-skeleton");
     const notice = page.getByTestId("desk-directory-loading");
-    await page.evaluate(() => document.fonts.ready);
+    // WebKit waits for the held app script before resolving document.fonts.ready.
+    // Load the two page fonts directly so we still measure before hydration.
+    await page.evaluate(async () => {
+      await Promise.all([
+        document.fonts.load("600 16px Fraunces"),
+        document.fonts.load("500 16px Oswald"),
+      ]);
+    });
     const initial = await controls();
     try {
       await expect(page.locator(".b-search-bar")).toHaveCSS("position", "sticky");

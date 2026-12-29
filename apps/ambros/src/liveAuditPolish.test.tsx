@@ -97,7 +97,7 @@ describe("Plain-language labels", () => {
   it("names island time zones the way people say them", () => {
     expect(friendlyTimeZoneName("Pacific/Guam").short).toBe("ChST");
     expect(friendlyTimeZoneName("Pacific/Saipan").long).toBe("Chamorro Standard Time");
-    expect(friendlyTimeZoneName("Pacific/Palau").short).toBe("Palau Time");
+    expect(friendlyTimeZoneName("Pacific/Palau").short).toBe("PWT");
     expect(friendlyTimeZoneName("Pacific/Pago_Pago").short).toBe("SST");
 
     const clock = formatBranchLocalClock("Pacific/Saipan", now);

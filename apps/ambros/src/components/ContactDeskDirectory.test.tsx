@@ -115,7 +115,9 @@ describe("ContactDeskDirectory", () => {
   it("shows a shared line once, with a request for each desk and a route for other questions", () => {
     const desks = [BEER, JUICE].map((entry) => ({ ...entry, main_line_phone: "(671) 000-0100" }));
     render(<ContactDeskDirectory state={{ status: "ok", desks }} />);
-    expect(screen.getAllByRole("link", { name: /Main line/ })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Main line/ }).textContent).toBe(
+      "Main line (671) 000-0100",
+    );
     expect(screen.getByText(/Ask for the Beer & Wine desk/)).toBeTruthy();
     expect(screen.getByText(/Ask for the Juice & Non-Alcoholic desk/)).toBeTruthy();
     expect(screen.getByText(/infant formula, jerky or tobacco/)).toBeTruthy();
@@ -142,6 +144,9 @@ describe("ContactDeskDirectory", () => {
     fireEvent.click(saipanToggle);
     expect(saipanToggle.getAttribute("aria-expanded")).toBe("true");
     expect(saipanPanel.hidden).toBe(false);
+    expect(within(saipanPanel).getByRole("link", { name: /main line/i }).textContent).toBe(
+      "Main line " + SAIPAN.main_line_phone,
+    );
 
     const beer = screen.getByTestId("desk-beer-wine");
     // Spec v8 §4.0: no 21+ tag on any desk.

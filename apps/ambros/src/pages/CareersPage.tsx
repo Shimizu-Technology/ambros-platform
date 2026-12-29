@@ -202,10 +202,10 @@ export function CareersPage({
         </div>
       </section>
 
-      {/* Island & Division Filter Bars — Single Horizontal Scroll Rows (UI-01, UX-05) */}
+      {/* Island and division filters */}
       <div className="border-b" style={{ borderColor: "var(--ambros-hairline)" }}>
         <div className="ambros-wrap py-4 space-y-2.5">
-          <ChipRow label="Filter open positions by island" activeKey={activeBranch}>
+          <ChipRow wrap label="Filter open positions by island">
             {BRANCH_FILTER_CHIPS.map((chip) => {
               const selected = activeBranch === chip.slug;
               return (
@@ -227,7 +227,11 @@ export function CareersPage({
           </ChipRow>
 
           {availableDepartments.length > 0 && (
-            <ChipRow label="Filter open positions by division" activeKey={activeDepartment}>
+            <ChipRow
+              wrap={availableDepartments.length <= 4}
+              label="Filter open positions by division"
+              activeKey={activeDepartment}
+            >
               <button
                 type="button"
                 aria-pressed={activeDepartment === ""}

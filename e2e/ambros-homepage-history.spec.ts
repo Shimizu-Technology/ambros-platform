@@ -34,7 +34,12 @@ function siteSettings() {
       { branch_slug: "guam-hq", name: "Ambros Inc.", detail: "Synthetic HQ", label: "Guam" },
       { branch_slug: "saipan-marpac", name: "MarPac", detail: "Synthetic", label: "Saipan" },
       { branch_slug: "palau-shimbros", name: "Shimbros", detail: "Synthetic", label: "Palau" },
-      { branch_slug: "american-samoa-sopac", name: "SoPac", detail: "Synthetic", label: "Samoa" },
+      {
+        branch_slug: "american-samoa-sopac",
+        name: "SoPac",
+        detail: "Synthetic",
+        label: "Synthetic label that spans two lines on desktop",
+      },
     ],
     headquarters: {
       name: "Synthetic Guam HQ",
@@ -132,6 +137,22 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await installRoutes(page);
+    });
+
+    test("Home keeps company links level and shows one contact section", async ({ page }) => {
+      await page.goto("/");
+      const links = page.locator(".co-link");
+      await expect(links).toHaveCount(4);
+      await page.evaluate(() => document.fonts.ready);
+      if (width >= 900) {
+        const tops = await links.evaluateAll((items) =>
+          items.map((el) => el.getBoundingClientRect().top),
+        );
+        expect.soft(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      }
+      await expect(page.locator("#contact a[href='/contact']")).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Start here" })).toHaveCount(0);
+      await noSidewaysScroll(page);
     });
 
     test("the brands door copy passes AA even over a white highlight", async ({ page }) => {
@@ -286,6 +307,9 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await page.goto("/community");
       await expect(page.getByText(/In 2007, Ambros helped start/)).toContainText("In 2023");
       await expectCommunityGap(page, ".card");
+      const actions = page.getByTestId("community-ctas");
+      const link = actions.getByRole("link", { name: "Request sponsorship info" });
+      expect((await actions.boundingBox())!.height).toBe((await link.boundingBox())!.height);
       await noSidewaysScroll(page);
     });
 
@@ -398,10 +422,10 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       );
       await page.goto("/about");
       const menu =
-        width < 900
+        width < 1024
           ? page.getByTestId("mobile-menu")
           : page.getByRole("navigation", { name: "Primary" });
-      if (width < 900) await page.getByRole("button", { name: "Open navigation menu" }).click();
+      if (width < 1024) await page.getByRole("button", { name: "Open navigation menu" }).click();
       await menu.getByRole("link", { name: /Island companies/ }).click();
       const card = page.getByTestId("branch-card-guam-hq");
       await expect(card).toBeVisible();
@@ -543,6 +567,7 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await expect(page.getByRole("button", { name: "Previous milestone" })).toHaveCount(1);
       await expect(page.getByRole("button", { name: "Next milestone" })).toHaveCount(1);
       await pills.scrollIntoViewIfNeeded();
+      expect(await pills.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
       await expect(map).toHaveAttribute("data-journey-kind", "guam");
       // Only the islands a stop is marked on can be jumped to: Saipan and the new Palau stop.
       await expect(pills.getByRole("button", { name: /Am\. Samoa/ })).toBeDisabled();
@@ -564,5 +589,81 @@ for (const width of [320, 390, 768, 1280, 1536]) {
       await expect(map).toHaveAttribute("data-journey-kind", "palau");
       await noSidewaysScroll(page);
     });
+  });
+}
+
+test("the drawer keeps Community at 900px and closes when desktop navigation takes over", async ({
+  page,
+}) => {
+  test.skip(IS_LIVE_ENV, "Uses synthetic API responses.");
+  await page.setViewportSize({ width: 900, height: 844 });
+  await installRoutes(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  const drawer = page.getByTestId("mobile-menu");
+  await expect(drawer.getByRole("link", { name: "Community" })).toBeVisible();
+  await page.setViewportSize({ width: 1023, height: 844 });
+  await expect(drawer).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator("main")).not.toHaveAttribute("inert", "");
+  await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+});
+
+for (const width of [1024, 1179, 1180, 1200, 1280, 1536]) {
+  test(`primary menu fits on one line with system and wide fallback fonts at ${width}px`, async ({
+    page,
+  }) => {
+    test.skip(IS_LIVE_ENV, "Uses synthetic API responses.");
+    await page.setViewportSize({ width, height: 844 });
+    await installRoutes(page);
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    await expect(nav).toBeVisible();
+    const community = nav.getByRole("link", { name: "Community" });
+    await expect(community).toBeVisible({ visible: width >= 1180 });
+    const links = nav.getByRole("link");
+    await expect(links).toHaveCount(width >= 1180 ? 7 : 6);
+    for (const font of ["", 'Verdana, "DejaVu Sans", sans-serif']) {
+      await nav.evaluate((el, font) => {
+        el.style.fontFamily = font;
+      }, font);
+      await page.evaluate(() => document.fonts.ready);
+      const boxes = await links.evaluateAll((items) =>
+        items.map((item) => {
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          const { height, left, right } = item.getBoundingClientRect();
+          return {
+            height,
+            left,
+            right,
+            textHeight: range.getBoundingClientRect().height,
+            fontSize: getComputedStyle(item).fontSize,
+          };
+        }),
+      );
+      const brand = await page.locator(".hdr .brand").boundingBox();
+      expect(boxes[0]!.left - brand!.x - brand!.width).toBeGreaterThanOrEqual(40);
+      for (const [i, box] of boxes.entries()) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.textHeight).toBeLessThan(32);
+        expect(box.fontSize).toBe("16px");
+        expect(box.right).toBeLessThan(width);
+        if (i > 0)
+          expect(box.left - boxes[i - 1]!.right).toBeGreaterThanOrEqual(
+            Math.min(width * 0.02, 30) - 1,
+          );
+      }
+      await noSidewaysScroll(page);
+    }
+    if (width >= 1180) {
+      await community.click();
+      await expect(page).toHaveURL(/\/community$/);
+    } else {
+      await expect(
+        page.getByRole("contentinfo").getByRole("link", { name: "Community" }),
+      ).toBeVisible();
+    }
   });
 }

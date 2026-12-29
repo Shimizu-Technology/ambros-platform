@@ -190,6 +190,36 @@ test.describe("Mosaic hero (p1.13)", () => {
     await context.close();
   });
 
+  test("a fast phone scroll hides Play on the first frame past the pin", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.getByTestId("mosaic-hero");
+    await expect(hero.locator(".play")).toBeVisible();
+    const frame = await hero.evaluate(
+      (root) =>
+        new Promise((resolve) => {
+          window.addEventListener(
+            "scroll",
+            () =>
+              requestAnimationFrame(() => {
+                const play = root.querySelector(".play")!;
+                resolve({
+                  formed: root.classList.contains("is-formed"),
+                  visibility: getComputedStyle(play).visibility,
+                });
+              }),
+            { once: true },
+          );
+          window.scrollTo({
+            top: root.getBoundingClientRect().bottom + scrollY,
+            behavior: "instant",
+          });
+        }),
+    );
+    expect(frame).toEqual({ formed: true, visibility: "hidden" });
+  });
+
   test("the caption replaces Play and the scroll hint as soon as the photo is opaque", async ({
     page,
   }) => {

@@ -697,13 +697,7 @@ function ContactContent({
                   <h2 className="h3 m-0" id="message-title">
                     What do you need?
                   </h2>
-                  <ChipRow
-                    label="Inquiry doors"
-                    activeKey={activeDoor}
-                    testId="door-chips"
-                    inset="var(--door-row-inset)"
-                    className="door-chips"
-                  >
+                  <ChipRow label="Inquiry doors" wrap testId="door-chips">
                     {INQUIRY_DOORS.map((door) => {
                       const Icon = DOOR_ICONS[door.kind];
                       const isSelected = door.kind === activeDoor;
@@ -715,20 +709,20 @@ function ContactContent({
                           aria-pressed={isSelected}
                           data-testid={`door-chip-${door.kind}`}
                           onClick={(event) => {
-                            // ChipRow only scrolls sideways. Respect the page's sticky-header padding too.
+                            // Keep a partially visible button clear of the sticky header.
                             event.currentTarget.scrollIntoView?.({
                               block: "nearest",
                               inline: "nearest",
                             });
                             handleDoorSelect(door.kind);
                           }}
-                          className={`ambros-press inline-flex shrink-0 min-h-11 items-center gap-2 whitespace-nowrap rounded-[6px] border px-3.5 py-2 text-[14px] font-semibold transition-colors ${
+                          className={`ambros-press inline-flex w-[calc(50%-4px)] items-center justify-center gap-2 rounded-[6px] border px-2 py-2 text-[14px] font-semibold leading-tight transition-colors sm:w-auto sm:px-3.5 ${
                             isSelected
                               ? "border-red-ink bg-red-ink text-white"
                               : "border-line bg-mat text-ink hover:border-ink"
                           }`}
                         >
-                          <Icon className="h-4 w-4 shrink-0 lg:hidden" aria-hidden="true" />
+                          <Icon className="h-4 w-4 shrink-0 md:hidden" aria-hidden="true" />
                           <span>{door.shortLabel}</span>
                         </button>
                       );

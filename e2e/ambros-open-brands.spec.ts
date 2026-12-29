@@ -281,15 +281,19 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
 
   for (const [width, deviceScaleFactor] of [
     [320, 2],
+    [390, 1],
+    [390, 2],
     [390, 3],
+    [768, 2],
     [1280, 1],
     [1280, 2],
+    [1280, 3],
     [1536, 2],
   ] as const) {
     test.describe(`island crests at ${width}px and ${deviceScaleFactor}x`, () => {
       test.use({ viewport: { width, height: 844 }, deviceScaleFactor, reducedMotion: "reduce" });
 
-      test("keeps square and wide logos within their source dimensions on Home and island hubs", async ({
+      test("matches Home crest widths and keeps raster logos within their source dimensions on Home and island hubs", async ({
         page,
       }) => {
         await installRoutes(page);
@@ -334,19 +338,26 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
           expect(size.width).toBeLessThanOrEqual(size.naturalWidth);
           expect(size.height).toBeLessThanOrEqual(size.naturalHeight);
         }
+        expect(await page.evaluate(() => devicePixelRatio)).toBe(deviceScaleFactor);
+        const tileSize = deviceScaleFactor > 1 ? 52 : width < 900 ? 64 : 76;
         const marks = page.locator(".co-crest > :is(img, svg)");
         await expect(marks).toHaveCount(4);
+        const vector = (await page.locator(".co-crest > svg").boundingBox())!;
+        expect(vector.height).toBeCloseTo(vector.width, 1);
         for (const mark of await marks.all()) {
-          const { offset, width } = await mark.evaluate((el) => {
+          const size = await mark.evaluate((el) => {
             const mat = el.parentElement!.getBoundingClientRect();
             const logo = el.getBoundingClientRect();
             return {
               offset: logo.left + logo.width / 2 - (mat.left + mat.width / 2),
+              tile: [mat.width, mat.height],
               width: logo.width,
             };
           });
-          expect(Math.abs(offset)).toBeLessThan(1);
-          if (deviceScaleFactor > 1) expect(width).toBeCloseTo(80 / deviceScaleFactor, 1);
+          expect(size.tile).toEqual([tileSize, tileSize]);
+          expect(Math.abs(size.offset)).toBeLessThan(1);
+          expect(Math.abs(size.width - vector.width)).toBeLessThanOrEqual(1);
+          expect(size.width).toBeCloseTo(Math.min(tileSize, 80 / deviceScaleFactor), 1);
         }
         await page.goto("/oceania/american-samoa-sopac");
         const hub = page.getByTestId("branch-crest-media");
@@ -707,7 +718,7 @@ test.describe("Ambros mobile navigation and link targets", () => {
       );
       await expect(hubs.locator('a[href^="tel:"]')).toHaveCount(2);
       expect(await overflow()).toBe(0);
-      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 900 ? 1 : 0);
+      await expect(page.locator(".menu-btn:visible")).toHaveCount(width < 1024 ? 1 : 0);
       await expect(page.getByRole("link", { name: "How to order" })).toBeInViewport();
       const gap = await page.evaluate(
         () =>

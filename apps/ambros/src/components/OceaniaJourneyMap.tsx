@@ -468,9 +468,8 @@ export function HeritageJourneyMap({
         {mixedStop && naturalKind !== "today" ? (
           <ChipRow
             label="Map view for this stop"
-            inset="18px"
+            wrap
             className="journey-views"
-            activeKey={kind}
             testId="journey-view-toggle"
           >
             <button

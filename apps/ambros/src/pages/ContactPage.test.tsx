@@ -277,10 +277,8 @@ describe("5-Door Routed Contact Experience & Branch Hub Inquiry Links", () => {
     const branchSelect = screen.getByLabelText(/^Island company/i) as HTMLSelectElement;
     expect(branchSelect.value).toBe("saipan-marpac");
 
-    // Mobile horizontal scroll row (UI-01)
-    const scrollRow = screen.getByRole("group", { name: "Inquiry doors" });
-    expect(scrollRow.getAttribute("data-scroll-row")).toBe("true");
-    expect(scrollRow.className).toContain("flex-nowrap");
+    const doors = screen.getByRole("group", { name: "Inquiry doors" });
+    expect(doors.className).toContain("chip-row--wrap");
 
     // Fill draft fields, switch door, verify URL updates and draft stays intact
     fireEvent.change(screen.getByLabelText(/Your Name/i), {
