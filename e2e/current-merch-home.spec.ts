@@ -385,6 +385,8 @@ test("the framed feature fits beside or above the name at every height", async (
     [1536, 864],
   ] as const) {
     await page.setViewportSize({ width, height });
+    // The stable height follows the resize event; measure once it has.
+    await expect(page.locator("html")).toHaveCSS("--vh-stable", `${height}px`);
     const rect = (await box.boundingBox())!;
     expect(await photo.boundingBox(), String(width)).toEqual(rect);
     const caption = page.locator(".merch-caption");
