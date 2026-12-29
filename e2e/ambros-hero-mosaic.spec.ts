@@ -481,12 +481,14 @@ test.describe("phone toolbars", () => {
       expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
       await play.click();
       await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
-      const gap = await hero.locator(".hero-stage").evaluate((stage) =>
-        Math.round(
-          stage.getBoundingClientRect().top -
-            document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
-        ),
-      );
+      const gap = await hero
+        .locator(".hero-stage")
+        .evaluate((stage) =>
+          Math.round(
+            stage.getBoundingClientRect().top -
+              document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+          ),
+        );
       expect(Math.abs(gap)).toBe(0);
     });
   }
