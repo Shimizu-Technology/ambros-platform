@@ -1480,10 +1480,13 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
             const x = rect.left + rect.width / 2;
             const y = rect.top + rect.height / 2;
             const hit = document.elementFromPoint(x, y);
+            const view = document.querySelector(scrollerSel)!.getBoundingClientRect();
             // Only words actually on screen at this scroll: not under the handle, the pinned
-            // dock (unless they're in it) or past the bottom edge.
+            // dock (unless they're in it), cut off by the top of the scroller or past its bottom.
             if (
               !hit ||
+              y < view.top + rect.height / 2 ||
+              y > view.bottom - rect.height / 2 ||
               !hit.closest(scrollerSel) ||
               (hit.closest(".pdock") && !parent.closest(".pdock"))
             )

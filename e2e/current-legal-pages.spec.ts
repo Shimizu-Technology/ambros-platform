@@ -88,12 +88,29 @@ for (const width of [320, 390, 1280, 1536]) {
       const list = guide.getByRole("list");
       await expect(list).toHaveCSS("margin-top", "8px");
       await expect(list).toHaveCSS("margin-bottom", "0px");
-      const step = guide.getByRole("listitem").nth(1);
-      const lineHeight = await step.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-      const stepHeight = (await step.boundingBox())!.height;
-      expect(Math.abs(stepHeight / lineHeight - Math.round(stepHeight / lineHeight))).toBeLessThan(
-        0.05,
-      );
+      await expect(guide).toContainText("pts.");
+      // The words of the three steps and the rate line sit the same distance apart.
+      const gaps = await guide.evaluate((el) => {
+        const lines: { top: number; bottom: number }[] = [];
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            const last = lines.at(-1);
+            if (last && rect.top < last.bottom - 1) {
+              last.top = Math.min(last.top, rect.top);
+              last.bottom = Math.max(last.bottom, rect.bottom);
+            } else lines.push({ top: rect.top, bottom: rect.bottom });
+          }
+        }
+        return lines.slice(1).map((line, i) => line.top - lines[i].bottom);
+      });
+      // Lines inside one step wrap closer together; the gaps between steps are the largest.
+
+      const between = [...gaps].sort((a, b) => b - a).slice(0, 3);
+      expect(Math.max(...between) - Math.min(...between)).toBeLessThan(5);
       expect((await scan.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await scan.click();
       await expect(page).toHaveURL(/\/scan$/);
