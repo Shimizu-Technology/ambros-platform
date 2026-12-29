@@ -324,8 +324,10 @@ body[data-view="drop"] .top {
 }
 
 /* Screens */
+/* The home-indicator inset switches between 0 and ~31px as phone toolbars move, so in-flow
+   space uses a fixed allowance instead of env(safe-area-inset-bottom). */
 main {
-  padding-bottom: calc(var(--tabbar) + 24px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--tabbar) + 24px + 34px);
   min-height: calc(var(--vh-stable) * 0.6);
 }
 .wrap {
