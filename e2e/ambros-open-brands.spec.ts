@@ -279,17 +279,13 @@ async function saveScreenshot(page: Page, name: string) {
 test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
   test.skip(IS_LIVE_ENV, "Hermetic no-gate checks run against the local build only.");
 
-  for (const [width, deviceScaleFactor] of [
-    [320, 2],
-    [390, 1],
-    [390, 2],
-    [390, 3],
-    [768, 2],
-    [1280, 1],
-    [1280, 2],
-    [1280, 3],
-    [1536, 2],
-  ] as const) {
+  const crestSizes = [390, 700, 768, 900, 1024, 1280, 1536].flatMap((width) =>
+    [1, 2, 3].map((deviceScaleFactor) => ({ width, deviceScaleFactor })),
+  );
+  for (const { width, deviceScaleFactor } of [
+    { width: 320, deviceScaleFactor: 2 },
+    ...crestSizes,
+  ]) {
     test.describe(`island crests at ${width}px and ${deviceScaleFactor}x`, () => {
       test.use({ viewport: { width, height: 844 }, deviceScaleFactor, reducedMotion: "reduce" });
 
@@ -303,7 +299,7 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
             id: i + 2,
             slug,
             name: "Synthetic branch",
-            crest_media: media(i + 1, `${slug}-logo.svg`, "Synthetic crest", "open_corporate"),
+            crest_media: media(i + 1, `${slug}-logo.png`, "Synthetic crest", "open_corporate"),
           }),
         );
         await page.route("**/api/v1/public/branches", (route) =>
@@ -313,11 +309,18 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
           await page.route(`**/api/v1/public/branches/${branch.slug}`, (route) =>
             route.fulfill({ json: { branch } }),
           );
+          const png = await page.evaluate(
+            (height) => {
+              const canvas = document.createElement("canvas");
+              canvas.width = 80;
+              canvas.height = height;
+              canvas.getContext("2d")!.fillRect(0, 0, 80, height);
+              return canvas.toDataURL().split(",")[1]!;
+            },
+            branch.slug.endsWith("sopac") ? 44 : 80,
+          );
           await page.route(branch.crest_media.url, (route) =>
-            route.fulfill({
-              contentType: "image/svg+xml",
-              body: svg("Crest", 80, branch.slug.endsWith("sopac") ? 44 : 80),
-            }),
+            route.fulfill({ contentType: "image/png", body: Buffer.from(png, "base64") }),
           );
         }
         await page.goto("/");
@@ -359,13 +362,25 @@ test.describe("Ambros has no age gate (p1.17, spec v8 §4.0)", () => {
           expect(Math.abs(size.width - vector.width)).toBeLessThanOrEqual(1);
           expect(size.width).toBeCloseTo(Math.min(tileSize, 80 / deviceScaleFactor), 1);
         }
-        await page.goto("/oceania/american-samoa-sopac");
-        const hub = page.getByTestId("branch-crest-media");
-        await expect(hub).toHaveJSProperty("naturalWidth", 80);
-        await expect(hub).toBeVisible();
-        const box = (await hub.boundingBox())!;
-        expect(box.width * deviceScaleFactor).toBeLessThanOrEqual(80);
-        expect(box.height * deviceScaleFactor).toBeLessThanOrEqual(44);
+        for (const { slug } of [BRANCH, ...branches]) {
+          await page.goto(`/oceania/${slug}`);
+          const tile = page.getByTestId(`branch-hub-${slug}`).locator(".crest-tile");
+          const mark = tile.locator("img, svg");
+          await expect(mark).toBeVisible();
+          if (slug !== BRANCH.slug) await expect(mark).toHaveJSProperty("naturalWidth", 80);
+          const { mat, box } = await mark.evaluate((el) => ({
+            mat: el.parentElement!.getBoundingClientRect().toJSON(),
+            box: el.getBoundingClientRect().toJSON(),
+          }));
+          expect([mat.width, mat.height]).toEqual([tileSize, tileSize]);
+          expect(box.width).toBeCloseTo(vector.width, 1);
+          expect(box.x + box.width / 2).toBeCloseTo(mat.x + mat.width / 2, 0);
+          expect(box.y + box.height / 2).toBeCloseTo(mat.y + mat.height / 2, 0);
+          expect(box.width * deviceScaleFactor).toBeLessThanOrEqual(80);
+          expect(box.height * deviceScaleFactor).toBeLessThanOrEqual(
+            slug.endsWith("sopac") ? 44 : 80,
+          );
+        }
       });
     });
   }
@@ -819,6 +834,81 @@ test.describe("Ambros mobile navigation and link targets", () => {
 test.describe("Directory layout", () => {
   test.skip(IS_LIVE_ENV, "Uses synthetic desks and island listings.");
   test.use({ reducedMotion: "reduce" });
+
+  for (const width of [700, 768, 900, 1024, 1280, 1536]) {
+    test(`long brand filters fit the available space at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installRoutes(page);
+      const service_markets = [
+        "Chuuk",
+        "Kosrae",
+        "Pohnpei",
+        "Yap",
+        "Marshall Islands",
+        "Synthetic market",
+      ].map((name, id) => ({
+        id: id + 1,
+        name,
+        slug: `market-${id}`,
+        region_group: "fsm",
+        sort_order: id,
+      }));
+      await page.route("**/public/branches", (route) =>
+        route.fulfill({ json: { branches: [{ ...BRANCH, service_markets }] } }),
+      );
+      await page.route("**/public/brand_categories", (route) =>
+        route.fulfill({
+          json: {
+            brand_categories: [
+              ...CATEGORIES.slice(0, -1),
+              category(7, "specialty-other", "Industrial Solutions", 1),
+            ],
+          },
+        }),
+      );
+      await page.goto("/brands");
+      await expect(page.getByRole("button", { name: /Industrial Solutions/ })).toBeVisible();
+      const last = page.getByRole("button", { name: "Synthetic market" });
+      await expect(last).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      for (const id of ["brands-division-filters", "brands-island-filters"]) {
+        const row = page.getByTestId(id);
+        const overflow = await row.evaluate((el) => el.scrollWidth - el.clientWidth);
+        if (width < 1024) {
+          expect(overflow).toBeGreaterThan(0);
+          await expect(row).toHaveAttribute("data-fade-end", "true");
+          continue;
+        }
+        expect(overflow).toBe(0);
+        await expect(row).toHaveCSS("mask-image", "none");
+        await expect(page.getByTestId(id + "-scroll-end")).toHaveCount(0);
+        const clipped = await row.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          return Array.from(el.querySelectorAll("button"))
+            .filter((button) => {
+              const r = button.getBoundingClientRect();
+              return (
+                r.left < bounds.left - 1 ||
+                r.right > bounds.right + 1 ||
+                r.top < bounds.top ||
+                r.bottom > bounds.bottom ||
+                r.height < 44 ||
+                r.width < 44
+              );
+            })
+            .map((el) => el.textContent);
+        });
+        expect(clipped).toEqual([]);
+      }
+      if (width >= 1024) {
+        const top = (await last.boundingBox())!.y;
+        await last.click();
+        await expect(last).toHaveAttribute("aria-pressed", "true");
+        expect((await last.boundingBox())!.y).toBe(top);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      }
+    });
+  }
 
   for (const width of [320, 390, 768, 1280, 1536]) {
     test.describe(`touch at ${width}px`, () => {

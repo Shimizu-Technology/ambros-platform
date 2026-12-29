@@ -369,7 +369,7 @@ export function BranchHubPage({
     : null;
   const heroIsPhoto = heroFraming?.presentation === "photo";
   // Guam HQ is Ambros itself: its tile is the square vector crest (as on the homepage), never
-  // an uploaded wordmark squeezed into a 72px square. Other hubs use their crest, falling back
+  // an uploaded wordmark squeezed into a square. Other hubs use their crest, falling back
   // to the hero logo when a hub has no separate crest.
   const useAmbrosCrest = branch.slug === "guam-hq";
   const crestUrl = useAmbrosCrest

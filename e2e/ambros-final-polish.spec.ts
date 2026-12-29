@@ -502,9 +502,7 @@ test.describe("p1.16 final Phase 1 polish", () => {
 // The prerendered pages show their controls before React runs. These hold the app back, use the
 // controls, then let it start. (They live here because a new spec file would have to be named in
 // package.json, which rebuilds all three sites on Netlify.)
-// Pre-review fix: the /brands filter rows stay one scrolling row at every width (chip groups never
-// wrap). Desktop users can page with the buttons beside the row. Touch screens keep the swipe.
-test.describe("brands filter rows: desktop scroll buttons", () => {
+test.describe("brands filter rows: alignment and narrow-window scrolling", () => {
   test.skip(IS_LIVE_ENV, "Hermetic checks run against the local build only.");
 
   for (const width of [320, 390, 768, 1280, 1536]) {

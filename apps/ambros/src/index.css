@@ -1093,11 +1093,6 @@ select:not([multiple], .appearance-none) {
 .tile--portrait img {
   object-fit: contain;
 }
-@media (min-width: 700px) and (max-width: 999px) {
-  .t-mem img {
-    object-fit: contain;
-  }
-}
 .t-mem {
   background: var(--mat);
   box-shadow:
@@ -1792,7 +1787,7 @@ select:not([multiple], .appearance-none) {
   flex: none;
 }
 /* The three raster crests are 80px wide. Keep one source pixel per
-   device pixel at 2x and 3x. Give all four Home marks the same mat. */
+   device pixel at 2x and 3x. Match the mats on Home and the island hubs. */
 :root {
   --island-logo-width: 80px;
 }
@@ -1800,7 +1795,8 @@ select:not([multiple], .appearance-none) {
   :root {
     --island-logo-width: 40px;
   }
-  .co-crest {
+  .co-crest,
+  .crest-tile {
     background: var(--mat);
     border-radius: var(--r-card);
     box-shadow: 0 0 0 1px var(--line);
@@ -1834,8 +1830,11 @@ select:not([multiple], .appearance-none) {
   list-style: none;
   border-top: 1.5px solid var(--ink);
 }
-.co {
+.co,
+.crest-tile {
   --tile-size: clamp(52px, var(--island-logo-width) + 12px, 64px);
+}
+.co {
   display: grid;
   grid-template-columns: var(--tile-size) 1fr;
   gap: 6px 18px;
@@ -1845,12 +1844,17 @@ select:not([multiple], .appearance-none) {
 }
 .co-crest {
   grid-row: span 4;
+}
+.co-crest,
+.crest-tile {
+  flex: none;
   width: var(--tile-size);
   height: var(--tile-size);
   display: grid;
   place-items: center;
 }
-.co-crest svg {
+.co-crest svg,
+.crest-tile svg {
   width: min(100%, var(--island-logo-width));
   height: min(100%, var(--island-logo-width));
   object-fit: contain;
@@ -1871,13 +1875,27 @@ select:not([multiple], .appearance-none) {
   justify-self: start;
   font-size: 15px;
 }
+@media (700px <= width < 900px) {
+  .cos,
+  .give {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+  .co a.co-link {
+    grid-area: 4 / 2;
+    align-self: end;
+  }
+}
 @media (min-width: 900px) {
   .cos {
     grid-template-columns: repeat(4, 1fr);
     border-bottom: 1px solid var(--line);
   }
-  .co {
+  .co,
+  .crest-tile {
     --tile-size: clamp(52px, var(--island-logo-width) + 12px, 76px);
+  }
+  .co {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -1905,7 +1923,7 @@ select:not([multiple], .appearance-none) {
 /* ---------- Community ---------- */
 .give {
   display: grid;
-  gap: 56px;
+  row-gap: 56px;
   margin: 48px 0 0;
   padding: 0;
   list-style: none;
@@ -3583,19 +3601,6 @@ a[href^="tel:"] {
   min-height: 65px;
   max-width: 100%;
   overflow: visible;
-}
-
-/* Hub crest tile: square and large enough to read. */
-.crest-tile {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  flex: none;
-  padding: 8px;
-  border-radius: var(--r-card);
-  background: var(--mat);
-  box-shadow: 0 0 0 1px var(--line);
 }
 
 /* /contact: the two paths under the intro. Stacked full-width on phones, one line above. */
