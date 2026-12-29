@@ -35,3 +35,35 @@ export function prefersReducedMotion(): boolean {
 export function getMotionDuration(durationMs: number, reduced = prefersReducedMotion()): number {
   return reduced ? 0 : durationMs;
 }
+
+/** Mobile browser chrome can change even svh. Take a new reading on rotation
+ * (width change), or on any real desktop resize. Fixed UI still uses dvh. */
+export function onLayoutResize(update: () => void) {
+  let width = window.innerWidth;
+  const resize = () => {
+    if (width === window.innerWidth && window.matchMedia?.("(pointer: coarse)").matches) return;
+    width = window.innerWidth;
+    update();
+  };
+  window.addEventListener("resize", resize);
+  return () => window.removeEventListener("resize", resize);
+}
+
+export function installViewportHeight(breakpoints: Record<string, number>) {
+  const root = document.documentElement;
+  function update() {
+    const height = window.innerHeight;
+    root.style.setProperty("--vh-stable", `${height}px`);
+    for (const [name, max] of Object.entries(breakpoints)) {
+      root.toggleAttribute(`data-${name}`, height <= max);
+    }
+  }
+  update();
+  return onLayoutResize(update);
+}
+
+export function layoutHeight() {
+  return (
+    parseFloat(document.documentElement.style.getPropertyValue("--vh-stable")) || window.innerHeight
+  );
+}

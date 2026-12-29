@@ -1,3 +1,4 @@
+import { onLayoutResize } from "@ambros/ui-tokens";
 import { useEffect, useRef } from "react";
 
 /** Keep a second tap on the same chip when filtering shortens a scrolled page. */
@@ -16,10 +17,10 @@ export function useFilterScroll() {
   useEffect(() => {
     const release = () => page.current?.style.removeProperty("min-height");
     window.addEventListener("scroll", release);
-    window.addEventListener("resize", release);
+    const unsubscribe = onLayoutResize(release);
     return () => {
       window.removeEventListener("scroll", release);
-      window.removeEventListener("resize", release);
+      unsubscribe();
     };
   }, []);
 

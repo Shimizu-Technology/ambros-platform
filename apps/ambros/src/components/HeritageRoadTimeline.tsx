@@ -41,9 +41,9 @@ interface HeritageRoadTimelineProps {
   lede?: string;
   /**
    * Company crests from `/api/v1/public/branches` (open-page rule on the server). When
-   * omitted, the road fetches the branches itself.
+   * omitted, the road fetches the branches itself. Null means the request is pending.
    */
-  crestMedia?: CompanyCrestMap;
+  crestMedia?: CompanyCrestMap | null;
 }
 
 function detectReducedMotion(): boolean {
@@ -64,6 +64,7 @@ function shortenStopLabel(stopLocation: string): string {
 }
 
 const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const CREST_FADE_MS = 240;
 const ROAD_EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
 
 /**
@@ -92,10 +93,10 @@ export function AmbrosDeliveryTruckSvg({
   const livery = liveryFor(crest);
   const shownCrest: CompanyKey | null =
     crest === "ambros" ? "ambros" : crestMedia[crest]?.url ? crest : null;
-  const crestTransition = prefersReduced ? "none" : "opacity 240ms ease-out";
+  const crestTransition = prefersReduced ? "none" : `opacity ${CREST_FADE_MS}ms ease-in-out`;
   const paint = (color: string) => ({
     fill: color,
-    transition: prefersReduced ? "none" : "fill 240ms ease-out",
+    transition: prefersReduced ? "none" : `fill ${CREST_FADE_MS}ms ease-in-out`,
   });
   const wheelStyle = {
     transform: `rotate(${prefersReduced ? 0 : wheelRotationDeg}deg)`,
@@ -149,7 +150,7 @@ export function AmbrosDeliveryTruckSvg({
 
       {/* Company crest on the side panel (strictly company livery, zero beverage marks).
           It follows the road: Ambros on Guam, MarPac in Saipan, Shimbros in Palau, SoPac in
-          American Samoa, crossfading (opacity only) when the truck arrives. */}
+          American Samoa, crossfading halfway through the drive. */}
       <g
         data-truck-crest="ambros"
         style={{ opacity: shownCrest === "ambros" ? 1 : 0, transition: crestTransition }}
@@ -191,7 +192,7 @@ export function AmbrosDeliveryTruckSvg({
           </g>
         );
       })}
-      {/* Big side lettering: the company name, crossfading (opacity) at arrival. */}
+      {/* Big side lettering: the company name, crossfading with the crest. */}
       {COMPANY_KEYS.map((key) => {
         const keyLivery = liveryFor(key);
         const size = keyLivery.name.length >= 8 ? 15.5 : keyLivery.name.length >= 7 ? 17 : 19;
@@ -389,16 +390,60 @@ export function HeritageRoadTimeline({
   crestMedia,
 }: HeritageRoadTimelineProps) {
   const hydrated = useHydrated();
-  const [fetchedCrests, setFetchedCrests] = useState<CompanyCrestMap>({});
+  const [fetchedCrests, setFetchedCrests] = useState<CompanyCrestMap | null>(
+    skipRemoteFetch ? {} : null,
+  );
   useEffect(() => {
     if (crestMedia !== undefined || skipRemoteFetch) return;
     const controller = new AbortController();
     void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
-      if (result.status === "ok") setFetchedCrests(crestMapFromBranches(result.branches));
+      if (!controller.signal.aborted)
+        setFetchedCrests(result.status === "ok" ? crestMapFromBranches(result.branches) : {});
     });
     return () => controller.abort();
   }, [apiBaseUrl, crestMedia, skipRemoteFetch]);
-  const crests = crestMedia ?? fetchedCrests;
+  const crests = crestMedia === undefined ? fetchedCrests : crestMedia;
+  // Decode the entire set up front, including badges hidden at the first stop.
+  // A failed image must not block the road or leave an empty white roundel.
+  const [decoded, setDecoded] = useState<CompanyCrestMap | null>(null);
+  useLayoutEffect(() => {
+    if (crests && (!Object.keys(crests).length || !Image.prototype.decode)) {
+      setDecoded(crests);
+      return;
+    }
+    setDecoded(null);
+    let cancelled = false;
+    const ready: CompanyCrestMap = {};
+    // A stalled request falls back to lettering, just like an absent crest.
+    const finish = () => {
+      if (cancelled) return;
+      cancelled = true;
+      window.clearTimeout(timeout);
+      setDecoded({ ...ready });
+    };
+    const timeout = window.setTimeout(finish, 2500);
+    if (crests) {
+      void Promise.all(
+        COMPANY_KEYS.map(async (key) => {
+          const asset = crests[key];
+          if (!asset?.url) return;
+          const image = new Image();
+          image.src = asset.url;
+          try {
+            await image.decode();
+            ready[key] = asset;
+          } catch {
+            // Keep the company lettering alone when artwork is unavailable.
+          }
+        }),
+      ).then(finish);
+    }
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [crests]);
+
   const [allMilestones, setMilestones] = useState<PublicHistoryMilestone[]>(() =>
     initialMilestones !== undefined ? initialMilestones : [],
   );
@@ -426,6 +471,7 @@ export function HeritageRoadTimeline({
     travelled: 0,
     cam: 0,
     moveTimer: 0,
+    crestTimer: 0,
     // The stop the truck is driving to (or parked at).
     dest: 0,
   });
@@ -607,18 +653,35 @@ export function HeritageRoadTimeline({
         prefersReduced || opts.instant ? 0 : Math.round(clamp(700 + dist * 1.2, 1000, 2600));
       motion.current.travelled += dx;
       motion.current.truckX = x;
+      // A CSS reversal can otherwise shorten a return trip behind our timers.
+      // Start the new transition at the truck's current painted position.
+      if (motion.current.moveTimer && dur) {
+        for (const el of [truckRef.current, worldRef.current, trailRef.current]) {
+          if (!el) continue;
+          el.style.transform = getComputedStyle(el).transform;
+          el.style.transition = "none";
+        }
+        void truckRef.current?.offsetWidth;
+      }
       place(x, camFor(k), dur);
       setMapMoveMs(dur);
       setWheelTransition(dur ? `transform ${dur}ms ${ROAD_EASE}` : "none");
       setWheelDeg(wheelDegFor());
       window.clearTimeout(motion.current.moveTimer);
-      // The truck's crest changes to the stop's company when it arrives, not when it leaves.
+      window.clearTimeout(motion.current.crestTimer);
+      motion.current.moveTimer = 0;
+      // ROAD_EASE is symmetric. Center one fade on the whole trip, in either
+      // direction. Retargeting cancels a pending fade without undoing a live one.
       const arrivingCompany = companyForMilestone(milestones[k] ?? null);
       if (dur) {
         setMoving(true);
+        motion.current.crestTimer = window.setTimeout(
+          () => setTruckCrest(arrivingCompany),
+          (dur - CREST_FADE_MS) / 2,
+        );
         motion.current.moveTimer = window.setTimeout(() => {
+          motion.current.moveTimer = 0;
           setMoving(false);
-          setTruckCrest(arrivingCompany);
         }, dur);
       } else {
         setMoving(false);
@@ -647,14 +710,19 @@ export function HeritageRoadTimeline({
     return () => {
       window.removeEventListener("resize", onResize);
       window.clearTimeout(trip.moveTimer);
+      window.clearTimeout(trip.crestTimer);
     };
   }, [status, count, layout, driveTo]);
+
+  // Only the latest selection matters if a visitor taps while images decode.
+  useLayoutEffect(() => {
+    if (count && (decoded || prefersReduced)) driveTo(safeIndex);
+  }, [count, decoded, prefersReduced, safeIndex, driveTo]);
 
   const selectIndex = (next: number, options: { focusTab?: boolean } = {}) => {
     if (count === 0) return;
     const clamped = Math.max(0, Math.min(count - 1, next));
     setActiveIndex(clamped);
-    driveTo(clamped);
     if (options.focusTab) {
       tabRefs.current[clamped]?.focus({ preventScroll: true });
     }
@@ -826,7 +894,7 @@ export function HeritageRoadTimeline({
                   wheelTransition={wheelTransition}
                   prefersReduced={prefersReduced}
                   crest={truckCrest}
-                  crestMedia={crests}
+                  crestMedia={decoded ?? {}}
                 />
               </div>
             </div>
@@ -904,7 +972,7 @@ export function HeritageRoadTimeline({
                     data-testid="heritage-active-card"
                     aria-live="polite"
                   >
-                    <CompanyCrestBadge company={activeCompany} crestMedia={crests} />
+                    <CompanyCrestBadge company={activeCompany} crestMedia={crests ?? {}} />
                     <div className="card-meta">
                       {activePlate.big !== activeMilestone.year_label ? (
                         <span className="yr">{activeMilestone.year_label}</span>

@@ -9,6 +9,7 @@
 @import "@ambros/current-cards/cards.css";
 
 :root {
+  --vh-stable: 100svh;
   --ink: #161616;
   --ink-2: #46423e;
   --muted: #6c6762;
@@ -325,7 +326,7 @@ body[data-view="drop"] .top {
 /* Screens */
 main {
   padding-bottom: calc(var(--tabbar) + 24px + env(safe-area-inset-bottom));
-  min-height: 60vh;
+  min-height: calc(var(--vh-stable) * 0.6);
 }
 .wrap {
   max-width: var(--max);
@@ -1009,7 +1010,7 @@ button.merch-feature {
 }
 @media (max-width: 899px) {
   .merch-feature {
-    --photo-height: min(74vw, 30svh, var(--photo-size));
+    --photo-height: min(74vw, var(--vh-stable) * 0.3, var(--photo-size));
   }
 }
 /* Phones: the card spans the text column like the buttons above it. */
@@ -1020,26 +1021,26 @@ button.merch-feature {
   }
 }
 /* On short phones keep the price beside the photo, above the fixed tabs. */
-@media (max-width: 599px) and (max-height: 740px) {
-  .merch-intro {
+@media (max-width: 599px) {
+  :where([data-short-merch]) .merch-intro {
     gap: 12px;
     padding-block: 14px;
   }
-  .merch-intro .line {
+  :where([data-short-merch]) .merch-intro .line {
     margin-block: 10px;
   }
-  button.merch-feature {
+  :where([data-short-merch]) button.merch-feature {
     --photo-height: min(34vw, 132px);
     grid-template: minmax(var(--photo-height), auto) / var(--photo-height) minmax(0, 1fr);
     width: 100%;
     align-items: center;
   }
-  .merch-feature > .merch-photo {
+  :where([data-short-merch]) .merch-feature > .merch-photo {
     width: var(--photo-height);
     height: var(--photo-height);
     margin-inline: 0;
   }
-  .merch-feature .merch-caption {
+  :where([data-short-merch]) .merch-feature .merch-caption {
     padding: 8px 26px 8px 12px;
     font-size: 15px;
   }
@@ -1117,7 +1118,7 @@ button.merch-feature {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: clamp(440px, 60svh, 600px);
+  min-height: clamp(440px, var(--vh-stable) * 0.6, 600px);
   background: #111;
   color: #fff;
   overflow: hidden;
@@ -2851,7 +2852,7 @@ input.receipt-input[aria-invalid="true"],
 /* Loading / error */
 .state {
   padding-top: calc(var(--head) + 24px);
-  min-height: 60vh;
+  min-height: calc(var(--vh-stable) * 0.6);
 }
 .state .sh {
   margin-top: 8px;
@@ -2867,7 +2868,7 @@ input.receipt-input[aria-invalid="true"],
   background: var(--sunlit);
 }
 .b-loading {
-  min-height: 100svh;
+  min-height: var(--vh-stable);
 }
 .b-loading .sk {
   background: rgba(255, 255, 255, 0.14);
@@ -3110,7 +3111,7 @@ input.receipt-input[aria-invalid="true"],
     display: grid;
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     grid-template-rows: 1fr auto;
-    min-height: min(100dvh, 960px);
+    min-height: min(var(--vh-stable), 960px);
     background: var(--ink);
     color: #fff;
   }
@@ -3316,7 +3317,7 @@ input.receipt-input[aria-invalid="true"],
   .scan-stage {
     position: relative;
     bottom: auto;
-    height: calc(100dvh - var(--head));
+    height: calc(var(--vh-stable) - var(--head));
     min-height: 640px;
     z-index: 1;
   }
@@ -3346,10 +3347,10 @@ input.receipt-input[aria-invalid="true"],
     grid-row: 1;
   }
   .scan-card {
-    width: min(240px, 36dvh);
+    width: min(240px, var(--vh-stable) * 0.36);
   }
   .scan-cam {
-    width: min(340px, 52dvh);
+    width: min(340px, var(--vh-stable) * 0.52);
   }
   .scan-ctl {
     grid-column: 2;

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { layoutHeight, onLayoutResize } from "@ambros/ui-tokens";
 import { Link } from "react-router-dom";
 import { inferMediaFraming } from "./ArchivalMediaFrame";
 import { useHydrated } from "../lib/hydration";
@@ -97,6 +98,7 @@ export function MosaicHero({
 }: MosaicHeroProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const artRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLElement | null>(null);
   const photoRef = useRef<HTMLImageElement | null>(null);
   const layerRef = useRef<HTMLDivElement | null>(null);
@@ -157,7 +159,7 @@ export function MosaicHero({
       !photo ||
       photoFailed ||
       tiles.length === 0 ||
-      window.innerHeight < 600 ||
+      layoutHeight() < 600 ||
       typeof window.matchMedia !== "function"
     ) {
       setMode("settled");
@@ -178,13 +180,14 @@ export function MosaicHero({
 
   // Landscape phones and other short screens settle whenever the window gets that short.
   useEffect(() => {
-    if (mode === "settled" || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     const onResize = () => {
-      if (window.innerHeight < 600) setMode("settled");
+      if (layoutHeight() < 600) setMode("settled");
+      else if (mode === "settled" && !photoFailed && !reduced && photo && tiles.length)
+        setMode("running");
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [mode]);
+    return onLayoutResize(onResize);
+  }, [mode, photoFailed, reduced, photo, tiles.length]);
 
   const [photoReady, setPhotoReady] = useState(0);
   // Play shows only while something answers it.
@@ -206,11 +209,11 @@ export function MosaicHero({
 
   useEffect(() => {
     if (mode !== "running") return;
-    if (reduced || window.innerHeight < 600 || typeof window.matchMedia !== "function") return;
+    if (reduced || layoutHeight() < 600 || typeof window.matchMedia !== "function") return;
     if (tiles.length === 0 || photoFailed) return;
     const root = rootRef.current;
     const stage = stageRef.current;
-    const frame = frameRef.current;
+    const frame = artRef.current;
     const photoEl = photoRef.current;
     const layer = layerRef.current;
     if (!root || !stage || !frame || !photoEl || !layer || !photo) return;
@@ -408,7 +411,9 @@ export function MosaicHero({
       const hdr = document.querySelector<HTMLElement>("[data-header]");
       const h = hdr ? hdr.offsetHeight : 0;
       top = root.getBoundingClientRect().top + window.scrollY - h;
-      span = Math.max(1, root.offsetHeight - stage.offsetHeight);
+      // The visual can extend beyond the stable grid when browser bars hide.
+      const extra = (frame.parentElement?.clientHeight ?? frame.clientHeight) - frame.clientHeight;
+      span = Math.max(1, root.offsetHeight - stage.offsetHeight + extra);
     };
     measure();
     const fromScroll = () => clamp((window.scrollY - top) / span);
@@ -457,7 +462,7 @@ export function MosaicHero({
     };
     let size = `${frame.clientWidth}x${frame.clientHeight}`;
     const onResize = () => {
-      if (window.innerHeight < 600) {
+      if (layoutHeight() < 600) {
         setMode("settled");
         return;
       }
@@ -495,9 +500,9 @@ export function MosaicHero({
     play?.addEventListener("click", onPlay);
     setPlayable(true);
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize);
+    const unsubscribe = onLayoutResize(onResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
-    ro?.observe(stage);
+    ro?.observe(frame);
     reduceQuery.addEventListener?.("change", onReduce);
 
     return () => {
@@ -506,7 +511,7 @@ export function MosaicHero({
       frame.removeEventListener("click", onPlay);
       play?.removeEventListener("click", onPlay);
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
+      unsubscribe();
       ro?.disconnect();
       reduceQuery.removeEventListener?.("change", onReduce);
       root.classList.remove("is-pinned", "is-formed");
@@ -521,14 +526,12 @@ export function MosaicHero({
 
   const settled = mode === "settled";
   const showPhoto = Boolean(photo) && !photoFailed;
-  const pinStyle = { "--pin": "130svh" } as CSSProperties;
 
   return (
     <section
       ref={rootRef}
       id="top"
       className={`hero hero--mosaic${settled ? " is-settled no-play" : ""}`}
-      style={pinStyle}
       aria-labelledby="hero-title"
       data-testid="mosaic-hero"
       data-hero-state={mode}
@@ -570,21 +573,23 @@ export function MosaicHero({
           }
           data-testid="mosaic-hero-frame"
         >
-          {showPhoto && photo ? (
-            <img
-              ref={photoRef}
-              className="hero-photo"
-              src={photo.url}
-              alt={photo.alt}
-              width={photo.width}
-              height={photo.height}
-              fetchPriority="high"
-              decoding="async"
-              onError={() => setFailedUrl(photo.url)}
-              data-testid="mosaic-hero-photo"
-            />
-          ) : null}
-          <div className="mosaic" ref={layerRef} aria-hidden="true" />
+          <div className="hero-art" ref={artRef}>
+            {showPhoto && photo ? (
+              <img
+                ref={photoRef}
+                className="hero-photo"
+                src={photo.url}
+                alt={photo.alt}
+                width={photo.width}
+                height={photo.height}
+                fetchPriority="high"
+                decoding="async"
+                onError={() => setFailedUrl(photo.url)}
+                data-testid="mosaic-hero-photo"
+              />
+            ) : null}
+            <div className="mosaic" ref={layerRef} aria-hidden="true" />
+          </div>
         </figure>
         <div className="wrap hero-strip">
           <p className="hero-cap" data-testid="mosaic-hero-caption">

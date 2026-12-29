@@ -52,6 +52,15 @@ const STOPS: PublicHistoryMilestone[] = [
   },
 ];
 
+const crest = (key: string) => ({
+  id: 1,
+  object_key: `poc-v1/ambros-archive/${key}-logo.png`,
+  url: `https://media.example.test/poc-v1/ambros-archive/${key}-logo.png`,
+  alt_text: `${key} crest`,
+  license_status: "licensed" as const,
+  usage_scope: "open_corporate" as const,
+});
+
 function truckCrestOpacity(company: string) {
   const el = document.querySelector<SVGElement>(`[data-truck-crest="${company}"]`);
   return el?.style.opacity;
@@ -99,14 +108,6 @@ describe("HeritageRoadTimeline company crest", () => {
   });
 
   it("shows the stop's company crest in the combined panel and on the truck (instant under reduced motion)", () => {
-    const crest = (key: string) => ({
-      id: 1,
-      object_key: `poc-v1/ambros-archive/${key}-logo.png`,
-      url: `https://media.example.test/poc-v1/ambros-archive/${key}-logo.png`,
-      alt_text: `${key} crest`,
-      license_status: "licensed" as const,
-      usage_scope: "open_corporate" as const,
-    });
     render(
       <HeritageRoadTimeline
         initialMilestones={STOPS}
@@ -188,6 +189,118 @@ describe("HeritageRoadTimeline company crest", () => {
     expect(badge.querySelector("img")).toBeNull();
   });
 
+  describe("mid-drive livery", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    function road(stops = STOPS) {
+      vi.useFakeTimers();
+      render(
+        <HeritageRoadTimeline
+          initialMilestones={stops}
+          reducedMotionOverride={false}
+          crestMedia={{
+            marpac: crest("marpac"),
+            shimbros: crest("shimbros"),
+            sopac: crest("sopac"),
+          }}
+        />,
+      );
+      return (year: string) => fireEvent.click(screen.getByRole("tab", { name: new RegExp(year) }));
+    }
+    function advance(ms: number) {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    }
+    function expectCrest(name: string) {
+      for (const key of ["ambros", "marpac", "shimbros", "sopac"]) {
+        expect(truckCrestOpacity(key), key).toBe(key === name ? "1" : "0");
+      }
+    }
+
+    it("decodes all badges before driving to the latest requested stop", async () => {
+      const finish: (() => void)[] = [];
+      const urls: string[] = [];
+      vi.stubGlobal(
+        "Image",
+        class {
+          src = "";
+          decode() {
+            urls.push(this.src);
+            return new Promise<void>((resolve) => finish.push(resolve));
+          }
+        },
+      );
+      const go = road();
+      expect(urls).toEqual(["marpac", "shimbros", "sopac"].map((key) => crest(key).url));
+      go("1974");
+      go("1990");
+      const truck = screen.getByTestId("heritage-truck-track");
+      expect(truck.classList.contains("moving")).toBe(false);
+      await act(async () => {
+        finish.forEach((resolve) => resolve());
+      });
+      expect(truck.classList.contains("moving")).toBe(true);
+      advance(600);
+      expectCrest("shimbros");
+    });
+
+    it("centers one symmetric 240ms fade on the whole jump in both directions", () => {
+      const go = road();
+      // Three 200px gaps in jsdom give a 1420ms trip. Only the endpoints participate.
+      for (const [year, from, to] of [
+        ["2014", "ambros", "sopac"],
+        ["1949", "sopac", "ambros"],
+      ] as const) {
+        go(year);
+        advance(589);
+        expectCrest(from);
+        advance(1);
+        expectCrest(to);
+        expect(
+          document.querySelector<SVGElement>(`[data-truck-crest="${to}"]`)?.style.transition,
+        ).toBe("opacity 240ms ease-in-out");
+        advance(830);
+        expectCrest(to);
+        expect(screen.getByTestId("heritage-truck-track").classList.contains("moving")).toBe(false);
+      }
+    });
+
+    it("cancels an abandoned fade and never restores a previous crest on retarget", () => {
+      const go = road();
+      go("1974");
+      advance(300);
+      go("1990");
+      advance(379);
+      expectCrest("ambros");
+      advance(1);
+      expectCrest("shimbros");
+      advance(120);
+      go("2014");
+      advance(379);
+      expectCrest("shimbros");
+      advance(1);
+      expectCrest("sopac");
+      advance(1500);
+      expectCrest("sopac");
+    });
+
+    it("leaves the crest untouched between two stops of the same company", () => {
+      const go = road([STOPS[0]!, { ...STOPS[0]!, id: 5, era_slug: "second", year_label: "1950" }]);
+      const badge = document.querySelector('[data-truck-crest="ambros"]')!;
+      const changes = new MutationObserver(() => {});
+      changes.observe(badge, { attributes: true });
+      go("1950");
+      advance(500);
+      expectCrest("ambros");
+      advance(500);
+      expect(changes.takeRecords()).toHaveLength(0);
+      changes.disconnect();
+    });
+  });
+
   it("keeps driving when only the viewport height changes", () => {
     vi.useFakeTimers();
     try {
@@ -213,7 +326,7 @@ describe("HeritageRoadTimeline company crest", () => {
       vi.stubGlobal("innerHeight", window.innerHeight + 60);
       fireEvent(window, new Event("resize"));
       expect(truck.classList.contains("moving")).toBe(true);
-      expect(truckCrestOpacity("ambros")).toBe("1");
+      expect(truckCrestOpacity("ambros")).toBe("0");
       act(() => {
         vi.advanceTimersByTime(500);
       });

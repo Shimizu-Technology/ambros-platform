@@ -295,7 +295,7 @@ export function ContactPage(props: ContactPageProps) {
       {ready ? (
         <ContactContent {...props} contactDesks={contactDesks} />
       ) : (
-        <div className="min-h-screen" aria-busy="true" />
+        <div className="min-h-[var(--vh-stable)]" aria-busy="true" />
       )}
     </div>
   );

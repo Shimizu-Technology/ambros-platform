@@ -65,7 +65,9 @@ export function HomePage({
   reducedMotionOverride,
   initialHeroPhoto = null,
 }: HomePageProps) {
-  const [branches, setBranches] = useState<PublicBranch[]>(initialBranches ?? []);
+  const [branches, setBranches] = useState<PublicBranch[] | null>(
+    initialBranches ?? (skipRemoteFetch ? [] : null),
+  );
   const [jobs, setJobs] = useState<PublicJobSummary[]>(initialJobs ?? []);
   usePageTitle(undefined);
   // The comparison and its drag instructions need both photos.
@@ -82,7 +84,7 @@ export function HomePage({
     if (skipRemoteFetch || initialBranches) return;
     const controller = new AbortController();
     void fetchPublicBranches(apiBaseUrl, controller.signal).then((result) => {
-      if (result.status === "ok") setBranches(result.branches);
+      if (!controller.signal.aborted) setBranches(result.status === "ok" ? result.branches : []);
     });
     return () => controller.abort();
   }, [apiBaseUrl, skipRemoteFetch, initialBranches]);
@@ -97,7 +99,7 @@ export function HomePage({
   }, [apiBaseUrl, skipRemoteFetch, initialJobs]);
 
   // Company crests: only what /api/v1/public/branches serves (open-page rule on the server).
-  const crests = useMemo(() => crestMapFromBranches(branches), [branches]);
+  const crests = useMemo(() => branches && crestMapFromBranches(branches), [branches]);
 
   // The settled hero photo is whatever the API says the target is. `target: null` means no
   // photo (empty frame), whatever the tile count. Until the API answers (still loading, or down),
@@ -244,7 +246,7 @@ export function HomePage({
           <Reveal as="ul" className="cos">
             {siteSettings.company_cards.map((company) => {
               const key = companyKeyForSlug(company.branch_slug);
-              const crest = key ? crests[key] : undefined;
+              const crest = key ? crests?.[key] : undefined;
               return (
                 <li
                   className="co"
