@@ -479,17 +479,42 @@ test.describe("phone toolbars", () => {
       const frame = (await hero.locator(".hero-frame").boundingBox())!;
       const art = (await hero.locator(".mosaic").boundingBox())!;
       expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
+      // Play parks the page on the pin's end: progress 1 there, and 2px more unpins it.
+      const pinEnd = () =>
+        hero.evaluate((root) => {
+          const stage = root.querySelector<HTMLElement>(".hero-stage")!;
+          return Math.round(
+            root.getBoundingClientRect().bottom + scrollY - stage.getBoundingClientRect().bottom,
+          );
+        });
+      const boundary = () =>
+        hero
+          .locator(".hero-stage")
+          .evaluate((stage) =>
+            Math.round(
+              stage.getBoundingClientRect().top -
+                document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+            ),
+          );
+      const endsFlush = async () => {
+        await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
+        const end = await pinEnd();
+        expect(await page.evaluate(() => scrollY)).toBe(end);
+        expect(Math.abs(await boundary())).toBe(0);
+        await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), end + 2);
+        await expect.poll(boundary).toBe(-2);
+        await expect(hero).toHaveAttribute("data-progress", "1.000");
+      };
       await play.click();
-      await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
-      const gap = await hero
-        .locator(".hero-stage")
-        .evaluate((stage) =>
-          Math.round(
-            stage.getBoundingClientRect().top -
-              document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
-          ),
-        );
-      expect(Math.abs(gap)).toBe(0);
+      await endsFlush();
+
+      // Toolbars returning while Play runs move the end with them.
+      await page.setViewportSize({ width, height: hidden });
+      await page.reload();
+      await expect(play).toBeVisible();
+      await play.click();
+      await page.setViewportSize({ width, height: shown });
+      await endsFlush();
     });
   }
 

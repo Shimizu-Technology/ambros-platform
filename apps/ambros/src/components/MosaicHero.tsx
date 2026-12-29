@@ -423,6 +423,8 @@ export function MosaicHero({
     let last = 0;
     let run: { from: number; t0: number; ms: number } | null = null;
     let jumpedTo: number | null = null;
+    // Where Play parked the page, until the visitor scrolls away from it.
+    let playEnd: number | null = null;
     const play = playRef.current;
 
     const tick = (time: number) => {
@@ -449,6 +451,7 @@ export function MosaicHero({
         return;
       }
       jumpedTo = null;
+      if (playEnd !== null && Math.abs(window.scrollY - playEnd) >= 2) playEnd = null;
       target = fromScroll();
       // Scrolling back into the pinned stretch hands progress back to the scroll position.
       if (run && target < 1) run = null;
@@ -466,6 +469,16 @@ export function MosaicHero({
         return;
       }
       measure();
+      // Toolbars moving changes the pin's length. Keep a Play-parked page on the new end so
+      // the run finishes flush and the next scroll unpins straight away.
+      if (playEnd !== null && Math.abs(window.scrollY - playEnd) < 2) {
+        const end = Math.round(top + span);
+        if (end !== playEnd) {
+          playEnd = end;
+          jumpedTo = end;
+          window.scrollTo({ top: end, behavior: "instant" as ScrollBehavior });
+        }
+      }
       const now = `${frame.clientWidth}x${frame.clientHeight}`;
       if (now !== size) {
         size = now;
@@ -486,6 +499,7 @@ export function MosaicHero({
       measure();
       const end = Math.round(top + span);
       if (window.scrollY < end) {
+        playEnd = end;
         jumpedTo = end;
         window.scrollTo({ top: end, behavior: "instant" as ScrollBehavior });
       }
