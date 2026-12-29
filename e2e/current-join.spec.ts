@@ -1632,6 +1632,8 @@ test.describe("links in the legal pages take only their own taps", () => {
   for (const width of [320, 390]) {
     for (const [path, live] of [
       ["/terms", false],
+      ["/privacy", false],
+      ["/rules", false],
       ["/terms", true],
       ["/privacy", true],
       ["/rules", true],
@@ -1641,7 +1643,14 @@ test.describe("links in the legal pages take only their own taps", () => {
         // A tall window keeps every paragraph on screen, so each word gets a real tap.
         await page.setViewportSize({ width, height: 6000 });
         await stubCatalog(page, () =>
-          catalogBody(catalogItems().map((item) => ({ ...item, entries_open: live }))),
+          catalogBody(
+            catalogItems().map((item) => ({
+              ...item,
+              entries_open: live,
+              // A demo notice hides the live summary; a real drawing has none.
+              ...(live ? { raffle_notice: null } : {}),
+            })),
+          ),
         );
         const terms =
           "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
@@ -1649,7 +1658,8 @@ test.describe("links in the legal pages take only their own taps", () => {
           "winners are picked and when prizes must be collected. Read the [Privacy Policy](/privacy) " +
           "to see what we keep about you, and for how long, before you join.\n\n" +
           "- Free entry by mail is explained in the [Official Rules](/rules) for each drawing\n" +
-          "- One entry per envelope, and the same chance as any other entry";
+          "- One entry per envelope, and the same chance as any other entry\n" +
+          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked";
         await page.route("**/api/v1/public/current_legal_pages", (route) =>
           route.fulfill({
             contentType: "application/json",
@@ -1670,10 +1680,50 @@ test.describe("links in the legal pages take only their own taps", () => {
         for (const link of await body.getByRole("link").all()) {
           expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         }
+        if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
+        // No room between a link and the punctuation after it, from the first load.
+        if (path === "/terms")
+          await expect(body.getByRole("link", { name: "Official Rules" }).first()).toHaveCSS(
+            "margin-right",
+            "0px",
+          );
         // The whole page above the footer: Go home, the label, the text and "See also".
         await page.evaluate(() => document.querySelector("footer")?.remove());
         expect(await sweepTaps(page, ".legal", "")).toEqual([]);
       });
     }
   }
+});
+
+test("a link before punctuation keeps no gap after moving between legal pages", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        legal_pages: {
+          terms: {
+            markdown: "# Terms\n\nRead the [Privacy Policy](/privacy), then join.",
+            updated_at: null,
+          },
+          privacy: {
+            markdown: "# Privacy\n\nSee the [Terms](/terms). Then the [Terms](/terms) again",
+            updated_at: null,
+          },
+          official_rules: { markdown: "# Rules\n\nNo purchase necessary.", updated_at: null },
+        },
+        member_support: { email: null, phone: "(671) 000-0100", label: null },
+      }),
+    }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  await expect(body.getByRole("link", { name: "Privacy Policy" })).toHaveCSS("margin-right", "0px");
+  await body.getByRole("link", { name: "Privacy Policy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(body.getByRole("link", { name: "Terms" }).first()).toHaveCSS("margin-right", "0px");
+  await expect(body.getByRole("link", { name: "Terms" }).last()).toHaveCSS("margin-right", "8px");
 });

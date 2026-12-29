@@ -97,7 +97,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
             </p>
           ) : null}
           {/* Words next to a link keep their own taps in Safari (see tapShield). */}
-          <div ref={markLinks} key={state.page.markdown}>
+          <div ref={markLinks}>
             <RichText
               markdown={state.page.markdown}
               preset="full"
@@ -130,16 +130,24 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
   );
 }
 
-/** Holds taps on the page's words and drops the room after a link that punctuation follows. */
+/**
+ * Holds taps on the page's words and drops the room after a link that punctuation follows. The
+ * text renderer loads lazily, so the links are marked again whenever the text changes.
+ */
 function markLinks(el: HTMLElement | null) {
+  if (!el) return;
   holdTaps(el);
-  el?.querySelectorAll("a").forEach((link) => {
-    const next = link.nextSibling;
-    link.classList.toggle(
-      "pre-punct",
-      next?.nodeType === Node.TEXT_NODE && /^[.,;:!?)\u2019\u201d]/.test(next.textContent ?? ""),
-    );
-  });
+  const mark = () =>
+    el.querySelectorAll("a").forEach((link) => {
+      const next = link.nextSibling;
+      const punct =
+        next?.nodeType === Node.TEXT_NODE && /^[.,;:!?)\u2019\u201d]/.test(next.textContent ?? "");
+      if (link.classList.contains("pre-punct") !== punct) link.classList.toggle("pre-punct", punct);
+    });
+  mark();
+  const observer = new MutationObserver(mark);
+  observer.observe(el, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
 }
 
 export function TermsPage() {
