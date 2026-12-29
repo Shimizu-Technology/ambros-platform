@@ -763,7 +763,14 @@ test.describe("what a visitor does before the app is ready", () => {
       );
     const cards = page.getByTestId("brands-loading-skeleton");
     const notice = page.getByTestId("desk-directory-loading");
-    await page.evaluate(() => document.fonts.ready);
+    // WebKit waits for the held app script before resolving document.fonts.ready.
+    // Load the two page fonts directly so we still measure before hydration.
+    await page.evaluate(async () => {
+      await Promise.all([
+        document.fonts.load("600 16px Fraunces"),
+        document.fonts.load("500 16px Oswald"),
+      ]);
+    });
     const initial = await controls();
     try {
       await expect(page.locator(".b-search-bar")).toHaveCSS("position", "sticky");
