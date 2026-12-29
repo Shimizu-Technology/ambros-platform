@@ -101,6 +101,37 @@ export function ChipRow({
     return () => observer.disconnect();
   }, [revealActive]);
 
+  // Keyboard focus only: bring the whole focused item and its focus ring inside the row. A tap
+  // gives no :focus-visible, so it never moves the row under the finger.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let frame = 0;
+    const onFocusIn = (event: FocusEvent) => {
+      const item = event.target;
+      if (!(item instanceof HTMLElement) || item === el || !item.matches(":focus-visible")) return;
+      cancelAnimationFrame(frame);
+      // A frame later, after any scrolling the browser does for focus itself.
+      frame = requestAnimationFrame(() => {
+        const row = el.getBoundingClientRect();
+        const box = item.getBoundingClientRect();
+        const ring = 6; // 2px outline, 2px offset and a little air
+        const left = Math.max(row.left, 0) + ring;
+        const right = Math.min(row.right, document.documentElement.clientWidth) - ring;
+        if (box.left >= left && box.right <= right) return;
+        // Line the item up with the row's snap padding: a partial scroll would snap back.
+        const pad = Number.parseFloat(getComputedStyle(el).scrollPaddingLeft) || 0;
+        el.scrollLeft += box.left - (row.left + Math.max(pad, ring));
+        measure();
+      });
+    };
+    el.addEventListener("focusin", onFocusIn);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener("focusin", onFocusIn);
+    };
+  }, [measure]);
+
   const Tag = as;
   const style = { "--chip-row-inset": inset } as CSSProperties;
   return (

@@ -88,12 +88,27 @@ for (const width of [320, 390, 1280, 1536]) {
       const list = guide.getByRole("list");
       await expect(list).toHaveCSS("margin-top", "8px");
       await expect(list).toHaveCSS("margin-bottom", "0px");
-      const step = guide.getByRole("listitem").nth(1);
-      const lineHeight = await step.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-      const stepHeight = (await step.boundingBox())!.height;
-      expect(Math.abs(stepHeight / lineHeight - Math.round(stepHeight / lineHeight))).toBeLessThan(
-        0.05,
-      );
+      await expect(guide).toContainText("pts.");
+      // The words of the three steps and the rate line sit the same distance apart: step 1 to
+      // step 2, the Scan link to the rate line, and the rate line to step 3.
+      const gaps = await guide.evaluate((el) => {
+        const textBox = (node: Element, which: "first" | "last") => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+          return which === "first" ? rects[0] : rects[rects.length - 1];
+        };
+        const steps = el.querySelectorAll("li");
+        const link = el.querySelector("li a")!;
+        const rate = el.querySelector("li .price-points")!;
+        return [
+          textBox(steps[1], "first").top - textBox(steps[0], "last").bottom,
+          textBox(rate, "first").top - textBox(link, "last").bottom,
+          textBox(steps[2], "first").top - textBox(rate, "last").bottom,
+        ];
+      });
+      expect(Math.min(...gaps)).toBeGreaterThan(12);
+      expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(5);
       expect((await scan.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await scan.click();
       await expect(page).toHaveURL(/\/scan$/);

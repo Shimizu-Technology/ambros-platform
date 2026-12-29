@@ -5,6 +5,7 @@ import { rewardsMode } from "../lib/rewardsMode";
 import { RichText } from "../components/RichText";
 import { IconBack } from "../components/Icons";
 import { Footer } from "../components/Shell";
+import { holdTaps } from "../components/tapShield";
 import { useLiveDrawing } from "../state/useLiveDrawing";
 import { loadLegalPages, type LegalPageKey, type LegalPageText } from "../data/legal";
 
@@ -95,30 +96,58 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
               Last updated {GUAM_DATE.format(new Date(state.page.updatedAt))}.
             </p>
           ) : null}
-          <RichText
-            markdown={state.page.markdown}
-            preset="full"
-            className="legal-body"
-            data-testid="legal-body"
-          />
+          {/* Words next to a link keep their own taps in Safari (see tapShield). */}
+          <div ref={markLinks}>
+            <RichText
+              markdown={state.page.markdown}
+              preset="full"
+              className="legal-body"
+              data-testid="legal-body"
+            />
+          </div>
         </>
       )}
-      <p className="legal-x">
-        {!live
-          ? null
-          : "Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official Rules for prize drawings. "}
-        See also{" "}
-        {others.map((key, index) => (
-          <span key={key}>
-            {index > 0 ? " and " : ""}
-            <Link to={PAGES[key].path}>{PAGES[key].title}</Link>
-          </span>
-        ))}
-        .
-      </p>
+      <div className="legal-x" ref={holdTaps}>
+        {live ? (
+          <p>
+            Current Guam Rewards uses one set of Terms, one Privacy Policy and one set of Official
+            Rules for prize drawings.
+          </p>
+        ) : null}
+        <p>
+          See also{" "}
+          {others.map((key, index) => (
+            <span key={key}>
+              {index > 0 ? " and " : ""}
+              <Link to={PAGES[key].path}>{PAGES[key].title}</Link>
+            </span>
+          ))}
+          .
+        </p>
+      </div>
       <Footer />
     </div>
   );
+}
+
+/**
+ * Holds taps on the page's words and drops the room after a link that punctuation follows. The
+ * text renderer loads lazily, so the links are marked again whenever the text changes.
+ */
+function markLinks(el: HTMLElement | null) {
+  if (!el) return;
+  holdTaps(el);
+  const mark = () =>
+    el.querySelectorAll("a").forEach((link) => {
+      const next = link.nextSibling;
+      const punct =
+        next?.nodeType === Node.TEXT_NODE && /^[.,;:!?)\u2019\u201d]/.test(next.textContent ?? "");
+      if (link.classList.contains("pre-punct") !== punct) link.classList.toggle("pre-punct", punct);
+    });
+  mark();
+  const observer = new MutationObserver(mark);
+  observer.observe(el, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
 }
 
 export function TermsPage() {

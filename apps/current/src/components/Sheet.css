@@ -56,11 +56,13 @@
   font-weight: 700;
 }
 
-/* Keep small uploads at native size. Only the outdoor towel fills the mat. */
-.item-detail .p-mat.fr:has(img[src$="/merch/fokai-towel.jpg"]) {
+/* Keep small uploads at native size. Only the outdoor towel and umbrella photos fill the mat. */
+.item-detail .p-mat.fr:has(img[src$="/merch/fokai-towel.jpg"]),
+.item-detail .p-mat.fr:has(img[src$="/merch/fokai-umbrella.jpg"]) {
   padding: 0;
 }
-.item-detail .p-mat.fr img[src$="/merch/fokai-towel.jpg"] {
+.item-detail .p-mat.fr img[src$="/merch/fokai-towel.jpg"],
+.item-detail .p-mat.fr img[src$="/merch/fokai-umbrella.jpg"] {
   width: 100%;
   max-height: min(48dvh, 480px);
   object-fit: cover;

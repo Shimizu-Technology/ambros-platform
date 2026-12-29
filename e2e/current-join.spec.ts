@@ -1480,10 +1480,13 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
             const x = rect.left + rect.width / 2;
             const y = rect.top + rect.height / 2;
             const hit = document.elementFromPoint(x, y);
+            const view = document.querySelector(scrollerSel)!.getBoundingClientRect();
             // Only words actually on screen at this scroll: not under the handle, the pinned
-            // dock (unless they're in it) or past the bottom edge.
+            // dock (unless they're in it), cut off by the top of the scroller or past its bottom.
             if (
               !hit ||
+              y < view.top + rect.height / 2 ||
+              y > view.bottom - rect.height / 2 ||
               !hit.closest(scrollerSel) ||
               (hit.closest(".pdock") && !parent.closest(".pdock"))
             )
@@ -1530,8 +1533,17 @@ test.describe("only the links, boxes and buttons on Join take taps", () => {
 });
 
 test.describe("Tab through a pending human check in its own frame", () => {
-  for (const width of [320, 390]) {
-    test(`keeps it above the pinned button at ${width}px`, async ({ page, browserName }) => {
+  // The real widget never finishes here (nothing answers it), and it may put its frame inside a
+  // shadow root, in which case the page reports the root's host, a div in the check, as focused.
+  for (const [width, shadow] of [
+    [320, false],
+    [390, false],
+    [390, true],
+  ] as const) {
+    test(`keeps it above the pinned button at ${width}px${shadow ? ", frame in a shadow root" : ""}`, async ({
+      page,
+      browserName,
+    }) => {
       // Safari's Tab skips buttons and links unless Option is held (or the setting is on).
       const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
@@ -1542,20 +1554,24 @@ test.describe("Tab through a pending human check in its own frame", () => {
           body: "<button>Verify</button><br><button>Privacy</button><br><button>Help</button>",
         }),
       );
-      await page.addInitScript(() => {
+      await page.addInitScript((inShadow) => {
         (window as unknown as { turnstile: unknown }).turnstile = {
           render(el: HTMLElement) {
             const frame = document.createElement("iframe");
             frame.src = "https://challenges.cloudflare.com/e2e-check/widget";
             frame.title = "Human check";
             frame.style.cssText = "width:300px;height:65px;border:0";
-            el.append(frame);
+            if (inShadow) {
+              const host = document.createElement("div");
+              host.attachShadow({ mode: "open" }).append(frame);
+              el.append(host);
+            } else el.append(frame);
             return "w1";
           },
           reset() {},
           remove() {},
         };
-      });
+      }, shadow);
       await stubJoinApi(page);
       await openJoin(page);
       const frame = page.frameLocator('iframe[title="Human check"]');
@@ -1609,4 +1625,108 @@ test.describe("the Rewards points guide keeps taps on its words", () => {
       expect(await sweepTaps(page, "[data-testid='points-guide']", "")).toEqual([]);
     });
   }
+});
+
+test.describe("links in the legal pages take only their own taps", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    for (const [path, live] of [
+      ["/terms", false],
+      ["/privacy", false],
+      ["/rules", false],
+      ["/terms", true],
+      ["/privacy", true],
+      ["/rules", true],
+    ] as const) {
+      test(`${path}${live ? " during a drawing" : ""} at ${width}px`, async ({ page }) => {
+        test.setTimeout(120_000);
+        // A tall window keeps every paragraph on screen, so each word gets a real tap.
+        await page.setViewportSize({ width, height: 6000 });
+        await stubCatalog(page, () =>
+          catalogBody(
+            catalogItems().map((item) => ({
+              ...item,
+              entries_open: live,
+              // A demo notice hides the live summary; a real drawing has none.
+              ...(live ? { raffle_notice: null } : {}),
+            })),
+          ),
+        );
+        const terms =
+          "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
+          "Prize drawings run under their own [Official Rules](/rules), which say who can enter, how " +
+          "winners are picked and when prizes must be collected. Read the [Privacy Policy](/privacy) " +
+          "to see what we keep about you, and for how long, before you join.\n\n" +
+          "- Free entry by mail is explained in the [Official Rules](/rules) for each drawing\n" +
+          "- One entry per envelope, and the same chance as any other entry\n" +
+          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked";
+        await page.route("**/api/v1/public/current_legal_pages", (route) =>
+          route.fulfill({
+            contentType: "application/json",
+            body: JSON.stringify({
+              legal_pages: {
+                terms: { markdown: terms, updated_at: null },
+                privacy: { markdown: "# What we collect\n\nYour mobile number.", updated_at: null },
+                official_rules: { markdown: "# Rules\n\nNo purchase necessary.", updated_at: null },
+              },
+              member_support: { email: null, phone: "(671) 000-0100", label: null },
+            }),
+          }),
+        );
+        await page.goto(path);
+        const body = page.getByTestId("legal-body");
+        await expect(body).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const link of await body.getByRole("link").all()) {
+          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
+        // No room between a link and the punctuation after it, from the first load.
+        if (path === "/terms")
+          await expect(body.getByRole("link", { name: "Official Rules" }).first()).toHaveCSS(
+            "margin-right",
+            "0px",
+          );
+        // The whole page above the footer: Go home, the label, the text and "See also".
+        await page.evaluate(() => document.querySelector("footer")?.remove());
+        expect(await sweepTaps(page, ".legal", "")).toEqual([]);
+      });
+    }
+  }
+});
+
+test("a link before punctuation keeps no gap after moving between legal pages", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        legal_pages: {
+          terms: {
+            markdown: "# Terms\n\nRead the [Privacy Policy](/privacy), then join.",
+            updated_at: null,
+          },
+          privacy: {
+            markdown: "# Privacy\n\nSee the [Terms](/terms). Then the [Terms](/terms) again",
+            updated_at: null,
+          },
+          official_rules: { markdown: "# Rules\n\nNo purchase necessary.", updated_at: null },
+        },
+        member_support: { email: null, phone: "(671) 000-0100", label: null },
+      }),
+    }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  await expect(body.getByRole("link", { name: "Privacy Policy" })).toHaveCSS("margin-right", "0px");
+  // "See also" moves inside the app; a mark on the window proves the page didn't reload.
+  await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+  await page.locator(".legal-x").getByRole("link", { name: "Privacy", exact: true }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
+  await expect(body.getByRole("link", { name: "Terms" }).first()).toHaveCSS("margin-right", "0px");
+  await expect(body.getByRole("link", { name: "Terms" }).last()).toHaveCSS("margin-right", "8px");
 });

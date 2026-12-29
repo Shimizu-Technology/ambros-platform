@@ -331,3 +331,40 @@ test("a HåfaPass 21+ event asks for photo ID without promising how age is check
   );
   await expect(page.locator(".evp-main")).not.toContainText("21+ check");
 });
+
+test.describe("keyboard focus brings the whole filter into view", () => {
+  for (const [path, testId] of [
+    ["/events", "events-chips"],
+    ["/rewards/shop/all", "shop-chips"],
+  ] as const) {
+    test(`${path} at 390px`, async ({ page, browserName }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, path, FEED.slice(1));
+      const chips = page.getByTestId(testId);
+      const items = chips.locator("a, button");
+      await expect(items.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const count = await items.count();
+      expect(count).toBeGreaterThan(3);
+      // Start from the item before the row so every chip is reached by Tab, not by a script.
+      await items.first().focus();
+      await page.keyboard.press(browserName === "webkit" ? "Shift+Alt+Tab" : "Shift+Tab");
+      for (let i = 0; i < count; i++) {
+        await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+        const item = items.nth(i);
+        await expect(item).toBeFocused();
+        await expect
+          .poll(() =>
+            item.evaluate((el) => {
+              const { left, right } = el.getBoundingClientRect();
+              const width = document.documentElement.clientWidth;
+              return left >= 4 && right <= width - 4
+                ? true
+                : `${el.textContent} ${left} ${right} ${width}`;
+            }),
+          )
+          .toBe(true);
+      }
+    });
+  }
+});
