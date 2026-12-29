@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { DropPromotion, Promotion, PromotionsPayload } from "../data/types";
-import { countdownTo, dropPhase, latestPromotion, promoRows, resolveHero } from "./dropState";
+import {
+  countdownTo,
+  dropPhase,
+  latestPromotion,
+  nextRelease,
+  promoRows,
+  resolveHero,
+} from "./dropState";
 import { clockLabel, dropWhenLong, dropWhenShort, guamTime } from "./time";
 
 // Release: Fri Dec 11, 2026 at 6 PM in Guam (08:00 UTC).
@@ -87,6 +94,22 @@ describe("countdownTo", () => {
       seconds: 0,
       totalMs: 0,
     });
+  });
+});
+
+describe("nextRelease", () => {
+  it("uses the featured countdown until release and then looks ahead", () => {
+    const first = drop();
+    const second = drop({ id: "next", startsAt: new Date(RELEASE + 3600000).toISOString() });
+    const feed = payload([second, first]);
+    expect(nextRelease(feed, resolveHero(feed, RELEASE - 1), RELEASE - 1)).toBe(first);
+    expect(nextRelease(feed, resolveHero(feed, RELEASE), RELEASE)).toBe(second);
+    expect(nextRelease(feed, resolveHero(feed, END), END)).toBeNull();
+  });
+
+  it("ignores an ended demo drop and a running promotion", () => {
+    const feed = payload([drop()], [promo("live", RELEASE - 1000, END)]);
+    expect(nextRelease(feed, resolveHero(feed, RELEASE - 1, "over"), RELEASE - 1)).toBeNull();
   });
 });
 

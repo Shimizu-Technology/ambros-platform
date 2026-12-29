@@ -17,6 +17,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   // A sign-in in one test mustn't leave the next one looking like a returning member's device.
   tokenStore.clear();
   tokenStore.writeHint(false);
@@ -83,8 +84,228 @@ const ogImage = () =>
   document.head.querySelector('meta[property="og:image"]')?.getAttribute("content");
 
 describe("Promotions on the Drop tab (p2.03)", () => {
+  const betweenDrops = () =>
+    clients([], async () => ({ promotions: [], drops: [], pastDrops: [] }));
+
+  it("leads with a photo outside the ladder, one header Join and a free path to Rewards", async () => {
+    renderAt("/", betweenDrops());
+    const hero = await screen.findByTestId("drop-hero");
+    expect(
+      within(hero).getByRole("heading", { name: "Scan your 12-pack. Get the gear." }),
+    ).toBeTruthy();
+    expect(
+      within(hero)
+        .getByRole("img", { name: /Fōkai beach umbrella/ })
+        .getAttribute("src"),
+    ).toMatch(/merch\/fokai-umbrella.jpg$/);
+    expect(hero.textContent).toContain("100 pts · 10 × 12-packs");
+    expect(hero.textContent).toContain("Guam residents · 21+");
+    expect(hero.textContent).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs.");
+    expect(hero.textContent).toContain("Scratch the card in each 12-pack to earn points.");
+    expect(hero.textContent).toContain("10 pts per pack.");
+    expect(screen.getByText(/A drop is limited merch/)).toBeTruthy();
+    expect(screen.getByText("Check here for the next drop.")).toBeTruthy();
+    expect(screen.queryByText(/on its way/)).toBeNull();
+    const next = screen.getByTestId("next-drop");
+    expect(next.textContent).toBe("Next dropDate to come.");
+    expect(next).toBe(screen.getByTestId("ladder").lastElementChild);
+    expect(within(next).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("heading", { name: "This weekend" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Join/ })).toHaveLength(1);
+    const homeSteps = screen.getByTestId("ladder").textContent;
+    expect(homeSteps).toContain("40 pts · 4 × 12-packs");
+    fireEvent.click(within(hero).getByRole("link", { name: "Browse Rewards" }));
+    await screen.findByTestId("shop-categories");
+    const ladder = await screen.findByTestId("ladder");
+    const guide = screen.getByTestId("points-guide");
+    expect(guide.textContent).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs");
+    const steps = within(guide).getAllByRole("listitem");
+    expect(steps).toHaveLength(3);
+    expect(steps[1]?.textContent).toContain("Scratch the card and scan the code.");
+    expect(within(guide).getByRole("link").getAttribute("href")).toBe("/scan");
+    expect(ladder.tagName).toBe("OL");
+    expect(ladder.textContent).toBe(homeSteps);
+    expect(
+      within(ladder)
+        .getAllByRole("button")
+        .map((row) => row.querySelector(".rc-n")?.textContent),
+    ).toEqual([
+      "20 pts · 2 × 12-packs",
+      "40 pts · 4 × 12-packs",
+      "80 pts · 8 × 12-packs",
+      "120 pts · 12 × 12-packs",
+      "160 pts · 16 × 12-packs",
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("uses the first scheduled promotion on the empty rung without promising a merch drop", async () => {
+    const soon = { ...livePromo(), startsAt: new Date(Date.now() + DAY).toISOString() };
+    const later = {
+      ...soon,
+      id: "later",
+      title: "Later",
+      startsAt: new Date(Date.now() + 2 * DAY).toISOString(),
+    };
+    renderAt(
+      "/",
+      clients([], async () => ({ promotions: [later, soon], drops: [], pastDrops: [] })),
+    );
+    const next = await screen.findByTestId("next-drop");
+    expect(next.querySelector("strong")?.textContent).toBe("Next promotion");
+    expect(next.textContent).toContain(soon.title);
+    expect(next.querySelector("time")?.dateTime).toBe(soon.startsAt);
+    expect(screen.queryByText(/on its way/)).toBeNull();
+  });
+
+  it("leaves the Rewards rate line empty until the catalog provides the rate", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    source.catalog.getCatalog = async () => ({ ...catalog, pointsPerPack: 25 });
+    renderAt("/rewards", source);
+    const guide = screen.getByTestId("points-guide");
+    const rate = guide.querySelector(".price-points");
+    expect(rate?.textContent).toBe("");
+    await screen.findByTestId("ladder");
+    expect(guide.querySelector(".price-points")).toBe(rate);
+    expect(rate?.textContent).toBe("1 × 12-pack = 25 pts.");
+  });
+
+  it("removes the reserved line when the catalog has no pack rate", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    delete catalog.pointsPerPack;
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/rewards", source);
+    await screen.findByTestId("ladder");
+    expect(screen.getByTestId("points-guide").querySelector(".price-points")).toBeNull();
+  });
+
+  it("keeps points and the scratch instructions when no pack rate is published", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    delete catalog.pointsPerPack;
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(hero.textContent).toContain("Scratch the card in each 12-pack to earn points.");
+    expect(hero.textContent).toContain("100 pts");
+    expect(hero.textContent).not.toMatch(/per pack|pts · \d+ × 12-packs|undefined/);
+    expect(screen.getByTestId("ladder").querySelector(".price-packs")).toBeNull();
+  });
+
+  it("explains the contact options and opens Join from the banner", async () => {
+    renderAt("/", betweenDrops());
+    const hero = await screen.findByTestId("drop-hero");
+    const join = within(hero).getByRole("button", { name: "Free to join" });
+    expect(document.getElementById(join.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "birth date and a mobile number or email",
+    );
+    fireEvent.click(join);
+    expect(await screen.findByRole("dialog", { name: "Join Rewards" })).toBeTruthy();
+  });
+
+  it.each(["loading", "failed"])("keeps the phone ladder below a %s events feed", async (state) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 767px)" }));
+    const source = betweenDrops();
+    source.events = {
+      source: "live",
+      listEvents: () =>
+        state === "loading" ? new Promise<never>(() => {}) : Promise.reject(new Error("down")),
+    };
+    renderAt("/", source);
+    const ladder = await screen.findByTestId("ladder");
+    const weekend = screen.getByRole("region", { name: "This weekend" });
+    if (state === "loading") expect(within(weekend).getByTestId("weekend-loading")).toBeTruthy();
+    else expect(await within(weekend).findByText(/didn’t load/)).toBeTruthy();
+    expect(weekend.compareDocumentPosition(ladder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("makes no schedule promise when the weekend preview is empty", async () => {
+    const source = betweenDrops();
+    source.events = { source: "live", listEvents: async () => [] };
+    renderAt("/", source);
+    const weekend = await screen.findByRole("region", { name: "This weekend" });
+    expect(await within(weekend).findByText("Nothing on the list yet.")).toBeTruthy();
+  });
+
+  it("opens the full events list from the weekend preview", async () => {
+    renderAt("/", betweenDrops());
+    const preview = await screen.findByRole("region", { name: "This weekend" });
+    const link = within(preview).getByRole("link", { name: "All events" });
+    expect(link.getAttribute("href")).toBe("/events");
+    fireEvent.click(link);
+    expect((await screen.findAllByTestId(/^event-row-/)).length).toBeGreaterThan(0);
+  });
+
+  it("follows a changed first prize and rounds its pack count up", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    const hat = catalog.items.find((item) => item.id === "bl-trucker")!;
+    catalog.items.find((item) => item.id === "fokai-umbrella")!.soldOut = true;
+    hat.points = 31;
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(hero.textContent).toContain(hat.name);
+    expect(hero.textContent).toContain("31 pts · 4 × 12-packs");
+    expect(within(hero).getByRole("img").getAttribute("alt")).toBe(hat.image.alt);
+  });
+
+  it.each([false, true])(
+    "prefers available merch and falls back to the cheapest when all sold out (%s)",
+    async (allSoldOut) => {
+      const source = betweenDrops();
+      const catalog = await source.catalog.getCatalog();
+      for (const item of catalog.items)
+        item.soldOut = allSoldOut || ["fokai-towel", "fokai-umbrella"].includes(item.id);
+      source.catalog.getCatalog = async () => catalog;
+      renderAt("/", source);
+      const hero = await screen.findByTestId("drop-hero");
+      expect(hero.textContent).toContain(allSoldOut ? "Fōkai Mini Towel" : "Trucker Hat");
+      expect(Boolean(within(hero).queryByText("Out of stock"))).toBe(allSoldOut);
+    },
+  );
+
+  it("shows a neutral placeholder for a reward without a cleared photo", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    const towel = catalog.items.find((item) => item.id === "fokai-towel")!;
+    catalog.items = [towel];
+    towel.image = { path: "", alt: towel.name };
+    source.catalog.getCatalog = async () => catalog;
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    expect(within(hero).getByTestId("item-photo-placeholder")).toBeTruthy();
+    expect(hero.querySelector("img")).toBeNull();
+    expect(hero.textContent).toContain(towel.name);
+    expect(hero.textContent).toContain("40 pts · 4 × 12-packs");
+  });
+
+  it("keeps browsing available without inventing a price for an empty demo ladder", async () => {
+    const source = betweenDrops();
+    const catalog = await source.catalog.getCatalog();
+    source.catalog.getCatalog = async () => ({ ...catalog, items: [], ladderIds: [] });
+    renderAt("/", source);
+    const hero = await screen.findByTestId("drop-hero");
+    const photo = within(hero).getByRole("img");
+    expect(photo.getAttribute("src")).toContain("fokai-umbrella-wide.jpg");
+    expect(photo.getAttribute("width")).toBe("800");
+    expect(photo.getAttribute("height")).toBe("533");
+    expect(hero.querySelector(".merch-caption")).toBeNull();
+    expect(screen.queryByTestId("ladder")).toBeNull();
+    expect(within(hero).getByRole("link", { name: "Browse Rewards" })).toBeTruthy();
+  });
+
+  it("keeps member points and Scan between drops", async () => {
+    renderAt("/", betweenDrops(), { status: "member", kind: "demo" });
+    const strip = await screen.findByTestId("points-strip");
+    expect(within(strip).getByRole("link", { name: "Scan" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Join/ })).toBeNull();
+    expect(screen.queryByText("Free to join")).toBeNull();
+  });
+
   describe.each([
-    { state: "empty", layout: "b-text", promotions: [] },
     { state: "text only", layout: "b-text", promotions: [livePromo()] },
     {
       state: "photo",
@@ -99,8 +320,11 @@ describe("Promotions on the Drop tab (p2.03)", () => {
       renderAt("/", heroClients());
       const hero = await screen.findByTestId("drop-hero");
       expect(hero.classList.contains(layout)).toBe(true);
+      expect(within(hero).getByTestId("drop-over").textContent).toBe(
+        "Check here for the next drop.",
+      );
       expect(hero.querySelector("img") !== null).toBe(Boolean(promotions[0]?.photo));
-      const title = promotions[0]?.title ?? "The next drop is on its way.";
+      const title = promotions[0]!.title;
       expect(within(hero).getByRole("region", { name: title })).toBeTruthy();
       expect(screen.getAllByRole("button", { name: "Join Rewards" })).toHaveLength(1);
     });

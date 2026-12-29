@@ -1,4 +1,6 @@
 import { Link, Navigate, useParams } from "react-router-dom";
+import { useFilterScroll } from "../components/useFilterScroll";
+import { useViewportWidth } from "../components/useViewportWidth";
 import { ChipRow } from "../components/ChipRow";
 import { IconBack } from "../components/Icons";
 import { itemCardPhoto } from "../components/Media";
@@ -15,14 +17,19 @@ import { useAppState } from "../state/AppState";
 
 /** Shop all, one category at a time (never one long grid). */
 export function ShopScreen() {
+  const { page, holdScroll } = useFilterScroll();
   const app = useAppState();
   const sheet = useSheet();
+  // Reveal on entry or resize only. A category tap must leave the strip under the finger.
+  const width = useViewportWidth();
   const { category } = useParams<{ category?: string }>();
   if (app.data.status !== "ready")
     return <ScreenState status={app.data.status} onRetry={app.reload} />;
 
   const all = shopItems(app.data.catalog, app.data.promotions.pastDrops);
-  const cats = shownCategories(app.data.catalog, all);
+  const cats = shownCategories(app.data.catalog, all).sort(
+    (a, b) => Number(b.id === "all") - Number(a.id === "all"),
+  );
   const current = cats.find((c) => c.id === category);
   if (!cats[0])
     return (
@@ -41,31 +48,39 @@ export function ShopScreen() {
   if (!current) {
     // A row that isn't shown (empty, hidden by staff, or an old link) lands on All, where its
     // items are.
-    const fallback = category && cats.some((c) => c.id === "all") ? "all" : cats[0].id;
-    return <Navigate to={`/rewards/shop/${fallback}`} replace />;
+    return <Navigate to={`/rewards/shop/${cats[0].id}`} replace />;
   }
-  const items = itemsInCategory(all, current.id as CatalogCategory["id"]);
+  const items = [...itemsInCategory(all, current.id as CatalogCategory["id"])].sort(
+    (a, b) => a.points - b.points,
+  );
+  const { pointsPerPack } = app.data.catalog;
 
   return (
-    <div className="wrap shop">
+    <div ref={page} className="wrap shop">
       <Link className="back" to="/rewards">
         <IconBack />
         Rewards
       </Link>
-      <h1 className="dh">Shop all</h1>
-      <p className="line">Every item, by category.</p>
+      <h1 className="dh">{current.id === "all" ? "Shop all" : current.label}</h1>
+      <p className="line">
+        {current.id === "all"
+          ? "Every item, lowest points first."
+          : current.id === "new"
+            ? "A few picks from the shop."
+            : "Lowest points first."}
+      </p>
       <div className="shop-cols">
-        <ChipRow label="Category" className="shop-cats" activeKey={current.id} testId="shop-chips">
+        <ChipRow label="Category" className="shop-cats" activeKey={width} testId="shop-chips">
           {cats.map((c) => (
             <Link
               key={c.id}
               className="chip"
+              onClick={holdScroll}
               to={`/rewards/shop/${c.id}`}
               replace
               aria-current={c.id === current.id ? "page" : undefined}
             >
-              {c.label.replace(" this week", "")}{" "}
-              <span className="num">{itemsInCategory(all, c.id).length}</span>
+              {c.label} <span className="num">{itemsInCategory(all, c.id).length}</span>
             </Link>
           ))}
         </ChipRow>
@@ -75,6 +90,7 @@ export function ShopScreen() {
               key={i.id}
               name={i.name}
               points={formatPoints(i.points)}
+              pointsPerPack={pointsPerPack}
               photo={itemCardPhoto(i)}
               soldOut={i.soldOut}
               isNew={i.isNew}

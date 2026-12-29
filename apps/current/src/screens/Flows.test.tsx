@@ -943,6 +943,37 @@ describe("Rewards shop (p2.06)", () => {
 });
 
 describe("Shop all rows come from the API (slice C1-Shop)", () => {
+  it("uses the first unused photo in category order and reuses a sole option", async () => {
+    const clients = createFixtureClients();
+    const base = await clients.catalog.getCatalog();
+    const hats = base.items
+      .filter((item) => item.category === "hats")
+      .slice(0, 3)
+      .map((item, index) => ({ ...item, id: `sample-hat-${index}` }));
+    const [first, second, third] = hats;
+    clients.catalog.getCatalog = async () => ({
+      ...base,
+      items: hats.map((item, index) => ({
+        ...item,
+        isNew: index === 0,
+        alsoIn: index === 0 ? ["special"] : [],
+      })),
+      categories: [
+        { id: "new", label: "New" },
+        { id: "hats", label: "Hats" },
+        { id: "special", label: "Special" },
+        { id: "all", label: "All" },
+      ],
+      raffleIds: [],
+    });
+    renderApp("/rewards", { session: DEMO, clients });
+    const rows = await screen.findByTestId("shop-categories");
+    const photos = [...rows.querySelectorAll("img")].map((image) => image.src);
+    expect(photos).toEqual(
+      [first, second, first, third].map((item) => expect.stringContaining(item!.image.path)),
+    );
+  });
+
   it("shows the API's rows in its order, a staff-made category with its items, and All", async () => {
     const clients = createFixtureClients();
     const base = await clients.catalog.getCatalog();
@@ -970,10 +1001,30 @@ describe("Shop all rows come from the API (slice C1-Shop)", () => {
       within(rows)
         .getAllByRole("link")
         .map((a) => a.querySelector("b")?.textContent),
-    ).toEqual(["New this week", "Beach Gear", "Shirts", "All"]);
+    ).toEqual(["Featured", "Beach Gear", "Shirts", "All"]);
+    const photo = within(rows)
+      .getByRole("link", { name: /^Beach Gear/ })
+      .querySelector("img");
+    expect(photo?.getAttribute("src")).toContain(first!.image.path);
+    expect(photo?.getAttribute("alt")).toBe("");
+    cleanup();
+
+    renderApp("/rewards/shop", { session: DEMO, clients });
+    const chips = await screen.findByTestId("shop-chips");
+    expect(within(chips).getByRole("link", { name: /^All/ }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(screen.getByText("Every item, lowest points first.")).toBeTruthy();
+    fireEvent.click(within(chips).getByRole("link", { name: /^Featured/ }));
+    expect(await screen.findByRole("heading", { name: "Featured" })).toBeTruthy();
+    expect(screen.getByText("A few picks from the shop.")).toBeTruthy();
+    expect(screen.queryByText("Every item, lowest points first.")).toBeNull();
     cleanup();
 
     renderApp("/rewards/shop/beach-gear", { session: DEMO, clients });
+    expect(await screen.findByRole("heading", { name: "Beach Gear" })).toBeTruthy();
+    expect(screen.queryByText("Every item, lowest points first.")).toBeNull();
+    expect(screen.getByText("Lowest points first.")).toBeTruthy();
     const grid = await screen.findByTestId("shop-grid");
     expect(within(grid).getByTestId(`tile-${first!.id}`)).toBeTruthy();
     expect(within(grid).queryByTestId(`tile-${second!.id}`)).toBeNull();
@@ -1019,8 +1070,8 @@ describe("Shop all leaves out categories with nothing in them", () => {
     renderApp("/rewards/shop/raffle", { session: DEMO, clients });
     const chips = await screen.findByTestId("shop-chips");
     const links = within(chips).getAllByRole("link");
-    expect(links.map((a) => a.textContent!.replace(/[\s\d]+$/, ""))).toEqual(["Hats", "All"]);
-    expect(links[1]!.getAttribute("aria-current")).toBe("page");
+    expect(links.map((a) => a.textContent!.replace(/[\s\d]+$/, ""))).toEqual(["All", "Hats"]);
+    expect(links[0]!.getAttribute("aria-current")).toBe("page");
   });
 
   it("with nothing in the shop at all, says so", async () => {
@@ -1837,6 +1888,7 @@ describe("Rewards shop: session, reconcile and list edge cases (p2.06 review)", 
     await screen.findByTestId("order-CG-STL234");
     cancelledByStaff = true;
     fireEvent.click(await screen.findByTestId("rung-bl-trucker"));
+    expect(await screen.findByText("Limit 1 per member")).toBeTruthy();
     await waitFor(() => expect(listRedemptions).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId("item-at-limit")).toBeNull());
     expect(

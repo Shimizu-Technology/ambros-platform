@@ -1,6 +1,6 @@
 # sample_data:clear (2026-12-12). Removes exactly the records tagged as sample data, and what hangs
 # off them, for go-live. Tagged means is_sample on curated events, promotions, shop items and pickup
-# stores, or a sample_records row (the sample member, its QR test batch). Anything staff entered
+# stores, or a sample_records row (the sample member, its QR test batch and event photos). Anything staff entered
 # without the tag stays.
 #
 #   tagged records   sample events, promotions (their brand links go with them), shop items (their
@@ -155,6 +155,16 @@ class SampleDataClear
     end
     event_ids = events.map(&:id) - decided
 
+    # Lock before checking every media slot so a new attachment cannot slip in during clear.
+    removing = { "CuratedEvent" => event_ids, "RewardItem" => item_ids, "Promotion" => promotion_ids }
+    photos = MediaAsset.where(id: SampleRecord.ids_for(MediaAsset)).order(:id)
+    photos = photos.lock if lock
+    media_ids = photos.filter_map do |photo|
+      in_use = MediaSlots.usages_for(photo).any? { |use| !removing.fetch(use.record_type, []).include?(use.record_id) }
+      kept << "photo #{photo.id} (still in use)" if in_use
+      photo.id unless in_use
+    end
+
     blockers = real_member_activity(account_ids, code_ids, item_ids, promotion_ids)
 
     # A pickup still waiting at the desk gives its item back, unless the item goes too. A prize
@@ -167,10 +177,11 @@ class SampleDataClear
       account_ids: account_ids, batch_ids: batch_ids, code_ids: code_ids, reset_code_ids: reset_code_ids,
       item_ids: item_ids, promotion_ids: promotion_ids, redemption_ids: redemption_ids, winner_ids: winner_ids,
       ledger_ids: ledger_ids, interest_ids: interest_ids, store_ids: store_ids, event_ids: event_ids, restock: restock,
-      kept: kept, blockers: blockers
+      media_ids: media_ids, kept: kept, blockers: blockers
     }
     plan[:counts] = {
       "curated_events" => event_ids.size,
+      "media_assets" => media_ids.size,
       "promotions" => promotion_ids.size,
       "reward_items" => item_ids.size,
       "pickup_stores" => store_ids.size,
@@ -255,10 +266,12 @@ class SampleDataClear
     Promotion.where(id: plan[:promotion_ids]).find_each(&:destroy!)
     CuratedEvent.where(id: plan[:event_ids]).find_each(&:destroy!)
     PickupStore.where(id: plan[:store_ids]).find_each(&:destroy!)
+    MediaAsset.where(id: plan[:media_ids]).find_each(&:destroy!)
 
     SampleRecord.where(record_type: "ConsumerAccount", record_id: plan[:account_ids])
                 .or(SampleRecord.where(record_type: "RewardQrBatch", record_id: plan[:batch_ids])).delete_all
     # A tag whose record is already gone is dropped too.
+    SampleRecord.where(record_type: "MediaAsset").where.not(record_id: MediaAsset.select(:id)).delete_all
     SampleRecord.where(record_type: "ConsumerAccount").where.not(record_id: ConsumerAccount.select(:id)).delete_all
     SampleRecord.where(record_type: "RewardQrBatch").where.not(record_id: RewardQrBatch.select(:id)).delete_all
   end

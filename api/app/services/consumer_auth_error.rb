@@ -1,6 +1,6 @@
 # A refusal on the consumer Rewards lane, rendered as { error, code, message } with its HTTP status.
 # Messages never echo the submitted phone, birth date, email or code. `%{contact}` in a message
-# becomes "Contact Current Guam at <the member support contact>" (MemberSupportContact).
+# uses the saved support contact or the Ambros HQ fallback (MemberSupportContact).
 class ConsumerAuthError < StandardError
   REFUSALS = {
     invalid_birth_date: [ :unprocessable_content, "validation_failed",

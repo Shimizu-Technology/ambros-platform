@@ -7,15 +7,16 @@ import { DAY_MS, guamDaysBetween, startOfGuamDay, weekdayShort, weekendFriday } 
  */
 export type EventFilter = "all" | "tonight" | "weekend" | "hafapass" | "hafagolf" | "giveaways";
 
-export const FILTER_OPTIONS: { id: EventFilter; label: string; title: string }[] = [
-  { id: "all", label: "All", title: "This week on Guam" },
-  { id: "tonight", label: "Tonight", title: "Tonight" },
-  { id: "weekend", label: "This Weekend", title: "This weekend" },
-  { id: "hafapass", label: "HåfaPass 21+", title: "HåfaPass 21+" },
-  { id: "hafagolf", label: "HafaGolf", title: "HafaGolf" },
-  { id: "giveaways", label: "Giveaways", title: "Giveaways" },
+export const FILTER_OPTIONS: { id: EventFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "tonight", label: "Tonight" },
+  { id: "weekend", label: "This Weekend" },
+  { id: "hafapass", label: "HåfaPass 21+" },
+  { id: "hafagolf", label: "HafaGolf" },
+  { id: "giveaways", label: "Giveaways" },
 ];
 
+const EVENING_HOUR = 17;
 const FILTER_IDS = new Set<string>(FILTER_OPTIONS.map((o) => o.id));
 
 /** The filter in the URL (`?filter=`). Older `?when=` links still work; anything else is All. */
@@ -33,7 +34,7 @@ export const eventSource = (e: CurrentEvent): EventSource => e.source;
 /** [from, to) instants of a time filter, or null for the source filters (all upcoming days). */
 export function filterWindow(filter: EventFilter, now: number): [number, number] | null {
   const today = startOfGuamDay(now);
-  if (filter === "tonight") return [today, today + DAY_MS];
+  if (filter === "tonight") return [today + EVENING_HOUR * 3_600_000, today + DAY_MS];
   if (filter === "weekend") {
     const fri = weekendFriday(now);
     return [Math.max(today, fri), fri + 3 * DAY_MS];
@@ -62,7 +63,7 @@ const guamHour = (at: number) => new Date(at + 10 * 3600 * 1000).getUTCHours();
 export function eventDayLabel(e: CurrentEvent, now: number): string {
   const at = Date.parse(e.startsAt);
   if (eventIsHappening(e, now)) return "Now";
-  if (guamDaysBetween(now, at) === 0) return guamHour(at) >= 17 ? "Tonight" : "Today";
+  if (guamDaysBetween(now, at) === 0) return guamHour(at) >= EVENING_HOUR ? "Tonight" : "Today";
   return weekdayShort(at);
 }
 
@@ -79,7 +80,13 @@ export function filterEvents(
       const at = Date.parse(e.startsAt);
       if (Number.isNaN(at)) return false;
       if (eventHasEnded(e, now)) return false;
-      if (range) return at >= range[0] && at < range[1];
+      if (range) {
+        const [from, to] = range;
+        if (at >= to) return false;
+        if (at >= from) return true;
+        // An earlier start only belongs to Tonight if a known end overlaps the evening.
+        return filter === "tonight" && !!e.endsAt && Date.parse(e.endsAt) > from;
+      }
       if (at < today) return false;
       if (filter === "hafapass") return eventSource(e) === "hafapass" && e.adultOnly;
       if (filter === "hafagolf") return eventSource(e) === "hafagolf";
@@ -87,6 +94,18 @@ export function filterEvents(
       return true;
     })
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+}
+
+/** Fill a short weekend list with the first picks starting on Monday in Guam. */
+export function comingUp(
+  events: CurrentEvent[],
+  now: number,
+  weekendCount: number,
+): CurrentEvent[] {
+  const monday = filterWindow("weekend", now)?.[1];
+  return monday && weekendCount < 3
+    ? filterEvents(events, "all", monday).slice(0, 3 - weekendCount)
+    : [];
 }
 
 /** Groups by Guam day for the Events list. */
@@ -101,4 +120,7 @@ export function groupByDay(events: CurrentEvent[]): { day: number; events: Curre
     .map(([day, list]) => ({ day, events: list }));
 }
 
-export const eventWhere = (e: CurrentEvent) => (e.area ? `${e.venue}, ${e.area}` : e.venue);
+export function eventWhere(e: CurrentEvent): string {
+  if (e.area) return `${e.venue}, ${e.area}`;
+  return e.venue === "Guam" && e.source === "hafagolf" ? "Choose your course on HafaGolf" : e.venue;
+}

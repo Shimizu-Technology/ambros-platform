@@ -127,9 +127,27 @@ button {
 input {
   font-size: 16px;
 }
+/* WebKit's default hint is a translucent grey (about 2.35:1 on white). Use the muted ink, opaque. */
+input::placeholder,
+textarea::placeholder {
+  color: #6c6762;
+  opacity: 1;
+}
+input::-webkit-input-placeholder,
+textarea::-webkit-input-placeholder {
+  color: #6c6762;
+  opacity: 1;
+}
 :focus-visible {
-  outline: 2px solid var(--teal-ink);
+  outline: 2px solid var(--focus-ring, var(--teal-ink));
   outline-offset: 2px;
+}
+.top.over,
+.hero,
+.scan-stage,
+body[data-view="drop"] .skip:has(+ .top.over),
+body[data-view="scan"] :is(.tabbar, .top, .skip) {
+  --focus-ring: var(--teal);
 }
 .vh {
   position: absolute;
@@ -163,6 +181,10 @@ input {
 }
 .dh:not(.hero-h) {
   overflow-wrap: anywhere;
+  line-height: 1.1;
+}
+.k + .dh:not(.hero-h) {
+  margin-top: 0.15em;
 }
 .sh {
   margin: 0;
@@ -427,23 +449,24 @@ main {
   white-space: nowrap;
   scroll-snap-align: start;
 }
+/* Keep the fade inside the gutter so a fully scrolled chip stays opaque. */
 .chip-row[data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent);
 }
 .chip-row[data-fade-start="true"] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
-  mask-image: linear-gradient(90deg, transparent, #000 40px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px);
+  mask-image: linear-gradient(90deg, transparent, #000 12px);
 }
 .chip-row[data-fade-start="true"][data-fade-end="true"] {
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent,
-    #000 40px,
-    #000 calc(100% - 40px),
+    #000 12px,
+    #000 calc(100% - 12px),
     transparent
   );
-  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
 .chip {
   display: inline-flex;
@@ -459,15 +482,11 @@ main {
   text-decoration: none;
   box-shadow: inset 0 0 0 1px var(--line-2);
   transition:
-    transform 140ms var(--ease-out),
     background-color 160ms ease,
     color 160ms ease;
 }
 .chip .num {
   font-size: 14px;
-}
-.chip:active {
-  transform: scale(0.96);
 }
 .chip[aria-pressed="true"],
 .chip[aria-current="page"] {
@@ -506,8 +525,9 @@ main {
   line-height: 1.1;
 }
 .ev-when span {
-  font: 500 12px/1.2 var(--fl);
-  letter-spacing: 0.12em;
+  font: 500 13px/1.2 var(--fl);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -554,6 +574,7 @@ main {
   margin-top: 0;
 }
 .daygrp .k {
+  font-size: 13px;
   color: var(--ink);
   padding-bottom: 8px;
 }
@@ -634,6 +655,9 @@ main {
 .wk {
   margin-top: 32px;
 }
+.wk > .sh {
+  margin-bottom: 10px;
+}
 .foot {
   margin: 48px 0 0;
   padding: 14px 0 0;
@@ -649,22 +673,87 @@ main {
   color: var(--ink-2);
   font-weight: 600;
 }
-.foot a,
-.pagree .linkbtn,
-.foot .linkbtn {
-  min-width: 44px;
-  justify-content: center;
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
+}
+.foot-links a,
+.foot-links .linkbtn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.foot p > a {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
   min-height: 44px;
   vertical-align: middle;
 }
+.foot p + p {
+  margin-top: 6px;
+}
+.rew-hd .line .linkbtn,
+.facts .linkbtn,
+.legal-x a,
+.legal-body a {
+  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: inherit;
+  padding-block: max(0px, (44px - 1lh) / 2);
+  margin-block: min(0px, (1lh - 44px) / 2);
+  vertical-align: baseline;
+}
+/*
+ * The Rewards steps: the step with the Scan link sets its lines 44px apart, so the link's target
+ * fills its own line and reaches over no other words, even when the step wraps. That leaves 10px
+ * above and below its words; the rate line keeps 10px before the next step to match.
+ */
+.rew-hd .line li:has(.linkbtn) {
+  line-height: 44px;
+}
+.rew-hd .line li + li {
+  margin-top: 8px;
+}
+.rew-hd .line li:has(.linkbtn) .price-points {
+  line-height: 1.45;
+  margin-block: 8px 15px;
+}
+/*
+ * Join's agreement line sits next to boxes and buttons: its links grow their own line to 44px
+ * instead of reaching over the lines above and below, so nearby words never open them.
+ */
+.pagree .linkbtn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: 4px;
+  vertical-align: middle;
+}
+/* Terms and Privacy under a consent box: a row of their own. */
+.legal-row {
+  display: block;
+  margin: 0;
+}
+.legal-row .linkbtn {
+  min-width: 44px;
+  min-height: 44px;
+  vertical-align: middle;
+}
+.check + .legal-row {
+  margin-top: -6px;
+  margin-bottom: 8px;
+  padding-left: 36px;
+  font-size: 14.5px;
+  color: var(--ink-2);
+}
 .foot .linkbtn {
   font-weight: 600;
-}
-.foot-acct,
-.foot-demo {
-  margin-top: 6px !important;
 }
 .foot-support a {
   overflow-wrap: anywhere;
@@ -680,7 +769,7 @@ main {
 }
 .cat {
   display: grid;
-  grid-template-columns: 1fr auto 18px;
+  grid-template-columns: 48px minmax(0, 1fr) auto 18px;
   gap: 12px;
   align-items: center;
   width: 100%;
@@ -688,7 +777,33 @@ main {
   text-align: left;
   text-decoration: none;
 }
+.cat-photo {
+  display: block;
+  height: 48px;
+  overflow: hidden;
+  padding: 4px;
+  border-radius: var(--r-btn);
+  background: var(--sand);
+}
+.cat-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: scale-down;
+}
+.cat-photo.fr {
+  padding: 0;
+}
+.cat-photo.fr img:not(.shirt-cutout) {
+  object-fit: cover;
+}
+/* The umbrella's slogan runs across the lower half of its square photo: crop below the middle so
+   a wide tile or the phone hero card keeps the whole line. */
+.cat-photo.fr img[src$="/merch/fokai-umbrella.jpg"],
+.merch-photo.fr img[src$="/merch/fokai-umbrella.jpg"] {
+  object-position: 50% 80%;
+}
 .cat b {
+  overflow-wrap: anywhere;
   font: 600 17px/1.2 var(--fs);
 }
 .cat .c {
@@ -763,7 +878,7 @@ main {
 .draw-ph.fr {
   padding: 0;
 }
-.draw-ph.fr img {
+.draw-ph.fr img:not(.shirt-cutout) {
   object-fit: cover;
 }
 .draw-m b {
@@ -781,6 +896,219 @@ main {
 }
 .draw:active {
   background: var(--press);
+}
+
+/* Between drops the fixed white header sits on ink above the reward. */
+body:has(.merch-home) .top {
+  transition: none;
+}
+body:has(.merch-home) .top.over {
+  --hd-bg: var(--ink);
+}
+.merch-home {
+  padding-top: calc(var(--head) + env(safe-area-inset-top) + 1px);
+  background: var(--ink);
+}
+.merch-intro {
+  --focus-ring: var(--ink);
+  background: var(--teal);
+  padding-inline: max(var(--g), (100% - var(--max)) / 2 + var(--g));
+  display: grid;
+  gap: 20px;
+  padding-block: 22px;
+  align-items: center;
+}
+.merch-intro .k,
+.merch-intro .line {
+  color: var(--ink);
+}
+.merch-intro .dh {
+  --dh: min(9.7vw, 64px);
+  margin-top: 10px;
+  line-height: 1.04;
+}
+.merch-intro .dh span {
+  display: block;
+}
+.merch-intro .line {
+  max-width: 30em;
+  margin-block: 14px 18px;
+}
+.merch-intro .demo-seg {
+  display: flex;
+  width: fit-content;
+}
+.merch-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+@media (max-width: 359px) {
+  .merch-actions .btn {
+    padding-inline: 12px;
+    font-size: 15px;
+  }
+}
+.merch-actions .linkbtn {
+  color: var(--ink);
+}
+#join-needs {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.merch-feature {
+  --photo-size: 420px;
+  --photo-height: min(74vw, var(--photo-size));
+  justify-self: center;
+  width: min(100%, 74vw, var(--photo-size));
+  background: var(--sand);
+  min-width: 0;
+  border-radius: var(--r-tile);
+  overflow: hidden;
+}
+/* The catalog umbrella is a 400px square. Match its native width on wide screens. */
+.merch-feature:has(img[src$="/merch/fokai-umbrella.jpg"]) {
+  --photo-size: 400px;
+}
+/* Reserve the row before the file arrives. Small images stay centered at
+   their own size without moving the caption or the sections below it. */
+button.merch-feature {
+  display: grid;
+  grid-template: var(--photo-height) auto / minmax(0, 1fr);
+}
+.merch-feature > .merch-photo {
+  width: 100%;
+  align-self: center;
+}
+.merch-photo {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  margin-inline: auto;
+  max-height: var(--photo-height);
+}
+/* Size the track from the file before capping its height. The image can then
+   crop to the track without shrinking its width or enlarging a small upload. */
+.merch-photo:has(img) {
+  max-width: max-content;
+}
+.merch-photo:not(:has(img)) {
+  aspect-ratio: 1;
+}
+.merch-photo img {
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  place-self: stretch;
+  object-fit: scale-down;
+}
+.merch-photo.fr img {
+  object-fit: cover;
+}
+@media (max-width: 899px) {
+  .merch-feature {
+    --photo-height: min(74vw, 30svh, var(--photo-size));
+  }
+}
+/* Phones: the card spans the text column like the buttons above it. */
+@media (max-width: 599px) {
+  .merch-feature {
+    justify-self: stretch;
+    width: 100%;
+  }
+}
+/* On short phones keep the price beside the photo, above the fixed tabs. */
+@media (max-width: 599px) and (max-height: 740px) {
+  .merch-intro {
+    gap: 12px;
+    padding-block: 14px;
+  }
+  .merch-intro .line {
+    margin-block: 10px;
+  }
+  button.merch-feature {
+    --photo-height: min(34vw, 132px);
+    grid-template: minmax(var(--photo-height), auto) / var(--photo-height) minmax(0, 1fr);
+    width: 100%;
+    align-items: center;
+  }
+  .merch-feature > .merch-photo {
+    width: var(--photo-height);
+    height: var(--photo-height);
+    margin-inline: 0;
+  }
+  .merch-feature .merch-caption {
+    padding: 8px 26px 8px 12px;
+    font-size: 15px;
+  }
+}
+.merch-placeholder .ph-empty {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  background: var(--sunlit);
+}
+.merch-caption {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 12px 36px 12px 16px;
+  overflow-wrap: anywhere;
+}
+.merch-caption > svg {
+  position: absolute;
+  right: 10px;
+  align-self: center;
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 359px) {
+  .merch-caption {
+    padding: 8px 32px 8px 10px;
+    font-size: 15px;
+  }
+  /* The pack count gets its own line instead of wrapping after the dot. */
+  .merch-caption .price-packs {
+    display: block;
+  }
+  .merch-caption .price-separator {
+    display: none;
+  }
+}
+.merch-feature .num {
+  font-size: 22px;
+}
+.merch-notice {
+  margin: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.merch-notice b {
+  margin-right: 6px;
+}
+@media (min-width: 768px) {
+  .merch-intro:has(.merch-feature) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4%;
+    padding-block: 48px;
+  }
+  .merch-intro .dh {
+    --dh: min(4.6vw, 60px);
+  }
+}
+@media (min-width: 900px) {
+  .merch-intro .line {
+    font-size: 18px;
+    margin-block: 22px 28px;
+  }
 }
 
 /* Drop (home): hero + the teal block */
@@ -1111,20 +1439,75 @@ main {
 .rew-hd .dh {
   --dh: 56px;
 }
+.rew-hd .line ol {
+  margin: 8px 0 0;
+  padding-inline-start: 1.25em;
+}
+/* Reserve the rate line before the catalog arrives so Join and the points row stay put. */
+.rew-hd .line .price-points {
+  display: block;
+  min-block-size: 1lh;
+}
 .lad-a {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
-.lad-a.odd li:last-child {
-  grid-column: 1/-1;
+/* Stagger compact rows on phones and raise each successive step on desktop. */
+.lad-a > li {
+  margin-inline-start: calc(var(--step) * 9px);
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .lad-a {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lad-a > li {
+    margin-inline-start: 0;
+  }
+  .lad-a > li:nth-child(odd) {
+    margin-top: 14px;
+  }
+  .lad-a > li:nth-child(even) {
+    margin-bottom: 14px;
+  }
+  .lad-a > .lad-next:last-child {
+    grid-column: 1 / -1;
+    margin-block: 0;
+  }
+}
+.lad-next {
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  min-height: 84px;
+  padding: 14px;
+  border: 2px dashed var(--teal-ink);
+  border-radius: var(--r-tile);
+  color: var(--teal-ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  container-type: inline-size;
+}
+.lad-next strong {
+  /* Whole words only: a narrow tile shrinks the label rather than splitting "promotion". */
+  font: 600 min(23px, 14.5cqi) / 1.15 var(--fl);
+  overflow-wrap: normal;
+  text-transform: uppercase;
+}
+.lad-next span {
+  color: var(--ink);
+  font-weight: 600;
 }
 .rc {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  border-left: 5px solid var(--teal);
   width: 100%;
   height: 100%;
   padding: 12px;
@@ -1146,42 +1529,42 @@ main {
   padding: 6px;
 }
 .rc-ph img {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: scale-down;
 }
 .rc-ph.fr {
   padding: 0;
   border-radius: 6px;
   overflow: hidden;
 }
-.rc-ph.fr img {
+.rc-ph.fr img:not(.shirt-cutout) {
   object-fit: cover;
 }
-.rc-ph .mk {
-  position: absolute;
-  top: 0;
-  left: 0;
+.rc-tx .mk {
+  margin-top: 8px;
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
 }
 .rc.ok .mk-ok {
   background: var(--ink);
   color: #fff;
 }
-.rc-ph.fr .mk {
-  top: 8px;
-  left: 8px;
-}
-.rc-tx {
-  margin-top: 10px;
-}
 .rc-n {
-  font: 500 13px/1 var(--fl);
+  display: block;
+  font: 500 13px/1.25 var(--fl);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
 .rc-n b {
-  font: 700 42px/1 var(--fl);
+  font: 700 34px/1 var(--fl);
   letter-spacing: 0;
   color: var(--ink);
   margin-right: 2px;
@@ -1193,15 +1576,6 @@ main {
   font-weight: 600;
   font-size: 14px;
   line-height: 1.3;
-}
-.lad-a.odd li:last-child .rc {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-  align-items: center;
-}
-.lad-a.odd li:last-child .rc-tx {
-  margin-top: 0;
 }
 .lad-note {
   margin-top: 12px;
@@ -1234,12 +1608,21 @@ main {
   height: 20px;
 }
 .shop .dh {
-  --dh: 48px;
+  --dh: min(12vw, 48px);
   margin-top: 4px;
 }
 .shop-cats {
   margin-top: 18px;
   margin-bottom: 18px;
+}
+
+/* Results and the footer move when a filter shortens the list. Keep the
+   browser from anchoring the viewport to either instead of the tapped chip. */
+.shop .grid,
+.shop .foot,
+.evp-main,
+.evp .foot {
+  overflow-anchor: none;
 }
 
 /* Scan: full-screen camera prompt */
@@ -1289,7 +1672,7 @@ main {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  min-height: 120px;
+  min-height: min-content;
   margin: 16px 0;
   text-align: center;
 }
@@ -1378,6 +1761,25 @@ main {
 }
 .scan-ctl > .btn-ghost-w {
   margin-top: 10px;
+}
+/* Leave both entry methods above the tab bar even on a 568px-tall phone. */
+@media (max-width: 1023px) and (max-height: 640px) {
+  .scan-ui {
+    padding-block: calc(10px + env(safe-area-inset-top)) 8px;
+  }
+  .scan-hd .dh {
+    --dh: 38px;
+  }
+  .scan-how {
+    gap: 8px;
+    margin-block: 8px;
+  }
+  .scan-card {
+    width: min(34vw, 19dvh, 128px);
+  }
+  .scan-ctl {
+    padding-bottom: 0;
+  }
 }
 .shutter {
   width: 76px;
@@ -1508,7 +1910,7 @@ main {
 .sr-goal > span.fr {
   padding: 0;
 }
-.sr-goal > span.fr img {
+.sr-goal > span.fr img:not(.shirt-cutout) {
   object-fit: cover;
 }
 .sr-bar {
@@ -1657,8 +2059,9 @@ main {
   justify-content: center;
   gap: 4px;
   color: var(--muted);
-  font: 500 11.5px/1 var(--fl);
-  letter-spacing: 0.12em;
+  font: 500 13px/1 var(--fl);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
   text-transform: uppercase;
   text-decoration: none;
   min-height: 44px;
@@ -1846,8 +2249,22 @@ body[data-view="scan"] .tab[aria-current="page"] {
   align-items: baseline;
   justify-content: center;
   gap: 10px;
-  padding: 28px 0;
-  background: var(--sand);
+  padding: 28px var(--g) 36px;
+  background: var(--teal);
+  color: var(--ink);
+  text-align: center;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 18px),
+    75% calc(100% - 18px),
+    75% calc(100% - 12px),
+    50% calc(100% - 12px),
+    50% calc(100% - 6px),
+    25% calc(100% - 6px),
+    25% 100%,
+    0 100%
+  );
 }
 .p-date b {
   font: 700 56px/1 var(--fl);
@@ -2029,7 +2446,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
 .mini-ph.fr {
   padding: 0;
 }
-.mini-ph.fr img {
+.mini-ph.fr img:not(.shirt-cutout) {
   object-fit: cover;
 }
 .mini b {
@@ -2296,7 +2713,8 @@ body[data-view="scan"] .tab[aria-current="page"] {
   position: relative;
   display: grid;
   margin: 8px 0;
-  min-height: 65px;
+  /* Three lines of recovery advice, a gap and the retry button at 320px. */
+  min-height: calc(3 * 20px + 8px + 44px);
 }
 .ts > * {
   grid-area: 1 / 1;
@@ -2306,7 +2724,7 @@ body[data-view="scan"] .tab[aria-current="page"] {
   visibility: hidden;
 }
 .ts-failed {
-  margin: 0;
+  margin: 0 0 8px;
   align-self: center;
   font-size: 14px;
   line-height: 20px;
@@ -2356,6 +2774,7 @@ input.receipt-input[aria-invalid="true"],
   border: 1px solid var(--line);
 }
 .method-opt {
+  appearance: none;
   min-height: 44px;
   border: 0;
   border-radius: var(--r-btn);
@@ -2366,6 +2785,9 @@ input.receipt-input[aria-invalid="true"],
   text-align: center;
   cursor: pointer;
   touch-action: manipulation;
+}
+.method-opt:focus-visible {
+  outline-offset: -2px;
 }
 .method-opt[aria-pressed="true"] {
   background: #fff;
@@ -2395,6 +2817,18 @@ input.receipt-input[aria-invalid="true"],
 .evp {
   padding-top: 20px;
 }
+.evp-intro {
+  padding: 20px var(--g);
+  margin-inline: calc(-1 * var(--g));
+  background: var(--teal);
+}
+.evp-intro .k,
+.evp-intro .line {
+  color: var(--ink);
+}
+.evp-intro .dh {
+  --dh: min(13vw, 64px);
+}
 .evp .chips {
   margin-top: 18px;
   margin-bottom: 18px;
@@ -2405,6 +2839,10 @@ input.receipt-input[aria-invalid="true"],
   padding: 16px 0;
   border-top: 1px solid var(--ink);
   color: var(--muted);
+}
+.ev-state .sh {
+  color: var(--ink);
+  margin-bottom: 8px;
 }
 .ev-state p {
   margin: 0 0 12px;
@@ -2459,6 +2897,15 @@ input.receipt-input[aria-invalid="true"],
   color: var(--ink-2);
   font-size: 16.5px;
 }
+/* Legal links: a 44px target with room around it, so Safari never moves a tap on a nearby word
+   (even a one-letter one) onto the link. No room after it when punctuation follows. */
+.legal-body a {
+  margin-block: 5px;
+  margin-inline: 4px 8px;
+}
+.legal-body a.pre-punct {
+  margin-inline-end: 0;
+}
 /* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
    "##" as h3; paragraphs and lists get room between them. */
 .legal-body h3 {
@@ -2499,11 +2946,19 @@ input.receipt-input[aria-invalid="true"],
   margin-top: 28px;
   color: var(--muted);
 }
+.legal-x p {
+  margin: 0;
+}
+/* "See also" sits on its own row, clear of the summary above it. */
+.legal-x p + p {
+  margin-top: 12px;
+}
 .legal-x a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  vertical-align: middle;
+  margin-block: 0;
+}
+/* Room between Go home and the page label, so a tap on the label stays off the link. */
+.legal > .back + .k {
+  margin-top: 12px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2525,6 +2980,7 @@ input.receipt-input[aria-invalid="true"],
   .btn-ghost:hover {
     box-shadow: inset 0 0 0 1.5px var(--ink);
   }
+  .merch-feature:hover strong,
   .tile:hover .tile-n,
   .rc:hover .rc-name {
     text-decoration: underline;
@@ -2721,6 +3177,7 @@ input.receipt-input[aria-invalid="true"],
     align-self: start;
     gap: 12px;
   }
+  .b-low #home-ladder,
   .b-low .wk .sh {
     font-size: 56px;
     line-height: 0.92;
@@ -2742,6 +3199,14 @@ input.receipt-input[aria-invalid="true"],
     gap: 72px;
     align-items: start;
     padding-top: 56px;
+  }
+  .evp-intro {
+    padding: 28px;
+    margin-inline: 0;
+    border-radius: var(--r-tile);
+  }
+  .evp-intro .dh {
+    --dh: min(6vw, 78px);
   }
   .evp-side {
     position: sticky;
@@ -2787,23 +3252,58 @@ input.receipt-input[aria-invalid="true"],
     margin-top: 0;
   }
   .lad-a {
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 16px;
   }
-  .lad-a.odd li:last-child {
-    grid-column: auto;
+  /* Six prizes plus the release still fit one staircase at narrow desktop widths. */
+  .lad-a:has(> :nth-child(7):last-child) {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 12px;
   }
-  .lad-a.odd li:last-child .rc {
-    display: flex;
-  }
-  .lad-a.odd li:last-child .rc-tx {
-    margin-top: 10px;
+  .lad-a > li {
+    margin-inline-start: 0;
+    margin-top: calc(var(--remaining) * 24px);
+    margin-bottom: calc(var(--step) * 24px);
   }
   .rc {
-    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: clamp(12px, 1.2vw, 16px);
+    border-left: none;
+    border-top: 5px solid var(--teal);
   }
   .rc-n b {
-    font-size: 52px;
+    font-size: 40px;
+  }
+  .rc-n .price-packs {
+    display: block;
+  }
+  .rc-n .price-separator {
+    display: none;
+  }
+  .cat-rows {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px 16px;
+    border-top: none;
+  }
+  .cat-rows li {
+    border-bottom: none;
+  }
+  .cat {
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+    gap: 10px 6px;
+    align-items: start;
+  }
+  .cat-photo {
+    grid-column: 1 / -1;
+    height: clamp(144px, 16vw, 208px);
+    padding: 16px;
+    border-radius: var(--r-tile);
+  }
+  .cat .c {
+    line-height: 20px;
   }
   .a-two {
     display: grid;
@@ -3692,5 +4192,6 @@ body[data-view="drop"] .mnotice {
 }
 .p-in .p-title,
 .prize-head .p-title {
+  line-height: 1.12;
   overflow-wrap: anywhere;
 }

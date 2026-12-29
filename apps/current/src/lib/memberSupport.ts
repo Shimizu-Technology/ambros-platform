@@ -1,23 +1,17 @@
-/**
- * How a member reaches Current Guam: the member support contact staff set on the admin's Legal
- * pages screen. The API sends it as `member_support` ({ email, phone, label }) with the legal
- * pages (`GET /api/v1/public/current_legal_pages`). Until that has loaded, or when it can't, the
- * island's public inbox stands in, so every "Contact Current Guam" line always names a way to
- * reach someone.
- */
+/** The Legal pages setting supplies the contact. Until it loads use the published main line. */
 import { useSyncExternalStore } from "react";
 
 export interface MemberSupport {
-  email: string;
+  email: string | null;
   phone: string | null;
   label: string | null;
 }
 
-/** The island's public inbox: the API's default too (MemberSupportContact::DEFAULT_EMAIL). */
+/** Offline equivalent of MemberSupportContact::DEFAULT. */
 export const DEFAULT_MEMBER_SUPPORT: MemberSupport = Object.freeze({
-  email: "info@ambrosguam.com",
-  phone: null,
-  label: null,
+  email: null,
+  phone: "+1 (671) 477-1826",
+  label: "Ambros HQ",
 });
 
 /**
@@ -51,10 +45,14 @@ export function memberSupportFrom(value: unknown): MemberSupport | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const email = text(row.email, LIMITS.email, EMAIL);
-  if (!email) return null;
+  const phone = text(row.phone, LIMITS.phone, PHONE);
+  // An older legal endpoint still supplies the former fallback before the API release.
+  if (email?.toLowerCase() === "info@ambrosguam.com" && !phone && !row.label)
+    return DEFAULT_MEMBER_SUPPORT;
+  if (!email && !phone) return null;
   return {
     email,
-    phone: text(row.phone, LIMITS.phone, PHONE),
+    phone,
     label: text(row.label, LIMITS.label),
   };
 }
@@ -78,7 +76,7 @@ export function setMemberSupport(value: unknown) {
   for (const listener of listeners) listener();
 }
 
-/** For tests: back to the island's public inbox. */
+/** For tests: back to the main line. */
 export function resetMemberSupport() {
   current = DEFAULT_MEMBER_SUPPORT;
   for (const listener of listeners) listener();
@@ -95,8 +93,10 @@ export function useMemberSupport(): MemberSupport {
   return useSyncExternalStore(subscribe, getMemberSupport, getMemberSupport);
 }
 
-/** "Contact Current Guam at info@example.com" (" or <phone>" when set). No full stop. */
+/** Match the Terms when the only contact is the published main line. */
 export function contactCurrentGuam(support: MemberSupport = current): string {
-  const reach = support.phone ? `${support.email} or ${support.phone}` : support.email;
+  if (!support.email && support.phone === DEFAULT_MEMBER_SUPPORT.phone)
+    return `Call Ambros HQ at ${support.phone}`;
+  const reach = [support.email, support.phone].filter(Boolean).join(" or ");
   return `Contact Current Guam at ${reach}`;
 }

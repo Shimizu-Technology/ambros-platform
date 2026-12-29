@@ -52,6 +52,7 @@ describe("Drop fine print (B-03)", () => {
   it("names the draw item when the catalog has it", async () => {
     renderDrop(liveClients());
     const hero = await screen.findByTestId("drop-hero");
+    expect(hero.querySelector(".cd-fine")?.textContent).toContain("100 pts · 10 × 12-packs");
     expect(hero.querySelector(".cd-fine")?.textContent).toMatch(/The .+ is a draw\.$/);
   });
 
@@ -75,13 +76,18 @@ describe("Scan tab without a pretend camera (B-06)", () => {
     expect(how.textContent).toContain("Tap “Scan with camera” and point it at the QR on the card.");
     const art = how.querySelector("svg.scan-card");
     expect(art).toBeTruthy();
-    // The art is the QR only: no printed sample code or "example" label (no labelled-fake content).
     expect(art!.textContent).toBe("");
     expect(art!.querySelector("text")).toBeNull();
-    expect(screen.getByTestId("scan-stage").textContent).toContain(
-      "has a code card inside, with a QR and a printed code.",
+    expect(art!.getAttribute("aria-hidden")).toBe("true");
+    expect(art!.querySelector(".scan-print path")).toBeTruthy();
+    expect(art!.querySelector(".scan-print + .scan-foil")).toBeTruthy();
+    expect(art!.querySelector("path[stroke]")).toBeTruthy();
+    const instructions = screen.getByTestId("scan-stage").textContent ?? "";
+    expect(instructions).toContain("Budweiser, Bud Light and Michelob Ultra 12-packs");
+    expect(instructions).toContain("Scratch the card in each 12-pack to earn points.");
+    expect(instructions.indexOf("Scratch the card")).toBeLessThan(
+      instructions.indexOf("Tap “Scan with camera”"),
     );
-    expect(screen.getByTestId("scan-stage").textContent).not.toMatch(/silver|coating/i);
     fireEvent.click(screen.getByRole("button", { name: "Type the code instead" }));
     const help = (await screen.findByTestId("code-sheet")).textContent ?? "";
     expect(help).toContain("printed on the code card inside your 12-pack");
@@ -228,7 +234,7 @@ describe("Prize drawings on Rewards", () => {
     } as DataClients;
   };
 
-  it("lists the drawings beside Shop all", async () => {
+  it("keeps Shop all outside the two columns for drawings and member activity", async () => {
     render(
       <MemoryRouter initialEntries={["/rewards"]}>
         <App clients={clients(true)} rewardsApi={rewardsApi} />
@@ -237,7 +243,7 @@ describe("Prize drawings on Rewards", () => {
     const lists = await screen.findByTestId("rewards-lists");
     const section = within(lists).getByRole("region", { name: "Prize drawings" });
     expect(within(section).getAllByRole("listitem").length).toBeGreaterThan(0);
-    expect(within(lists).getByRole("region", { name: "Shop all" })).toBeTruthy();
+    expect(lists.contains(screen.getByRole("region", { name: "Shop all" }))).toBe(false);
     expect(lists.className).toBe("a-two");
   });
 
@@ -249,7 +255,7 @@ describe("Prize drawings on Rewards", () => {
     );
     const lists = await screen.findByTestId("rewards-lists");
     expect(within(lists).queryByRole("heading", { name: "Prize drawings" })).toBeNull();
-    expect(within(lists).getByRole("region", { name: "Shop all" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Shop all" })).toBeTruthy();
     expect(lists.className).toBe("");
     expect(lists.children).toHaveLength(1);
   });

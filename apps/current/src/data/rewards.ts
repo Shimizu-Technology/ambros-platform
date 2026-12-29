@@ -19,8 +19,15 @@ import {
 } from "../lib/rewardsApi";
 import { CATALOG_FEED, STARTUP_CREDENTIALS } from "../lib/startupFeeds";
 import { demoVisitDays, visitDayLabels, type VisitDay } from "../lib/visitDays";
-import { mediaOriginUrl } from "./promotions";
-import type { Catalog, CatalogCategory, PickupStore, PickupWindow, RewardItem } from "./types";
+import { mediaOriginUrl, photoSizes } from "./promotions";
+import type {
+  Catalog,
+  CatalogCategory,
+  PhotoSize,
+  PickupStore,
+  PickupWindow,
+  RewardItem,
+} from "./types";
 
 export interface CatalogClient {
   readonly source: "live" | "demo";
@@ -184,7 +191,13 @@ export interface ApiCatalogItem {
   draw_at: string | null;
   is_new: boolean;
   on_ladder: boolean;
-  image: { path: string | null; url: string | null; alt: string; framed: boolean };
+  image: {
+    path: string | null;
+    url: string | null;
+    sizes?: PhotoSize[] | null;
+    alt: string;
+    framed: boolean;
+  };
   raffle_notice: string | null;
   official_rules_url?: string | null;
   sase_amoe_instructions?: string | null;
@@ -203,6 +216,7 @@ function httpsOnly(url: string | null | undefined): string | null {
 }
 
 export interface ApiCatalog {
+  points_per_pack?: number | null;
   items: ApiCatalogItem[];
   categories: { id: string; label: string }[];
   stores: {
@@ -253,7 +267,7 @@ export function itemFromApi(
     category,
     image: {
       path: row.image.path ?? "",
-      ...(url ? { url } : {}),
+      ...(url ? { url, sizes: photoSizes(row.image.sizes, mediaBase) } : {}),
       alt: row.image.alt || row.title,
       framed: row.image.framed === true,
     },
@@ -283,6 +297,9 @@ function pickupWindows(value: PickupWindow[] | undefined): PickupWindow[] {
 }
 
 /** Maps the catalog response to the screens' Catalog, stores and windows. */
+/** The fixed rate the API used before the setting existed. */
+const LEGACY_POINTS_PER_PACK = 10;
+
 export function catalogFromApi(
   body: ApiCatalog,
   mediaBase: string = getMediaBaseUrl(),
@@ -319,9 +336,13 @@ export function catalogFromApi(
       };
     });
   const windows = pickupWindows(body.pickup_windows);
+  // An API that predates the rate setting omits the field; it awarded a fixed 10 per pack.
+  // A present null means staff cleared the rate, which hides pack counts.
+  const rate = "points_per_pack" in body ? body.points_per_pack : LEGACY_POINTS_PER_PACK;
   return {
     catalog: {
       items,
+      pointsPerPack: rate && Number.isSafeInteger(rate) && rate > 0 ? rate : undefined,
       ladderIds: byPoints.filter((i) => onLadder.has(i.id)).map((i) => i.id),
       raffleIds: byPoints.filter((i) => i.category === "raffle").map((i) => i.id),
       categories,

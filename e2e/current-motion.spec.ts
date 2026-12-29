@@ -120,7 +120,13 @@ test.describe("with motion", () => {
     // The page's clock is paused, so the timeline is read off the app's own timers.
     await page.clock.install();
     await offline(page);
-    await page.goto("/scan?as=member");
+    // Wait until the catalog is ready (the ladder goal only renders then) before jumping
+    // the clock. Otherwise the jump can fire the catalog deadline first, or the scan can
+    // snapshot empty rungs, and the result renders without a balance. The tab keeps the
+    // loaded catalog.
+    await page.goto("/rewards?as=member");
+    await expect(page.getByTestId("rewards-to-next")).toBeVisible();
+    await page.getByTestId("tab-scan").click();
     await page.clock.pauseAt(Date.now() + 60_000);
     await page.getByTestId("scan-shutter").click();
     await expect(page.getByTestId("scan-result")).toBeVisible();
@@ -175,6 +181,9 @@ test.describe("with motion", () => {
     await offline(page);
     await page.goto("/");
     await expect(page.getByTestId("drop-hero")).toBeVisible();
+    // Keep finished ladder animations inspectable like the screen fade. On a busy runner
+    // the 320ms rise can finish between the click and either getAnimations() call.
+    await page.addStyleTag({ content: ".screen-in .lad-a > li { animation-fill-mode: both; }" });
     await page.getByTestId("tab-rewards").click();
     await expect(page.getByTestId("ladder")).toBeVisible();
     const { names, props } = await cssAnimations(page);

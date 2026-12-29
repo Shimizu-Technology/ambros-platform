@@ -24,7 +24,8 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
     it "carries today's Current Guam words without the 365-day points promise" do
       setting = SiteSetting.current
       expect(setting.current_terms_markdown).to include("# Who can join", "can’t be sold or transferred", "[Official Rules](/rules)")
-      expect(setting.current_privacy_markdown).to include("# What we collect", "We don’t set an age cookie")
+      expect(setting.current_privacy_markdown).to include("# What we collect", "We don’t set an age cookie", "30 days", "90 days",
+                                                           "Cloudflare Turnstile", "IP address")
       expect(setting.current_official_rules_markdown).to include("NO PURCHASE NECESSARY", "Free entry by mail")
       [ setting.current_terms_markdown, setting.current_privacy_markdown, setting.current_official_rules_markdown ].each do |text|
         expect(text).not_to match(/365|points (last|expire)/i)
@@ -134,6 +135,26 @@ RSpec.describe "Legal pages for both sites (L1)", type: :request do
       expect(pages["terms"]).to eq("markdown" => setting.current_terms_markdown,
                                    "updated_at" => setting.current_terms_updated_at.iso8601)
       expect(pages["official_rules"]["markdown"]).to eq(setting.current_official_rules_markdown)
+    end
+
+    it "adds the current cap only while set, without rewriting the saved Terms" do
+      setting = SiteSetting.current
+      expect(setting.rewards_daily_points_cap).to be_nil
+      setting.update!(current_terms_markdown: "# Staff terms")
+      get "/api/v1/public/current_legal_pages"
+      etag = response.headers.fetch("ETag")
+      expect(response.parsed_body.dig("legal_pages", "terms", "markdown")).to eq("# Staff terms")
+      travel 1.minute do
+        setting.update!(rewards_daily_points_cap: 1250)
+        get "/api/v1/public/current_legal_pages", headers: { "If-None-Match" => etag }
+        terms = response.parsed_body.dig("legal_pages", "terms")
+        expect(terms.fetch("markdown")).to include("# Staff terms", "1,250 points per day", "midnight Guam time")
+        expect(terms.fetch("updated_at")).to eq(Time.current.iso8601)
+        expect(setting.reload.current_terms_markdown).to eq("# Staff terms")
+        setting.update!(rewards_daily_points_cap: nil)
+        get "/api/v1/public/current_legal_pages"
+        expect(response.parsed_body.dig("legal_pages", "terms", "markdown")).to eq("# Staff terms")
+      end
     end
 
     it "makes browsers check back every visit, and answers 304 until staff save again" do

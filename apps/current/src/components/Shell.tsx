@@ -5,6 +5,7 @@ import { formatPoints } from "../lib/points";
 import { rewardsMode, rewardsUrl } from "../lib/rewardsMode";
 import { loadLegalPages } from "../data/legal";
 import { telHref, useMemberSupport } from "../lib/memberSupport";
+import { useLiveDrawing } from "../state/useLiveDrawing";
 import { useAppState } from "../state/AppState";
 import { useSheet } from "./Sheet";
 import { JoinFlow } from "../flows/JoinFlow";
@@ -38,13 +39,13 @@ export function tabFor(pathname: string): string | null {
 export function useOpenJoin() {
   const sheet = useSheet();
   return (pending?: Parameters<typeof JoinFlow>[0]["pending"]) =>
-    sheet.open(<JoinFlow pending={pending ?? null} />, "Join Rewards");
+    sheet.open(<JoinFlow pending={pending ?? null} />, "Join Rewards", "/join");
 }
 
 /** Opens the same sheet on its returning-member step. */
 export function useOpenSignIn() {
   const sheet = useSheet();
-  return () => sheet.open(<JoinFlow pending={null} startAt="signin" />, "Sign in");
+  return () => sheet.open(<JoinFlow pending={null} startAt="signin" />, "Sign in", "signin");
 }
 
 function HeaderRight() {
@@ -198,17 +199,19 @@ function SignOutLine() {
   if (session.status !== "member" || session.kind !== "live") return null;
   return (
     <p className="foot-acct">
-      Signed in as {session.account.phone_masked ?? session.account.email ?? "a Rewards member"} ·{" "}
-      <Link to="/rewards/preferences">Preferences</Link> ·{" "}
-      <button type="button" className="linkbtn" onClick={() => void signOut()}>
-        Sign out
-      </button>
+      Signed in as {session.account.phone_masked ?? session.account.email ?? "a Rewards member"}
+      <span className="foot-links">
+        <Link to="/rewards/preferences">Preferences</Link>
+        <button type="button" className="linkbtn" onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </span>
     </p>
   );
 }
 
 /**
- * How to reach Current Guam (the member support contact). It starts as the island's public inbox
+ * How to reach Current Guam (the member support contact). It starts as the Ambros main line
  * and becomes the saved contact once the legal pages load: on a legal page, or here when the footer
  * first scrolls into view, so it never competes with the first screen. With Rewards off there are
  * no members, so it reads "Contact Current Guam" whatever label staff saved (no loyalty words).
@@ -231,23 +234,23 @@ function SupportLine() {
   return (
     <p ref={ref} className="foot-support" data-testid="footer-member-support">
       {rewardsMode() === "off" ? "Contact Current Guam" : (support.label ?? "Member support")}:{" "}
-      <a href={`mailto:${support.email}`} data-testid="footer-support-email">
-        {support.email}
-      </a>
-      {support.phone && tel ? (
-        <>
-          {" "}
-          ·{" "}
-          <a href={tel} data-testid="footer-support-phone">
-            {support.phone}
-          </a>
-        </>
+      {support.email ? (
+        <a href={`mailto:${support.email}`} data-testid="footer-support-email">
+          {support.email}
+        </a>
+      ) : null}
+      {support.email && tel ? " · " : null}
+      {tel ? (
+        <a href={tel} data-testid="footer-support-phone">
+          {support.phone}
+        </a>
       ) : null}
     </p>
   );
 }
 
 export function Footer() {
+  const liveDrawing = useLiveDrawing();
   const { demoData, scanClient } = useAppState();
   const native = rewardsMode() === "native";
   return (
@@ -255,11 +258,13 @@ export function Footer() {
       <p>
         <b>21+ · Enjoy responsibly.</b>{" "}
         {rewardsMode() !== "off" ? "Rewards are for Guam residents 21 and older. " : null}
-        <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
-          responsibility.org
-        </a>{" "}
-        · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> ·{" "}
-        <Link to="/rules">Official Rules</Link>
+        <span className="foot-links">
+          <a href={RESPONSIBILITY_URL} target="_blank" rel="noopener noreferrer">
+            responsibility.org
+          </a>
+          <Link to="/terms">Terms</Link> <Link to="/privacy">Privacy</Link>
+          {liveDrawing ? <Link to="/rules">Official Rules</Link> : null}
+        </span>
       </p>
       <SupportLine />
       {native ? <SignOutLine /> : null}

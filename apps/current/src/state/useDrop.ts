@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { resolveHero, type Hero } from "../lib/dropState";
+import { nextRelease, resolveHero, type Hero } from "../lib/dropState";
 import { goalCopy, ladderRungs } from "../lib/ladder";
 import type { RewardItem } from "../data/types";
 import { useAppState, useNow } from "./AppState";
@@ -7,6 +7,7 @@ import { useAppState, useNow } from "./AppState";
 export interface DropView {
   now: number;
   hero: Hero;
+  release: ReturnType<typeof nextRelease>;
   /** The drop's lead item id while the drop is upcoming or live. */
   dropLeadId: string | null;
   rungs: RewardItem[];
@@ -26,6 +27,7 @@ export function useDrop(): DropView {
   return {
     now,
     hero,
+    release: nextRelease(data.promotions, hero, now),
     dropLeadId,
     rungs,
     goal: goalCopy(points, rungs, { catalogEmpty }),

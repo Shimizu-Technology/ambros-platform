@@ -1,3 +1,4 @@
+import { fullPacks as CURRENT_PACKS } from "../../../../api/config/current_packs.json";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { useOpenJoin } from "../components/Shell";
@@ -72,7 +73,8 @@ type CameraState = "off" | "starting" | "on" | CameraFailure;
 
 /** Calm words for a camera that can't run; typing the printed code is always available. */
 const CAMERA_FAILURE_COPY: Record<CameraFailure, string> = {
-  denied: "Camera access is off for this site, so we can’t scan here.",
+  denied:
+    "Camera access is off. In iPhone Safari, open the page menu → Website Settings → Camera. In Android Chrome, tap the icon by the address → Permissions → Camera. Choose Allow.",
   no_camera: "We couldn’t find a camera on this device.",
   unsupported: "This browser can’t use the camera here.",
   failed: "The camera didn’t start.",
@@ -492,8 +494,8 @@ export function ScanScreen() {
       });
       say = g.say;
       if (g.goal) {
-        const packs = packsTo(g.remaining);
-        sub = `${packs} more ${packs === 1 ? "pack" : "packs"} to go.`;
+        const packs = packsTo(g.remaining, app.data.catalog.pointsPerPack);
+        if (packs !== null) sub = `${packs} more ${packs === 1 ? "pack" : "packs"} to go.`;
       }
     }
     overlay = (
@@ -531,7 +533,7 @@ export function ScanScreen() {
         ) : null}
         <p className={`sr-say${sayIn ? " in" : ""}`} data-testid="scan-say">
           {say}
-          <small>{sub}</small>
+          {sub ? <small>{sub}</small> : null}
         </p>
         <div className="sr-act">
           <button
@@ -569,15 +571,19 @@ export function ScanScreen() {
       />
       <div className="scan-ui">
         <div className="scan-hd">
-          <p className="k">1 twelve-pack = 10 pts</p>
+          {app.data.catalog.pointsPerPack ? (
+            <p className="k">
+              1 × 12-pack ={" "}
+              <span className="price-points">{app.data.catalog.pointsPerPack} pts</span>
+            </p>
+          ) : null}
           <h1 className="dh">
             Scan it.
             <br />
             Stack it.
           </h1>
           <p className="line">
-            Every Bud Family or Michelob Ultra 12-pack has a code card inside, with a QR and a
-            printed code.
+            {CURRENT_PACKS}. <strong>Scratch the card in each 12-pack to earn points.</strong>
             {app.isMember || app.restoringMember ? "" : " Join or sign in after scanning."}
           </p>
         </div>
@@ -668,35 +674,43 @@ export function ScanScreen() {
   );
 }
 
-/** QR finder squares at three corners of a 21-module grid, plus a fixed scatter of modules. */
-const QR_MODULES = (
-  "9,1 11,2 9,4 12,5 10,7 1,9 4,9 7,10 9,9 11,10 13,9 16,9 19,10 2,12 5,11 " +
-  "10,12 14,12 17,13 9,14 12,15 15,15 19,14 9,17 11,18 14,17 16,19 18,17 10,20 13,19 19,19"
-)
-  .split(" ")
-  .map((pair) => pair.split(",").map(Number) as [number, number]);
-
-/** Plain art of the code card inside a 12-pack: a QR, nothing printed beside it. */
 function ScanCardArt() {
-  const finder = (x: number, y: number) => (
-    <g key={`${x}-${y}`}>
-      <rect x={x} y={y} width="7" height="7" fill="#161616" />
-      <rect x={x + 1} y={y + 1} width="5" height="5" fill="#fff" />
-      <rect x={x + 2} y={y + 2} width="3" height="3" fill="#161616" />
-    </g>
-  );
   return (
-    <svg className="scan-card" viewBox="0 0 140 140" aria-hidden="true">
-      <rect width="140" height="140" rx="10" fill="#fff" />
-      <rect x="0" y="0" width="140" height="10" rx="5" fill="#27CCC0" />
-      <g transform="translate(28 36) scale(4)">
-        {finder(0, 0)}
-        {finder(14, 0)}
-        {finder(0, 14)}
-        {QR_MODULES.map(([x, y]) => (
-          <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#161616" />
-        ))}
+    <svg className="scan-card" viewBox="0 0 180 116" aria-hidden="true">
+      <rect
+        x="2"
+        y="2"
+        width="176"
+        height="112"
+        rx="10"
+        fill="#fff"
+        stroke="#27ccc0"
+        strokeWidth="4"
+      />
+      <rect x="17" y="20" width="50" height="8" rx="4" fill="#161616" />
+      <rect x="17" y="34" width="34" height="5" rx="2.5" fill="#0a6a63" />
+      {/* A few printed marks under the scratched foil, never a working code. */}
+      <g transform="translate(90 28)" fill="#161616" className="scan-print">
+        <path fillRule="evenodd" d="M0 0h24v24H0zM4 4v16h16V4zM0 40h24v24H0zM4 44v16h16V44z" />
+        <path d="M8 8h8v8H8zM8 48h8v8H8zM28 0h8v4h-8zM28 8h4v8h8v4H28zM0 28h8v4h4v4H4v-4H0zM12 28h4v4h-4zM20 28h8v-4h8v8h-8v4h-8zM28 40h8v8h-4v4h-4zM28 56h4v4h8v4H28z" />
       </g>
+      <path
+        className="scan-foil"
+        d="M130 20h28q4 0 4 4v72q0 4-4 4h-43l6-14-5 1 10-22-7 4 10-24-6 2 9-20-6 2z"
+        fill="#b2b9c1"
+        stroke="#626b74"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="M137 22h9l-14 32-3-4zm23 0v17l-23 52-6-4zm0 32v9l-15 35h-4z" fill="#dbe0e5" />
+      <path
+        d="M20 62q10 23 50 7M54 59l18 9-10 18"
+        fill="none"
+        stroke="#0a6a63"
+        strokeWidth="6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

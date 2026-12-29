@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { catalogItems, stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { promotionRow, stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -102,6 +102,13 @@ test.describe("open browsing, no age gate", () => {
       expect(cookies.map((c) => c.name)).not.toContain("cg_age");
     });
   }
+
+  test("Scan names the packs before joining", async ({ page }) => {
+    await page.goto("/scan");
+    await expect(page.getByTestId("scan-stage")).toContainText(
+      "Budweiser, Bud Light and Michelob Ultra 12-packs",
+    );
+  });
 
   test("alcohol events carry the 21+ event marker", async ({ page }) => {
     await page.goto("/events");
@@ -323,6 +330,9 @@ test.describe("Join (live API, stubbed)", () => {
     await page.getByLabel("6-digit code").fill("246810");
     await page.getByRole("button", { name: "Verify" }).click();
     await expect(page.getByTestId("join-done")).toBeVisible();
+    await expect(page.getByTestId("join-done-note")).toContainText(
+      "Bud Family and Michelob Ultra 12-packs",
+    );
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByTestId("rewards-points")).toBeVisible();
   });
@@ -542,7 +552,7 @@ test.describe("drop states and the scan moment", () => {
     const seg = page.getByTestId("demo-drop-state");
     await seg.getByRole("button", { name: "Over" }).click();
     await expect(page.getByTestId("drop-hero")).toHaveAttribute("data-phase", "over");
-    await expect(page.getByTestId("drop-over")).toBeVisible();
+    await expect(page.getByTestId("drop-over")).toHaveText("Check here for the next drop.");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Synthetic Watch Party Flyaway",
     );
@@ -700,15 +710,23 @@ test("route titles use only public screen labels", async ({ page }) => {
   }
 });
 
-test("event detail keeps its title after the URL returns to the list", async ({ page }) => {
+test("a shared event keeps its address until Escape returns to the list", async ({ page }) => {
   await page.goto("/events/synthetic-201?ref=synthetic");
-  await expect(page).toHaveURL(/\/events\?ref=synthetic$/);
   await expect(page.getByTestId("event-sheet")).toBeVisible();
+  await expect(page).toHaveURL(/\/events\/synthetic-201\?ref=synthetic$/);
   await expect(page).toHaveTitle("Event · Current Guam");
   await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/events\?ref=synthetic$/);
   await expect(page).toHaveTitle("Events · Current Guam");
 
   await page.goto("/events/missing");
+  const missing = page.getByRole("heading", { name: "This event isn’t available" });
+  await expect(missing).toBeVisible();
+  await expect(missing).toHaveCSS("color", "rgb(22, 22, 22)");
+  await expect(missing).toHaveCSS("margin-bottom", "8px");
+  await expect(page).toHaveURL(/\/events\/missing$/);
+  await expect(page).toHaveTitle("Event · Current Guam");
+  await page.getByRole("link", { name: "All events" }).click();
   await expect(page).toHaveURL(/\/events$/);
   await expect(page).toHaveTitle("Events · Current Guam");
 });
@@ -724,3 +742,204 @@ test("promotion and reward detail titles survive data loading", async ({ page })
     await expect(page).toHaveTitle("Reward item · Current Guam");
   }
 });
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+  [1280, 800],
+  [1536, 960],
+] as const) {
+  test(`Back keeps the list, item selection and Join context at ${width}px`, async ({
+    page,
+    browserName,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/events");
+    const row = page.getByTestId("event-row-202");
+    await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    const y = await page.evaluate(() => scrollY);
+    // WebKit doesn't focus buttons on click. Use keyboard activation there to test focus return.
+    if (browserName === "webkit") await row.press("Enter");
+    else await row.click();
+    await expect(page.getByTestId("event-sheet")).toBeVisible();
+    await expect(page).toHaveURL(/\/events\/synthetic-202$/);
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/events$/);
+    await expect(row).toBeFocused();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+    await page.goForward();
+    await expect(page.getByTestId("event-sheet")).toBeVisible();
+    await page.goBack();
+    await expect(row).toBeFocused();
+
+    // Exercise the full photo height even though the suite blocks real media.
+    await page.route("**/merch/bl-summer-tee.webp*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#ddd"/></svg>',
+      }),
+    );
+    await page.goto("/rewards/shop/shirts");
+    const shirt = page.getByTestId("tile-bl-summer-tee");
+    if (browserName === "webkit") await shirt.press("Enter");
+    else await shirt.click();
+    const size = page.getByRole("button", { name: "M", exact: true });
+    await expect(size).toBeVisible();
+    const photo = page.locator(".item-detail .p-mat img");
+    await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.naturalHeight)).toBe(900);
+    if (width >= 390) {
+      const bounds = (await size.boundingBox())!;
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(
+        (await page.locator(".pbody .pfoot").boundingBox())!.y,
+      );
+    }
+    await size.click();
+    await page.locator(".pickup-locations summary").click();
+    const locations = page.locator(".pickup-locations dl");
+    await expect(locations).toContainText("Tamuning Pickup Point · Tamuning");
+    await expect(locations).toContainText("10 AM – 12 PM");
+    await locations.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    const itemScroll = await page.locator(".pbody").evaluate((el) => el.scrollTop);
+    expect(itemScroll).toBeGreaterThan(0);
+    const join = page.getByRole("button", { name: "Join Rewards to redeem" });
+    if (browserName === "webkit") await join.press("Enter");
+    else await join.click();
+    await expect(page.locator("#suPhone")).toBeFocused();
+    await page.locator("#dobY").focus();
+    // On macOS WebKit, Option-Tab includes checkboxes in keyboard navigation.
+    await page.keyboard.press(
+      browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+    );
+    await expect(page.locator("#suAttest")).toBeFocused();
+    await expect(async () => {
+      const label = (await page.locator("label:has(#suAttest)").boundingBox())!;
+      const close = (await page.locator(".pclose").boundingBox())!;
+      expect(label.y).toBeGreaterThanOrEqual(close.y + close.height);
+      expect(label.y + label.height).toBeLessThanOrEqual(
+        (await page.locator(".pbody .pfoot").boundingBox())!.y,
+      );
+    }).toPass({ timeout: 3000 });
+    await page.goBack();
+    await expect(join).toBeFocused();
+    await expect(size).toHaveAttribute("aria-pressed", "true");
+    expect(await page.locator(".pbody").evaluate((el) => el.scrollTop)).toBe(itemScroll);
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/rewards\/shop\/shirts$/);
+    await expect(shirt).toBeFocused();
+  });
+}
+
+for (const [path, parent, sheet] of [
+  ["/rewards/items/bl-trucker", "/rewards", "item-detail"],
+  ["/items/bl-trucker", "/rewards", "item-detail"],
+  ["/join", "/rewards", "join-form"],
+  ["/promos/synthetic-promo-1", "/", "promo-sheet"],
+] as const) {
+  test(`refreshing ${path} keeps one sheet above its parent`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByTestId(sheet)).toBeVisible();
+    const entries = await page.evaluate(() => history.length);
+    for (let i = 0; i < 2; i++) {
+      await page.reload();
+      await expect(page.getByTestId(sheet)).toBeVisible();
+      await expect(page).toHaveURL(path);
+      expect(await page.evaluate(() => history.length)).toBe(entries);
+    }
+    await page.goBack();
+    await expect(page).toHaveURL(parent);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByTestId(sheet)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(parent);
+  });
+}
+
+test("Tab reaches pickup times before a size is picked on a framed shirt", async ({ page }) => {
+  const items = catalogItems();
+  const shirt = items.find((item) => item.id === "bl-summer-tee")!;
+  shirt.points_cost = 50;
+  shirt.image.framed = true;
+  await stubCatalog(page, () => catalogBody(items));
+  await page.goto("/rewards/items/bl-summer-tee?as=member");
+  await sheetSettled(page);
+  // A size picker must not make the sheet enlarge a framed photo.
+  await expect(page.locator(".item-detail .p-mat.fr img")).toHaveCSS("object-fit", "scale-down");
+  await expect(page.getByRole("button", { name: "Pick a size" })).toBeDisabled();
+  await page.getByRole("group", { name: "Size" }).getByRole("button").last().focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".pickup-locations summary")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pickup-locations dl")).toBeVisible();
+  await page.getByRole("group", { name: "Size" }).getByRole("button").last().click();
+  await page.getByRole("button", { name: /^Redeem/ }).click();
+  await expect(page.getByTestId("pickup-store").locator(".mini-ph.fr img")).toHaveCSS(
+    "object-fit",
+    "scale-down",
+  );
+});
+
+for (const width of [320, 390, 1280, 1536]) {
+  test(`filtered prices, pickup maps and returning from Join at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Demo past drops hide the original 175-point hat from the shop.
+    const items = catalogItems();
+    items.find((item) => item.id === "bad-day-hat")!.id = "synthetic-hat";
+    await stubCatalog(page, () => catalogBody(items));
+    for (const [category, id, packs, total] of [
+      ["Shirts", "mich-golf-tee", 17, 170],
+      ["Hats", "synthetic-hat", 18, 180],
+      ["Outdoor", "mich-umbrella", 19, 190],
+    ] as const) {
+      await page.goto("/rewards/shop/" + category.toLowerCase());
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(category);
+      await page.getByTestId("tile-" + id).click();
+      const detail = page.getByTestId("item-detail");
+      await expect(detail).toContainText(
+        `From zero, ${packs} packs earn ${total} pts. You’ll have 5 pts left.`,
+      );
+      const locations = detail.locator(".pickup-locations");
+      await expect(locations.locator("summary")).toHaveText("See the 7 pickup stores and hours");
+      await locations.locator("summary").click();
+      await expect(locations.getByRole("link")).toHaveCount(7);
+      await expect(locations.getByRole("link", { name: /Tamuning Pickup Point/ })).toHaveAttribute(
+        "href",
+        "https://www.google.com/maps/search/?api=1&query=Tamuning%20Pickup%20Point%2C%20Guam",
+      );
+      expect(await detail.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    await page.getByRole("button", { name: "Join Rewards to redeem" }).click();
+    const form = page.getByTestId("join-form");
+    await expect(form).toContainText("After joining, you’ll return to this item.");
+    await expect(form.getByRole("checkbox", { name: /^Optional/ })).toHaveCount(2);
+    await page.goBack();
+    await expect(page.getByTestId("item-detail")).toBeVisible();
+  });
+
+  test(`camera refusal explains how to restore access at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getUserMedia: async () => {
+            throw new DOMException("Denied", "NotAllowedError");
+          },
+        },
+      });
+    });
+    await page.goto("/scan");
+    await page.getByRole("button", { name: "Scan with camera" }).click();
+    const msg = page.getByTestId("scan-cam-failed");
+    await expect(msg).toContainText(
+      /Safari.*Website Settings.*Android Chrome.*Permissions.*Camera/,
+    );
+    expect(await msg.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await page.getByRole("button", { name: "Type the code instead" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+}

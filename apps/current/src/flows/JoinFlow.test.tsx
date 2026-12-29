@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFixtureClients } from "../data/clients";
 import { App } from "../App";
 import { EMAIL_WORDING, SMS_SIGNUP_WORDING } from "../lib/consentWording";
 import {
@@ -68,7 +69,103 @@ function fill(form: HTMLElement, dob: [string, string, string], phone = "6710000
 const submit = (form: HTMLElement) =>
   fireEvent.click(within(form).getByRole("button", { name: "Text me a code" }));
 
+it("describes the winter cap on the item sheet", async () => {
+  render(
+    <MemoryRouter initialEntries={["/rewards/items/bud-winter-hat"]}>
+      <App clients={createFixtureClients()} rewardsApi={fakeApi()} />
+    </MemoryRouter>,
+  );
+  const detail = await screen.findByTestId("item-detail", {}, { timeout: 5000 });
+  expect(within(detail).getByAltText("Cream Budweiser cap with a red brim")).toBeTruthy();
+  expect(detail.textContent).toContain("13 × 12-packs");
+  expect(detail.textContent).not.toContain("starting from zero");
+});
+
+it("lets visitors check pickup days and windows and keeps their shirt size through Join", async () => {
+  render(
+    <MemoryRouter initialEntries={["/rewards/items/bl-summer-tee"]}>
+      <App clients={createFixtureClients()} rewardsApi={fakeApi()} />
+    </MemoryRouter>,
+  );
+  const detail = await screen.findByTestId("item-detail");
+  const toggle = within(detail).getByText("See the 7 pickup stores and hours");
+  fireEvent.click(toggle);
+  const list = toggle.closest("details")!;
+  expect(list.open).toBe(true);
+  expect(list.querySelectorAll("dt")).toHaveLength(7);
+  expect(list.querySelectorAll("dt a")).toHaveLength(7);
+  expect(
+    within(list)
+      .getByRole("link", { name: /Day Buy Day/ })
+      .getAttribute("href"),
+  ).toBe("https://www.google.com/maps/search/?api=1&query=Day%20Buy%20Day%2C%20Piti%2C%20Guam");
+  expect(list.textContent).toContain("Hågat");
+  expect(list.textContent).toContain("Inalåhan");
+  expect(list.textContent).toContain("Piti");
+  expect(list.querySelector("dd br")).toBeNull();
+  expect(list.textContent).toContain("Mon, Wed, Fri");
+  expect(list.textContent).toContain("10 AM – 12 PM");
+  fireEvent.click(within(detail).getByRole("button", { name: "M" }));
+  fireEvent.click(within(detail).getByRole("button", { name: "Join Rewards to redeem" }));
+  const form = await screen.findByTestId("join-form");
+  expect(form.textContent).toContain("After joining, you’ll return to this item.");
+  fill(form, ["01", "15", "1990"]);
+  submit(form);
+  fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Back to the item" }));
+  expect((await screen.findByRole("button", { name: "M" })).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+});
+
+it("hides size choices when the shirt is sold out", async () => {
+  const clients = createFixtureClients();
+  const catalog = await clients.catalog.getCatalog();
+  clients.catalog.getCatalog = async () => ({
+    ...catalog,
+    items: catalog.items.map((item) => ({ ...item, soldOut: true })),
+  });
+  render(
+    <MemoryRouter initialEntries={["/rewards/items/bl-summer-tee"]}>
+      <App clients={clients} rewardsApi={fakeApi()} />
+    </MemoryRouter>,
+  );
+  await screen.findByTestId("item-sold-out");
+  expect(screen.queryByRole("group", { name: "Size" })).toBeNull();
+});
+
+it("sends a +1 number outside the local area code with the residency attestation", async () => {
+  const api = fakeApi();
+  const form = await openJoin(api);
+  fill(form, ["01", "15", "1990"], "2020000000");
+  submit(form);
+  await screen.findByTestId("join-otp");
+  expect(api.signup).toHaveBeenCalledWith(
+    expect.objectContaining({ contact: { phone: "+12020000000" }, attested: true }),
+  );
+});
+
 describe("Join: DOB input", () => {
+  it("explains what to bring and flags an underage date immediately, until corrected", async () => {
+    const api = fakeApi();
+    const form = await openJoin(api);
+    expect(form.textContent).toContain(
+      "Free for Guam residents 21 and older. Join with a mobile number or an email.",
+    );
+    expect(form.textContent).toContain("your +1 mobile number");
+    expect(form.textContent).not.toContain("Scan with camera");
+    expect(form.textContent).not.toContain("about a minute");
+    expect(within(form).getAllByRole("checkbox", { name: /^Optional/ })).toHaveLength(2);
+    fill(form, ["06", "15", "2015"]);
+    expect(within(form).getByRole("alert").textContent).toBe(
+      "Rewards are for adults 21 and older.",
+    );
+    expect(api.signup).not.toHaveBeenCalled();
+    fireEvent.change(within(form).getByLabelText("Year, 4 digits"), { target: { value: "1990" } });
+    expect(within(form).queryByRole("alert")).toBeNull();
+  });
+
   it("identifies the three numeric birth date parts", async () => {
     const form = await openJoin(fakeApi());
     const fields = within(form).getByTestId("dob-input").querySelectorAll("input");
@@ -213,7 +310,7 @@ describe("Join: error states", () => {
 
   it.each<[RewardsErrorCode, string]>([
     ["sandbox_number_not_allowed", "This preview only accepts the reserved demo numbers."],
-    ["phone_country_not_supported", "We can only text codes to US and Guam mobile numbers."],
+    ["phone_country_not_supported", "We can’t text a code to this number. Use your email instead."],
     ["sms_opted_out", "Text START to our number first, or use your email instead."],
     // Joining by phone: texting is off or over budget, so email is suggested.
     ["otp_delivery_unavailable", "We can’t text codes right now. Use your email instead"],
@@ -266,9 +363,9 @@ describe("Join: error states", () => {
     submit(form);
     const message = await within(form).findByTestId("join-error");
     expect(form.querySelector("[aria-invalid], [aria-describedby]")).toBeNull();
-    // Pinned with the agreement and the button, not at the end of the form.
+    // Only the button and its error stay pinned.
     expect(message.closest(".pdock")?.contains(within(form).getByTestId("join-agreement"))).toBe(
-      true,
+      false,
     );
   });
 

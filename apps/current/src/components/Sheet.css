@@ -1,0 +1,69 @@
+/* Reserve a solid strip above the scroller for the 44px close control. */
+.panel .pbody {
+  margin-top: 32px;
+}
+.panel .done {
+  padding-top: 8px;
+}
+@media (min-width: 1024px) {
+  .panel .pbody {
+    margin-top: 60px;
+  }
+  .panel .done {
+    padding-top: 4px;
+  }
+}
+.panel .pbody .pagree {
+  position: static;
+  padding-bottom: 12px;
+}
+.item-detail .item-copy {
+  padding-top: 0;
+  padding-bottom: 16px;
+}
+/* Soften a line passing behind the pinned actions while the body scrolls. */
+.item-detail .pfoot::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: 24px;
+  background: linear-gradient(transparent, white);
+  pointer-events: none;
+}
+.item-detail:has(.sizes) .p-mat:not(.fr) :is(img, .ph-empty) {
+  max-height: 24dvh;
+}
+.item-detail .lbl {
+  padding-top: 0;
+}
+.pickup-locations summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pickup-locations dl,
+.pickup-locations dd {
+  margin: 0;
+}
+.pickup-locations dl > div {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pickup-locations dt {
+  font-weight: 700;
+}
+
+/* Keep small uploads at native size. Only the outdoor towel and umbrella photos fill the mat. */
+.item-detail .p-mat.fr:has(img[src$="/merch/fokai-towel.jpg"]),
+.item-detail .p-mat.fr:has(img[src$="/merch/fokai-umbrella.jpg"]) {
+  padding: 0;
+}
+.item-detail .p-mat.fr img[src$="/merch/fokai-towel.jpg"],
+.item-detail .p-mat.fr img[src$="/merch/fokai-umbrella.jpg"] {
+  width: 100%;
+  max-height: min(48dvh, 480px);
+  object-fit: cover;
+}

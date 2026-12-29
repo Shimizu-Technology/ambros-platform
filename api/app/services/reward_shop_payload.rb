@@ -33,6 +33,7 @@ module RewardShopPayload
       image: {
         path: media_blocked ? nil : item.image_path,
         url: media_url,
+        sizes: media_blocked ? nil : item.media&.public_sizes,
         # A blocked photo gives away nothing: no address and no description.
         alt: item.image_alt || (media_blocked ? nil : item.media&.alt_text) || item.title,
         framed: item.image_framed

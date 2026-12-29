@@ -142,6 +142,7 @@ class SiteSetting < ApplicationRecord
   # The Rewards daily limit (blank = no limit). RewardRedemptionCreator reads it with
   # rewards_daily_points_cap, under the member's lock.
   REWARDS_DAILY_POINTS_CAP_MAX = 1_000_000
+  validates :rewards_points_per_pack, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :rewards_daily_points_cap,
             numericality: { only_integer: true, greater_than_or_equal_to: 1,
                             less_than_or_equal_to: REWARDS_DAILY_POINTS_CAP_MAX },
@@ -174,6 +175,7 @@ class SiteSetting < ApplicationRecord
   validate :validate_founder_media_slots
   validate :validate_company_cards, if: -> { new_record? || will_save_change_to_company_cards? }
 
+  before_save :sync_default_terms_contact
   before_save :stamp_legal_text_changes
 
   def self.current
@@ -183,6 +185,11 @@ class SiteSetting < ApplicationRecord
   # The daily limit alone, without loading the row and its photos. Nil means no limit.
   def self.rewards_daily_points_cap
     pick(:rewards_daily_points_cap)
+  end
+
+  # Before setup, use the column default without writing a row. A saved NULL hides estimates.
+  def self.rewards_points_per_pack
+    select(:rewards_points_per_pack).first_or_initialize.rewards_points_per_pack
   end
 
   def self.ensure_defaults!
@@ -201,6 +208,15 @@ class SiteSetting < ApplicationRecord
       current_terms_markdown: LegalPageDefaults.current_terms,
       current_official_rules_markdown: LegalPageDefaults.current_official_rules
     )
+  end
+
+  # Add the live rule only to the response, never to staff's editable copy.
+  def public_current_terms
+    cap = rewards_daily_points_cap
+    return current_terms_markdown unless cap
+
+    "#{current_terms_markdown}\n\n# Daily redemption limit\n\n" \
+      "You can redeem up to #{cap.to_fs(:delimited)} #{'point'.pluralize(cap)} per day. The limit resets at midnight Guam time."
   end
 
   # Current Guam's member support contact ({ email:, phone:, label: }), for the public payloads.
@@ -282,6 +298,16 @@ class SiteSetting < ApplicationRecord
 
   private
 
+  # Follow contact edits only while the entire document is still the generated default.
+  def sync_default_terms_contact
+    return unless will_save_change_to_current_support_email? || will_save_change_to_current_support_phone?
+
+    previous = MemberSupportContact.from_values(current_support_email_in_database, current_support_phone_in_database)
+    return unless current_terms_markdown == LegalPageDefaults.current_terms(previous)
+
+    self.current_terms_markdown = LegalPageDefaults.current_terms(member_support)
+  end
+
   # Stamps "Last updated" on each legal text whose words changed, and gives a changed applicant
   # notice a new version on the server, so no client can record the wrong one.
   def stamp_legal_text_changes
@@ -289,6 +315,7 @@ class SiteSetting < ApplicationRecord
     LEGAL_TEXT_STAMPS.each do |field, stamp|
       public_send(:"#{stamp}=", now) if new_record? ? public_send(stamp).nil? : will_save_change_to_attribute?(field)
     end
+    self.current_terms_updated_at = now if will_save_change_to_rewards_daily_points_cap?
     return if new_record? || !will_save_change_to_applicant_privacy_notice?
 
     self.applicant_notice_version = self.class.next_applicant_notice_version(applicant_notice_version_in_database, at: now)

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { stubCatalog } from "./fixtures/current-catalog";
+import { catalogBody, catalogItems, stubCatalog } from "./fixtures/current-catalog";
 import { relativeFeed, stubEventsFeed } from "./fixtures/current-events";
 import { stubPromotionsFeed } from "./fixtures/current-promotions";
 
@@ -213,6 +213,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Join to signed in", () => {
+  test("explains residency separately from the two ways to get a code", async ({ page }) => {
+    await stubJoinApi(page);
+    await openJoin(page);
+    const form = page.getByTestId("join-form");
+    await expect(form).toContainText(
+      "Free for Guam residents 21 and older. Join with a mobile number or an email.",
+    );
+    await expect(form).toContainText("your +1 mobile number");
+    await form.getByTestId("join-method-email").click();
+    await expect(contactField(page, "phone")).toHaveCount(0);
+    await expect(form).toContainText("We’ll email you a 6-digit code.");
+    await expect(form).toContainText("I’m 21 or older and live in Guam.");
+  });
+
   for (const method of ["phone", "email"] as const) {
     test(`joins by ${method} and is signed in`, async ({ page }) => {
       const calls = await stubJoinApi(page);
@@ -313,6 +327,28 @@ test.describe("Join to signed in", () => {
 });
 
 test.describe("accessibility of each Join step", () => {
+  test("phone and date hints use the opaque muted ink", async ({ page }) => {
+    await stubJoinApi(page);
+    await openJoin(page);
+    const form = page.getByTestId("join-form");
+    const hints = await form
+      .locator("input[placeholder]")
+      .evaluateAll((inputs) =>
+        inputs.map((input) => [
+          input.getAttribute("placeholder"),
+          getComputedStyle(input, "::placeholder").color,
+          getComputedStyle(input, "::placeholder").opacity,
+        ]),
+      );
+    expect(hints.map(([hint]) => hint)).toEqual(
+      expect.arrayContaining(["(671) 000-0000", "MM", "DD", "YYYY"]),
+    );
+    for (const [, color, opacity] of hints) {
+      expect(color).toBe("rgb(108, 103, 98)");
+      expect(opacity).toBe("1");
+    }
+  });
+
   /** axe on the sheet, once its slide-in is over (a half-faded sheet reads as low contrast). */
   async function expectNoSerious(page: Page, step: string) {
     await sheetSettled(page);
@@ -386,6 +422,9 @@ test.describe("the human check", () => {
     [390, 844],
     [390, 584], // what a keypad leaves
     [320, 308],
+    [320, 568],
+    [1280, 800],
+    [1536, 864],
   ] as const) {
     for (const method of ["phone", "email"] as const) {
       test(`says it's checking, fails and recovers with nothing moving: ${method}, ${width}x${height}`, async ({
@@ -396,8 +435,12 @@ test.describe("the human check", () => {
         await page.addInitScript(() => {
           const w = window as unknown as { turnstile: unknown; check: unknown };
           w.turnstile = {
-            render: (_el: HTMLElement, opts: unknown) => {
+            render: (el: HTMLElement, opts: unknown) => {
               w.check = opts;
+              const challenge = document.createElement("button");
+              challenge.type = "button";
+              challenge.textContent = "Synthetic challenge";
+              el.replaceChildren(challenge);
               return "held";
             },
             reset() {},
@@ -421,19 +464,31 @@ test.describe("the human check", () => {
         await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
         await expect(status).toHaveText("Checking you’re human…");
+        // On short screens, scroll to the check before comparing its states. Otherwise
+        // tapping Retry scrolls the fields, even when their layout hasn't changed.
+        await page
+          .locator(".ts")
+          .evaluate((check) => check.scrollIntoView({ block: "start", behavior: "instant" }));
+        await page.getByRole("button", { name: "Synthetic challenge" }).click({ trial: true });
         const checking = await boxes(page);
 
         await answer("error-callback");
-        await expect(button).toHaveText("Check didn’t work. Try again");
+        await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
+        await expect(button).toBeDisabled();
         await expect(button).toBeInViewport({ ratio: 1 });
-        await expect(status).toContainText("We couldn’t check that you’re human.");
+        await expect(status).toHaveText(
+          "We couldn’t check that you’re human. Check your connection or ad blocker, then try again.",
+        );
+        const retry = page.getByRole("button", { name: "Try the check again" });
+        const hint = (await status.boundingBox())!;
+        expect((await retry.boundingBox())!.y - hint.y - hint.height).toBeGreaterThanOrEqual(8);
         expect(await boxes(page)).toEqual(checking);
         // One line, and the reason fits the room kept for the check.
         expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
           0,
         );
 
-        await button.click();
+        await retry.click();
         await expect(button).toHaveText("Checking you’re human…");
         await answer("callback", "tok-after-retry");
         await expect(button).toHaveText(method === "phone" ? "Text me a code" : "Email me a code");
@@ -451,7 +506,7 @@ test.describe("the human check", () => {
     await page.route(BLOCKED, (route) => route.abort());
     await openJoin(page);
     await fillJoin(page, "phone");
-    const retry = page.getByRole("button", { name: "Check didn’t work. Try again" });
+    const retry = page.getByRole("button", { name: "Try the check again" });
     await expect(retry).toBeEnabled();
 
     await page.unroute(BLOCKED);
@@ -500,7 +555,7 @@ test.describe("a hung check script", () => {
     await fillJoin(page, "phone");
     await expect.poll(() => asked.length).toBe(1);
     await page.clock.fastForward(15_000);
-    await page.getByRole("button", { name: "Check didn’t work. Try again" }).click();
+    await page.getByRole("button", { name: "Try the check again" }).click();
     await expect.poll(() => asked.length).toBe(2);
     await expect(sendButton(page, "phone")).toBeEnabled();
     await arrive(asked[0]!).catch(() => undefined); // the first one turns up after all
@@ -517,7 +572,7 @@ test.describe("a hung check script", () => {
     await openJoin(page);
     await expect.poll(() => asked.length).toBe(1);
     await page.clock.fastForward(15_000);
-    await expect(page.getByRole("button", { name: "Check didn’t work. Try again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try the check again" })).toBeVisible();
     await page.getByRole("button", { name: "Close" }).click();
     await openJoinAgain(page);
     await expect.poll(() => asked.length).toBe(2);
@@ -717,11 +772,10 @@ test.describe("Join on an iPhone SE", () => {
           await start(page);
           await openJoin(page, method);
           const agreement = page.getByTestId("join-agreement");
-          // At rest the agreement is in view, right on top of the button.
+          // The agreement scrolls with the form. Only submit stays fixed.
           const clear = async () => {
-            const a = (await agreement.boundingBox())!;
+            await expect(agreement).toHaveCSS("position", "static");
             const foot = (await page.locator(".pfoot").boundingBox())!;
-            expect(Math.abs(a.y + a.height - foot.y)).toBeLessThanOrEqual(1);
             expect(foot.y + foot.height).toBeLessThanOrEqual(height);
           };
           await clear();
@@ -811,7 +865,7 @@ test.describe("every Join error is in view without scrolling", () => {
     tap: (page: Page) => Promise<void>;
     /** The id of the field it's about; none when it isn't about one. */
     field?: string;
-    /** Above the pinned agreement and button. */
+    /** Pinned above the button. */
     pinned?: boolean;
   }
 
@@ -949,7 +1003,7 @@ test.describe("every Join error is in view without scrolling", () => {
 
   /**
    * By position: the whole message is inside the sheet's scrolling area and the part of the page
-   * still showing, with nothing (the pinned agreement or button) drawn over it.
+   * still showing, with nothing (the pinned button) drawn over it.
    */
   async function expectInView(page: Page, message: Locator, visibleHeight: number) {
     await expect(async () => {
@@ -1167,6 +1221,10 @@ test.describe("every Join error is in view without scrolling", () => {
   }
 });
 
+// On macOS WebKit, Option-Tab includes checkboxes, buttons and links in the tab order.
+const tabKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
 async function settledBox(target: Locator) {
   await expect(target).toBeFocused();
   return target.evaluate(async (el) => {
@@ -1190,6 +1248,7 @@ for (const [width, height, covered] of [
 ] as const) {
   test(`Join keyboard focus clears the dock at ${width}px (overlay keypad: ${covered})`, async ({
     page,
+    browserName,
   }) => {
     await stubJoinApi(page);
     await page.setViewportSize({ width, height });
@@ -1202,43 +1261,54 @@ for (const [width, height, covered] of [
     const fields = page.locator(".su .dob input, .su .check input, .su a, #suEmail, .su > button");
     expect(await fields.count()).toBeGreaterThanOrEqual(12);
     for (const field of await fields.all()) {
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(tabKey(browserName));
       const box = await settledBox(field);
       expect(box.top).toBeGreaterThanOrEqual((await body.boundingBox())!.y);
       const pinned = (await dock.boundingBox())!;
       expect(box.bottom).toBeLessThanOrEqual(pinned.y);
       expect(pinned.y + pinned.height).toBeLessThanOrEqual(height - (covered ? KEYPAD : 0));
     }
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(tabKey(browserName));
     const terms = await settledBox(page.locator(".pagree a[href='/terms']"));
     expect(Math.min(terms.width, terms.height)).toBeGreaterThanOrEqual(44);
     expect(terms.bottom).toBeLessThanOrEqual((await page.locator(".pfoot").boundingBox())!.y);
   });
 }
 
-test("Rewards footer focus clears the fixed tabs", async ({ page }) => {
-  await stubJoinApi(page);
-  await page.goto("/rewards");
-  const links = page.locator(".foot > p:first-child a");
-  await expect(links).toHaveCount(4);
-  await links.first().focus();
-  for (const [i, link] of (await links.all()).entries()) {
-    if (i) await page.keyboard.press("Tab");
-    const box = await settledBox(link);
-    expect(box.top).toBeGreaterThanOrEqual(0);
-    expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-  }
-});
+for (const live of [false, true]) {
+  test(`Rewards footer focus clears the fixed tabs with ${live ? "a live drawing" : "no live drawing"}`, async ({
+    page,
+    browserName,
+  }) => {
+    await stubJoinApi(page);
+    const items = catalogItems().map((item) =>
+      item.kind === "raffle" ? { ...item, entries_open: live, raffle_notice: null } : item,
+    );
+    await stubCatalog(page, () => catalogBody(items));
+    await page.goto("/rewards");
+    await expect(page.getByTestId("rung-raffle-canopy")).toBeVisible();
+    const links = page.locator(".foot > p:first-child a");
+    await expect(links).toHaveCount(live ? 4 : 3);
+    await expect(links.filter({ hasText: "Official Rules" })).toHaveCount(live ? 1 : 0);
+    await links.first().focus();
+    for (const [i, link] of (await links.all()).entries()) {
+      if (i) await page.keyboard.press(tabKey(browserName));
+      const box = await settledBox(link);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.bottom).toBeLessThanOrEqual((await page.locator(".tabbar").boundingBox())!.y);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
 
-test("Shift+Tab keeps Rewards links below the sticky header", async ({ page }) => {
+test("Shift+Tab keeps Rewards links below the sticky header", async ({ page, browserName }) => {
   await stubJoinApi(page);
   await page.goto("/rewards");
   const categories = page.getByTestId("shop-categories").getByRole("link");
   await categories.nth(1).focus();
   await categories.first().evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top + 8));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+" + tabKey(browserName));
   const box = await settledBox(categories.first());
   const headerBottom = await page
     .locator(".top")
@@ -1331,4 +1401,332 @@ test("Shop counts retain contrast on selected and unselected chips", async ({ pa
     await expect(count).toBeVisible();
     expect(await contrast(count, "color")).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+test("a Terms detour keeps Join in memory and the birth date out of storage", async ({ page }) => {
+  await stubJoinApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openJoin(page);
+  await fillJoin(page, "phone");
+  await page.getByTestId("join-agreement").getByRole("link", { name: "Terms" }).click();
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await sheetSettled(page);
+  await expect(page.locator("#dobY")).toHaveValue(ADULT[2]);
+  await expect(page.locator("#suAttest")).toBeChecked();
+  await expect(page.getByTestId("join-sms-opt-in")).not.toBeChecked();
+  const persisted = await page.evaluate(() => ({
+    entry: history.state.usr,
+    storage: JSON.stringify([localStorage, sessionStorage]),
+  }));
+  expect(persisted.entry).toEqual({ sheet: expect.any(String) });
+  expect(persisted.storage.replace(/\b\d{13}\b/g, "")).not.toContain(ADULT[2]);
+});
+
+/**
+ * Real taps on every word of the Join form. A capture listener records which control each tap
+ * reaches (and cancels it, so nothing navigates or toggles); it must be the word's own link, button
+ * or box label, or none for plain text. Safari moves a near miss to a nearby link or field, which
+ * hit-testing alone can't show.
+ */
+async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = ".pbody") {
+  await page.evaluate(() => {
+    const ids = new WeakMap<Element, number>();
+    let next = 1;
+    const w = window as unknown as {
+      ownerId: (el: Element | null) => number;
+      lastTap: number | null;
+    };
+    w.ownerId = (el) => {
+      const owner = el?.closest("a, button, label, input, [role='button']");
+      if (!owner) return 0;
+      if (!ids.has(owner)) ids.set(owner, next++);
+      return ids.get(owner)!;
+    };
+    w.lastTap = null;
+    document.addEventListener(
+      "click",
+      (event) => {
+        w.lastTap = w.ownerId(event.target as Element);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+  });
+  const body = page.locator(scroller ? `${root} ${scroller}` : root);
+  const misses: string[] = [];
+  const height = await body.evaluate((el) => el.scrollHeight);
+  for (let top = 0; top < height; top += 200) {
+    await body.evaluate((el, y) => (el.scrollTop = y), top);
+    const words = await page.locator(root).evaluate((sheet, scrollerSel) => {
+      const w = window as unknown as { ownerId: (el: Element | null) => number };
+      const found: { word: string; x: number; y: number; owner: number }[] = [];
+      const walker = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest("[hidden], .vh")) continue;
+        const owner = parent.closest("a, button, label, input, [role='button']");
+        // A button waiting on the form (aria-disabled) takes no taps of its own.
+        if (owner?.matches("[aria-disabled='true'], :disabled")) continue;
+        const text = node.textContent ?? "";
+        // Words only: a lone mark of punctuation right after a link is part of that link's reach.
+        for (const word of text.matchAll(/[\p{L}\p{N}][^\s]*/gu)) {
+          const range = document.createRange();
+          range.setStart(node, word.index!);
+          range.setEnd(node, word.index! + word[0].length);
+          for (const rect of range.getClientRects()) {
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            const view = document.querySelector(scrollerSel)!.getBoundingClientRect();
+            // Only words actually on screen at this scroll: not under the handle, the pinned
+            // dock (unless they're in it), cut off by the top of the scroller or past its bottom.
+            if (
+              !hit ||
+              y < view.top + rect.height / 2 ||
+              y > view.bottom - rect.height / 2 ||
+              !hit.closest(scrollerSel) ||
+              (hit.closest(".pdock") && !parent.closest(".pdock"))
+            )
+              continue;
+            found.push({ word: word[0], x, y, owner: w.ownerId(parent) });
+          }
+        }
+      }
+      return found;
+    }, scroller || root);
+    for (const { word, x, y, owner } of words) {
+      await page.evaluate(() => ((window as unknown as { lastTap: null }).lastTap = null));
+      await page.touchscreen.tap(x, y);
+      const got = await page.evaluate(
+        () => (window as unknown as { lastTap: number | null }).lastTap,
+      );
+      if (got !== null && got !== owner)
+        misses.push(`"${word}" at ${Math.round(x)},${Math.round(y)}`);
+    }
+  }
+  return misses;
+}
+
+test.describe("only the links, boxes and buttons on Join take taps", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    for (const method of ["phone", "email"] as const) {
+      test(`${method} at ${width}px`, async ({ page }) => {
+        test.setTimeout(180_000);
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+        await stubJoinApi(page);
+        await openJoin(page, method);
+        await page.evaluate(() => document.fonts.ready);
+        // Terms and Privacy under each consent box: own row, full 44px.
+        const rows = page.locator(".check + .legal-row");
+        await expect(rows).toHaveCount(method === "phone" ? 2 : 1);
+        for (const link of await rows.getByRole("link").all()) {
+          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        expect(await sweepTaps(page)).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe("Tab through a pending human check in its own frame", () => {
+  // The real widget never finishes here (nothing answers it), and it may put its frame inside a
+  // shadow root, in which case the page reports the root's host, a div in the check, as focused.
+  for (const [width, shadow] of [
+    [320, false],
+    [390, false],
+    [390, true],
+  ] as const) {
+    test(`keeps it above the pinned button at ${width}px${shadow ? ", frame in a shadow root" : ""}`, async ({
+      page,
+      browserName,
+    }) => {
+      // Safari's Tab skips buttons and links unless Option is held (or the setting is on).
+      const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      // A cross-origin frame with three controls, like the real widget.
+      await page.route("https://challenges.cloudflare.com/e2e-check/**", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: "<button>Verify</button><br><button>Privacy</button><br><button>Help</button>",
+        }),
+      );
+      await page.addInitScript((inShadow) => {
+        (window as unknown as { turnstile: unknown }).turnstile = {
+          render(el: HTMLElement) {
+            const frame = document.createElement("iframe");
+            frame.src = "https://challenges.cloudflare.com/e2e-check/widget";
+            frame.title = "Human check";
+            frame.style.cssText = "width:300px;height:65px;border:0";
+            if (inShadow) {
+              const host = document.createElement("div");
+              host.attachShadow({ mode: "open" }).append(frame);
+              el.append(host);
+            } else el.append(frame);
+            return "w1";
+          },
+          reset() {},
+          remove() {},
+        };
+      }, shadow);
+      await stubJoinApi(page);
+      await openJoin(page);
+      const frame = page.frameLocator('iframe[title="Human check"]');
+      await expect(frame.getByRole("button", { name: "Help" })).toBeAttached();
+      // Start on the last link before the check, then Tab into the frame and through it.
+      await page
+        .locator(".check + .legal-row")
+        .last()
+        .getByRole("link", { name: "Privacy" })
+        .focus();
+      // Scroll so that link sits just above the pinned button and the check is hidden under it.
+      await page.locator('[data-testid="sheet"] .pbody').evaluate((body) => {
+        const rows = body.querySelectorAll<HTMLElement>(".check + .legal-row");
+        const link = rows[rows.length - 1]!.querySelector<HTMLElement>("a[href='/privacy']")!;
+        const dock = body.querySelector<HTMLElement>(".pdock")!;
+        body.scrollTop +=
+          link.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 2;
+      });
+      const hidden = (await page.locator('iframe[title="Human check"]').boundingBox())!;
+      const dockTop = (await page.locator(".pdock").boundingBox())!.y;
+      expect(hidden.y + hidden.height).toBeGreaterThan(dockTop);
+      for (const name of ["Verify", "Privacy", "Help"]) {
+        await page.keyboard.press(tab);
+        await expect(frame.getByRole("button", { name })).toBeFocused();
+        await expect
+          .poll(
+            async () => {
+              const box = (await page.locator('iframe[title="Human check"]').boundingBox())!;
+              const dock = (await page.locator(".pdock").boundingBox())!;
+              return box.y + box.height <= dock.y + 0.5;
+            },
+            { message: name },
+          )
+          .toBe(true);
+      }
+    });
+  }
+});
+
+test.describe("the Rewards points guide keeps taps on its words", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390, 768, 1280]) {
+    test(`at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await stubCatalog(page);
+      await page.goto("/rewards");
+      const guide = page.getByTestId("points-guide");
+      await expect(guide).toContainText("pts.");
+      await guide.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      expect(await sweepTaps(page, "[data-testid='points-guide']", "")).toEqual([]);
+    });
+  }
+});
+
+test.describe("links in the legal pages take only their own taps", () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    for (const [path, live] of [
+      ["/terms", false],
+      ["/privacy", false],
+      ["/rules", false],
+      ["/terms", true],
+      ["/privacy", true],
+      ["/rules", true],
+    ] as const) {
+      test(`${path}${live ? " during a drawing" : ""} at ${width}px`, async ({ page }) => {
+        test.setTimeout(120_000);
+        // A tall window keeps every paragraph on screen, so each word gets a real tap.
+        await page.setViewportSize({ width, height: 6000 });
+        await stubCatalog(page, () =>
+          catalogBody(
+            catalogItems().map((item) => ({
+              ...item,
+              entries_open: live,
+              // A demo notice hides the live summary; a real drawing has none.
+              ...(live ? { raffle_notice: null } : {}),
+            })),
+          ),
+        );
+        const terms =
+          "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
+          "Prize drawings run under their own [Official Rules](/rules), which say who can enter, how " +
+          "winners are picked and when prizes must be collected. Read the [Privacy Policy](/privacy) " +
+          "to see what we keep about you, and for how long, before you join.\n\n" +
+          "- Free entry by mail is explained in the [Official Rules](/rules) for each drawing\n" +
+          "- One entry per envelope, and the same chance as any other entry\n" +
+          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked";
+        await page.route("**/api/v1/public/current_legal_pages", (route) =>
+          route.fulfill({
+            contentType: "application/json",
+            body: JSON.stringify({
+              legal_pages: {
+                terms: { markdown: terms, updated_at: null },
+                privacy: { markdown: "# What we collect\n\nYour mobile number.", updated_at: null },
+                official_rules: { markdown: "# Rules\n\nNo purchase necessary.", updated_at: null },
+              },
+              member_support: { email: null, phone: "(671) 000-0100", label: null },
+            }),
+          }),
+        );
+        await page.goto(path);
+        const body = page.getByTestId("legal-body");
+        await expect(body).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const link of await body.getByRole("link").all()) {
+          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+        if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
+        // No room between a link and the punctuation after it, from the first load.
+        if (path === "/terms")
+          await expect(body.getByRole("link", { name: "Official Rules" }).first()).toHaveCSS(
+            "margin-right",
+            "0px",
+          );
+        // The whole page above the footer: Go home, the label, the text and "See also".
+        await page.evaluate(() => document.querySelector("footer")?.remove());
+        expect(await sweepTaps(page, ".legal", "")).toEqual([]);
+      });
+    }
+  }
+});
+
+test("a link before punctuation keeps no gap after moving between legal pages", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        legal_pages: {
+          terms: {
+            markdown: "# Terms\n\nRead the [Privacy Policy](/privacy), then join.",
+            updated_at: null,
+          },
+          privacy: {
+            markdown: "# Privacy\n\nSee the [Terms](/terms). Then the [Terms](/terms) again",
+            updated_at: null,
+          },
+          official_rules: { markdown: "# Rules\n\nNo purchase necessary.", updated_at: null },
+        },
+        member_support: { email: null, phone: "(671) 000-0100", label: null },
+      }),
+    }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  await expect(body.getByRole("link", { name: "Privacy Policy" })).toHaveCSS("margin-right", "0px");
+  // "See also" moves inside the app; a mark on the window proves the page didn't reload.
+  await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+  await page.locator(".legal-x").getByRole("link", { name: "Privacy", exact: true }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
+  await expect(body.getByRole("link", { name: "Terms" }).first()).toHaveCSS("margin-right", "0px");
+  await expect(body.getByRole("link", { name: "Terms" }).last()).toHaveCSS("margin-right", "8px");
 });

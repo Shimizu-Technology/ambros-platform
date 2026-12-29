@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { packsTo } from "./copy";
+import { itemPhotoClass, type CardPhoto } from "./photo";
 
 /**
  * Current Guam's Rewards item cards, shared by the member app (apps/current) and the admin's
@@ -8,14 +10,6 @@ import type { ReactNode } from "react";
  *
  * No data fetching, routing or app state here: callers pass plain values.
  */
-
-/** A photo ready to show: `src` is a full URL, or null for the quiet placeholder. */
-export interface CardPhoto {
-  src: string | null;
-  alt: string;
-  /** A lifestyle photo that fills its tile (cover) instead of a cut-out on a flat tile (contain). */
-  framed?: boolean;
-}
 
 /** "Only 5 left" shows at this many or fewer; the admin's low-stock highlight uses the same number. */
 export const LOW_STOCK_AT = 5;
@@ -35,7 +29,13 @@ export function ItemPhoto({
   return (
     <span className={`${className}${photo.framed ? " fr" : ""}`}>
       {photo.src ? (
-        <img src={photo.src} alt={decorative ? "" : photo.alt} loading="lazy" decoding="async" />
+        <img
+          className={itemPhotoClass(photo)}
+          src={photo.src}
+          alt={decorative ? "" : photo.alt}
+          loading="lazy"
+          decoding="async"
+        />
       ) : (
         // No publishable photo: a quiet placeholder, never a request for the media directory.
         <span
@@ -50,9 +50,43 @@ export function ItemPhoto({
   );
 }
 
+/** Current supplies en-US grouped prices. The editor preview supplies raw numbers. */
+export function RewardPrice({
+  points,
+  drawing,
+  pointsPerPack,
+}: {
+  points: number | string;
+  drawing?: boolean;
+  pointsPerPack?: number | null;
+}) {
+  const packs = packsTo(
+    typeof points === "string" ? Number(points.replaceAll(",", "")) : points,
+    pointsPerPack,
+  );
+  return (
+    <>
+      <span className="price-points">
+        <b className="num">{points}</b> pts
+      </span>
+      {drawing ? " an entry" : ""}
+      {packs !== null ? (
+        <>
+          {" "}
+          <span className="price-packs">
+            <span className="price-separator">· </span>
+            {packs.toLocaleString("en-US")} × {packs === 1 ? "12-pack" : "12-packs"}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 export interface ItemTileProps {
   name: string;
-  points: number;
+  points: number | string;
+  pointsPerPack?: number | null;
   photo: CardPhoto;
   soldOut?: boolean;
   isNew?: boolean;
@@ -67,6 +101,7 @@ export interface ItemTileProps {
 export function ItemTile({
   name,
   points,
+  pointsPerPack,
   photo,
   soldOut = false,
   isNew = false,
@@ -85,7 +120,7 @@ export function ItemTile({
       </ItemPhoto>
       <span className="tile-n">{name}</span>
       <span className="tile-p">
-        <b className="num">{points}</b> pts{drawing ? " an entry" : ""}
+        <RewardPrice pointsPerPack={pointsPerPack} points={points} drawing={drawing} />
       </span>
     </>
   );
@@ -115,7 +150,8 @@ export interface ItemSheetTopProps {
   soldOut?: boolean;
   kicker: string;
   name: string;
-  points: number;
+  points: number | string;
+  pointsPerPack?: number | null;
   drawing?: boolean;
   /** The rest of the sheet's text block, under the points (limits, notes, the description). */
   children?: ReactNode;
@@ -128,6 +164,7 @@ export function ItemSheetTop({
   kicker,
   name,
   points,
+  pointsPerPack,
   drawing = false,
   children,
 }: ItemSheetTopProps) {
@@ -135,7 +172,7 @@ export function ItemSheetTop({
     <>
       <div className={`p-mat${photo.framed ? " fr" : ""}`}>
         {photo.src ? (
-          <img src={photo.src} alt={photo.alt} />
+          <img className={itemPhotoClass(photo)} src={photo.src} alt={photo.alt} />
         ) : (
           <span
             className="ph-empty"
@@ -150,7 +187,7 @@ export function ItemSheetTop({
         <p className="k">{kicker}</p>
         <h2 className="p-title">{name}</h2>
         <p className="p-pts">
-          <b className="num">{points}</b> pts{drawing ? " an entry" : ""}
+          <RewardPrice pointsPerPack={pointsPerPack} points={points} drawing={drawing} />
         </p>
         {children}
       </div>

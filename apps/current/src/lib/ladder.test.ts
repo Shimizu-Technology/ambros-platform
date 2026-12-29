@@ -70,8 +70,8 @@ describe("N to next", () => {
 
   it("works out progress and packs to go", () => {
     expect(progressTo(85, nextRung(85, rungs))).toBeCloseTo(0.85);
-    expect(packsTo(15)).toBe(2);
-    expect(packsTo(10)).toBe(1);
-    expect(packsTo(0)).toBe(0);
+    expect(packsTo(15, 10)).toBe(2);
+    expect(packsTo(10, 10)).toBe(1);
+    expect(packsTo(0, 10)).toBe(0);
   });
 });

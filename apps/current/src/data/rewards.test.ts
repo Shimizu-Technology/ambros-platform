@@ -13,6 +13,22 @@ import {
 
 const MEDIA = "https://media.example.test";
 
+it.each([10, 25, null, undefined, 0, -1, 1.5])(
+  "accepts only whole positive pack rates (%s)",
+  (rate) => {
+    const body = { ...catalog([]), points_per_pack: rate };
+    expect(catalogFromApi(body, MEDIA).catalog.pointsPerPack).toBe(
+      rate === 10 || rate === 25 ? rate : undefined,
+    );
+  },
+);
+
+it("falls back to the fixed rate when an older API omits the field", () => {
+  const body: Partial<ApiCatalog> = { ...catalog([]) };
+  delete body.points_per_pack;
+  expect(catalogFromApi(body as ApiCatalog, MEDIA).catalog.pointsPerPack).toBe(10);
+});
+
 function row(overrides: Partial<ApiCatalogItem> = {}): ApiCatalogItem {
   return {
     id: "spec-hat",
@@ -214,6 +230,28 @@ describe("catalogFromApi", () => {
     expect(rewardsSource).not.toMatch(
       /["']hats["']|["']shirts["']|["']outdoor["']|["']holiday["']/,
     );
+  });
+
+  it("only offers valid photo sizes from the media origin for an allowed photo", () => {
+    const medium = { url: `${MEDIA}/medium.webp`, width: 1200, height: 800 };
+    const image = {
+      path: null,
+      url: `${MEDIA}/large.webp`,
+      alt: "Hat",
+      framed: true,
+      sizes: [medium, { ...medium, width: 0 }, { ...medium, url: "https://elsewhere.test/b.webp" }],
+    };
+    const out = catalogFromApi(
+      catalog([
+        row({ image, sizes: ["M"] }),
+        row({ id: "blocked", image: { ...image, url: null } }),
+      ]),
+      MEDIA,
+    );
+    const [hat, blocked] = out.catalog.items;
+    expect(hat?.image.sizes).toEqual([medium]);
+    expect(hat?.sizes).toEqual(["M"]);
+    expect(blocked?.image.sizes).toBeUndefined();
   });
 
   it("keeps an image URL only when it's on the media origin", () => {

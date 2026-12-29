@@ -44,7 +44,7 @@ module Api
             current_privacy_markdown: setting.current_privacy_markdown,
             current_official_rules_markdown: setting.current_official_rules_markdown,
             # Current Guam's member support contact, as saved (null = not set), and what members
-            # see (the island's public inbox while the email is empty).
+            # see (the main line when neither email nor phone is set).
             current_support_email: setting.current_support_email,
             current_support_phone: setting.current_support_phone,
             current_support_label: setting.current_support_label,

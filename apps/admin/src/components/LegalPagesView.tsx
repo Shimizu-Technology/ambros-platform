@@ -65,7 +65,7 @@ const DRAFT_KEYS: Array<keyof Draft> = [
 
 /**
  * May be left empty: the accommodation contact then shows the headquarters phone (LC-18), and the
- * support email the island's public inbox.
+ * support contact defaults to the main line.
  */
 const SUPPORT_KEYS: Array<keyof Draft> = [
   "current_support_email",
@@ -455,16 +455,12 @@ function LegalPagesViewBody({ api, canEdit = true }: LegalPagesViewProps) {
           id="legal-current-support"
           headingLevel="h3"
           title="Member support contact"
-          description="How members reach Current Guam: shown in the Current Guam footer and in every “Contact Current Guam” message. The Terms page names it too; if you change it, update the Terms text above."
+          description="How members reach Current Guam: shown in the Current Guam footer and in every “Contact Current Guam” message. Default Terms follow this contact. Check any custom Terms above."
         >
           <Field
             label="Email"
             id="legal-support-email"
-            help={`Leave it empty to show the island's public inbox${
-              saved.member_support?.email && !saved.current_support_email
-                ? ` (${saved.member_support.email})`
-                : ""
-            }.`}
+            help="Leave both email and phone empty to show the Ambros main line."
           >
             <TextInput
               type="email"

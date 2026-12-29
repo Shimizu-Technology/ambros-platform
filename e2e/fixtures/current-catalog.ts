@@ -181,6 +181,7 @@ export const CATALOG_STORES = [
 export function catalogBody(items: CatalogItemRow[] = catalogItems()) {
   return {
     items,
+    points_per_pack: 10,
     categories: [
       { id: "new", label: "New this week" },
       { id: "hats", label: "Hats" },

@@ -21,7 +21,7 @@ import { ShopScreen } from "./screens/ShopScreen";
 import { AppStateProvider, type Session } from "./state/AppState";
 
 // Only static labels belong in browser history. Never include codes, IDs or query strings.
-const TITLES: Record<(typeof APP_PATHS)[number], string> = {
+const TITLES: Record<(typeof APP_PATHS)[number] | "signin", string> = {
   "/": "Drop",
   "/promos/:slug": "Promotion",
   "/events": "Events",
@@ -30,6 +30,7 @@ const TITLES: Record<(typeof APP_PATHS)[number], string> = {
   "/privacy": "Privacy",
   "/rules": "Official Rules",
   "/join": "Join Rewards",
+  signin: "Sign in",
   "/scan": "Scan",
   "/s/:code": "Scan",
   "/rewards": "Rewards",
@@ -73,8 +74,7 @@ function ViewMarker() {
 function screenKey(pathname: string): string {
   if (pathname.startsWith("/promos/")) return "/";
   if (pathname.startsWith("/events/")) return "/events";
-  if (pathname.startsWith("/items/") || pathname.startsWith("/rewards/items/"))
-    return "/rewards/items";
+  if (pathname.startsWith("/items/") || pathname.startsWith("/rewards/items/")) return "/rewards";
   if (pathname.startsWith("/rewards/shop")) return "/rewards/shop";
   return pathname;
 }
@@ -126,7 +126,7 @@ const memberScreens: Record<(typeof REWARDS_PATHS)[number], ReactNode> = {
 };
 
 function Shell() {
-  const { open, close } = useSheet();
+  const { open } = useSheet();
   useEffect(() => {
     const showClosed = () =>
       open(
@@ -138,7 +138,7 @@ function Shell() {
             <p>Check back later. You can still browse events and drops.</p>
           </div>
           <div className="pfoot">
-            <Link className="btn btn-primary btn-block" to="/events" onClick={close}>
+            <Link className="btn btn-primary btn-block" to="/events" replace>
               Browse events
             </Link>
           </div>
@@ -147,7 +147,7 @@ function Shell() {
       );
     window.addEventListener(REWARDS_CLOSED_EVENT, showClosed);
     return () => window.removeEventListener(REWARDS_CLOSED_EVENT, showClosed);
-  }, [open, close]);
+  }, [open]);
 
   return (
     <>

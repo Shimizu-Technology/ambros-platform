@@ -114,7 +114,7 @@ const ITEMS: RewardItem[] = [
     points: 130,
     category: "hats",
     isNew: true,
-    image: { path: "merch/bud-winter-hat.webp", alt: "Budweiser knit winter hat" },
+    image: { path: "merch/bud-winter-hat.webp", alt: "Cream Budweiser cap with a red brim" },
   },
   {
     id: "bl-summer-tee",
@@ -132,7 +132,7 @@ const ITEMS: RewardItem[] = [
     shortName: "NFL snapback",
     points: 130,
     category: "hats",
-    image: { path: "merch/bl-nfl-hat.webp", alt: "Bud Light NFL snapback hat" },
+    image: { path: "merch/bl-nfl-hat-r4.webp", alt: "Bud Light NFL snapback hat" },
   },
   {
     id: "bud-holiday-tee",
@@ -162,7 +162,7 @@ const ITEMS: RewardItem[] = [
     shortName: "corduroy hat",
     points: 160,
     category: "hats",
-    image: { path: "merch/bud-corduroy-hat.webp", alt: "Cream Budweiser corduroy hat" },
+    image: { path: "merch/bud-corduroy-hat-r4.webp", alt: "Cream Budweiser corduroy hat" },
   },
   {
     id: "mich-golf-tee",
@@ -217,10 +217,10 @@ export const DEMO_STORES: PickupStore[] = [
   { id: "parks", name: "Park’s Market", weekdays: [1, 3, 5, 6] },
   { id: "ncs", name: "NCS Market", weekdays: [2, 4, 6] },
   { id: "maxi", name: "Maxi Mart", weekdays: [1, 2, 3, 4, 5] },
-  { id: "papa-niyoc", name: "Papa Niyoc", area: "Inarajan", weekdays: [3, 6] },
+  { id: "papa-niyoc", name: "Papa Niyoc", area: "Inalåhan", weekdays: [3, 6] },
   { id: "hafa-adai", name: "Hafa Adai Market", weekdays: [4, 5, 6, 0] },
   { id: "day-buy-day", name: "Day Buy Day", area: "Piti", weekdays: [1, 3, 5] },
-  { id: "kimchee", name: "Agat Kimchee Store", area: "Agat", weekdays: [2, 5, 0] },
+  { id: "kimchee", name: "Agat Kimchee Store", area: "Hågat", weekdays: [2, 5, 0] },
 ];
 
 export const PICKUP_WINDOWS: PickupWindow[] = [
@@ -270,7 +270,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       venue: "Beans & Barrels",
       priceLabel: "$65",
       adultOnly: true,
-      body: "Bourbon pairings with Guam BBQ. Seats are limited, so tickets are sold through HåfaPass, with an ID check at the door.",
+      body: "Bourbon pairings with Guam BBQ. Seats are limited, so tickets are sold through HåfaPass.",
       source: "hafapass",
       link: { type: "hafapass", label: "Get tickets on HåfaPass", url: HAFAPASS_DEMO_URL },
     },
@@ -283,7 +283,7 @@ export function buildDemoFixtures(now: number): DemoFixtures {
       priceLabel: "From $15",
       adultOnly: true,
       photo: { path: "photos/nightlife.jpg", alt: "A packed dance floor on a Tumon night out" },
-      body: "Doors at 9. Tickets, the guest list and the 21+ ID check all run through HåfaPass.",
+      body: "Doors at 9. Tickets and the guest list run through HåfaPass.",
       source: "hafapass",
       link: { type: "hafapass", label: "Get tickets on HåfaPass", url: HAFAPASS_DEMO_URL },
     },
@@ -464,11 +464,12 @@ export function buildDemoFixtures(now: number): DemoFixtures {
   };
 
   const catalog: Catalog = {
+    pointsPerPack: 10,
     items,
     ladderIds: ["raffle-canopy", "fokai-towel", "bl-trucker", "bud-stein", "bud-corduroy-hat"],
     raffleIds: ["raffle-canopy", "raffle-cooler", "raffle-speaker"],
     categories: [
-      { id: "new", label: "New this week" },
+      { id: "new", label: "Featured" },
       { id: "hats", label: "Hats" },
       { id: "shirts", label: "Shirts" },
       { id: "outdoor", label: "Outdoor" },
