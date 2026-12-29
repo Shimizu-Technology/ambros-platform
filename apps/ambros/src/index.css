@@ -1084,10 +1084,14 @@ select:not([multiple], .appearance-none) {
 .hero.is-pinned {
   height: calc(var(--stage-height) + var(--vh-stable) * 1.3);
 }
-/* Only the sticky visual grows when the bars hide. The page spacer above and
-   the tile grid keep their original measurements. */
+/* Only the sticky visual follows the visible area: it grows when the bars hide
+   and shrinks when they return (also after loading with the bars hidden), so
+   Play and the strip stay on screen. The page spacer above and the tile grid
+   keep their original measurements. --extra is signed; --grow is its positive
+   part. */
 .hero.is-pinned .hero-stage {
-  --extra: max(0px, 100dvh - var(--vh-stable));
+  --extra: calc(100dvh - var(--vh-stable));
+  --grow: max(0px, var(--extra));
   height: calc(var(--stage-height) + var(--extra));
   position: sticky;
   top: var(--hdr);
@@ -1101,11 +1105,13 @@ select:not([multiple], .appearance-none) {
   container-type: size;
 }
 .hero.is-pinned .hero-art {
+  /* Taller frame: the art keeps its size and is scaled to cover it. Shorter
+     frame: the art keeps its full size and the frame crops its lower edge. */
   bottom: var(--extra);
   transform-origin: top center;
   /* Cover the taller frame with the same crop for tiles and photo.
      tan(atan2(h, base)) is h / base on browsers without CSS length division. */
-  transform: scale(tan(atan2(100cqh, max(1px, 100cqh - var(--extra)))));
+  transform: scale(tan(atan2(100cqh, max(1px, 100cqh - var(--grow)))));
 }
 
 /* Mosaic: people and history photos fly into a grid, then each tile becomes its slice of

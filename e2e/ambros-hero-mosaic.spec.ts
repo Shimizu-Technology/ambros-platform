@@ -451,6 +451,46 @@ test.describe("phone toolbars", () => {
     await expect(hero.locator(".play")).toBeVisible();
   });
 
+  for (const [width, hidden, shown] of [
+    [440, 860, 768],
+    [390, 745, 664],
+  ] as const) {
+    test(`returning toolbars keep Play on screen after loading with them hidden at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: hidden });
+      await installRoutes(page);
+      await page.goto("/");
+      const hero = page.getByTestId("mosaic-hero");
+      const play = hero.locator(".play");
+      await expect(play).toBeVisible();
+      await expect(page.locator("html")).toHaveCSS("--vh-stable", `${hidden}px`);
+      await page.evaluate(() => window.scrollTo({ top: 120, behavior: "instant" }));
+      await expect
+        .poll(() => hero.evaluate((el) => Number(el.dataset.progress)))
+        .toBeGreaterThan(0);
+      await page.setViewportSize({ width, height: shown });
+      await expect(page.locator("html")).toHaveCSS("--vh-stable", `${hidden}px`);
+      await expect
+        .poll(() => hero.locator(".hero-stage").evaluate((el) => el.getBoundingClientRect().bottom))
+        .toBeCloseTo(shown, 0);
+      const box = (await play.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(shown);
+      const frame = (await hero.locator(".hero-frame").boundingBox())!;
+      const art = (await hero.locator(".mosaic").boundingBox())!;
+      expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
+      await play.click();
+      await expect(hero).toHaveAttribute("data-progress", "1.000", { timeout: 6000 });
+      const gap = await hero.locator(".hero-stage").evaluate((stage) =>
+        Math.round(
+          stage.getBoundingClientRect().top -
+            document.querySelector("[data-header]")!.getBoundingClientRect().bottom,
+        ),
+      );
+      expect(Math.abs(gap)).toBe(0);
+    });
+  }
+
   test("scroll, Play and rotation keep the pinned photo covered", async ({ page }) => {
     await page.setViewportSize({ width: 440, height: 768 });
     await installRoutes(page);
