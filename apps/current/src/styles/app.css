@@ -2933,6 +2933,11 @@ input.receipt-input[aria-invalid="true"],
 .legal-body a.tight {
   padding-block: 1px;
 }
+/* Heading lines sit close together; a heading with a link gets room for the link's area. */
+.legal-body h2:has(a),
+.legal-body h3:has(a) {
+  line-height: 1.7;
+}
 /* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
    "##" as h3; paragraphs and lists get room between them. */
 .legal-body h3 {

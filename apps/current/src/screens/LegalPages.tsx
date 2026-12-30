@@ -162,8 +162,13 @@ function fitLinks(el: HTMLElement | null) {
   // Older browsers without ResizeObserver still fit the links once and on every text change.
   const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(queue);
   resize?.observe(el);
+  // A web font that arrives late can rewrap the links without changing the text's size.
+  const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+  fonts?.addEventListener?.("loadingdone", queue);
+  void fonts?.ready?.then(queue);
   return () => {
     cancelAnimationFrame(frame);
+    fonts?.removeEventListener?.("loadingdone", queue);
     mutations.disconnect();
     resize?.disconnect();
   };

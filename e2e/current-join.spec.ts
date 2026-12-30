@@ -1664,7 +1664,10 @@ test.describe("links in the legal pages take only their own taps", () => {
           ),
         );
         const terms =
-          "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
+          "# Drops and prize drawings\n\n" +
+          // A heading with two links that wraps onto two lines on a phone.
+          "## [Member questions](/privacy) about drawings and the [Official Rules](/rules) for each\n\n" +
+          "Points have no cash value and can't be sold or transferred. " +
           "Prize drawings run under their own [Official Rules](/rules), which say who can enter, how " +
           "winners are picked and when prizes must be collected. Read the [Privacy Policy](/privacy) " +
           "to see what we keep about you, and for how long, before you join.\n\n" +
@@ -1700,27 +1703,38 @@ test.describe("links in the legal pages take only their own taps", () => {
         // Each link has the full 10px unless its area would meet another link's; then 1px. The
         // padded areas of two links never meet, and an email with a phone number below it on
         // Terms is narrowed.
-        await page.waitForTimeout(100);
-        const areas = await body.evaluate((el) =>
-          [...el.querySelectorAll("a")].map((a) => ({
-            name: a.textContent,
-            pad: getComputedStyle(a).paddingTop,
-            tight: a.classList.contains("tight"),
-            boxes: [...a.getClientRects()].map((r) => [r.left, r.top, r.right, r.bottom]),
-          })),
-        );
-        for (const area of areas) expect(area.pad, area.name!).toBe(area.tight ? "1px" : "10px");
-        for (let i = 0; i < areas.length; i++)
-          for (let j = i + 1; j < areas.length; j++)
-            for (const [l1, t1, r1, b1] of areas[i].boxes)
-              for (const [l2, t2, r2, b2] of areas[j].boxes)
-                expect(
-                  l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1,
-                  `${areas[i].name} / ${areas[j].name}`,
-                ).toBe(false);
+        const checkAreas = async () => {
+          await page.waitForTimeout(100);
+          const areas = await body.evaluate((el) =>
+            [...el.querySelectorAll("a")].map((a) => ({
+              name: a.textContent,
+              pad: getComputedStyle(a).paddingTop,
+              tight: a.classList.contains("tight"),
+              boxes: [...a.getClientRects()].map((r) => [r.left, r.top, r.right, r.bottom]),
+            })),
+          );
+          for (const area of areas) expect(area.pad, area.name!).toBe(area.tight ? "1px" : "10px");
+          for (let i = 0; i < areas.length; i++)
+            for (let j = i + 1; j < areas.length; j++)
+              for (const [l1, t1, r1, b1] of areas[i].boxes)
+                for (const [l2, t2, r2, b2] of areas[j].boxes)
+                  expect(
+                    l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1,
+                    `${areas[i].name} / ${areas[j].name}`,
+                  ).toBe(false);
+          return areas;
+        };
+        const areas = await checkAreas();
         if (path === "/terms") {
           expect(areas.some((area) => !area.tight)).toBe(true);
           expect(areas.find((area) => area.name?.startsWith("member-questions"))?.tight).toBe(true);
+          // A web font arriving late can rewrap the links without resizing the text, which no
+          // observer sees. Undo the fit the same quiet way; a finished font load refits them.
+          await body.evaluate((el) =>
+            el.querySelectorAll("a.tight").forEach((a) => a.classList.remove("tight")),
+          );
+          await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+          await checkAreas();
         }
         // A tap on any part of a link's own words always opens that link.
         const stolen = await body.evaluate((el) =>
