@@ -1430,13 +1430,21 @@ test("a Terms detour keeps Join in memory and the birth date out of storage", as
  * or box label, or none for plain text. Safari moves a near miss to a nearby link or field, which
  * hit-testing alone can't show.
  */
-async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = ".pbody") {
-  await page.evaluate(() => {
+async function sweepTaps(
+  page: Page,
+  root = "[data-testid='sheet']",
+  scroller = ".pbody",
+  // Links a plain word beside them may reach: links inside a sentence, which the browser's tap
+  // snapping takes from the word next to them. A link's own words must still reach that link.
+  exempt = "",
+) {
+  await page.evaluate((exemptSel) => {
     const ids = new WeakMap<Element, number>();
     let next = 1;
     const w = window as unknown as {
       ownerId: (el: Element | null) => number;
       lastTap: number | null;
+      lastExempt: boolean;
     };
     w.ownerId = (el) => {
       const owner = el?.closest("a, button, label, input, [role='button']");
@@ -1448,13 +1456,15 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
     document.addEventListener(
       "click",
       (event) => {
-        w.lastTap = w.ownerId(event.target as Element);
+        const target = event.target as Element;
+        w.lastTap = w.ownerId(target);
+        w.lastExempt = !!exemptSel && !!target.closest("a")?.matches(exemptSel);
         event.preventDefault();
         event.stopImmediatePropagation();
       },
       true,
     );
-  });
+  }, exempt);
   const body = page.locator(scroller ? `${root} ${scroller}` : root);
   const misses: string[] = [];
   const height = await body.evaluate((el) => el.scrollHeight);
@@ -1500,10 +1510,11 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
     for (const { word, x, y, owner } of words) {
       await page.evaluate(() => ((window as unknown as { lastTap: null }).lastTap = null));
       await page.touchscreen.tap(x, y);
-      const got = await page.evaluate(
-        () => (window as unknown as { lastTap: number | null }).lastTap,
-      );
-      if (got !== null && got !== owner)
+      const [got, exempted] = await page.evaluate(() => {
+        const w = window as unknown as { lastTap: number | null; lastExempt: boolean };
+        return [w.lastTap, w.lastExempt] as const;
+      });
+      if (got !== null && got !== owner && !(owner === 0 && exempted))
         misses.push(`"${word}" at ${Math.round(x)},${Math.round(y)}`);
     }
   }
@@ -1627,6 +1638,192 @@ test.describe("the Rewards points guide keeps taps on its words", () => {
   }
 });
 
+async function checkLegalAreas(body: Locator) {
+  // Allow the queued fit and the resize observer to run before reading the tap areas.
+  await body.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  const areas = await body.evaluate((el) =>
+    [...el.querySelectorAll("a")].map((a) => ({
+      name: a.textContent,
+      pad: getComputedStyle(a).paddingTop,
+      tight: a.classList.contains("tight"),
+      boxes: [...a.getClientRects()].map((r) => [r.left, r.top, r.right, r.bottom]),
+    })),
+  );
+  for (let i = 0; i < areas.length; i++)
+    for (let j = i + 1; j < areas.length; j++)
+      for (const [l1, t1, r1, b1] of areas[i].boxes)
+        for (const [l2, t2, r2, b2] of areas[j].boxes)
+          expect(
+            l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1,
+            `${areas[i].name} / ${areas[j].name}`,
+          ).toBe(false);
+  return areas;
+}
+
+async function checkLegalSpacing(body: Locator) {
+  const gaps = await body.evaluate((el) =>
+    [...el.querySelectorAll("p, li")].map((block) => {
+      // The words' own boxes, not the links' padded tap areas.
+      const words = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      const bottoms: number[] = [];
+      for (let node = words.nextNode(); node; node = words.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) if (r.width) bottoms.push(Math.round(r.bottom));
+      }
+      const tops = [...new Set(bottoms)]
+        .sort((a, b) => a - b)
+        .filter((top, i, all) => i === 0 || top - all[i - 1] > 4);
+      return tops.slice(1).map((top, i) => top - tops[i]);
+    }),
+  );
+  for (const block of gaps)
+    if (block.length) expect(Math.max(...block) - Math.min(...block)).toBeLessThanOrEqual(1);
+  return gaps;
+}
+
+test("legal links stay separate when the body font arrives before the display font", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  // The second link wraps differently in Schibsted without changing the paragraph's height.
+  const terms = {
+    markdown:
+      "Read [Current Rewards Rules](/rules) and [Privacy Policy](/privacy) " +
+      "to learn how we handle your information and how to enter each drawing.",
+    updated_at: null,
+  };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    json(route, 200, { legal_pages: { terms, privacy: terms, official_rules: terms } }),
+  );
+  // Hold both real font requests until the fallback text has painted.
+  const pending = new Map<string, Route>();
+  for (const name of ["schibsted-grotesk", "oswald"]) {
+    await page.route(`**/${name}-latin-wght-*.woff2`, (route) => {
+      pending.set(name, route);
+    });
+  }
+  await page.goto("/terms", { waitUntil: "domcontentloaded" });
+  const body = page.getByTestId("legal-body");
+  await expect(body.getByRole("link")).toHaveCount(2);
+  await expect.poll(() => pending.size).toBe(2);
+  await checkLegalAreas(body);
+
+  await pending.get("schibsted-grotesk")!.continue();
+  await page.evaluate(() => document.fonts.load('16px "Schibsted Grotesk"'));
+  expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+  const loading = await checkLegalAreas(body);
+  expect(loading.map((link) => link.pad)).toEqual(["0px", "0px"]);
+
+  await pending.get("oswald")!.continue();
+  await page.evaluate(() => document.fonts.ready);
+  const fitted = await checkLegalAreas(body);
+  expect(fitted.map((link) => link.pad)).toEqual(["1px", "1px"]);
+  expect((await checkLegalSpacing(body)).flat().length).toBeGreaterThanOrEqual(2);
+
+  await page.setViewportSize({ width: 760, height: 844 });
+  const wide = await checkLegalAreas(body);
+  expect(wide.map((link) => link.pad)).toEqual(["10px", "10px"]);
+
+  // A later failed load can settle the new fonts.ready without firing loadingdone in WebKit.
+  await page.route("**/late.woff2", (route) => {
+    pending.set("late", route);
+  });
+  await page.evaluate(() => {
+    const face = new FontFace("Late", "url(/late.woff2)");
+    document.fonts.add(face);
+    void face.load().catch(() => {});
+  });
+  await expect.poll(() => pending.has("late")).toBe(true);
+  await expect(body.getByRole("link").first()).toHaveCSS("padding-top", "0px");
+  await pending.get("late")!.abort();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(body.getByRole("link").first()).toHaveCSS("padding-top", "10px");
+});
+
+test("a keyboard-focused legal link keeps its focus ring on its own line", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 760, height: 844 });
+  await stubCatalog(page);
+  const terms = {
+    markdown:
+      "Points have no cash value and can't be sold or transferred. Read the " +
+      "[Privacy Policy](/privacy) to see what we keep about you, and for how long, before you " +
+      "join, and check the rules for each drawing before you enter it.",
+    updated_at: null,
+  };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    json(route, 200, { legal_pages: { terms, privacy: terms, official_rules: terms } }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  const link = body.getByRole("link", { name: "Privacy Policy" });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(link).toHaveCSS("padding-top", "10px");
+  const line = () => link.evaluate((a) => a.getClientRects()[0]!.top + scrollY);
+  const before = await line();
+  for (let i = 0; i < 60; i++) {
+    if (await link.evaluate((a) => a === document.activeElement)) break;
+    // WebKit on macOS reaches links with Option+Tab.
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  }
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS("padding-top", "0px");
+  expect(await line()).toBe(before + 10);
+  // Without padding the ring hugs the text, which is shorter than one line.
+  const lineHeight = await body
+    .locator("p")
+    .first()
+    .evaluate((p) => parseFloat(getComputedStyle(p).lineHeight));
+  const box = (await link.boundingBox())!;
+  expect(box.height).toBeLessThan(lineHeight);
+});
+
+test("a legal link focused during a resize gets the same tap area as the others", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 760, height: 844 });
+  await stubCatalog(page);
+  // Two links that open neighbouring paragraphs: their padded areas meet, but an
+  // unpadded (focused) one alone would not, so a focused re-measure must still count it.
+  const terms = {
+    markdown:
+      "[Official Rules](/rules) cover each drawing.\n\n" +
+      "[Privacy Policy](/privacy) covers your information.",
+    updated_at: null,
+  };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    json(route, 200, { legal_pages: { terms, privacy: terms, official_rules: terms } }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  await page.evaluate(() => document.fonts.ready);
+  const links = body.getByRole("link");
+  await expect(links).toHaveCount(2);
+  expect((await checkLegalAreas(body)).map((link) => link.pad)).toEqual(["1px", "1px"]);
+  const first = links.first();
+  for (let i = 0; i < 60; i++) {
+    if (await first.evaluate((a) => a === document.activeElement)) break;
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  }
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS("padding-top", "0px");
+  // A width change re-measures while the link is still focused.
+  await page.setViewportSize({ width: 740, height: 844 });
+  await checkLegalAreas(body);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect((await checkLegalAreas(body)).map((link) => link.pad)).toEqual(["1px", "1px"]);
+});
+
 test.describe("links in the legal pages take only their own taps", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 390]) {
@@ -1653,13 +1850,19 @@ test.describe("links in the legal pages take only their own taps", () => {
           ),
         );
         const terms =
-          "# Drops and prize drawings\n\nPoints have no cash value and can't be sold or transferred. " +
+          "# Drops and prize drawings\n\n" +
+          // A heading with two links that wraps onto two lines on a phone.
+          "## [Member questions](/privacy) about drawings and the [Official Rules](/rules) for each\n\n" +
+          "Points have no cash value and can't be sold or transferred. " +
           "Prize drawings run under their own [Official Rules](/rules), which say who can enter, how " +
           "winners are picked and when prizes must be collected. Read the [Privacy Policy](/privacy) " +
           "to see what we keep about you, and for how long, before you join.\n\n" +
           "- Free entry by mail is explained in the [Official Rules](/rules) for each drawing\n" +
           "- One entry per envelope, and the same chance as any other entry\n" +
-          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked";
+          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked\n\n" +
+          // An email with a phone number on the line below: their tap areas would meet.
+          "Questions? Write to [member-questions@example.com](mailto:member-questions@example.com) " +
+          "[+1 (671) 000-0100](tel:+16710000100) any day of the week.";
         await page.route("**/api/v1/public/current_legal_pages", (route) =>
           route.fulfill({
             contentType: "application/json",
@@ -1677,27 +1880,65 @@ test.describe("links in the legal pages take only their own taps", () => {
         const body = page.getByTestId("legal-body");
         await expect(body).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
+        // Links inside a sentence stay inline with a taller tap area, and their lines keep the
+        // paragraph's rhythm: every line in a paragraph sits the same distance below the last.
         for (const link of await body.getByRole("link").all()) {
-          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          await expect(link).toHaveCSS("display", "inline");
+          await expect(link).toHaveCSS("margin-left", "0px");
         }
-        if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
-        // No room between a link and the punctuation after it, from the first load.
-        if (path === "/terms")
-          await expect(body.getByRole("link", { name: "Official Rules" }).first()).toHaveCSS(
-            "margin-right",
-            "0px",
+        // Each link has the full 10px unless its area would meet another link's; then 1px. The
+        // padded areas of two links never meet, and an email with a phone number below it on
+        // Terms is narrowed.
+        const areas = await checkLegalAreas(body);
+        for (const area of areas) expect(area.pad, area.name!).toBe(area.tight ? "1px" : "10px");
+        if (path === "/terms") {
+          expect(areas.some((area) => !area.tight)).toBe(true);
+          expect(areas.find((area) => area.name?.startsWith("member-questions"))?.tight).toBe(true);
+          // A web font arriving late can rewrap the links without resizing the text, which no
+          // observer sees. Undo the fit the same quiet way; a finished font load refits them.
+          await body.evaluate((el) =>
+            el.querySelectorAll("a.tight").forEach((a) => a.classList.remove("tight")),
           );
-        // The whole page above the footer: Go home, the label, the text and "See also".
+          await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+          await checkLegalAreas(body);
+        }
+        // A tap on any part of a link's own words always opens that link.
+        const stolen = await body.evaluate((el) =>
+          [...el.querySelectorAll("a")].flatMap((a) => {
+            const range = document.createRange();
+            range.selectNodeContents(a);
+            return (
+              [...range.getClientRects()]
+                .filter((r) => r.width)
+                // The middle and 2px inside each edge of every piece of the link's words.
+                .flatMap((r) =>
+                  [
+                    [r.left + r.width / 2, r.top + r.height / 2],
+                    [r.left + r.width / 2, r.top + 2],
+                    [r.left + r.width / 2, r.bottom - 2],
+                    [r.left + 2, r.top + r.height / 2],
+                    [r.right - 2, r.top + r.height / 2],
+                  ].map(([x, y]) => document.elementFromPoint(x, y)?.closest("a")),
+                )
+                .filter((hit) => hit !== a)
+                .map(() => a.textContent)
+            );
+          }),
+        );
+        expect(stolen).toEqual([]);
+        const gaps = await checkLegalSpacing(body);
+        if (path === "/terms") expect(gaps.flat().length).toBeGreaterThan(0);
+        if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
+        // The whole page above the footer: Go home, the label, the text and "See also". A word
+        // beside a link inside a sentence may reach that link; nothing else may.
         await page.evaluate(() => document.querySelector("footer")?.remove());
-        expect(await sweepTaps(page, ".legal", "")).toEqual([]);
+        expect(await sweepTaps(page, ".legal", "", ".legal-body a")).toEqual([]);
       });
     }
   }
 });
 
-test("a link before punctuation keeps no gap after moving between legal pages", async ({
-  page,
-}) => {
+test("See also moves between legal pages without reloading", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubCatalog(page);
   await page.route("**/api/v1/public/current_legal_pages", (route) =>
@@ -1721,12 +1962,11 @@ test("a link before punctuation keeps no gap after moving between legal pages", 
   );
   await page.goto("/terms");
   const body = page.getByTestId("legal-body");
-  await expect(body.getByRole("link", { name: "Privacy Policy" })).toHaveCSS("margin-right", "0px");
+  await expect(body.getByRole("link", { name: "Privacy Policy" })).toBeVisible();
   // "See also" moves inside the app; a mark on the window proves the page didn't reload.
   await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
   await page.locator(".legal-x").getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
-  await expect(body.getByRole("link", { name: "Terms" }).first()).toHaveCSS("margin-right", "0px");
-  await expect(body.getByRole("link", { name: "Terms" }).last()).toHaveCSS("margin-right", "8px");
+  await expect(body.getByRole("link", { name: "Terms" })).toHaveCount(2);
 });

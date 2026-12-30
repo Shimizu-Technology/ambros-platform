@@ -97,7 +97,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
             </p>
           ) : null}
           {/* Words next to a link keep their own taps in Safari (see tapShield). */}
-          <div ref={markLinks}>
+          <div ref={fitLinks}>
             <RichText
               markdown={state.page.markdown}
               preset="full"
@@ -131,23 +131,69 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
 }
 
 /**
- * Holds taps on the page's words and drops the room after a link that punctuation follows. The
- * text renderer loads lazily, so the links are marked again whenever the text changes.
+ * Holds taps on the page's words, and narrows the tap area of any two links whose padded areas
+ * would meet (for example an email address with a phone number on the line below), so a tap on
+ * one link's words never opens the other. Rechecked when the text or the width changes.
  */
-function markLinks(el: HTMLElement | null) {
+function fitLinks(el: HTMLElement | null) {
   if (!el) return;
   holdTaps(el);
-  const mark = () =>
-    el.querySelectorAll("a").forEach((link) => {
-      const next = link.nextSibling;
-      const punct =
-        next?.nodeType === Node.TEXT_NODE && /^[.,;:!?)\u2019\u201d]/.test(next.textContent ?? "");
-      if (link.classList.contains("pre-punct") !== punct) link.classList.toggle("pre-punct", punct);
+  const fonts = document.fonts;
+  let frame = 0;
+  const fit = () => {
+    // One font can rewrap links without resizing the paragraph while another font
+    // still holds up loadingdone. Leave the text unpadded throughout that interval.
+    // A font request that hangs keeps the links unpadded until it settles: that is
+    // intended, since unpadded links can never overlap.
+    const loading = fonts?.status === "loading";
+    el.classList.toggle("legal-links-fit", !loading);
+    if (loading) return;
+
+    const links = [...el.querySelectorAll("a")];
+    links.forEach((link) => link.classList.remove("tight"));
+    // Measure every link with its full tap area, including a keyboard-focused one
+    // (focus drops its padding only for the ring), so blur can't restore an overlap.
+    el.classList.add("legal-measuring");
+    const boxes = links.map((link) => [...link.getClientRects()]);
+    el.classList.remove("legal-measuring");
+    const meet = (a: DOMRect, b: DOMRect) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    boxes.forEach((own, i) => {
+      const close = boxes.some(
+        (other, j) => j !== i && own.some((a) => other.some((b) => meet(a, b))),
+      );
+      if (close) links[i]?.classList.add("tight");
     });
-  mark();
-  const observer = new MutationObserver(mark);
-  observer.observe(el, { childList: true, subtree: true, characterData: true });
-  return () => observer.disconnect();
+  };
+  const queue = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(fit);
+  };
+  let active = true;
+  const watchFonts = () => {
+    fit();
+    // Each loading cycle has its own ready promise. WebKit can skip loadingdone on failure.
+    void fonts?.ready?.then(() => {
+      if (active) queue();
+    });
+  };
+  watchFonts();
+  const mutations = new MutationObserver(queue);
+  mutations.observe(el, { childList: true, subtree: true, characterData: true });
+  const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(queue);
+  resize?.observe(el);
+  if (!resize) window.addEventListener("resize", queue);
+  fonts?.addEventListener?.("loading", watchFonts);
+  fonts?.addEventListener?.("loadingdone", queue);
+  return () => {
+    active = false;
+    cancelAnimationFrame(frame);
+    if (!resize) window.removeEventListener("resize", queue);
+    fonts?.removeEventListener?.("loading", watchFonts);
+    fonts?.removeEventListener?.("loadingdone", queue);
+    mutations.disconnect();
+    resize?.disconnect();
+  };
 }
 
 export function TermsPage() {
