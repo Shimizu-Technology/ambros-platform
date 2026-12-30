@@ -701,8 +701,7 @@ main {
 }
 .rew-hd .line .linkbtn,
 .facts .linkbtn,
-.legal-x a,
-.legal-body a {
+.legal-x a {
   display: inline-block;
   min-width: 44px;
   min-height: 44px;
@@ -2925,14 +2924,10 @@ input.receipt-input[aria-invalid="true"],
   color: var(--ink-2);
   font-size: 16.5px;
 }
-/* Legal links: a 44px target with room around it, so Safari never moves a tap on a nearby word
-   (even a one-letter one) onto the link. No room after it when punctuation follows. */
+/* Links inside a sentence stay inline, so their lines keep the paragraph's rhythm. Padding gives
+   them a taller tap area without moving the text. */
 .legal-body a {
-  margin-block: 5px;
-  margin-inline: 4px 8px;
-}
-.legal-body a.pre-punct {
-  margin-inline-end: 0;
+  padding-block: 10px;
 }
 /* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
    "##" as h3; paragraphs and lists get room between them. */

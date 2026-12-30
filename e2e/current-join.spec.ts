@@ -1430,8 +1430,15 @@ test("a Terms detour keeps Join in memory and the birth date out of storage", as
  * or box label, or none for plain text. Safari moves a near miss to a nearby link or field, which
  * hit-testing alone can't show.
  */
-async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = ".pbody") {
-  await page.evaluate(() => {
+async function sweepTaps(
+  page: Page,
+  root = "[data-testid='sheet']",
+  scroller = ".pbody",
+  // Links a nearby word may reach: links inside a sentence, which the browser's tap snapping
+  // takes from the word beside them.
+  exempt = "",
+) {
+  await page.evaluate((exemptSel) => {
     const ids = new WeakMap<Element, number>();
     let next = 1;
     const w = window as unknown as {
@@ -1440,6 +1447,7 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
     };
     w.ownerId = (el) => {
       const owner = el?.closest("a, button, label, input, [role='button']");
+      if (owner && exemptSel && owner.matches(exemptSel)) return -1;
       if (!owner) return 0;
       if (!ids.has(owner)) ids.set(owner, next++);
       return ids.get(owner)!;
@@ -1454,7 +1462,7 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
       },
       true,
     );
-  });
+  }, exempt);
   const body = page.locator(scroller ? `${root} ${scroller}` : root);
   const misses: string[] = [];
   const height = await body.evaluate((el) => el.scrollHeight);
@@ -1503,7 +1511,7 @@ async function sweepTaps(page: Page, root = "[data-testid='sheet']", scroller = 
       const got = await page.evaluate(
         () => (window as unknown as { lastTap: number | null }).lastTap,
       );
-      if (got !== null && got !== owner)
+      if (got !== null && got !== -1 && got !== owner)
         misses.push(`"${word}" at ${Math.round(x)},${Math.round(y)}`);
     }
   }
@@ -1677,27 +1685,59 @@ test.describe("links in the legal pages take only their own taps", () => {
         const body = page.getByTestId("legal-body");
         await expect(body).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
+        // Links inside a sentence stay inline with a taller tap area, and their lines keep the
+        // paragraph's rhythm: every line in a paragraph sits the same distance below the last.
         for (const link of await body.getByRole("link").all()) {
-          expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          await expect(link).toHaveCSS("display", "inline");
+          await expect(link).toHaveCSS("margin-left", "0px");
+          await expect(link).toHaveCSS("padding-top", "10px");
         }
+        // A tap on a link's own words always opens that link, even where tap areas meet.
+        const stolen = await body.evaluate((el) =>
+          [...el.querySelectorAll("a")].flatMap((a) => {
+            const range = document.createRange();
+            range.selectNodeContents(a);
+            return [...range.getClientRects()]
+              .filter((r) => r.width)
+              .map((r) =>
+                document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("a"),
+              )
+              .filter((hit) => hit !== a)
+              .map(() => a.textContent);
+          }),
+        );
+        expect(stolen).toEqual([]);
+        const gaps = await body.evaluate((el) =>
+          [...el.querySelectorAll("p, li")].map((block) => {
+            // The words' own boxes, not the links' padded tap areas.
+            const words = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+            const bottoms: number[] = [];
+            for (let node = words.nextNode(); node; node = words.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const r of range.getClientRects())
+                if (r.width) bottoms.push(Math.round(r.bottom));
+            }
+            const tops = [...new Set(bottoms)]
+              .sort((a, b) => a - b)
+              .filter((top, i, all) => i === 0 || top - all[i - 1] > 4);
+            return tops.slice(1).map((top, i) => top - tops[i]);
+          }),
+        );
+        for (const block of gaps)
+          if (block.length) expect(Math.max(...block) - Math.min(...block)).toBeLessThanOrEqual(1);
+        if (path === "/terms") expect(gaps.flat().length).toBeGreaterThan(0);
         if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
-        // No room between a link and the punctuation after it, from the first load.
-        if (path === "/terms")
-          await expect(body.getByRole("link", { name: "Official Rules" }).first()).toHaveCSS(
-            "margin-right",
-            "0px",
-          );
-        // The whole page above the footer: Go home, the label, the text and "See also".
+        // The whole page above the footer: Go home, the label, the text and "See also". A word
+        // beside a link inside a sentence may reach that link; nothing else may.
         await page.evaluate(() => document.querySelector("footer")?.remove());
-        expect(await sweepTaps(page, ".legal", "")).toEqual([]);
+        expect(await sweepTaps(page, ".legal", "", ".legal-body a")).toEqual([]);
       });
     }
   }
 });
 
-test("a link before punctuation keeps no gap after moving between legal pages", async ({
-  page,
-}) => {
+test("See also moves between legal pages without reloading", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubCatalog(page);
   await page.route("**/api/v1/public/current_legal_pages", (route) =>
@@ -1721,12 +1761,11 @@ test("a link before punctuation keeps no gap after moving between legal pages", 
   );
   await page.goto("/terms");
   const body = page.getByTestId("legal-body");
-  await expect(body.getByRole("link", { name: "Privacy Policy" })).toHaveCSS("margin-right", "0px");
+  await expect(body.getByRole("link", { name: "Privacy Policy" })).toBeVisible();
   // "See also" moves inside the app; a mark on the window proves the page didn't reload.
   await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
   await page.locator(".legal-x").getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
-  await expect(body.getByRole("link", { name: "Terms" }).first()).toHaveCSS("margin-right", "0px");
-  await expect(body.getByRole("link", { name: "Terms" }).last()).toHaveCSS("margin-right", "8px");
+  await expect(body.getByRole("link", { name: "Terms" })).toHaveCount(2);
 });
