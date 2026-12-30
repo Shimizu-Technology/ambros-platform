@@ -138,8 +138,15 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
 function fitLinks(el: HTMLElement | null) {
   if (!el) return;
   holdTaps(el);
+  const fonts = document.fonts;
   let frame = 0;
   const fit = () => {
+    // One font can rewrap links without resizing the paragraph while another font
+    // still holds up loadingdone. Leave the text unpadded throughout that interval.
+    const loading = fonts?.status === "loading";
+    el.classList.toggle("legal-links-fit", !loading);
+    if (loading) return;
+
     const links = [...el.querySelectorAll("a")];
     links.forEach((link) => link.classList.remove("tight"));
     const boxes = links.map((link) => [...link.getClientRects()]);
@@ -156,18 +163,27 @@ function fitLinks(el: HTMLElement | null) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(fit);
   };
-  fit();
+  let active = true;
+  const watchFonts = () => {
+    fit();
+    // Each loading cycle has its own ready promise. WebKit can skip loadingdone on failure.
+    void fonts?.ready?.then(() => {
+      if (active) queue();
+    });
+  };
+  watchFonts();
   const mutations = new MutationObserver(queue);
   mutations.observe(el, { childList: true, subtree: true, characterData: true });
-  // Older browsers without ResizeObserver still fit the links once and on every text change.
   const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(queue);
   resize?.observe(el);
-  // A web font that arrives late can rewrap the links without changing the text's size.
-  const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+  if (!resize) window.addEventListener("resize", queue);
+  fonts?.addEventListener?.("loading", watchFonts);
   fonts?.addEventListener?.("loadingdone", queue);
-  void fonts?.ready?.then(queue);
   return () => {
+    active = false;
     cancelAnimationFrame(frame);
+    if (!resize) window.removeEventListener("resize", queue);
+    fonts?.removeEventListener?.("loading", watchFonts);
     fonts?.removeEventListener?.("loadingdone", queue);
     mutations.disconnect();
     resize?.disconnect();

@@ -2927,10 +2927,10 @@ input.receipt-input[aria-invalid="true"],
 /* Links inside a sentence stay inline, so their lines keep the paragraph's rhythm. Padding gives
    them a taller tap area without moving the text; two links whose areas would meet get a narrow
    one (LegalPages fitLinks), so a tap on one never opens the other. */
-.legal-body a {
+.legal-links-fit .legal-body a {
   padding-block: 10px;
 }
-.legal-body a.tight {
+.legal-links-fit .legal-body a.tight {
   padding-block: 1px;
 }
 /* Heading lines sit close together; a heading with a link gets room for the link's area. */

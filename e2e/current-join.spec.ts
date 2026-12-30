@@ -1638,6 +1638,115 @@ test.describe("the Rewards points guide keeps taps on its words", () => {
   }
 });
 
+async function checkLegalAreas(body: Locator) {
+  // Allow the queued fit and the resize observer to run before reading the tap areas.
+  await body.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  const areas = await body.evaluate((el) =>
+    [...el.querySelectorAll("a")].map((a) => ({
+      name: a.textContent,
+      pad: getComputedStyle(a).paddingTop,
+      tight: a.classList.contains("tight"),
+      boxes: [...a.getClientRects()].map((r) => [r.left, r.top, r.right, r.bottom]),
+    })),
+  );
+  for (let i = 0; i < areas.length; i++)
+    for (let j = i + 1; j < areas.length; j++)
+      for (const [l1, t1, r1, b1] of areas[i].boxes)
+        for (const [l2, t2, r2, b2] of areas[j].boxes)
+          expect(
+            l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1,
+            `${areas[i].name} / ${areas[j].name}`,
+          ).toBe(false);
+  return areas;
+}
+
+async function checkLegalSpacing(body: Locator) {
+  const gaps = await body.evaluate((el) =>
+    [...el.querySelectorAll("p, li")].map((block) => {
+      // The words' own boxes, not the links' padded tap areas.
+      const words = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      const bottoms: number[] = [];
+      for (let node = words.nextNode(); node; node = words.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) if (r.width) bottoms.push(Math.round(r.bottom));
+      }
+      const tops = [...new Set(bottoms)]
+        .sort((a, b) => a - b)
+        .filter((top, i, all) => i === 0 || top - all[i - 1] > 4);
+      return tops.slice(1).map((top, i) => top - tops[i]);
+    }),
+  );
+  for (const block of gaps)
+    if (block.length) expect(Math.max(...block) - Math.min(...block)).toBeLessThanOrEqual(1);
+  return gaps;
+}
+
+test("legal links stay separate when the body font arrives before the display font", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubCatalog(page);
+  // The second link wraps differently in Schibsted without changing the paragraph's height.
+  const terms = {
+    markdown:
+      "Read [Current Rewards Rules](/rules) and [Privacy Policy](/privacy) " +
+      "to learn how we handle your information and how to enter each drawing.",
+    updated_at: null,
+  };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    json(route, 200, { legal_pages: { terms, privacy: terms, official_rules: terms } }),
+  );
+  // Hold both real font requests until the fallback text has painted.
+  const pending = new Map<string, Route>();
+  for (const name of ["schibsted-grotesk", "oswald"]) {
+    await page.route(`**/${name}-latin-wght-*.woff2`, (route) => {
+      pending.set(name, route);
+    });
+  }
+  await page.goto("/terms", { waitUntil: "domcontentloaded" });
+  const body = page.getByTestId("legal-body");
+  await expect(body.getByRole("link")).toHaveCount(2);
+  await expect.poll(() => pending.size).toBe(2);
+  await checkLegalAreas(body);
+
+  await pending.get("schibsted-grotesk")!.continue();
+  await page.evaluate(() => document.fonts.load('16px "Schibsted Grotesk"'));
+  expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
+  const loading = await checkLegalAreas(body);
+  expect(loading.map((link) => link.pad)).toEqual(["0px", "0px"]);
+
+  await pending.get("oswald")!.continue();
+  await page.evaluate(() => document.fonts.ready);
+  const fitted = await checkLegalAreas(body);
+  expect(fitted.map((link) => link.pad)).toEqual(["1px", "1px"]);
+  expect((await checkLegalSpacing(body)).flat().length).toBeGreaterThanOrEqual(2);
+
+  await page.setViewportSize({ width: 760, height: 844 });
+  const wide = await checkLegalAreas(body);
+  expect(wide.map((link) => link.pad)).toEqual(["10px", "10px"]);
+
+  // A later failed load can settle the new fonts.ready without firing loadingdone in WebKit.
+  await page.route("**/late.woff2", (route) => {
+    pending.set("late", route);
+  });
+  await page.evaluate(() => {
+    const face = new FontFace("Late", "url(/late.woff2)");
+    document.fonts.add(face);
+    void face.load().catch(() => {});
+  });
+  await expect.poll(() => pending.has("late")).toBe(true);
+  await expect(body.getByRole("link").first()).toHaveCSS("padding-top", "0px");
+  await pending.get("late")!.abort();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(body.getByRole("link").first()).toHaveCSS("padding-top", "10px");
+});
+
 test.describe("links in the legal pages take only their own taps", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 390]) {
@@ -1703,28 +1812,8 @@ test.describe("links in the legal pages take only their own taps", () => {
         // Each link has the full 10px unless its area would meet another link's; then 1px. The
         // padded areas of two links never meet, and an email with a phone number below it on
         // Terms is narrowed.
-        const checkAreas = async () => {
-          await page.waitForTimeout(100);
-          const areas = await body.evaluate((el) =>
-            [...el.querySelectorAll("a")].map((a) => ({
-              name: a.textContent,
-              pad: getComputedStyle(a).paddingTop,
-              tight: a.classList.contains("tight"),
-              boxes: [...a.getClientRects()].map((r) => [r.left, r.top, r.right, r.bottom]),
-            })),
-          );
-          for (const area of areas) expect(area.pad, area.name!).toBe(area.tight ? "1px" : "10px");
-          for (let i = 0; i < areas.length; i++)
-            for (let j = i + 1; j < areas.length; j++)
-              for (const [l1, t1, r1, b1] of areas[i].boxes)
-                for (const [l2, t2, r2, b2] of areas[j].boxes)
-                  expect(
-                    l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1,
-                    `${areas[i].name} / ${areas[j].name}`,
-                  ).toBe(false);
-          return areas;
-        };
-        const areas = await checkAreas();
+        const areas = await checkLegalAreas(body);
+        for (const area of areas) expect(area.pad, area.name!).toBe(area.tight ? "1px" : "10px");
         if (path === "/terms") {
           expect(areas.some((area) => !area.tight)).toBe(true);
           expect(areas.find((area) => area.name?.startsWith("member-questions"))?.tight).toBe(true);
@@ -1734,7 +1823,7 @@ test.describe("links in the legal pages take only their own taps", () => {
             el.querySelectorAll("a.tight").forEach((a) => a.classList.remove("tight")),
           );
           await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
-          await checkAreas();
+          await checkLegalAreas(body);
         }
         // A tap on any part of a link's own words always opens that link.
         const stolen = await body.evaluate((el) =>
@@ -1760,25 +1849,7 @@ test.describe("links in the legal pages take only their own taps", () => {
           }),
         );
         expect(stolen).toEqual([]);
-        const gaps = await body.evaluate((el) =>
-          [...el.querySelectorAll("p, li")].map((block) => {
-            // The words' own boxes, not the links' padded tap areas.
-            const words = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-            const bottoms: number[] = [];
-            for (let node = words.nextNode(); node; node = words.nextNode()) {
-              const range = document.createRange();
-              range.selectNodeContents(node);
-              for (const r of range.getClientRects())
-                if (r.width) bottoms.push(Math.round(r.bottom));
-            }
-            const tops = [...new Set(bottoms)]
-              .sort((a, b) => a - b)
-              .filter((top, i, all) => i === 0 || top - all[i - 1] > 4);
-            return tops.slice(1).map((top, i) => top - tops[i]);
-          }),
-        );
-        for (const block of gaps)
-          if (block.length) expect(Math.max(...block) - Math.min(...block)).toBeLessThanOrEqual(1);
+        const gaps = await checkLegalSpacing(body);
         if (path === "/terms") expect(gaps.flat().length).toBeGreaterThan(0);
         if (live) await expect(page.locator(".legal-x")).toContainText("uses one set of Terms");
         // The whole page above the footer: Go home, the label, the text and "See also". A word
