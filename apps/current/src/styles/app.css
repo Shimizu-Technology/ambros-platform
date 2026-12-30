@@ -2925,9 +2925,13 @@ input.receipt-input[aria-invalid="true"],
   font-size: 16.5px;
 }
 /* Links inside a sentence stay inline, so their lines keep the paragraph's rhythm. Padding gives
-   them a taller tap area without moving the text. */
+   them a taller tap area without moving the text; two links whose areas would meet get a narrow
+   one (LegalPages fitLinks), so a tap on one never opens the other. */
 .legal-body a {
   padding-block: 10px;
+}
+.legal-body a.tight {
+  padding-block: 1px;
 }
 /* Staff text from the admin's formatting editor (packages/rich-text): "#" renders as h2 and
    "##" as h3; paragraphs and lists get room between them. */

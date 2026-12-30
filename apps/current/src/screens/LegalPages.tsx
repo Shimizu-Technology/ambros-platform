@@ -97,7 +97,7 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
             </p>
           ) : null}
           {/* Words next to a link keep their own taps in Safari (see tapShield). */}
-          <div ref={holdTaps}>
+          <div ref={fitLinks}>
             <RichText
               markdown={state.page.markdown}
               preset="full"
@@ -128,6 +128,45 @@ function LegalPage({ pageKey }: { pageKey: LegalPageKey }) {
       <Footer />
     </div>
   );
+}
+
+/**
+ * Holds taps on the page's words, and narrows the tap area of any two links whose padded areas
+ * would meet (for example an email address with a phone number on the line below), so a tap on
+ * one link's words never opens the other. Rechecked when the text or the width changes.
+ */
+function fitLinks(el: HTMLElement | null) {
+  if (!el) return;
+  holdTaps(el);
+  let frame = 0;
+  const fit = () => {
+    const links = [...el.querySelectorAll("a")];
+    links.forEach((link) => link.classList.remove("tight"));
+    const boxes = links.map((link) => [...link.getClientRects()]);
+    const meet = (a: DOMRect, b: DOMRect) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    boxes.forEach((own, i) => {
+      const close = boxes.some(
+        (other, j) => j !== i && own.some((a) => other.some((b) => meet(a, b))),
+      );
+      if (close) links[i]?.classList.add("tight");
+    });
+  };
+  const queue = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(fit);
+  };
+  fit();
+  const mutations = new MutationObserver(queue);
+  mutations.observe(el, { childList: true, subtree: true, characterData: true });
+  // Older browsers without ResizeObserver still fit the links once and on every text change.
+  const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(queue);
+  resize?.observe(el);
+  return () => {
+    cancelAnimationFrame(frame);
+    mutations.disconnect();
+    resize?.disconnect();
+  };
 }
 
 export function TermsPage() {

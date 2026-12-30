@@ -1434,8 +1434,8 @@ async function sweepTaps(
   page: Page,
   root = "[data-testid='sheet']",
   scroller = ".pbody",
-  // Links a nearby word may reach: links inside a sentence, which the browser's tap snapping
-  // takes from the word beside them.
+  // Links a plain word beside them may reach: links inside a sentence, which the browser's tap
+  // snapping takes from the word next to them. A link's own words must still reach that link.
   exempt = "",
 ) {
   await page.evaluate((exemptSel) => {
@@ -1444,10 +1444,10 @@ async function sweepTaps(
     const w = window as unknown as {
       ownerId: (el: Element | null) => number;
       lastTap: number | null;
+      lastExempt: boolean;
     };
     w.ownerId = (el) => {
       const owner = el?.closest("a, button, label, input, [role='button']");
-      if (owner && exemptSel && owner.matches(exemptSel)) return -1;
       if (!owner) return 0;
       if (!ids.has(owner)) ids.set(owner, next++);
       return ids.get(owner)!;
@@ -1456,7 +1456,9 @@ async function sweepTaps(
     document.addEventListener(
       "click",
       (event) => {
-        w.lastTap = w.ownerId(event.target as Element);
+        const target = event.target as Element;
+        w.lastTap = w.ownerId(target);
+        w.lastExempt = !!exemptSel && !!target.closest("a")?.matches(exemptSel);
         event.preventDefault();
         event.stopImmediatePropagation();
       },
@@ -1508,10 +1510,11 @@ async function sweepTaps(
     for (const { word, x, y, owner } of words) {
       await page.evaluate(() => ((window as unknown as { lastTap: null }).lastTap = null));
       await page.touchscreen.tap(x, y);
-      const got = await page.evaluate(
-        () => (window as unknown as { lastTap: number | null }).lastTap,
-      );
-      if (got !== null && got !== -1 && got !== owner)
+      const [got, exempted] = await page.evaluate(() => {
+        const w = window as unknown as { lastTap: number | null; lastExempt: boolean };
+        return [w.lastTap, w.lastExempt] as const;
+      });
+      if (got !== null && got !== owner && !(owner === 0 && exempted))
         misses.push(`"${word}" at ${Math.round(x)},${Math.round(y)}`);
     }
   }
@@ -1667,7 +1670,10 @@ test.describe("links in the legal pages take only their own taps", () => {
           "to see what we keep about you, and for how long, before you join.\n\n" +
           "- Free entry by mail is explained in the [Official Rules](/rules) for each drawing\n" +
           "- One entry per envelope, and the same chance as any other entry\n" +
-          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked";
+          "- Enter a [prize drawing](/rules) I can win, or a [drawing](/rules) a friend picked\n\n" +
+          // An email with a phone number on the line below: their tap areas would meet.
+          "Questions? Write to [member-questions@example.com](mailto:member-questions@example.com) " +
+          "[+1 (671) 000-0100](tel:+16710000100) any day of the week.";
         await page.route("**/api/v1/public/current_legal_pages", (route) =>
           route.fulfill({
             contentType: "application/json",
@@ -1690,20 +1696,53 @@ test.describe("links in the legal pages take only their own taps", () => {
         for (const link of await body.getByRole("link").all()) {
           await expect(link).toHaveCSS("display", "inline");
           await expect(link).toHaveCSS("margin-left", "0px");
-          await expect(link).toHaveCSS("padding-top", "10px");
         }
-        // A tap on a link's own words always opens that link, even where tap areas meet.
+        // Each link has the full 10px unless its area would meet another link's; then 1px. The
+        // padded areas of two links never meet, and an email with a phone number below it on
+        // Terms is narrowed.
+        await page.waitForTimeout(100);
+        const areas = await body.evaluate((el) =>
+          [...el.querySelectorAll("a")].map((a) => ({
+            name: a.textContent,
+            pad: getComputedStyle(a).paddingTop,
+            tight: a.classList.contains("tight"),
+            boxes: [...a.getClientRects()].map((r) => [r.left, r.top, r.right, r.bottom]),
+          })),
+        );
+        for (const area of areas) expect(area.pad, area.name!).toBe(area.tight ? "1px" : "10px");
+        for (let i = 0; i < areas.length; i++)
+          for (let j = i + 1; j < areas.length; j++)
+            for (const [l1, t1, r1, b1] of areas[i].boxes)
+              for (const [l2, t2, r2, b2] of areas[j].boxes)
+                expect(
+                  l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1,
+                  `${areas[i].name} / ${areas[j].name}`,
+                ).toBe(false);
+        if (path === "/terms") {
+          expect(areas.some((area) => !area.tight)).toBe(true);
+          expect(areas.find((area) => area.name?.startsWith("member-questions"))?.tight).toBe(true);
+        }
+        // A tap on any part of a link's own words always opens that link.
         const stolen = await body.evaluate((el) =>
           [...el.querySelectorAll("a")].flatMap((a) => {
             const range = document.createRange();
             range.selectNodeContents(a);
-            return [...range.getClientRects()]
-              .filter((r) => r.width)
-              .map((r) =>
-                document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("a"),
-              )
-              .filter((hit) => hit !== a)
-              .map(() => a.textContent);
+            return (
+              [...range.getClientRects()]
+                .filter((r) => r.width)
+                // The middle and 2px inside each edge of every piece of the link's words.
+                .flatMap((r) =>
+                  [
+                    [r.left + r.width / 2, r.top + r.height / 2],
+                    [r.left + r.width / 2, r.top + 2],
+                    [r.left + r.width / 2, r.bottom - 2],
+                    [r.left + 2, r.top + r.height / 2],
+                    [r.right - 2, r.top + r.height / 2],
+                  ].map(([x, y]) => document.elementFromPoint(x, y)?.closest("a")),
+                )
+                .filter((hit) => hit !== a)
+                .map(() => a.textContent)
+            );
           }),
         );
         expect(stolen).toEqual([]);
