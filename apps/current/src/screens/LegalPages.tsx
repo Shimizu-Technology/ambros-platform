@@ -143,6 +143,8 @@ function fitLinks(el: HTMLElement | null) {
   const fit = () => {
     // One font can rewrap links without resizing the paragraph while another font
     // still holds up loadingdone. Leave the text unpadded throughout that interval.
+    // A font request that hangs keeps the links unpadded until it settles: that is
+    // intended, since unpadded links can never overlap.
     const loading = fonts?.status === "loading";
     el.classList.toggle("legal-links-fit", !loading);
     if (loading) return;

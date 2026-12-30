@@ -1747,6 +1747,46 @@ test("legal links stay separate when the body font arrives before the display fo
   await expect(body.getByRole("link").first()).toHaveCSS("padding-top", "10px");
 });
 
+test("a keyboard-focused legal link keeps its focus ring on its own line", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 760, height: 844 });
+  await stubCatalog(page);
+  const terms = {
+    markdown:
+      "Points have no cash value and can't be sold or transferred. Read the " +
+      "[Privacy Policy](/privacy) to see what we keep about you, and for how long, before you " +
+      "join, and check the rules for each drawing before you enter it.",
+    updated_at: null,
+  };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    json(route, 200, { legal_pages: { terms, privacy: terms, official_rules: terms } }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  const link = body.getByRole("link", { name: "Privacy Policy" });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(link).toHaveCSS("padding-top", "10px");
+  const line = () => link.evaluate((a) => a.getClientRects()[0]!.top);
+  const before = await line();
+  for (let i = 0; i < 60; i++) {
+    if (await link.evaluate((a) => a === document.activeElement)) break;
+    // WebKit on macOS reaches links with Option+Tab.
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  }
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS("padding-top", "0px");
+  expect(await line()).toBe(before + 10);
+  // Without padding the ring hugs the text, which is shorter than one line.
+  const lineHeight = await body
+    .locator("p")
+    .first()
+    .evaluate((p) => parseFloat(getComputedStyle(p).lineHeight));
+  const box = (await link.boundingBox())!;
+  expect(box.height).toBeLessThan(lineHeight);
+});
+
 test.describe("links in the legal pages take only their own taps", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 390]) {
