@@ -2935,7 +2935,7 @@ input.receipt-input[aria-invalid="true"],
 }
 /* The focus ring follows the padded box; drop the padding while focused so the ring hugs the
    link's own line instead of crossing the lines above and below. Text does not move. */
-.legal-links-fit .legal-body a:focus-visible {
+.legal-links-fit:not(.legal-measuring) .legal-body a:focus-visible {
   padding-block: 0;
 }
 /* Heading lines sit close together; a heading with a link gets room for the link's area. */

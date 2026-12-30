@@ -1768,7 +1768,7 @@ test("a keyboard-focused legal link keeps its focus ring on its own line", async
   const link = body.getByRole("link", { name: "Privacy Policy" });
   await page.evaluate(() => document.fonts.ready);
   await expect(link).toHaveCSS("padding-top", "10px");
-  const line = () => link.evaluate((a) => a.getClientRects()[0]!.top);
+  const line = () => link.evaluate((a) => a.getClientRects()[0]!.top + scrollY);
   const before = await line();
   for (let i = 0; i < 60; i++) {
     if (await link.evaluate((a) => a === document.activeElement)) break;
@@ -1785,6 +1785,43 @@ test("a keyboard-focused legal link keeps its focus ring on its own line", async
     .evaluate((p) => parseFloat(getComputedStyle(p).lineHeight));
   const box = (await link.boundingBox())!;
   expect(box.height).toBeLessThan(lineHeight);
+});
+
+test("a legal link focused during a resize gets the same tap area as the others", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 760, height: 844 });
+  await stubCatalog(page);
+  // Two links that open neighbouring paragraphs: their padded areas meet, but an
+  // unpadded (focused) one alone would not, so a focused re-measure must still count it.
+  const terms = {
+    markdown:
+      "[Official Rules](/rules) cover each drawing.\n\n" +
+      "[Privacy Policy](/privacy) covers your information.",
+    updated_at: null,
+  };
+  await page.route("**/api/v1/public/current_legal_pages", (route) =>
+    json(route, 200, { legal_pages: { terms, privacy: terms, official_rules: terms } }),
+  );
+  await page.goto("/terms");
+  const body = page.getByTestId("legal-body");
+  await page.evaluate(() => document.fonts.ready);
+  const links = body.getByRole("link");
+  await expect(links).toHaveCount(2);
+  expect((await checkLegalAreas(body)).map((link) => link.pad)).toEqual(["1px", "1px"]);
+  const first = links.first();
+  for (let i = 0; i < 60; i++) {
+    if (await first.evaluate((a) => a === document.activeElement)) break;
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  }
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS("padding-top", "0px");
+  // A width change re-measures while the link is still focused.
+  await page.setViewportSize({ width: 740, height: 844 });
+  await checkLegalAreas(body);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect((await checkLegalAreas(body)).map((link) => link.pad)).toEqual(["1px", "1px"]);
 });
 
 test.describe("links in the legal pages take only their own taps", () => {

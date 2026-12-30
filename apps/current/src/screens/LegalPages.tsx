@@ -151,7 +151,11 @@ function fitLinks(el: HTMLElement | null) {
 
     const links = [...el.querySelectorAll("a")];
     links.forEach((link) => link.classList.remove("tight"));
+    // Measure every link with its full tap area, including a keyboard-focused one
+    // (focus drops its padding only for the ring), so blur can't restore an overlap.
+    el.classList.add("legal-measuring");
     const boxes = links.map((link) => [...link.getClientRects()]);
+    el.classList.remove("legal-measuring");
     const meet = (a: DOMRect, b: DOMRect) =>
       a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     boxes.forEach((own, i) => {
