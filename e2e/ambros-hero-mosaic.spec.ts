@@ -275,7 +275,6 @@ test.describe("Mosaic hero (p1.13)", () => {
           later.style.cssText = founder.style.cssText;
           const r = img.getBoundingClientRect();
           const visible = [0.3, 0.5, 0.7].every(
-            // The transparent HQ image sits above the tile layer until the reveal.
             (y) =>
               document
                 .elementsFromPoint(r.x + r.width / 2, r.y + y * r.height)
@@ -433,6 +432,55 @@ test.describe("phone toolbars", () => {
     });
   }
 
+  test("a toolbar change and fast flings keep the full grid and photo in frame", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 402, height: 702 });
+    await installRoutes(page);
+    await page.goto("/");
+    const hero = page.locator(".hero.is-pinned");
+    await expect(hero.locator(".play")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const photo = hero.locator(".hero-photo");
+    const layer = hero.locator(".mosaic");
+    for (const height of [796, 702, 796]) {
+      await page.setViewportSize({ width: 402, height });
+      await expect
+        .poll(() => layer.evaluate((el) => el.getBoundingClientRect().width))
+        .toBeCloseTo(402, 0);
+      await expect(photo).toHaveCSS("opacity", "1");
+      for (const top of [950, 0]) {
+        const frame = await hero.evaluate(
+          (root, y) =>
+            new Promise((resolve) => {
+              window.addEventListener(
+                "scroll",
+                () =>
+                  requestAnimationFrame(() => {
+                    const img = root.querySelector<HTMLImageElement>(".hero-photo")!;
+                    resolve({
+                      progress: root.dataset.progress,
+                      mosaic: getComputedStyle(root.querySelector(".mosaic")!).opacity,
+                      photo: getComputedStyle(img).opacity,
+                      loaded: img.complete && img.naturalWidth > 0,
+                    });
+                  }),
+                { once: true },
+              );
+              window.scrollTo({ top: y, behavior: "instant" });
+            }),
+          top,
+        );
+        expect(frame).toEqual({
+          progress: top ? "1.000" : "0.000",
+          mosaic: top ? "0" : "1",
+          photo: "1",
+          loaded: true,
+        });
+      }
+    }
+  });
+
   test("pinch zoom cannot shorten the pin or overwrite the layout height", async ({ page }) => {
     await page.setViewportSize({ width: 440, height: 768 });
     await installRoutes(page);
@@ -536,7 +584,10 @@ test.describe("phone toolbars", () => {
     await expect
       .poll(() => hero.locator(".hero-stage").evaluate((el) => el.getBoundingClientRect().bottom))
       .toBeCloseTo(860, 0);
-    expect(await tile.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(size);
+    // The same three columns span the screen. Rows now fill the extra space
+    // instead of uniformly magnifying the layer beyond the screen edges.
+    expect(await tile.evaluate((el) => el.clientWidth)).toBe(size[0]);
+    await expect.poll(() => tile.evaluate((el) => el.clientHeight)).toBeGreaterThan(size[1]!);
     const frame = (await hero.locator(".hero-frame").boundingBox())!;
     const art = (await hero.locator(".mosaic").boundingBox())!;
     expect(art.y + art.height).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
