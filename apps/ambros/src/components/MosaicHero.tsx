@@ -380,14 +380,15 @@ export function MosaicHero({
       if (p === lastP) return;
       lastP = p;
       const done = p >= PHOTO_OPAQUE;
-      photoEl.style.opacity = String(
-        clamp((p - PHOTO_FADE_START) / (PHOTO_OPAQUE - PHOTO_FADE_START)),
+      // Fade the mosaic off the already painted photo. Never swap two layers
+      // from transparent to hidden on the same scroll frame.
+      layer.style.opacity = String(
+        1 - clamp((p - PHOTO_FADE_START) / (PHOTO_OPAQUE - PHOTO_FADE_START)),
       );
       if (done !== lastDone) {
         lastDone = done;
         setFormed(done);
       }
-      layer.style.visibility = done ? "hidden" : "visible";
       root.dataset.progress = p.toFixed(3);
       root.classList.toggle("is-formed", done);
       if (done) return;
@@ -401,8 +402,8 @@ export function MosaicHero({
       }
     };
 
-    build();
     root.classList.add("is-pinned");
+    build();
 
     // ----- pin(): scroll drives progress, lerp-smoothed (GBC ShotHero) -----
     let top = 0;
@@ -427,6 +428,8 @@ export function MosaicHero({
     let playEnd: number | null = null;
     const play = playRef.current;
 
+    // Keep touch scrolling close to the finger while smoothing small steps.
+    const smoothingMs = window.matchMedia("(pointer: coarse)").matches ? 60 : 150;
     const tick = (time: number) => {
       const dt = last ? Math.min(64, time - last) : 16;
       last = time;
@@ -435,7 +438,7 @@ export function MosaicHero({
         current = lerp(run.from, 1, easeInOut(t));
         if (t >= 1) run = null;
       } else {
-        current += (target - current) * (1 - Math.exp(-dt / 150));
+        current += (target - current) * (1 - Math.exp(-dt / smoothingMs));
         if (Math.abs(target - current) < 0.0005) current = target;
       }
       draw(current);
@@ -456,7 +459,7 @@ export function MosaicHero({
       // Scrolling back into the pinned stretch hands progress back to the scroll position.
       if (run && target < 1) run = null;
       // A fling can leave the pin before the smoothed progress catches up.
-      if (!run && target === 1) {
+      if (!run && (target === 1 || target === 0)) {
         current = target;
         draw(current);
       }
@@ -486,7 +489,7 @@ export function MosaicHero({
         lastP = -1;
       }
       target = run ? 1 : fromScroll();
-      if (!run && target === 1) current = 1;
+      if (!run && (target === 1 || target === 0)) current = target;
       draw(current);
       kick();
     };
@@ -518,7 +521,7 @@ export function MosaicHero({
     const unsubscribe = onLayoutResize(onResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
     ro?.observe(frame);
-    // Toolbar changes resize only the sticky stage. Keep the existing tiles.
+    // Refit the same tile elements and slices when browser bars change the frame.
     ro?.observe(stage);
     reduceQuery.addEventListener?.("change", onReduce);
 
@@ -533,9 +536,8 @@ export function MosaicHero({
       reduceQuery.removeEventListener?.("change", onReduce);
       root.classList.remove("is-pinned", "is-formed");
       delete root.dataset.progress;
-      photoEl.style.opacity = "";
+      layer.style.opacity = "";
       layer.textContent = "";
-      layer.style.visibility = "";
     };
     // tileKey captures every tile change; photo url captures a new target photo.
     // eslint-disable-next-line react-hooks/exhaustive-deps

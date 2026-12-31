@@ -1084,34 +1084,17 @@ select:not([multiple], .appearance-none) {
 .hero.is-pinned {
   height: calc(var(--stage-height) + var(--vh-stable) * 1.3);
 }
-/* Only the sticky visual follows the visible area: it grows when the bars hide
-   and shrinks when they return (also after loading with the bars hidden), so
-   Play and the strip stay on screen. The page spacer above and the tile grid
-   keep their original measurements. --extra is signed; --grow is its positive
-   part. */
+/* Keep the page spacer stable. Let the sticky stage follow the toolbar so Play
+   stays reachable, but fit the art to its actual frame. Scaling the entire
+   layer to cover extra height also cropped the outer columns on phones. */
 .hero.is-pinned .hero-stage {
-  --extra: calc(100dvh - var(--vh-stable));
-  --grow: max(0px, var(--extra));
-  height: calc(var(--stage-height) + var(--extra));
+  height: calc(var(--stage-height) + 100dvh - var(--vh-stable));
   position: sticky;
   top: var(--hdr);
 }
-
 .hero-art {
   position: absolute;
   inset: 0;
-}
-.hero.is-pinned .hero-frame {
-  container-type: size;
-}
-.hero.is-pinned .hero-art {
-  /* Taller frame: the art keeps its size and is scaled to cover it. Shorter
-     frame: the art keeps its full size and the frame crops its lower edge. */
-  bottom: var(--extra);
-  transform-origin: top center;
-  /* Cover the taller frame with the same crop for tiles and photo.
-     tan(atan2(h, base)) is h / base on browsers without CSS length division. */
-  transform: scale(tan(atan2(100cqh, max(1px, 100cqh - var(--grow)))));
 }
 
 /* Mosaic: people and history photos fly into a grid, then each tile becomes its slice of
@@ -1124,8 +1107,9 @@ select:not([multiple], .appearance-none) {
   overflow: hidden;
   contain: strict;
 }
-.hero--mosaic .hero-photo {
-  z-index: 2;
+/* Keep the loaded photo painted below the assembling tiles, even on a fling. */
+.hero:not(.is-pinned) .mosaic {
+  display: none;
 }
 .tile {
   position: absolute;
@@ -1158,14 +1142,6 @@ select:not([multiple], .appearance-none) {
     inset 0 0 0 3px var(--mat),
     0 0 0 1px rgba(28, 25, 22, 0.16);
   filter: sepia(0.12);
-}
-/* The photo is visible by default (prerender, no-JS, while the API loads: LCP stays intact).
-   Only once tiles are mounted does the mosaic take over its opacity (inline, per frame). */
-.hero--mosaic.is-settled .hero-photo {
-  opacity: 1 !important;
-}
-.hero--mosaic.is-settled .mosaic {
-  display: none;
 }
 .hero-frame--empty {
   background: var(--grain), var(--paper-2);
